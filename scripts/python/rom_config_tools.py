@@ -11,7 +11,7 @@ SUPPORTED_BASIS_PAIRS = (
     ("forward", "enriched"),
     ("enriched", "enriched"),
 )
-SUPPORTED_BASIS_TRANSFORMS = ("none", "algebraic", "projected")
+SUPPORTED_BASIS_TRANSFORMS = ("none", "algebraic", "projected", "vector_potential")
 
 
 def derive_rom_basis_pair(forward: str, adjoint: str) -> tuple[str, str]:
@@ -61,8 +61,7 @@ def derive_rom_transform(
     transform = str(rom_cfg.get("basis_transform", "none")).strip().lower()
     if transform not in SUPPORTED_BASIS_TRANSFORMS:
         raise ValueError(
-            "basis_transform must be none, algebraic or projected; "
-            "vector_potential is not implemented yet"
+            "basis_transform must be none, algebraic, projected or vector_potential"
         )
     tau = float(rom_cfg.get("basis_transform_tau", 1.0))
     if not math.isfinite(tau) or tau < 0.0:
@@ -88,6 +87,11 @@ def derive_rom_transform(
     if transform == "algebraic":
         if differentiate:
             sensitivity = "exact_algebraic"
+        elif pair in (("forward", "forward"), ("enriched", "enriched")):
+            sensitivity = "lagged_basis"
+    elif transform == "vector_potential":
+        if differentiate:
+            sensitivity = "exact_galerkin"
         elif pair in (("forward", "forward"), ("enriched", "enriched")):
             sensitivity = "lagged_basis"
     elif transform == "projected" and differentiate:

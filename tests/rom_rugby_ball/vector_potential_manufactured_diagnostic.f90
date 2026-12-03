@@ -91,6 +91,12 @@ program vector_potential_manufactured_diagnostic
   modes(1,1)=reshape(vx%x,[n]); modes(2,1)=reshape(vy%x,[n])
   modes(3,1)=reshape(vz%x,[n])
   call vp%construct(fluid%c_Xh,modes,fluid%bcs_vel_projector,1.0e-10_rp,500)
+  ! Exercise teardown/reinitialization repeatedly on the same mesh and mode
+  ! storage. The final cycle below supplies the reported norms.
+  call vp%free()
+  call vp%construct(fluid%c_Xh,modes,fluid%bcs_vel_projector,1.0e-10_rp,500)
+  call vp%free()
+  call vp%construct(fluid%c_Xh,modes,fluid%bcs_vel_projector,1.0e-10_rp,500)
 
   call vp%potential(1,1)%copy_from(DEVICE_TO_HOST,.false.)
   call vp%potential(2,1)%copy_from(DEVICE_TO_HOST,.false.)
@@ -143,6 +149,7 @@ program vector_potential_manufactured_diagnostic
      write(*,'(A,ES14.6)') 'Potential normal-boundary max / potential norm = ', &
           boundary/max(potential_norm,tiny(1.0_rp))
      write(*,'(A,I0)') 'Poisson solves = ',vp%solve_count
+     write(*,'(A)') 'Vector-potential construct/free cycles = 3'
   end if
   ! The solver uses an absolute residual normalized by sqrt(domain volume).
   ! Retain and report relative residuals as well; this manufactured field has

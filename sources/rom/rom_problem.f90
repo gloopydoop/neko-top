@@ -41,6 +41,7 @@ module rom_problem
        rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
   use operators, only: grad, cdtp
   use num_types, only: rp, sp, dp
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
        json_extract_item
@@ -55,13 +56,13 @@ module rom_problem
   use neko_ext, only: field_to_vector, vector_to_field
   use registry, only: neko_registry
   use neko_config, only: NEKO_BCKND_DEVICE, NEKO_BCKND_XSMM
-  use comm, only: pe_rank
-  use mpi_f08, only: MPI_WTIME
+  use comm, only: pe_rank, pe_size, NEKO_COMM
+  use mpi_f08, only: MPI_WTIME, MPI_Barrier
   use point_zone, only: point_zone_t
   use point_zone_registry, only: neko_point_zone_registry
   use utils, only: neko_error, filename_path, mkdir
   use logger, only: neko_log
-  use lapack_interfaces, only: dgesvd
+  use lapack_interfaces, only: dgesv, dgesvd
   use mxm_wrapper, only: mxm
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   implicit none
@@ -122,6 +123,19 @@ module rom_problem
      integer :: rank_forward = 0
      integer :: rank_adjoint = 0
      integer :: rank_enriched = 0
+     ! Column maps into the append-only family dictionary E=[V,A].  For
+     ! non-enriched selections these still identify the corresponding family
+     ! positions in the conceptual common dictionary.
+     integer, allocatable :: forward_family_indices(:), adjoint_family_indices(:)
+     integer :: dictionary_n_forward = 0
+     integer :: dictionary_n_adjoint = 0
+     integer :: dictionary_numerical_rank = 0
+     real(kind=rp) :: dictionary_mass_condition = huge(0.0_rp)
+     real(kind=rp) :: dictionary_cross_mass_condition = huge(0.0_rp)
+     integer :: active_trial_mass_rank = 0
+     integer :: active_test_mass_rank = 0
+     real(kind=rp) :: active_trial_mass_condition = huge(0.0_rp)
+     real(kind=rp) :: active_test_mass_condition = huge(0.0_rp)
      integer :: history_outer_iterations = 3
      real(kind=rp) :: scalar_metric_weight = 1.0_rp
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
@@ -186,6 +200,7 @@ module rom_problem
      type(vector_t) :: lift_velocity(3)
      type(matrix_t) :: mass, trial_mass, fixed_linear, fixed_implicit
      type(matrix_t) :: enriched_mass, enriched_fixed_linear, enriched_fixed_implicit
+     type(matrix_t) :: family_cross_mass
      type(matrix_t) :: candidate_enriched_brinkman
      type(rom_model_t) :: enriched_adjoint_model
      integer :: enriched_adjoint_rank = 0
@@ -418,13 +433,18 @@ contains
     ! silently selects a Petrov forward operator.
     this%petrov_galerkin = .false.
     call json_get(parameters, 'case.numerics.dealias', dealias)
-    if (dealias) call neko_error('rom_mma requires case.numerics.dealias=false')
+    ! Full-order convection may be overintegrated independently of the ROM.
+    ! Keep the existing native-GLL reduced operators and their derivatives.
+    if (dealias) then
+       call neko_log%warning('case.numerics.dealias=true: full-order advection is '// &
+            'dealiased; ROM uses its existing native-GLL operators')
+    end if
     call json_get_or_lookup(parameters, 'case.numerics.time_order', time_order)
     if (time_order /= 1) call neko_error('rom_mma currently requires case.numerics.time_order=1')
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call read_rom_objectives(this, parameters)
+    call read_rom_objectives(this, parameters, dealias)
     call read_rom_constraint(this, parameters)
   end subroutine rom_problem_init_from_json
 
@@ -535,7 +555,7 @@ contains
     real(kind=rp), intent(in) :: basis(:, :)
     integer, intent(in) :: n_modes, n_fields
     type(simulation_t), target, intent(inout) :: simulation
-    integer :: expected_rows
+    integer :: expected_rows, i
     this%projected_tensor_cache_valid = .false.
     this%scalar_mixing_cache_valid = .false.
     this%scalar_transport_cache_valid = .false.
@@ -567,6 +587,13 @@ contains
     this%rank_forward = n_modes
     this%rank_adjoint = n_modes
     this%rank_enriched = n_modes
+    this%dictionary_n_forward = n_modes
+    this%dictionary_n_adjoint = 0
+    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
+    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
+    allocate(this%forward_family_indices(n_modes), this%adjoint_family_indices(n_modes))
+    this%forward_family_indices = [(i, i=1,n_modes)]
+    this%adjoint_family_indices = this%forward_family_indices
     call this%basis%modes%init(size(basis,1), size(basis,2))
     this%basis%modes%x = basis
     call rom_problem_restrict_scalar_basis(this, simulation)
@@ -914,17 +941,134 @@ contains
   !! with q_i(a) = a^T Q_i a.  `b`, `L_e` and `L_i` are the actual candidate
   !! objects passed to rom_model_t, including the reference-design Brinkman
   !! lift and damping contributions.
+  !> Write element-local projection data on every rank, keyed by global
+  !! element ID.  The basis matrix row order is already the native contiguous
+  !! GLL order for each field and local element, so no spatial gather or
+  !! reorientation is needed.
+  subroutine rom_problem_export_projection_shard(this)
+    class(rom_problem_t), intent(inout) :: this
+    type(fluid_pnpn_t), pointer :: fluid
+    real(kind=dp), allocatable :: local_lift(:, :, :, :, :), basis64(:, :), weights64(:)
+    integer :: unit, el, npts, nfields, nx, ny, nz
+    character(len=6) :: rank_string
+    character(len=512) :: filename
+
+    if (.not. associated(this%simulation)) &
+         call neko_error('projection shard export has no bound simulation')
+    select type (fluid_in => this%simulation%fluid)
+    type is (fluid_pnpn_t)
+       fluid => fluid_in
+    class default
+       call neko_error('projection shard export requires a Pn/Pn fluid')
+    end select
+
+    write(rank_string, '(I6.6)') pe_rank
+    nx = fluid%u%Xh%lx
+    ny = fluid%u%Xh%ly
+    nz = fluid%u%Xh%lz
+    npts = fluid%u%dof%size()
+    nfields = this%basis%n_fields
+    if (nfields < 3 .or. nfields > 4 .or. &
+         this%basis%n_rows /= nfields*npts .or. &
+         npts /= nx*ny*nz*fluid%msh%nelv) then
+       call neko_error('projection shard basis rows do not match local Neko fields')
+    end if
+
+    filename = trim(this%reduced_system_export_directory)// &
+         '/elements_rank'//rank_string//'.csv'
+    open(newunit=unit, file=trim(filename), status='replace', action='write')
+    write(unit, '(A)') 'local_element_index,global_element_id'
+    do el = 1, fluid%msh%nelv
+       write(unit, '(I0,A,I0)') el, ',', fluid%msh%elements(el)%e%id()
+    end do
+    close(unit)
+
+    filename = trim(this%reduced_system_export_directory)// &
+         '/trial_basis_rank'//rank_string//'.bin'
+    basis64 = real(this%basis%modes%x, kind=dp)
+    call rom_problem_write_matrix_binary_dp(trim(filename), basis64)
+    filename = trim(this%reduced_system_export_directory)// &
+         '/test_basis_rank'//rank_string//'.bin'
+    if (this%uses_dual_basis) then
+       basis64 = real(this%test_basis%modes%x, kind=dp)
+    else
+       basis64 = real(this%basis%modes%x, kind=dp)
+    end if
+    call rom_problem_write_matrix_binary_dp(trim(filename), basis64)
+    deallocate(basis64)
+
+    ! `weights` is the same local GLL Jacobian/quadrature measure used by the
+    ! native ROM assembly contractions, including their metric convention.
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
+       do el = 1, 3
+          call this%lift_velocity(el)%copy_from(DEVICE_TO_HOST, sync=.true.)
+       end do
+       if (this%has_scalar) &
+            call this%scalar_lift%copy_from(DEVICE_TO_HOST, sync=.true.)
+    end if
+    filename = trim(this%reduced_system_export_directory)// &
+         '/weights_rank'//rank_string//'.bin'
+    weights64 = real(this%weights%x, kind=dp)
+    call rom_problem_write_vector_binary_dp(trim(filename), weights64)
+    deallocate(weights64)
+
+    allocate(local_lift(nx, ny, nz, fluid%msh%nelv, nfields))
+    do el = 1, 3
+       local_lift(:, :, :, :, el) = real(reshape(this%lift_velocity(el)%x, &
+            [nx, ny, nz, fluid%msh%nelv]), kind=dp)
+    end do
+    if (nfields == 4) local_lift(:, :, :, :, 4) = real(reshape(this%scalar_lift%x, &
+         [nx, ny, nz, fluid%msh%nelv]), kind=dp)
+    filename = trim(this%reduced_system_export_directory)// &
+         '/lift_rank'//rank_string//'.bin'
+    open(newunit=unit, file=trim(filename), status='replace', &
+         access='stream', form='unformatted', action='write')
+    write(unit) local_lift
+    close(unit)
+    deallocate(local_lift)
+  end subroutine rom_problem_export_projection_shard
+
+  !> Projection shards have a stable interchange precision independent of
+  !! the precision selected for the linked Neko build.
+  subroutine rom_problem_write_matrix_binary_dp(filename, values)
+    character(len=*), intent(in) :: filename
+    real(kind=dp), intent(in) :: values(:, :)
+    integer :: unit
+    open(newunit=unit, file=trim(filename), status='replace', &
+         access='stream', form='unformatted', action='write')
+    write(unit) values
+    close(unit)
+  end subroutine rom_problem_write_matrix_binary_dp
+
+  subroutine rom_problem_write_vector_binary_dp(filename, values)
+    character(len=*), intent(in) :: filename
+    real(kind=dp), intent(in) :: values(:)
+    integer :: unit
+    open(newunit=unit, file=trim(filename), status='replace', &
+         access='stream', form='unformatted', action='write')
+    write(unit) values
+    close(unit)
+  end subroutine rom_problem_write_vector_binary_dp
+
   subroutine rom_problem_export_reduced_system(this, constant, linear, implicit_linear)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: constant
     type(matrix_t), intent(in) :: linear, implicit_linear
-    integer :: unit, i
-    integer :: r, trial_rank, test_rank
+    integer :: unit, unit_map
+    integer :: r, trial_rank, test_rank, i
     character(len=512) :: filename
     character(len=32) :: logical_string
+    real(kind=rp), allocatable :: cross_mass(:, :)
+    integer :: ierr
 
+    ! Reduced operators remain root-owned, while spatial basis shards are
+    ! written independently by every Neko rank.  Establish the directory
+    ! before any rank opens its shard files.
+    if (pe_rank == 0) call mkdir(trim(this%reduced_system_export_directory))
+    call MPI_Barrier(NEKO_COMM, ierr)
+    call rom_problem_export_projection_shard(this)
     if (pe_rank /= 0) return
-    call mkdir(trim(this%reduced_system_export_directory))
     r = this%mass%get_nrows()
     trial_rank = this%basis%n_modes
     test_rank = trial_rank
@@ -933,6 +1077,10 @@ contains
 
     filename = trim(this%reduced_system_export_directory)//'/H.csv'
     call rom_problem_write_matrix_csv(trim(filename), this%mass%x)
+    if (this%forward_constrained_enriched) then
+       filename = trim(this%reduced_system_export_directory)//'/test_H.csv'
+       call rom_problem_write_matrix_csv(trim(filename), this%enriched_mass%x)
+    end if
     filename = trim(this%reduced_system_export_directory)//'/trial_mass.csv'
     call rom_problem_write_matrix_csv(trim(filename), this%trial_mass%x)
     filename = trim(this%reduced_system_export_directory)//'/b.csv'
@@ -945,6 +1093,33 @@ contains
     call rom_problem_write_quadratic_csv(trim(filename), this%quadratic)
     filename = trim(this%reduced_system_export_directory)//'/a0.csv'
     call rom_problem_write_vector_csv(trim(filename), this%initial_state%x)
+
+    if (allocated(this%forward_family_indices) .and. &
+         allocated(this%adjoint_family_indices)) then
+       filename = trim(this%reduced_system_export_directory)//'/family_indices.csv'
+       open(newunit=unit_map, file=trim(filename), status='replace', action='write')
+       write(unit_map, '(A)') 'family,family_index,dictionary_index'
+       do i = 1, size(this%forward_family_indices)
+          write(unit_map, '(A,",",I0,",",I0)') 'forward', i, &
+               this%forward_family_indices(i)
+       end do
+       do i = 1, size(this%adjoint_family_indices)
+          write(unit_map, '(A,",",I0,",",I0)') 'adjoint', i, &
+               this%adjoint_family_indices(i)
+       end do
+       close(unit_map)
+       if (allocated(this%family_cross_mass%x)) then
+          cross_mass = this%family_cross_mass%x
+       else
+          allocate(cross_mass(0,0))
+       end if
+       if (size(cross_mass,1) > 0 .and. size(cross_mass,2) > 0) then
+          call rom_problem_check_dictionary_cross_mass(this, cross_mass)
+          filename = trim(this%reduced_system_export_directory)//'/cross_mass.csv'
+          call rom_problem_write_matrix_csv(trim(filename), cross_mass)
+       end if
+       if (allocated(cross_mass)) deallocate(cross_mass)
+    end if
 
     ! These split files make the lift and design-dependent pieces inspectable
     ! without changing the compact runtime files above.
@@ -1002,7 +1177,73 @@ contains
          this%rank_adjoint, ','
     write(unit, '(A,I0,A)') '  "enriched_retained_rank": ', &
          this%rank_enriched, ','
+    write(unit, '(A,I0,A)') '  "dictionary_forward_family_rank": ', &
+         this%dictionary_n_forward, ','
+    write(unit, '(A,I0,A)') '  "dictionary_adjoint_family_rank": ', &
+         this%dictionary_n_adjoint, ','
+    write(unit, '(A,I0,A)') '  "dictionary_mass_numerical_rank": ', &
+         this%dictionary_numerical_rank, ','
+    if (this%dictionary_numerical_rank > 0) then
+       write(unit, '(A,ES26.16E3,A)') '  "dictionary_mass_condition": ', &
+            this%dictionary_mass_condition, ','
+    else
+       write(unit, '(A)') '  "dictionary_mass_condition": null,'
+    end if
+    if (allocated(this%family_cross_mass%x)) then
+       write(unit, '(A,ES26.16E3,A)') '  "dictionary_cross_mass_condition": ', &
+            this%dictionary_cross_mass_condition, ','
+    else
+       write(unit, '(A)') '  "dictionary_cross_mass_condition": null,'
+    end if
+    write(unit, '(A,I0,A)') '  "active_trial_mass_rank": ', &
+         this%active_trial_mass_rank, ','
+    write(unit, '(A,I0,A)') '  "active_test_mass_rank": ', &
+         this%active_test_mass_rank, ','
+    write(unit, '(A,ES26.16E3,A)') '  "active_trial_mass_condition": ', &
+         this%active_trial_mass_condition, ','
+    write(unit, '(A,ES26.16E3,A)') '  "active_test_mass_condition": ', &
+         this%active_test_mass_condition, ','
+    write(unit, '(A)') '  "family_indices_file": "family_indices.csv",'
+    if (allocated(this%family_cross_mass%x)) then
+       write(unit, '(A)') '  "cross_mass_file": "cross_mass.csv",'
+    else
+       write(unit, '(A)') '  "cross_mass_file": null,'
+    end if
     write(unit, '(A,I0,A)') '  "trial_basis_rows": ', this%basis%n_rows, ','
+    write(unit, '(A)') '  "projection_shard_schema": "neko_element_local_gll_v1",'
+    write(unit, '(A)') '  "projection_shards": {'
+    write(unit, '(A)') '    "trial_basis_pattern": "trial_basis_rank%06d.bin",'
+    write(unit, '(A)') '    "test_basis_pattern": "test_basis_rank%06d.bin",'
+    write(unit, '(A)') '    "lift_pattern": "lift_rank%06d.bin",'
+    write(unit, '(A)') '    "weights_pattern": "weights_rank%06d.bin",'
+    write(unit, '(A)') '    "element_ids_pattern": "elements_rank%06d.csv",'
+    write(unit, '(A)') '    "basis_layout": "[nx,ny,nz,nel_local,n_fields,n_modes] Fortran order",'
+    write(unit, '(A)') '    "lift_layout": "[nx,ny,nz,nel_local,n_fields] Fortran order",'
+    write(unit, '(A)') '    "weights_layout": "[nx,ny,nz,nel_local] Fortran order",'
+    if (this%basis%n_fields == 4) then
+       write(unit, '(A)') '    "field_order": ["u", "v", "w", "scalar"],'
+    else
+       write(unit, '(A)') '    "field_order": ["u", "v", "w"],'
+    end if
+    write(unit, '(A,I0,A)') '    "n_fields": ', this%basis%n_fields, ','
+    if (this%basis%n_fields == 4 .and. associated(this%simulation%scalars)) then
+       if (allocated(this%simulation%scalars%scalar_fields)) then
+          if (size(this%simulation%scalars%scalar_fields) > 0) then
+             if (allocated(this%simulation%scalars%scalar_fields(1)%scalar%name)) then
+                write(unit, '(A,A,A)') '    "scalar_field_name": "', &
+                     trim(this%simulation%scalars%scalar_fields(1)%scalar%name), '",'
+             end if
+          end if
+       end if
+    end if
+    write(unit, '(A,I0,A)') '    "nx": ', this%simulation%fluid%u%Xh%lx, ','
+    write(unit, '(A,I0,A)') '    "ny": ', this%simulation%fluid%u%Xh%ly, ','
+    write(unit, '(A,I0,A)') '    "nz": ', this%simulation%fluid%u%Xh%lz, ','
+    write(unit, '(A,I0,A)') '    "neko_shard_count": ', pe_size, ','
+    write(unit, '(A,ES24.16,A)') '    "scalar_metric_weight": ', &
+         this%scalar_metric_weight, ','
+    write(unit, '(A)') '    "precision": "float64"'
+    write(unit, '(A)') '  },'
     write(unit, '(A,I0,A)') '  "test_basis_rows": ', this%test_basis%n_rows, ','
     write(unit, '(A,A,A)') '  "formulation": "', trim(this%formulation), '",'
     write(unit, '(A,A,A)') '  "sensitivity_source": "', &
@@ -2351,9 +2592,10 @@ contains
   end function objective_time_weight
 
   !> Parse the supported viscous and Brinkman objective configurations.
-  subroutine read_rom_objectives(this, parameters)
+  subroutine read_rom_objectives(this, parameters, dealias_fallback)
     class(rom_problem_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
+    logical, intent(in) :: dealias_fallback
     type(json_file) :: item
     character(len=:), allocatable :: typ, mask_name
     real(kind=rp) :: weight, start_time, end_time
@@ -2390,10 +2632,13 @@ contains
           this%brinkman_mask_name = trim(mask_name)
           block
              logical :: dealias_sensitivity, dealias_forcing
+             ! Match the full-order objective's actual defaults.  With
+             ! dealiased DNS convection, explicitly disable both options
+             ! to retain the native-GLL Brinkman objective.
              call json_get_or_default(item, 'dealias_sensitivity', &
-                  dealias_sensitivity, .false.)
+                  dealias_sensitivity, dealias_fallback)
              call json_get_or_default(item, 'dealias_forcing', &
-                  dealias_forcing, dealias_sensitivity)
+                  dealias_forcing, dealias_fallback)
              if (dealias_sensitivity .or. dealias_forcing .or. &
                   dealias_sensitivity .neqv. dealias_forcing) then
                 call neko_error('ROM Brinkman objective requires identical '&
@@ -2467,7 +2712,7 @@ contains
   subroutine rom_problem_load_local_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: n_modes, n_fields
+    integer :: n_modes, n_fields, i
     real(kind=rp), allocatable :: local_basis(:, :)
     character(len=256) :: log_message
     this%projected_tensor_cache_valid = .false.
@@ -2508,6 +2753,67 @@ contains
     deallocate(local_basis)
   end subroutine rom_problem_load_local_basis
 
+  !> Check a handoff family with Neko's weighted native contractions.  This
+  !! avoids rerunning within-family MGS when CPU input modes remain orthonormal
+  !! after boundary projection.  Device builds deliberately use the existing
+  !! backend orthonormalizer, which owns its transfers and collective rules.
+  logical function rom_problem_family_mass_orthonormal(basis, n, mass, &
+       scalar_weight, tolerance) result(is_orthonormal)
+    real(kind=rp), intent(in) :: basis(:, :), mass(:), scalar_weight, tolerance
+    integer, intent(in) :: n
+    type(vector_t), allocatable :: modes(:, :)
+    type(vector_t) :: weights
+    real(kind=rp), allocatable :: local(:)
+    integer :: r, n_fields, i, j, c, index
+    real(kind=rp) :: error, value
+
+    is_orthonormal = .false.
+    if (NEKO_BCKND_DEVICE .eq. 1 .or. n < 1) return
+    r = size(basis,2); n_fields = size(basis,1)/n
+    if (r < 1 .or. size(basis,1) /= n*n_fields .or. &
+         (n_fields /= 3 .and. n_fields /= 4) .or. size(mass) < n) return
+    allocate(modes(n_fields,r), local(r*r))
+    call weights%init(n)
+    weights%x = mass(1:n)
+    do j = 1, r
+       do c = 1, n_fields
+          call modes(c,j)%init(n)
+          modes(c,j)%x = basis((c-1)*n+1:c*n,j)
+       end do
+    end do
+    do j = 1, r
+       do i = 1, r
+          value = 0.0_rp
+          do c = 1, 3
+             value = value + rom_glsc3_local(modes(c,i), weights, modes(c,j))
+          end do
+          if (n_fields == 4) value = value + scalar_weight * &
+               rom_glsc3_local(modes(4,i), weights, modes(4,j))
+          index = i + (j-1)*r
+          local(index) = value
+       end do
+    end do
+    call rom_reduce_buffer(local)
+    error = 0.0_rp
+    do j = 1, r
+       do i = 1, r
+          if (i == j) then
+             error = max(error, abs(local(i+(j-1)*r)-1.0_rp))
+          else
+             error = max(error, abs(local(i+(j-1)*r)))
+          end if
+       end do
+    end do
+    is_orthonormal = error <= tolerance
+    do j = 1, r
+       do c = 1, n_fields
+          call modes(c,j)%free()
+       end do
+    end do
+    call weights%free()
+    deallocate(modes, local)
+  end function rom_problem_family_mass_orthonormal
+
   !> Receive forward and adjoint POD spaces and construct
   !! the forward POD space V_f and the independently streamed adjoint POD
   !! space V_a.  The selected formulation then chooses between V_f, V_a and
@@ -2522,7 +2828,7 @@ contains
   subroutine rom_problem_load_local_forward_constrained_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields
+    integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields, i
     integer :: n, trial_retained, adjoint_retained, enriched_retained, fields
     integer :: enriched_input_modes, trial_use, adjoint_use, enriched_use
     integer, allocatable :: trial_mode_index(:), adjoint_mode_index(:)
@@ -2583,24 +2889,54 @@ contains
        adjoint_velocity = adjoint_basis(1:3*n,:)
        trial_scalar = trial_basis(3*n+1:4*n,:)
        adjoint_scalar = adjoint_basis(3*n+1:4*n,:)
-       call rom_orthonormalize_projected_coupled_device(trial_velocity, trial_scalar, n, &
-            trial_modes, mass, scalar_weight, tolerance, trial_retained, &
-            trial_mode_index, trial_norms, trial_crosses, trial_ok)
-       call rom_orthonormalize_projected_coupled_device(adjoint_velocity, adjoint_scalar, n, &
-            adjoint_modes, mass, scalar_weight, tolerance, adjoint_retained, &
-            adjoint_mode_index(1:adjoint_modes), adjoint_norms(1:adjoint_modes), &
-            adjoint_crosses(1:adjoint_modes), adjoint_ok)
+       if (rom_problem_family_mass_orthonormal(trial_basis, n, mass, &
+            scalar_weight, tolerance)) then
+          trial_retained = trial_modes; trial_ok = .true.
+          trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
+          trial_norms(1:trial_modes) = 1.0_rp; trial_crosses(1:trial_modes) = 0.0_rp
+       else
+          call rom_orthonormalize_projected_coupled_device(trial_velocity, trial_scalar, n, &
+               trial_modes, mass, scalar_weight, tolerance, trial_retained, &
+               trial_mode_index, trial_norms, trial_crosses, trial_ok)
+       end if
+       if (rom_problem_family_mass_orthonormal(adjoint_basis, n, mass, &
+            scalar_weight, tolerance)) then
+          adjoint_retained = adjoint_modes; adjoint_ok = .true.
+          adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
+          adjoint_norms(1:adjoint_modes) = 1.0_rp
+          adjoint_crosses(1:adjoint_modes) = 0.0_rp
+       else
+          call rom_orthonormalize_projected_coupled_device(adjoint_velocity, adjoint_scalar, n, &
+               adjoint_modes, mass, scalar_weight, tolerance, adjoint_retained, &
+               adjoint_mode_index(1:adjoint_modes), adjoint_norms(1:adjoint_modes), &
+               adjoint_crosses(1:adjoint_modes), adjoint_ok)
+       end if
        trial_basis(1:3*n,1:trial_retained) = trial_velocity
        adjoint_basis(1:3*n,1:adjoint_retained) = adjoint_velocity
        trial_basis(3*n+1:4*n,1:trial_retained) = trial_scalar
        adjoint_basis(3*n+1:4*n,1:adjoint_retained) = adjoint_scalar
     else
-       call rom_orthonormalize_projected_device(trial_basis, n, trial_modes, mass, &
-            tolerance, trial_retained, trial_mode_index, trial_norms, trial_crosses, trial_ok)
-       call rom_orthonormalize_projected_device(adjoint_basis, n, adjoint_modes, mass, &
-            tolerance, adjoint_retained, adjoint_mode_index(1:adjoint_modes), &
-            adjoint_norms(1:adjoint_modes), adjoint_crosses(1:adjoint_modes), &
-            adjoint_ok)
+       if (rom_problem_family_mass_orthonormal(trial_basis, n, mass, &
+            scalar_weight, tolerance)) then
+          trial_retained = trial_modes; trial_ok = .true.
+          trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
+          trial_norms(1:trial_modes) = 1.0_rp; trial_crosses(1:trial_modes) = 0.0_rp
+       else
+          call rom_orthonormalize_projected_device(trial_basis, n, trial_modes, mass, &
+               tolerance, trial_retained, trial_mode_index, trial_norms, trial_crosses, trial_ok)
+       end if
+       if (rom_problem_family_mass_orthonormal(adjoint_basis, n, mass, &
+            scalar_weight, tolerance)) then
+          adjoint_retained = adjoint_modes; adjoint_ok = .true.
+          adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
+          adjoint_norms(1:adjoint_modes) = 1.0_rp
+          adjoint_crosses(1:adjoint_modes) = 0.0_rp
+       else
+          call rom_orthonormalize_projected_device(adjoint_basis, n, adjoint_modes, mass, &
+               tolerance, adjoint_retained, adjoint_mode_index(1:adjoint_modes), &
+               adjoint_norms(1:adjoint_modes), adjoint_crosses(1:adjoint_modes), &
+               adjoint_ok)
+       end if
     end if
     if (.not. trial_ok .or. .not. adjoint_ok .or. trial_retained < 1 .or. &
          adjoint_retained < 1) call neko_error( &
@@ -2621,10 +2957,10 @@ contains
        adjoint_scalar = adjoint_scalar(:,1:adjoint_modes)
     end if
 
-    ! Build the full enriched space only for formulations that request it.
-    ! The concatenation is mass-orthonormalised as one coupled basis, so the
-    ! scalar component follows exactly the same mode rotations and rejection
-    ! decisions as the velocity component.
+    ! Build the common dictionary in append-only family order.  V and A have
+    ! already received their own boundary treatment and within-family rank
+    ! handling above.  Do not orthogonalise one family against the other:
+    ! cross-family overlap is represented by the general reduced mass matrix.
     if (this%forward_enriched_adjoint .or. this%enriched_galerkin) then
        enriched_input_modes = trial_modes + adjoint_modes
        allocate(enriched_velocity(3*n,enriched_input_modes))
@@ -2635,21 +2971,9 @@ contains
           allocate(enriched_scalar(n,enriched_input_modes))
           enriched_scalar(:,1:trial_modes) = trial_scalar
           enriched_scalar(:,trial_modes+1:enriched_input_modes) = adjoint_scalar
-          call rom_orthonormalize_projected_coupled_device(enriched_velocity, &
-               enriched_scalar, n, enriched_input_modes, mass, scalar_weight, &
-               tolerance, enriched_retained, adjoint_mode_index, adjoint_norms, &
-               adjoint_crosses, enriched_ok)
-       else
-          call rom_orthonormalize_projected_device(enriched_velocity, n, &
-               enriched_input_modes, mass, tolerance, enriched_retained, &
-               adjoint_mode_index, adjoint_norms, adjoint_crosses, enriched_ok)
        end if
-       if (.not. enriched_ok .or. enriched_retained < 1) call neko_error( &
-            'ROM enriched basis lost every mode during mass orthonormalisation')
-       enriched_use = enriched_retained
-       if (this%forward_enriched_adjoint .and. enriched_use < trial_modes) &
-            call neko_error( &
-            'numerical rank loss broke forward:enriched basis containment')
+       enriched_retained = enriched_input_modes
+       enriched_use = enriched_input_modes
     else
        enriched_use = 0
     end if
@@ -2692,6 +3016,21 @@ contains
     this%rank_forward = trial_modes
     this%rank_adjoint = adjoint_modes
     this%rank_enriched = enriched_use
+    this%dictionary_n_forward = trial_modes
+    this%dictionary_n_adjoint = adjoint_modes
+    if (this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') &
+         this%dictionary_n_adjoint = 0
+    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
+    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
+    allocate(this%forward_family_indices(trial_modes), &
+         this%adjoint_family_indices(adjoint_modes))
+    this%forward_family_indices = [(i, i=1, trial_modes)]
+    if (this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') then
+       this%adjoint_family_indices = this%forward_family_indices
+    else
+       this%adjoint_family_indices = [(i, i=trial_modes+1, &
+            trial_modes+adjoint_modes)]
+    end if
     this%enriched_adjoint_rank = this%test_basis%n_modes
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
          trim(this%basis_forward), trim(this%basis_adjoint), this%rank_forward, &
@@ -2717,6 +3056,10 @@ contains
     this%projected_tensor_cache_valid = .false.
     this%scalar_mixing_cache_valid = .false.
     this%scalar_transport_cache_valid = .false.
+    ! Petrov bases carry independent trial/test coordinates, not the shared
+    ! forward/adjoint dictionary maps used by enriched Galerkin selections.
+    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
+    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
 
     call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
          trial_basis, trial_modes, trial_fields, test_basis, test_modes, test_fields)
@@ -2866,7 +3209,7 @@ contains
     logical :: shared_trial_test_modes
 
     if (this%basis_transform_adaptive) call rom_problem_free_reference_basis(this)
-    call rom_problem_free_arrays(this)
+    call rom_problem_free_arrays(this, preserve_family_indices=.true.)
     n = simulation%fluid%u%dof%size()
     if (this%enriched_galerkin) then
        r = this%basis%n_modes
@@ -3000,11 +3343,12 @@ contains
        end if
     end if
 
-    ! Pair the complete trial and test spaces before any gradients or reduced
-    ! operators are formed.  The pairing rotates device-resident mesh vectors
-    ! and truncates weakly overlapping directions; all later assembly therefore
-    ! sees exactly the final Petrov spaces.
+    ! Diagnose the active cross mass before any gradients or reduced operators
+    ! are formed.  The diagnostic preserves the original family coordinates.
     if (this%petrov_galerkin) call rom_problem_check_cross_mass(this)
+    if (allocated(this%forward_family_indices) .and. &
+         allocated(this%adjoint_family_indices)) &
+         call rom_problem_assemble_family_cross_mass(this)
     r = size(this%velocity_modes, 2)
     allocate(this%velocity_gradients(3,r,3))
     allocate(this%test_velocity_gradients(3,e,3))
@@ -3160,6 +3504,7 @@ contains
           mass_local%x = trial_mass_local%x
        end if
     end if
+    call rom_problem_check_active_dictionary_mass(this, trial_mass_local, 'trial')
     call rom_uniform_coefficient(simulation%fluid%mu, this%weights, &
          'viscosity', this%viscosity)
     call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
@@ -3189,6 +3534,7 @@ contains
        else
           call rom_assemble_mass(this%weights, this%test_velocity_modes, enriched_mass_local)
        end if
+       call rom_problem_check_active_dictionary_mass(this, enriched_mass_local, 'test')
        call rom_assemble_lift_convection_petrov(this%weights, this%test_velocity_modes, &
             this%test_velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
             this%lift_gradients, enriched_linear_local, enriched_constant_local)
@@ -3528,19 +3874,15 @@ contains
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
   end subroutine rom_problem_assemble_objective_operators
 
-  !> Pair and truncate the Petrov trial and test spaces by cross-mass SVD.
-  !! For the currently selected equal-rank input spaces this forms
-  !! H = W_a^T M V_f, computes H = U Sigma Z^T, and applies V_f <- V_f Z_k
-  !! and W_a <- W_a U_k to the complete device-resident mode fields before
-  !! any gradients or reduced operators are assembled.  No regularisation is
-  !! applied to a weakly overlapping direction: it is removed instead.
+  !> Diagnose the active Petrov cross mass without modifying either family.
+  !! The original selected V and A coordinates are preserved.  If their
+  !! square cross mass is rank deficient, the configuration is rejected
+  !! explicitly instead of rotating or silently truncating family columns.
   subroutine rom_problem_check_cross_mass(this)
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t) :: cross_mass
     real(kind=rp), allocatable :: h(:, :), singular(:), u(:, :), vt(:, :), work(:)
-    type(vector_t), allocatable :: velocity_new(:, :), test_velocity_new(:, :)
-    type(vector_t), allocatable :: scalar_new(:), test_scalar_new(:)
-    integer :: r, k, info, lwork, i, j, c, n, offset
+    integer :: r, k, i, info, lwork
     real(kind=rp) :: threshold
 
     if (.not. allocated(this%velocity_modes) .or. &
@@ -3549,8 +3891,7 @@ contains
     r = size(this%velocity_modes, 2)
     if (r < 1 .or. size(this%test_velocity_modes, 2) /= r) call neko_error( &
          'Petrov cross mass requires equal trial/test ranks')
-    n = this%weights%size()
-    allocate(h(r,r), singular(r), u(r,r), vt(r,r))
+    allocate(h(r,r), singular(r), u(1,1), vt(1,1))
     if (this%has_scalar) then
        call rom_assemble_cross_mass(this%weights, this%velocity_modes, &
             this%test_velocity_modes, cross_mass, this%scalar_modes, &
@@ -3563,8 +3904,8 @@ contains
     call cross_mass%free()
     lwork = max(1, 5*r)
     allocate(work(lwork))
-    call dgesvd('A', 'A', r, r, h, r, singular, u, r, vt, r, work, lwork, info)
-    if (info /= 0) call neko_error('LAPACK failed while pairing Petrov cross mass')
+    call dgesvd('N', 'N', r, r, h, r, singular, u, 1, vt, 1, work, lwork, info)
+    if (info /= 0) call neko_error('LAPACK failed while checking Petrov cross mass')
     if (singular(1) <= 0.0_rp) call neko_error( &
          'Petrov cross mass has no nonzero singular direction')
     threshold = this%petrov_svd_relative_tolerance * singular(1)
@@ -3588,90 +3929,151 @@ contains
        call neko_log%message('ROM Petrov cross-mass singular value '// &
             trim(int_to_string(i))//'='//trim(real_to_string(singular(i))))
     end do
-
-    allocate(velocity_new(3,k), test_velocity_new(3,k))
-    do j = 1, k
-       do c = 1, 3
-          call velocity_new(c,j)%init(n)
-          call test_velocity_new(c,j)%init(n)
-          call vector_rzero(velocity_new(c,j))
-          call vector_rzero(test_velocity_new(c,j))
-          do i = 1, r
-             call vector_add2s2(velocity_new(c,j), this%velocity_modes(c,i), &
-                  vt(j,i))
-             call vector_add2s2(test_velocity_new(c,j), this%test_velocity_modes(c,i), &
-                  u(i,j))
-          end do
-       end do
-    end do
-    if (this%has_scalar) then
-       allocate(scalar_new(k), test_scalar_new(k))
-       do j = 1, k
-          call scalar_new(j)%init(n)
-          call test_scalar_new(j)%init(n)
-          call vector_rzero(scalar_new(j))
-          call vector_rzero(test_scalar_new(j))
-          do i = 1, r
-             call vector_add2s2(scalar_new(j), this%scalar_modes(i), vt(j,i))
-             call vector_add2s2(test_scalar_new(j), this%test_scalar_modes(i), u(i,j))
-          end do
-       end do
+    if (k < r) then
+       call neko_error('Petrov cross mass is rank deficient in the original '&
+            //'forward/adjoint coordinates; family columns are preserved')
     end if
-
-    do i = 1, size(this%velocity_modes,1)
-       do j = 1, size(this%velocity_modes,2)
-          call this%velocity_modes(i,j)%free()
-          call this%test_velocity_modes(i,j)%free()
-       end do
-    end do
-    deallocate(this%velocity_modes, this%test_velocity_modes)
-    call move_alloc(velocity_new, this%velocity_modes)
-    call move_alloc(test_velocity_new, this%test_velocity_modes)
-    if (this%has_scalar) then
-       do i = 1, size(this%scalar_modes)
-          call this%scalar_modes(i)%free()
-          call this%test_scalar_modes(i)%free()
-       end do
-       deallocate(this%scalar_modes, this%test_scalar_modes)
-       call move_alloc(scalar_new, this%scalar_modes)
-       call move_alloc(test_scalar_new, this%test_scalar_modes)
-    end if
-    this%basis%n_modes = k
-    this%test_basis%n_modes = k
-
-    ! Keep the owned host basis metadata consistent with the vectors used for
-    ! assembly.  This is a basis-refresh boundary, so the readback is not part
-    ! of the reduced inner optimisation loop.
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       do j = 1, k
-          do c = 1, 3
-             call this%velocity_modes(c,j)%copy_from(DEVICE_TO_HOST, sync = .true.)
-             call this%test_velocity_modes(c,j)%copy_from(DEVICE_TO_HOST, sync = .true.)
-          end do
-          if (this%has_scalar) then
-             call this%scalar_modes(j)%copy_from(DEVICE_TO_HOST, sync = .true.)
-             call this%test_scalar_modes(j)%copy_from(DEVICE_TO_HOST, sync = .true.)
-          end if
-       end do
-    end if
-    call this%basis%modes%free()
-    call this%basis%modes%init(this%basis%n_fields*n, k)
-    call this%test_basis%modes%free()
-    call this%test_basis%modes%init(this%test_basis%n_fields*n, k)
-    do j = 1, k
-       do c = 1, 3
-          offset = (c-1)*n
-          this%basis%modes%x(offset+1:offset+n,j) = this%velocity_modes(c,j)%x
-          this%test_basis%modes%x(offset+1:offset+n,j) = &
-               this%test_velocity_modes(c,j)%x
-       end do
-       if (this%has_scalar) then
-          this%basis%modes%x(3*n+1:4*n,j) = this%scalar_modes(j)%x
-          this%test_basis%modes%x(3*n+1:4*n,j) = this%test_scalar_modes(j)%x
-       end if
-    end do
     deallocate(h, singular, u, vt, work)
   end subroutine rom_problem_check_cross_mass
+
+  !> Assemble C=V^T M A once at the basis-refresh boundary, with one packed
+  !! host reduction. Existing vector_glsc3 remains the device-global kernel.
+  subroutine rom_problem_assemble_family_cross_mass(this)
+    class(rom_problem_t), intent(inout) :: this
+    integer :: nf, na, offset_a, i, j, c, n, index
+    real(kind=rp), allocatable :: local(:)
+    real(kind=rp) :: value
+
+    nf = this%dictionary_n_forward
+    na = this%dictionary_n_adjoint
+    if (nf < 1) return
+    ! A forward-only selection shares V on both sides; it has no independent
+    ! adjoint family and therefore no V^T M A diagnostic block to export.
+    if (this%basis_adjoint == 'forward' .or. na < 1) return
+    if (this%basis_adjoint == 'adjoint' .and. &
+         .not. this%forward_enriched_adjoint .and. .not. this%enriched_galerkin) then
+       offset_a = 0
+    else
+       offset_a = nf
+    end if
+    if (offset_a + na > size(this%test_velocity_modes,2)) call neko_error( &
+         'ROM family cross-mass indices exceed the active test dictionary')
+    call this%family_cross_mass%free()
+    call this%family_cross_mass%init(nf,na)
+    allocate(local(nf*na)); local = 0.0_rp
+    do j = 1, na
+       do i = 1, nf
+          value = 0.0_rp
+          do c = 1, 3
+             value = value + rom_glsc3_local(this%velocity_modes(c,i), &
+                  this%weights, this%test_velocity_modes(c,offset_a+j))
+          end do
+          if (this%has_scalar) value = value + this%scalar_metric_weight * &
+               rom_glsc3_local(this%scalar_modes(i), this%weights, &
+               this%test_scalar_modes(offset_a+j))
+          index = i + (j-1)*nf
+          local(index) = value
+       end do
+    end do
+    if (NEKO_BCKND_DEVICE .eq. 0) call rom_reduce_buffer(local)
+    this%family_cross_mass%x = reshape(local, [nf,na])
+    deallocate(local)
+  end subroutine rom_problem_assemble_family_cross_mass
+
+  !> Report the numerical rank/condition of an active enriched Gram matrix.
+  !! This check is applied to each actual selected trial/test Gram matrix.
+  !! No inactive concatenated dictionary is formed for F:F or F:A.
+  subroutine rom_problem_check_active_dictionary_mass(this, mass, role)
+    class(rom_problem_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass
+    character(len=*), intent(in) :: role
+    real(kind=rp), allocatable :: a(:, :), singular(:), u(:, :), vt(:, :), work(:)
+    integer :: n, info, lwork, numerical_rank
+    real(kind=rp) :: threshold, condition
+
+    n = mass%get_nrows()
+    if (n < 1 .or. mass%get_ncols() /= n) call neko_error( &
+         'ROM selected '//trim(role)//' Gram matrix is not square and nonempty')
+    allocate(a(n,n), singular(n), u(n,n), vt(n,n))
+    a = mass%x
+    lwork = max(1,5*n)
+    allocate(work(lwork))
+    call dgesvd('N', 'N', n, n, a, n, singular, u, n, vt, n, work, lwork, info)
+    if (info /= 0 .or. singular(1) <= 0.0_rp) call neko_error( &
+         'ROM selected '//trim(role)//' Gram matrix SVD failed or has zero rank')
+    threshold = max(this%admissibility_tolerance, &
+         100.0_rp*epsilon(1.0_rp)) * singular(1)
+    numerical_rank = count(singular > threshold)
+    condition = singular(1) / max(singular(n), tiny(1.0_rp))
+    if (trim(role) == 'trial') then
+       this%active_trial_mass_rank = numerical_rank
+       this%active_trial_mass_condition = condition
+       if (.not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched) then
+          ! Standard Galerkin uses the same active space on both sides, so H
+          ! is also the test-space Gram matrix.
+          this%active_test_mass_rank = numerical_rank
+          this%active_test_mass_condition = condition
+       end if
+       if (this%basis_forward == 'enriched') then
+          this%dictionary_numerical_rank = numerical_rank
+          this%dictionary_mass_condition = condition
+       end if
+    else
+       this%active_test_mass_rank = numerical_rank
+       this%active_test_mass_condition = condition
+       if (this%basis_adjoint == 'enriched') then
+          this%dictionary_numerical_rank = numerical_rank
+          this%dictionary_mass_condition = condition
+       end if
+    end if
+    call neko_log%message('ROM selected '//trim(role)//' mass: numerical rank='// &
+         trim(int_to_string(numerical_rank))//'/'//trim(int_to_string(n))// &
+         ', condition='//trim(real_to_string(condition)))
+    if (numerical_rank < n) call neko_error('ROM selected '//trim(role)// &
+         ' reduced mass is numerically rank deficient; original family modes are '&
+         //'preserved and no cross-family mode was removed')
+    deallocate(a, singular, u, vt, work)
+  end subroutine rom_problem_check_active_dictionary_mass
+
+  !> Estimate numerical rank/condition for the exported V^T M A block.
+  !! This diagnostic never changes either family or the active dictionary.
+  subroutine rom_problem_check_dictionary_cross_mass(this, cross_mass)
+    class(rom_problem_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: cross_mass(:, :)
+    real(kind=rp), allocatable :: a(:, :), singular(:), u(:, :), vt(:, :), work(:)
+    integer :: m, n, k, info, lwork
+    real(kind=rp) :: threshold
+
+    m = size(cross_mass,1); n = size(cross_mass,2); k = min(m,n)
+    if (k < 1) then
+       this%dictionary_cross_mass_condition = huge(0.0_rp)
+       return
+    end if
+    allocate(a(m,n), singular(k), u(1,1), vt(1,1))
+    a = cross_mass
+    ! For rectangular matrices the DGESVD minimum workspace also depends on
+    ! the larger dimension.  Query LAPACK rather than assuming a square-matrix
+    ! workspace proportional only to min(m,n).
+    lwork = -1
+    allocate(work(1))
+    call dgesvd('N', 'N', m, n, a, m, singular, u, 1, vt, 1, work, lwork, info)
+    if (info /= 0 .or. .not. ieee_is_finite(work(1))) call neko_error( &
+         'ROM family cross-mass SVD workspace query failed')
+    lwork = max(1, ceiling(work(1)))
+    deallocate(work)
+    allocate(work(lwork))
+    call dgesvd('N', 'N', m, n, a, m, singular, u, 1, vt, 1, work, lwork, info)
+    if (info /= 0 .or. singular(1) <= 0.0_rp) then
+       this%dictionary_cross_mass_condition = huge(0.0_rp)
+    else
+       threshold = max(this%admissibility_tolerance, &
+            100.0_rp*epsilon(1.0_rp)) * singular(1)
+       k = count(singular > threshold)
+       this%dictionary_cross_mass_condition = singular(1) / &
+            max(singular(max(1,k)), tiny(1.0_rp))
+    end if
+    deallocate(a, singular, u, vt, work)
+  end subroutine rom_problem_check_dictionary_cross_mass
 
   !> Format a reduced diagnostic scalar without introducing a mesh-sized I/O
   !! dependency into the Petrov assembly path.
@@ -4482,6 +4884,11 @@ contains
     this%output_inner_iteration = -1
     this%rom_inner_directory = ''
     this%reduced_system_export_count = 0
+    ! These exports describe one outer iteration's active dictionary.  The
+    ! output directory changes above, so permit a fresh basis/mass and FOM
+    ! trajectory export for each new outer iteration.
+    this%reduced_system_exported = .false.
+    this%reference_trajectory_exported = .false.
 
     ! The reduced system export is tied to the basis and design of this outer
     ! iteration.  The configured root name remains a compatibility setting,
@@ -4704,6 +5111,7 @@ contains
     integer, intent(in) :: inner
     integer :: unit, step, mode, r, ra
     character(len=128) :: mode_name
+    real(kind=rp), allocatable :: physical_adjoint(:, :)
 
     ! The reduced trajectory is replicated on all ranks, but this is one
     ! shared CSV per candidate.  Restrict the write to Neko's root rank.
@@ -4730,6 +5138,8 @@ contains
     close(unit)
 
     if (.not. this%backward_ready) return
+    call rom_problem_physical_adjoint_trajectory(this, this%adjoint%x, &
+         physical_adjoint, this%forward_constrained_enriched)
     write(mode_name, '("adjoint_coefficients_inner_",I3.3,".csv")') inner
     open(newunit=unit, file=trim(this%rom_inner_directory)//trim(mode_name), &
          status='replace', action='write')
@@ -4743,12 +5153,48 @@ contains
        write(unit, '(I0,",",ES24.16)', advance='no') step, &
             this%time_start + real(step, rp) * this%dt
        do mode = 1, ra
-          write(unit, '(",",ES24.16)', advance='no') this%adjoint%x(mode,step+1)
+          write(unit, '(",",ES24.16)', advance='no') physical_adjoint(mode,step+1)
        end do
        write(unit, '(A)') ''
     end do
     close(unit)
+    deallocate(physical_adjoint)
   end subroutine rom_problem_write_coefficients
+
+  !> Convert a trajectory of discrete coefficient covectors p to physical
+  !! basis expansion coordinates z=H^{-T}p for output/reconstruction only.
+  !! A single DGESV call factors the mass matrix once for all time samples.
+  !! Sensitivity recursions continue to use their original covector p.
+  subroutine rom_problem_physical_adjoint_trajectory(this, covectors, coefficients, &
+       test_space)
+    class(rom_problem_t), intent(in) :: this
+    real(kind=rp), intent(in) :: covectors(:, :)
+    real(kind=rp), allocatable, intent(out) :: coefficients(:, :)
+    logical, intent(in) :: test_space
+    real(kind=rp), allocatable :: system(:, :), rhs(:, :)
+    integer, allocatable :: pivots(:)
+    integer :: n, nrhs, info
+
+    n = size(covectors,1); nrhs = size(covectors,2)
+    if (n < 1 .or. nrhs < 1) call neko_error( &
+         'physical adjoint conversion received an empty coefficient trajectory')
+    allocate(system(n,n), rhs(n,nrhs), pivots(n), coefficients(n,nrhs))
+    if (test_space .and. this%forward_constrained_enriched) then
+       if (this%enriched_mass%get_nrows() /= n) call neko_error( &
+            'physical adjoint conversion does not match active test mass')
+       system = transpose(this%enriched_mass%x)
+    else
+       if (this%mass%get_nrows() /= n) call neko_error( &
+            'physical adjoint conversion does not match active trial mass')
+       system = transpose(this%mass%x)
+    end if
+    rhs = covectors
+    call dgesv(n, nrhs, system, n, pivots, rhs, n, info)
+    coefficients = rhs
+    if (info /= 0 .or. any(.not. ieee_is_finite(coefficients))) call neko_error( &
+         'failed to convert ROM adjoint covector to physical expansion coefficients')
+    deallocate(system, rhs, pivots)
+  end subroutine rom_problem_physical_adjoint_trajectory
 
   !> Write the scalar ROM diagnostics for one candidate design.
   !! @param[in] outer Outer optimization index.
@@ -4922,25 +5368,29 @@ contains
     class(rom_problem_t), intent(inout) :: this
     integer :: stride, step
     real(kind=rp) :: sample_time, tolerance
+    real(kind=rp), allocatable :: physical_adjoint(:, :)
+    logical :: use_test
 
     stride = nint(this%trajectory_output_interval / this%dt)
     tolerance = 1.0e-8_rp * max(1.0_rp, this%trajectory_output_interval)
     if (stride < 1 .or. abs(real(stride, rp) * this%dt - &
          this%trajectory_output_interval) > tolerance) call neko_error( &
          'ROM trajectory output interval is not an integer multiple of dt')
+    use_test = this%petrov_galerkin .or. this%forward_constrained_enriched
+    call rom_problem_physical_adjoint_trajectory(this, this%adjoint%x, &
+         physical_adjoint, use_test)
     do step = 0, this%n_steps
        if (mod(step, stride) == 0 .or. step == this%n_steps) then
           call rom_problem_reconstruct_velocity(this, &
-               this%adjoint%x(:,step+1), this%rom_adjoint_velocity, .false., &
-               this%petrov_galerkin .or. this%forward_constrained_enriched)
+               physical_adjoint(:,step+1), this%rom_adjoint_velocity, .false., use_test)
           if (this%has_scalar) call rom_problem_reconstruct_scalar(this, &
-               this%adjoint%x(:,step+1), this%rom_adjoint_scalar, .false., &
-               this%petrov_galerkin .or. this%forward_constrained_enriched)
+               physical_adjoint(:,step+1), this%rom_adjoint_scalar, .false., use_test)
           sample_time = this%time_start + real(step, rp) * this%dt
           call this%rom_adjoint_trajectory_output%sample( &
                real(sample_time, kind=dp))
        end if
     end do
+    deallocate(physical_adjoint)
   end subroutine rom_problem_write_adjoint_trajectory
 
   !> Close and release ROM field-output streams.
@@ -5263,9 +5713,14 @@ contains
   end subroutine rom_problem_free_reference_basis
 
   !> Release vector and matrix containers owned by the ROM problem.
-  subroutine rom_problem_free_arrays(this)
+  subroutine rom_problem_free_arrays(this, preserve_family_indices)
     class(rom_problem_t), intent(inout) :: this
+    logical, intent(in), optional :: preserve_family_indices
     integer :: i, j, k
+    logical :: preserve_indices
+
+    preserve_indices = .false.
+    if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     if (allocated(this%projected_convection_cache)) then
        do i = 1, size(this%projected_convection_cache)
           call this%projected_convection_cache(i)%free()
@@ -5350,6 +5805,7 @@ contains
     call this%mass%free(); call this%trial_mass%free(); call this%fixed_constant%free()
     call this%fixed_linear%free(); call this%fixed_implicit%free()
     call this%enriched_mass%free(); call this%enriched_fixed_linear%free()
+    call this%family_cross_mass%free()
     call this%enriched_fixed_implicit%free()
     call this%candidate_enriched_brinkman%free()
     call this%enriched_adjoint_model%free()
@@ -5368,6 +5824,10 @@ contains
     call this%scalar_mixing_quadratic%free()
     if (allocated(this%cross_mass_singular_values)) &
          deallocate(this%cross_mass_singular_values)
+    if (.not. preserve_indices) then
+       if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
+       if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
+    end if
     this%cross_mass_retained_rank = 0
     this%cross_mass_sigma_min = 0.0_rp
     this%cross_mass_sigma_max = 0.0_rp

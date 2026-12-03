@@ -65,10 +65,9 @@ module rom_optimizer
      logical :: enable_output = .true.
      logical :: supplied_basis_for_step = .false.
      logical :: validation_log_initialized = .false.
-     integer :: rom_log_unit = -1
      logical :: rom_log_initialized = .false.
-     integer :: performance_log_unit = -1
      logical :: performance_log_initialized = .false.
+     character(len=64) :: performance_filename = 'rom_performance.csv'
      character(len=16) :: last_validation_status = 'initial'
      real(kind=rp) :: rom_forward_seconds = 0.0_rp
      real(kind=rp) :: rom_adjoint_seconds = 0.0_rp
@@ -174,14 +173,12 @@ contains
   !> Release MMA, ROM problem and optimizer-owned work arrays.
   subroutine rom_optimizer_free(this)
     class(rom_optimizer_t), intent(inout) :: this
-    if (this%rom_log_initialized) then
-       close(this%rom_log_unit)
-    end if
-    if (this%performance_log_initialized) close(this%performance_log_unit)
-    this%rom_log_unit = -1
+    ! CSV records own their units only for the duration of a write.  Do not
+    ! close cached unit numbers here: simulation reset/restart code may have
+    ! closed or reused them since the previous record.
     this%rom_log_initialized = .false.
-    this%performance_log_unit = -1
     this%performance_log_initialized = .false.
+    this%performance_filename = 'rom_performance.csv'
     this%unconstrained_problem = .false.
     call this%audit%free()
     call this%rom_problem%free()
@@ -993,22 +990,30 @@ contains
     class(rom_optimizer_t), intent(inout) :: this
     integer :: ios, header_unit, version
     logical :: exists
+    integer(kind=8) :: file_size
     character(len=4096) :: performance_header, expected_performance_header
     character(len=64) :: performance_filename
 
     if (pe_rank /= 0) return
-    inquire(file='optimization_data.csv', exist=exists)
-    open(newunit=this%rom_log_unit, file='optimization_data.csv', &
+    file_size = 0
+    inquire(file='optimization_data.csv', exist=exists, size=file_size, iostat=ios)
+    if (ios /= 0) call neko_error('could not inspect ROM optimization_data.csv')
+    open(newunit=header_unit, file='optimization_data.csv', &
          status='unknown', position='append', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM optimization_data.csv')
-    if (.not. exists) write(this%rom_log_unit, '(A)') &
-        'phase,outer_iteration,inner_iteration,source,total_objective,'// &
-        'scalar_mixing,scalar_mixing.weight,'// &
-        'viscous_dissipation,viscous_dissipation.weight,'// &
-        'brinkman_dissipation,brinkman_dissipation.weight,'// &
-        'volume_constraint,volume_constraint.volume,max_design_change,'// &
-        'norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
-        'mma_seconds,full_order_seconds,status'
+    if (.not. exists .or. file_size == 0) then
+       write(header_unit, '(A)', iostat=ios) &
+            'phase,outer_iteration,inner_iteration,source,total_objective,'// &
+            'scalar_mixing,scalar_mixing.weight,'// &
+            'viscous_dissipation,viscous_dissipation.weight,'// &
+            'brinkman_dissipation,brinkman_dissipation.weight,'// &
+            'volume_constraint,volume_constraint.volume,max_design_change,'// &
+            'norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
+            'mma_seconds,full_order_seconds,status'
+       if (ios /= 0) call neko_error('could not write ROM optimization_data.csv header')
+    end if
+    close(header_unit, iostat=ios)
+    if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
     this%rom_log_initialized = .true.
     expected_performance_header = &
          'outer_iteration,inner_iteration,basis_adaptation_seconds,'// &
@@ -1034,8 +1039,18 @@ contains
        case (2); performance_filename = 'rom_performance_v2.csv'
        case (3); performance_filename = 'rom_performance_v3.csv'
        end select
-       inquire(file=trim(performance_filename), exist=exists)
+       file_size = 0
+       inquire(file=trim(performance_filename), exist=exists, &
+            size=file_size, iostat=ios)
+       if (ios /= 0) call neko_error('could not inspect ROM performance CSV')
        if (.not. exists) exit
+       ! An interrupted first initialization can leave an empty file. Reuse
+       ! that filename and write its header instead of silently skipping to
+       ! a new schema-versioned log.
+       if (file_size == 0) then
+          exists = .false.
+          exit
+       end if
        open(newunit=header_unit, file=trim(performance_filename), &
             status='old', action='read', iostat=ios)
        if (ios /= 0) call neko_error('could not inspect ROM performance header')
@@ -1044,10 +1059,16 @@ contains
        if (ios == 0 .and. trim(performance_header) == trim(expected_performance_header)) exit
     end do
     if (version > 3) call neko_error('incompatible ROM performance CSV headers')
-    open(newunit=this%performance_log_unit, file=trim(performance_filename), &
+    this%performance_filename = trim(performance_filename)
+    open(newunit=header_unit, file=trim(performance_filename), &
          status='unknown', position='append', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM performance CSV')
-    if (.not. exists) write(this%performance_log_unit, '(A)') trim(expected_performance_header)
+    if (.not. exists) then
+       write(header_unit, '(A)', iostat=ios) trim(expected_performance_header)
+       if (ios /= 0) call neko_error('could not write ROM performance CSV header')
+    end if
+    close(header_unit, iostat=ios)
+    if (ios /= 0) call neko_error('could not close ROM performance CSV')
     this%performance_log_initialized = .true.
   end subroutine rom_optimizer_init_log
 
@@ -1146,7 +1167,7 @@ contains
     integer(kind=8) :: host_calls, host_elements, host_bytes
     integer(kind=8) :: device_calls, device_elements, device_bytes
     real(kind=rp) :: host_seconds, device_seconds
-    integer :: ierr, i, ios
+    integer :: ierr, i, ios, log_unit
 
     call rom_get_collective_counters(host_calls, host_elements, host_bytes, &
          device_calls, device_elements, device_bytes, host_seconds, device_seconds)
@@ -1184,18 +1205,23 @@ contains
          NEKO_COMM, ierr)
     if (ierr /= 0) call neko_error('ROM performance timing reduction failed')
     if (pe_rank /= 0 .or. .not. this%performance_log_initialized) return
-    write(this%performance_log_unit, '(I0,",",I0)', advance='no', iostat=ios) &
+    open(newunit=log_unit, file=trim(this%performance_filename), &
+         status='old', position='append', action='write', iostat=ios)
+    if (ios /= 0) call neko_error('could not open ROM performance CSV for append')
+    write(log_unit, '(I0,",",I0)', advance='no', iostat=ios) &
          outer, inner
-    if (ios /= 0) call neko_error('could not write ROM rom_performance.csv')
+    if (ios /= 0) call neko_error('could not write ROM performance CSV')
     do i = 1, size(this%performance_values)
-       write(this%performance_log_unit, '(",",ES24.16)', advance='no', iostat=ios) &
+       write(log_unit, '(",",ES24.16)', advance='no', iostat=ios) &
             this%performance_values(i)
-       if (ios /= 0) call neko_error('could not write ROM rom_performance.csv')
+       if (ios /= 0) call neko_error('could not write ROM performance CSV')
     end do
-    write(this%performance_log_unit, '(A)', iostat=ios) ''
-    if (ios /= 0) call neko_error('could not finish ROM rom_performance.csv row')
-    flush(this%performance_log_unit, iostat=ios)
-    if (ios /= 0) call neko_error('could not flush ROM rom_performance.csv')
+    write(log_unit, '(A)', iostat=ios) ''
+    if (ios /= 0) call neko_error('could not finish ROM performance CSV row')
+    flush(log_unit, iostat=ios)
+    if (ios /= 0) call neko_error('could not flush ROM performance CSV')
+    close(log_unit, iostat=ios)
+    if (ios /= 0) call neko_error('could not close ROM performance CSV')
   end subroutine rom_optimizer_write_performance
 
   !> Append one ordered record to the ROM optimization history.
@@ -1225,10 +1251,13 @@ contains
     real(kind=rp), intent(in) :: viscous, viscous_weight, brinkman, brinkman_weight
     real(kind=rp), intent(in) :: constraint, volume, rom_forward_seconds
     real(kind=rp), intent(in) :: rom_adjoint_seconds, mma_seconds, full_order_seconds
-    integer :: ios
+    integer :: ios, log_unit
 
     if (.not. this%rom_log_initialized) return
-    write(this%rom_log_unit, &
+    open(newunit=log_unit, file='optimization_data.csv', status='old', &
+         position='append', action='write', iostat=ios)
+    if (ios /= 0) call neko_error('could not open ROM optimization_data.csv for append')
+    write(log_unit, &
          '(A,",",I0,",",I0,",",A,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
          'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
          'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
@@ -1241,8 +1270,10 @@ contains
     ! Keep the mixed outer/inner history inspectable while the optimisation is
     ! running; otherwise Fortran may retain several inner records in its I/O
     ! buffer until the optimizer is freed.
-    flush(this%rom_log_unit, iostat=ios)
+    flush(log_unit, iostat=ios)
     if (ios /= 0) call neko_error('could not flush ROM optimization_data.csv')
+    close(log_unit, iostat=ios)
+    if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
   end subroutine rom_optimizer_write_record
 
   !> Return one value from Neko's comma-separated objective/constraint log.

@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 
 import json
+import csv
+import argparse
 import os
 import re
+import glob
+import hashlib
 from dataclasses import dataclass
 from typing import Optional
 
@@ -18,6 +22,11 @@ except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .rom_config_tools import derive_rom_basis_pair, derive_rom_transform
 from mpi4py import MPI
 
+try:
+    from recycled_pod_tools import DistributedPODFactors, update_exponential_history
+except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
+    from .recycled_pod_tools import DistributedPODFactors, update_exponential_history
+
 from pysemtools.datatypes.msh import Mesh
 from pysemtools.io.adios2.stream import DataStreamer
 from pysemtools.io.hdf.vtkhdf import VTKHDFFile
@@ -27,6 +36,1233 @@ from pysemtools.rom.io_help import IoHelp
 from pysemtools.rom.pod import POD
 
 DEBUG = False
+
+
+class PodReferenceLayoutError(ValueError):
+    """The local POD shard and active Neko basis use different partitions."""
+
+
+def spatial_layout_fingerprint(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> str:
+    """Hash rank-local streamed coordinates and shape to bind factors to a mesh ordering."""
+
+    arrays = [np.asarray(value, dtype="<f8") for value in (x, y, z)]
+    if arrays[0].shape != arrays[1].shape or arrays[0].shape != arrays[2].shape:
+        raise ValueError("streamed x/y/z coordinate shapes do not match")
+    digest = hashlib.sha256()
+    for array in arrays:
+        contiguous = np.ascontiguousarray(array)
+        digest.update(np.asarray(contiguous.shape, dtype="<i8").tobytes())
+        digest.update(contiguous.tobytes())
+    return digest.hexdigest()
+
+
+def distributed_weighted_projection(
+    comm: MPI.Comm,
+    local_states: np.ndarray,
+    local_basis: np.ndarray,
+    local_weights: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Project locally owned state rows onto a distributed weighted basis.
+
+    ``local_states`` has shape ``(local_rows, snapshots)`` and
+    ``local_basis`` has shape ``(local_rows, rank)``.  Only the small Gram,
+    right-hand-side, and norm contractions are reduced; no spatial basis or
+    state is gathered.  The returned residual and state norms are global.
+    """
+
+    states = np.asarray(local_states, dtype=np.float64)
+    basis = np.asarray(local_basis, dtype=np.float64)
+    weights = np.asarray(local_weights, dtype=np.float64).reshape(-1)
+    if states.ndim != 2 or basis.ndim != 2:
+        raise ValueError("projection states and basis must be two-dimensional")
+    if states.shape[0] != weights.size or basis.shape[0] != weights.size:
+        raise ValueError(
+            "projection local row mismatch: "
+            f"states={states.shape}, basis={basis.shape}, weights={weights.shape}"
+        )
+    if states.shape[1] < 1 or basis.shape[1] < 1:
+        raise ValueError("projection requires at least one state and basis mode")
+    if (np.any(~np.isfinite(states)) or np.any(~np.isfinite(basis))
+            or np.any(~np.isfinite(weights)) or np.any(weights <= 0.0)):
+        raise ValueError("projection inputs must be finite and weights positive")
+
+    local_gram = basis.T @ (weights[:, None] * basis)
+    local_rhs = basis.T @ (weights[:, None] * states)
+    local_state_norm2 = np.einsum("ij,ij->j", states, weights[:, None] * states)
+    gram = np.empty_like(local_gram)
+    rhs = np.empty_like(local_rhs)
+    state_norm2 = np.empty_like(local_state_norm2)
+    comm.Allreduce(local_gram, gram, op=MPI.SUM)
+    comm.Allreduce(local_rhs, rhs, op=MPI.SUM)
+    comm.Allreduce(local_state_norm2, state_norm2, op=MPI.SUM)
+    try:
+        coordinates = np.linalg.solve(gram, rhs)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("active projection basis Gram matrix is singular") from exc
+
+    residual = states - basis @ coordinates
+    local_residual_norm2 = np.einsum(
+        "ij,ij->j", residual, weights[:, None] * residual
+    )
+    residual_norm2 = np.empty_like(local_residual_norm2)
+    comm.Allreduce(local_residual_norm2, residual_norm2, op=MPI.SUM)
+    return coordinates, np.sqrt(np.maximum(residual_norm2, 0.0)), np.sqrt(
+        np.maximum(state_norm2, 0.0)
+    )
+
+
+def _read_active_element_index(system_dir: str) -> tuple[dict, dict, np.ndarray]:
+    """Read small Neko shard indexes and metadata, not spatial basis arrays."""
+
+    metadata_path = os.path.join(system_dir, "metadata.json")
+    with open(metadata_path, encoding="utf-8") as handle:
+        root_metadata = json.load(handle)
+    shard_layout = root_metadata.get("projection_shards")
+    if not isinstance(shard_layout, dict):
+        raise PodReferenceLayoutError(
+            f"{metadata_path}: missing projection_shards metadata"
+        )
+    index = {}
+    metadata = {}
+    ordered_ids = []
+    for element_path in sorted(
+        path for path in os.listdir(system_dir)
+        if re.fullmatch(r"elements_rank\d{6}\.csv", path)
+    ):
+        rank_text = re.search(r"rank(\d{6})", element_path).group(1)
+        rank = int(rank_text)
+        with open(os.path.join(system_dir, element_path), newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        meta = dict(shard_layout)
+        meta["nel_local"] = len(rows)
+        meta["trial_basis_rank"] = int(root_metadata["trial_basis_rank"])
+        meta["test_basis_rank"] = int(root_metadata["test_basis_rank"])
+        metadata[rank] = meta
+        rows.sort(key=lambda row: int(row["local_element_index"]))
+        if rank != len(metadata) - 1:
+            raise PodReferenceLayoutError(
+                f"noncontiguous Neko shard ranks near {element_path}"
+            )
+        local_indices = [int(row["local_element_index"]) for row in rows]
+        if local_indices != list(range(1, len(rows) + 1)):
+            raise PodReferenceLayoutError(
+                f"{element_path} local element indices must be unique and contiguous"
+            )
+        for row in rows:
+            # Neko local element indices are one-based; retain explicit checks
+            # so malformed shard maps cannot silently select a neighboring elt.
+            local_index = int(row["local_element_index"]) - 1
+            global_id = int(row["global_element_id"])
+            nel = int(meta["nel_local"])
+            if not (0 <= local_index < nel) or global_id < 1:
+                raise PodReferenceLayoutError(
+                    f"invalid element map entry in {element_path}: {row}"
+                )
+            if global_id in index:
+                raise PodReferenceLayoutError(
+                    f"global element ID {global_id} occurs in multiple Neko shards"
+                )
+            index[global_id] = (rank, local_index)
+            ordered_ids.append(global_id)
+    if not metadata:
+        raise PodReferenceLayoutError(
+            f"no elements_rankNNNNNN.csv active shard maps in {system_dir}"
+        )
+    expected_shards = int(shard_layout.get("neko_shard_count", len(metadata)))
+    if len(metadata) != expected_shards:
+        raise PodReferenceLayoutError(
+            f"found {len(metadata)} Neko element maps, metadata expects {expected_shards}"
+        )
+    return index, metadata, np.asarray(ordered_ids, dtype=np.int64)
+
+
+def _python_stream_element_ids(
+    ordered_ids: np.ndarray,
+    python_rank: int,
+    python_size: int,
+    local_spatial_rows: int,
+    points_per_element: int,
+) -> np.ndarray:
+    """Rebuild Python-local GIDs from the original DataStreamer partition.
+
+    Neko streams each rank's local elements at `msh%offset_el`; pySEMTools
+    splits that global linear element sequence with its documented
+    `element_mapping_load_balanced_linear` formula. This reproduces that exact
+    split offline without adding an ID field to the in-situ protocol.
+    """
+
+    ids = np.asarray(ordered_ids, dtype=np.int64).reshape(-1)
+    rank = int(python_rank)
+    size = int(python_size)
+    n_total = ids.size
+    if size < 1 or rank < 0 or rank >= size or points_per_element < 1:
+        raise PodReferenceLayoutError("invalid Python partition or GLL point count")
+    if local_spatial_rows % points_per_element:
+        raise PodReferenceLayoutError(
+            f"Python local rows {local_spatial_rows} do not divide by "
+            f"{points_per_element} GLL points per element"
+        )
+    local_elements = int(local_spatial_rows) // int(points_per_element)
+    linear_size = n_total // size
+    remainder = n_total % size
+    expected_local = (n_total + size - rank - 1) // size
+    offset = rank * linear_size + min(rank, remainder)
+    if local_elements != expected_local:
+        raise PodReferenceLayoutError(
+            f"Python rank {rank}/{size} factor rows imply {local_elements} elements; "
+            f"DataStreamer load balancing assigns {expected_local}"
+        )
+    return ids[offset:offset + local_elements].copy()
+
+
+def _read_local_active_arrays(
+    system_dir: str,
+    element_ids: np.ndarray,
+    kind: str,
+    scalar_metric_weight: float,
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Read only this Python rank's element blocks from the Neko files."""
+
+    ids = np.asarray(element_ids, dtype=np.int64).reshape(-1)
+    index, shard_metadata, _ordered_ids = _read_active_element_index(system_dir)
+    missing = [int(gid) for gid in ids if int(gid) not in index]
+    if missing:
+        raise PodReferenceLayoutError(
+            f"Python POD elements are absent from Neko active shards: {missing[:8]}"
+        )
+    first = next(iter(shard_metadata.values()))
+    nx, ny, nz = (int(first[key]) for key in ("nx", "ny", "nz"))
+    n_fields = int(first["n_fields"])
+    field_order = [str(name).lower() for name in first["field_order"]]
+    if field_order != (["u", "v", "w", "scalar"] if n_fields == 4
+                       else ["u", "v", "w"]):
+        raise PodReferenceLayoutError(f"unsupported active field order: {field_order}")
+    for rank, meta in shard_metadata.items():
+        if ((int(meta["nx"]), int(meta["ny"]), int(meta["nz"]),
+             int(meta["n_fields"])) != (nx, ny, nz, n_fields)
+                or [str(name).lower() for name in meta["field_order"]] != field_order):
+            raise PodReferenceLayoutError(
+                f"Neko shard {rank} has inconsistent GLL or field layout"
+            )
+
+    n_modes = int(first[f"{kind}_basis_rank"])
+    npoints = nx * ny * nz
+    basis_blocks = [[] for _ in range(n_fields)]
+    weight_blocks = []
+    open_maps = {}
+    try:
+        for gid in ids:
+            rank, local_index = index[int(gid)]
+            meta = shard_metadata[rank]
+            nel = int(meta["nel_local"])
+            if rank not in open_maps:
+                basis_path = os.path.join(
+                    system_dir, f"{kind}_basis_rank{rank:06d}.bin"
+                )
+                weights_path = os.path.join(
+                    system_dir, f"weights_rank{rank:06d}.bin"
+                )
+                basis_shape = (nx, ny, nz, nel, n_fields, n_modes)
+                weight_shape = (nx, ny, nz, nel)
+                open_maps[rank] = (
+                    np.memmap(basis_path, dtype=np.float64, mode="r",
+                              shape=basis_shape, order="F"),
+                    np.memmap(weights_path, dtype=np.float64, mode="r",
+                              shape=weight_shape, order="F"),
+                )
+            basis, weights = open_maps[rank]
+            for field in range(n_fields):
+                block = np.asarray(basis[:, :, :, local_index, field, :])
+                basis_blocks[field].append(
+                    block.reshape((npoints, n_modes), order="F")
+                )
+            weight_block = np.asarray(weights[:, :, :, local_index])
+            weight_blocks.append(weight_block.reshape(npoints, order="F"))
+    finally:
+        open_maps.clear()
+
+    local_basis = np.concatenate([
+        np.concatenate(blocks, axis=0) if blocks else np.empty((0, n_modes))
+        for blocks in basis_blocks
+    ], axis=0)
+    spatial_weights = (np.concatenate(weight_blocks) if weight_blocks
+                       else np.empty(0))
+    local_weights = np.concatenate([
+        spatial_weights * (scalar_metric_weight if field == 3 else 1.0)
+        for field in range(n_fields)
+    ])
+    layout = {
+        "nx": nx, "ny": ny, "nz": nz, "n_fields": n_fields,
+        "n_modes": n_modes, "field_order": field_order,
+        "scalar_metric_weight": scalar_metric_weight,
+    }
+    return local_basis, local_weights, layout
+
+
+def export_rank_independent_pod_reference_projections(
+    outer_dir: str, comm: MPI.Comm
+) -> dict:
+    """Project Python-local POD reference states onto Neko active bases.
+
+    Each Python rank reconstructs its element IDs from the saved Neko stream
+    ordering and pySEMTools' saved linear partition, then reads only those
+    active basis blocks. Weighted local Gram and
+    RHS contractions are reduced over the Python communicator; only the
+    reduced coordinates and norms are written by Python rank zero.
+    """
+
+    system_dir = os.path.join(outer_dir, "reduced_system")
+    metadata_path = os.path.join(system_dir, "metadata.json")
+    family_path = os.path.join(system_dir, "family_indices.csv")
+    if not os.path.isfile(metadata_path) or not os.path.isfile(family_path):
+        return {"status": "unavailable", "reason": "missing active basis metadata"}
+    with open(metadata_path, encoding="utf-8") as handle:
+        global_metadata = json.load(handle)
+
+    family_columns = {}
+    with open(family_path, newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            name = row["family"].strip().lower()
+            col = int(row["dictionary_index"]) - 1
+            if col < 0:
+                raise ValueError(f"invalid dictionary index {col + 1}")
+            family_columns.setdefault(name, []).append(col)
+    family_columns = {name: np.unique(cols) for name, cols in family_columns.items()}
+    if not family_columns:
+        return {"status": "unavailable", "reason": "active basis has no family map"}
+
+    local_results = {}
+    for family, kind in (("forward", "trial"), ("adjoint", "test")):
+        factor_path = os.path.join(
+            outer_dir,
+            f"{family}_pod_reference_rank{comm.Get_rank():03d}.npz",
+        )
+        coefficient_path = os.path.join(outer_dir, f"{family}_pod_coefficients.csv")
+        present = int(os.path.isfile(factor_path) and os.path.isfile(coefficient_path))
+        present_min = comm.allreduce(present, op=MPI.MIN)
+        present_max = comm.allreduce(present, op=MPI.MAX)
+        if present_min != present_max:
+            raise PodReferenceLayoutError(
+                f"{family} POD reference files are not consistently visible on Python ranks"
+            )
+        if not present:
+            continue
+        with np.load(factor_path) as saved:
+            modes = np.asarray(saved["modes"], dtype=np.float64)
+            mode_count = int(saved["mode_count"])
+            n_fields = int(saved["n_fields"])
+            python_rank = int(saved["python_rank"])
+            python_size = int(saved["python_mpi_ranks"])
+            local_spatial_rows = int(saved["python_local_spatial_rows"])
+        if python_rank != comm.Get_rank() or python_size != comm.Get_size():
+            raise PodReferenceLayoutError(
+                f"{factor_path}: factor rank metadata {python_rank}/{python_size} "
+                f"does not match active Python rank {comm.Get_rank()}/{comm.Get_size()}"
+            )
+        if modes.ndim != 2 or modes.shape[1] != mode_count:
+            raise PodReferenceLayoutError(f"{factor_path}: malformed local POD modes")
+        shard_layout = global_metadata.get("projection_shards", {})
+        gll_shape = tuple(int(shard_layout[key]) for key in ("nx", "ny", "nz"))
+        npoints = int(np.prod(gll_shape))
+        _element_index, _shards, stream_ids = _read_active_element_index(system_dir)
+        element_ids = _python_stream_element_ids(
+            stream_ids, python_rank, python_size, local_spatial_rows, npoints
+        )
+
+        scalar_weight = float(global_metadata.get("scalar_metric_weight", 1.0))
+        if not np.isfinite(scalar_weight) or scalar_weight <= 0.0:
+            raise ValueError("active scalar metric weight must be positive and finite")
+        trial_active, weights, layout = _read_local_active_arrays(
+            system_dir, element_ids, "trial", scalar_weight
+        )
+        test_active, test_weights, test_layout = _read_local_active_arrays(
+            system_dir, element_ids, "test", scalar_weight
+        )
+        active = trial_active if kind == "trial" else test_active
+        if (not np.array_equal(weights, test_weights)
+                or any(layout[key] != test_layout[key]
+                       for key in ("nx", "ny", "nz", "n_fields", "field_order"))
+                or (layout["nx"], layout["ny"], layout["nz"]) != gll_shape
+                or layout["n_fields"] != n_fields
+                or modes.shape[0] != active.shape[0]):
+            raise PodReferenceLayoutError(
+                f"{family} POD/Neko local layout mismatch: POD modes={modes.shape}, "
+                f"active basis={active.shape}, GLL={tuple(gll_shape)} versus "
+                f"{(layout['nx'], layout['ny'], layout['nz'])}"
+            )
+        with open(coefficient_path, newline="", encoding="utf-8") as handle:
+            coefficient_rows = list(csv.reader(handle, skipinitialspace=True))
+        if len(coefficient_rows) < 2:
+            raise ValueError(f"{coefficient_path}: empty POD coefficient history")
+        coeff = np.asarray(
+            [[float(value) for value in row] for row in coefficient_rows[1:]],
+            dtype=np.float64,
+        )
+        if coeff.shape[1] < mode_count + 1:
+            raise ValueError(f"{coefficient_path}: POD coefficient rank mismatch")
+        pod_coeff = coeff[:, 1:1 + mode_count]
+        physical = modes @ pod_coeff.T
+        # Forward and adjoint FOM snapshots were already shifted by the Neko
+        # ROM lift before POD accumulation, so these factors are homogeneous.
+        projection_state = physical
+
+        def resolve_basis(basis: np.ndarray, columns: np.ndarray) -> np.ndarray:
+            if basis.shape[1] == columns.size:
+                return basis
+            if columns.size and int(columns[-1]) < basis.shape[1]:
+                return basis[:, columns]
+            raise PodReferenceLayoutError(
+                f"active shard rank {basis.shape[1]} cannot resolve family columns "
+                f"{columns.tolist()}"
+            )
+
+        family_basis = resolve_basis(
+            active, family_columns.get(family, np.empty(0, dtype=int))
+        )
+        coords, residual_norm, _state_norm = distributed_weighted_projection(
+            comm, projection_state, family_basis, weights
+        )
+        local_physical_norm2 = np.einsum(
+            "ij,ij->j", physical, weights[:, None] * physical
+        )
+        physical_norm2 = np.empty_like(local_physical_norm2)
+        comm.Allreduce(local_physical_norm2, physical_norm2, op=MPI.SUM)
+
+        # The enriched diagnostic uses the union of family dictionary columns
+        # when available in this active basis, otherwise it concatenates the
+        # exported family spaces in their declared order.
+        union = np.unique(np.concatenate(list(family_columns.values())))
+        if union.size and int(union[-1]) < trial_active.shape[1]:
+            enriched = trial_active[:, union]
+        else:
+            blocks = []
+            if "forward" in family_columns:
+                blocks.append(resolve_basis(trial_active, family_columns["forward"]))
+            if "adjoint" in family_columns:
+                blocks.append(resolve_basis(test_active, family_columns["adjoint"]))
+            enriched = np.column_stack(blocks) if blocks else family_basis
+        enriched_coords, enriched_residual, _ = distributed_weighted_projection(
+            comm, projection_state, enriched, weights
+        )
+        local_results[family] = {
+            "coeff": coords,
+            "residual": residual_norm,
+            "physical_norm": np.sqrt(np.maximum(physical_norm2, 0.0)),
+            "enriched_coeff": enriched_coords,
+            "enriched_residual": enriched_residual,
+            "times": [row[0] for row in coefficient_rows[1:]],
+        }
+
+    result = {"status": "available", "families": sorted(local_results)}
+    if comm.Get_rank() == 0:
+        for family, values in local_results.items():
+            coefficient_out = os.path.join(outer_dir, f"{family}_pod_projection.csv")
+            with open(coefficient_out, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", *[
+                    f"{family}_family_{i+1}" for i in range(values["coeff"].shape[0])
+                ]])
+                for i, row in enumerate(values["coeff"].T):
+                    writer.writerow([i, values["times"][i], *row.tolist()])
+            metric_out = os.path.join(
+                outer_dir, f"{family}_pod_projection_metrics.csv"
+            )
+            with open(metric_out, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", "physical_norm", "family_residual_norm"])
+                for i, residual in enumerate(values["residual"]):
+                    writer.writerow([
+                        i, values["times"][i], values["physical_norm"][i], residual
+                    ])
+            enriched_out = os.path.join(
+                outer_dir, f"{family}_enriched_pod_projection.csv"
+            )
+            with open(enriched_out, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", *[
+                    f"enriched_{i+1}"
+                    for i in range(values["enriched_coeff"].shape[0])
+                ]])
+                for i, row in enumerate(values["enriched_coeff"].T):
+                    writer.writerow([i, values["times"][i], *row.tolist()])
+            enriched_metric_out = os.path.join(
+                outer_dir, f"{family}_enriched_pod_projection_metrics.csv"
+            )
+            with open(enriched_metric_out, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", "physical_norm", "enriched_residual_norm"])
+                for i, residual in enumerate(values["enriched_residual"]):
+                    writer.writerow([
+                        i, values["times"][i], values["physical_norm"][i], residual
+                    ])
+    return comm.bcast(result, root=0)
+
+
+def offline_projection_preflight(outer_dir: str) -> dict:
+    """Check whether an existing outer directory has complete shard inputs."""
+
+    system_dir = os.path.join(outer_dir, "reduced_system")
+    metadata_path = os.path.join(system_dir, "metadata.json")
+    family_path = os.path.join(system_dir, "family_indices.csv")
+    if not os.path.isfile(metadata_path) or not os.path.isfile(family_path):
+        return {"status": "unavailable", "reason": "active basis metadata is missing"}
+    try:
+        with open(metadata_path, encoding="utf-8") as handle:
+            metadata = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"status": "unavailable", "reason": f"invalid active metadata: {exc}"}
+    shard_layout = metadata.get("projection_shards")
+    required_keys = ("nx", "ny", "nz", "n_fields", "neko_shard_count", "field_order")
+    if (metadata.get("projection_shard_schema") != "neko_element_local_gll_v1"
+            or not isinstance(shard_layout, dict)
+            or any(key not in shard_layout for key in required_keys)):
+        return {
+            "status": "unavailable",
+            "reason": "active metadata predates rank-local projection shards",
+        }
+    try:
+        neko_size = int(shard_layout["neko_shard_count"])
+        if neko_size < 1:
+            raise ValueError("Neko shard count must be positive")
+        index_files = [
+            os.path.join(system_dir, f"elements_rank{rank:06d}.csv")
+            for rank in range(neko_size)
+        ]
+        if any(not os.path.isfile(path) for path in index_files):
+            raise ValueError("one or more Neko element-map files are missing")
+        for rank in range(neko_size):
+            for stem in ("trial_basis", "test_basis", "weights"):
+                path = os.path.join(system_dir, f"{stem}_rank{rank:06d}.bin")
+                if not os.path.isfile(path):
+                    raise ValueError(f"missing active shard file: {path}")
+        forward_files = sorted(
+            path for path in os.listdir(outer_dir)
+            if re.fullmatch(r"forward_pod_reference_rank\d{3}\.npz", path)
+        )
+        if not forward_files:
+            raise ValueError("forward POD factor shards are missing")
+        with np.load(os.path.join(outer_dir, forward_files[0])) as saved:
+            python_size = int(saved["python_mpi_ranks"])
+        if python_size < 1:
+            raise ValueError("saved Python rank count must be positive")
+        for family in ("forward", "adjoint"):
+            factor_files = sorted(
+                path for path in os.listdir(outer_dir)
+                if re.fullmatch(fr"{family}_pod_reference_rank\d{{3}}\.npz", path)
+            )
+            if not factor_files:
+                continue
+            coefficient_path = os.path.join(
+                outer_dir, f"{family}_pod_coefficients.csv"
+            )
+            if not os.path.isfile(coefficient_path):
+                raise ValueError(f"missing POD coefficient history: {coefficient_path}")
+            ranks = []
+            for factor_file in factor_files:
+                rank = int(re.search(r"rank(\d{3})", factor_file).group(1))
+                ranks.append(rank)
+                with np.load(os.path.join(outer_dir, factor_file)) as saved:
+                    if (int(saved["python_rank"]) != rank
+                            or int(saved["python_mpi_ranks"]) != python_size):
+                        raise ValueError(f"inconsistent Python rank metadata in {factor_file}")
+            if sorted(ranks) != list(range(python_size)):
+                raise ValueError(
+                    f"{family} POD factors contain ranks {sorted(ranks)}, "
+                    f"expected 0..{python_size - 1}"
+                )
+        return {"status": "available", "python_mpi_ranks": python_size,
+                "neko_mpi_ranks": neko_size}
+    except (OSError, KeyError, ValueError, json.JSONDecodeError) as exc:
+        return {"status": "unavailable", "reason": str(exc)}
+
+
+def export_rom_coefficient_projections(outer_dir: str) -> dict:
+    """Project each inner ROM coefficient history onto its exported families.
+
+    Neko writes the final, active trial/test bases as Fortran column-major
+    float64 arrays.  The family map is the authoritative mapping from those
+    dictionary columns to the forward and adjoint families.  Projections use
+    the exported coupled-state weights and include the velocity/scalar lift
+    for forward states.  Adjoint coordinates are reconstructed with the
+    physical test basis and are not given a forward-state lift.
+    """
+
+    system_dir = os.path.join(outer_dir, "reduced_system")
+    metadata_path = os.path.join(system_dir, "metadata.json")
+    family_path = os.path.join(system_dir, "family_indices.csv")
+    weights_path = os.path.join(system_dir, "weights.bin")
+    if not all(os.path.isfile(path) for path in
+               (metadata_path, family_path, weights_path)):
+        return {"status": "unavailable", "reason": "missing active basis export"}
+
+    with open(metadata_path, encoding="utf-8") as handle:
+        metadata = json.load(handle)
+    nrows = int(metadata["trial_basis_rows"])
+    trial_rank = int(metadata["trial_basis_rank"])
+    test_rank = int(metadata["test_basis_rank"])
+    spatial_weights = np.fromfile(weights_path, dtype=np.float64)
+    if spatial_weights.size == 0 or nrows % spatial_weights.size:
+        raise ValueError(
+            f"{weights_path}: {spatial_weights.size} spatial weights do not divide "
+            f"the active state row count {nrows}"
+        )
+    n_fields = nrows // spatial_weights.size
+    expected_fields = 4 if bool(metadata.get("has_scalar", False)) else 3
+    if n_fields != expected_fields:
+        raise ValueError(
+            f"active state has {n_fields} fields but metadata requires "
+            f"{expected_fields} physical fields"
+        )
+    scalar_weight = float(metadata.get("scalar_metric_weight", 1.0))
+    if not np.isfinite(scalar_weight) or scalar_weight <= 0.0:
+        raise ValueError("active scalar metric weight must be positive and finite")
+    weights = np.concatenate([
+        spatial_weights if field < 3 else scalar_weight * spatial_weights
+        for field in range(n_fields)
+    ])
+    if np.any(~np.isfinite(weights)) or np.any(weights <= 0.0):
+        raise ValueError("active ROM weights must be positive and finite")
+
+    families: dict[str, list[int]] = {}
+    with open(family_path, newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            family = row["family"].strip().lower()
+            index = int(row["dictionary_index"]) - 1
+            if index < 0:
+                raise ValueError(f"family index {index + 1} is invalid")
+            families.setdefault(family, []).append(index)
+    if not families:
+        raise ValueError("active basis export contains no family indices")
+    family_columns = {name: np.unique(indices) for name, indices in families.items()}
+
+    def read_basis(path: str, rank: int) -> np.ndarray:
+        values = np.fromfile(path, dtype=np.float64)
+        if values.size != nrows * rank:
+            raise ValueError(
+                f"{path}: expected {nrows * rank} values, found {values.size}"
+            )
+        return values.reshape((nrows, rank), order="F")
+
+    trial = read_basis(os.path.join(system_dir, "trial_basis.bin"), trial_rank)
+    test_path = os.path.join(system_dir, "test_basis.bin")
+    if os.path.isfile(test_path):
+        test = read_basis(test_path, test_rank)
+    elif test_rank == trial_rank:
+        test = trial
+    else:
+        raise ValueError("dual ROM basis export is missing test_basis.bin")
+
+    def resolve_family_basis(name: str, basis: np.ndarray) -> np.ndarray | None:
+        indices = family_columns[name]
+        if basis.shape[1] == len(indices):
+            # Separate Petrov spaces (F:A) store only the corresponding family;
+            # dictionary indices still refer to the conceptual concatenation.
+            return basis
+        if indices.size == 0 or int(indices[-1]) >= basis.shape[1]:
+            return None
+        return basis[:, indices]
+
+    trial_family_basis = {
+        name: resolved for name in family_columns
+        if (resolved := resolve_family_basis(name, trial)) is not None
+    }
+    test_family_basis = {
+        name: resolved for name in family_columns
+        if (resolved := resolve_family_basis(name, test)) is not None
+    }
+    family_basis = {}
+    if "forward" in trial_family_basis:
+        family_basis["forward"] = trial_family_basis["forward"]
+    if "adjoint" in test_family_basis:
+        family_basis["adjoint"] = test_family_basis["adjoint"]
+    if not family_basis:
+        raise ValueError("no active family could be mapped to trial/test bases")
+
+    dictionary_union = np.unique(np.concatenate(list(family_columns.values())))
+    if dictionary_union.size and int(dictionary_union[-1]) < trial.shape[1]:
+        enriched_basis = trial[:, dictionary_union]
+    elif dictionary_union.size and int(dictionary_union[-1]) < test.shape[1]:
+        enriched_basis = test[:, dictionary_union]
+    else:
+        enriched_basis = np.column_stack(list(family_basis.values()))
+
+    def read_lift() -> np.ndarray:
+        lift = np.zeros(nrows, dtype=np.float64)
+        velocity_path = os.path.join(system_dir, "lift_velocity.bin")
+        if not os.path.isfile(velocity_path):
+            return lift
+        velocity = np.fromfile(velocity_path, dtype=np.float64)
+        if velocity.size % 3:
+            raise ValueError("lift_velocity.bin must contain three components")
+        ndof = velocity.size // 3
+        if nrows % ndof:
+            raise ValueError("velocity lift is incompatible with active state rows")
+        nfields = nrows // ndof
+        lift[:3 * ndof] = velocity
+        scalar_path = os.path.join(system_dir, "scalar_lift.bin")
+        if os.path.isfile(scalar_path):
+            scalar = np.fromfile(scalar_path, dtype=np.float64)
+            if scalar.size != ndof or nfields < 4:
+                raise ValueError("scalar lift is incompatible with active state")
+            lift[3 * ndof:4 * ndof] = scalar
+        return lift
+
+    lift = read_lift()
+
+    def project_file(family: str, state_basis: np.ndarray, lift_state: bool) -> int:
+        source = os.path.join(outer_dir, f"{family}_coefficients_inner_")
+        if not any(os.path.isfile(source + f"{idx:03d}.csv") for idx in range(1000)):
+            return 0
+        count = 0
+        for inner in range(1000):
+            input_path = source + f"{inner:03d}.csv"
+            if not os.path.isfile(input_path):
+                continue
+            with open(input_path, newline="", encoding="utf-8") as handle:
+                reader = csv.reader(handle, skipinitialspace=True)
+                header = next(reader)
+                rows = list(reader)
+            if not rows:
+                raise ValueError(f"empty coefficient history: {input_path}")
+            coeff = np.asarray([[float(value) for value in row] for row in rows])
+            if coeff.shape[1] != state_basis.shape[1] + 2:
+                raise ValueError(
+                    f"{input_path}: coefficient rank {coeff.shape[1]-2} does not "
+                    f"match exported basis rank {state_basis.shape[1]}"
+                )
+            coordinates = coeff[:, 2:]
+            physical = coordinates @ state_basis.T
+            if lift_state:
+                physical += lift[None, :]
+            projection_state = physical - lift[None, :] if lift_state else physical
+
+            out_path = os.path.join(
+                outer_dir, f"{family}_projection_inner_{inner:03d}.csv"
+            )
+            metric_path = os.path.join(
+                outer_dir, f"{family}_projection_metrics_inner_{inner:03d}.csv"
+            )
+            active_spaces = (test_family_basis if family == "adjoint"
+                             else trial_family_basis)
+            family_coords = {}
+            residual_norms = {}
+            for name, space in active_spaces.items():
+                gram = space.T @ (weights[:, None] * space)
+                rhs = projection_state @ (weights[:, None] * space)
+                coords = np.linalg.solve(gram, rhs.T).T
+                residual = projection_state - coords @ space.T
+                family_coords[name] = coords
+                residual_norms[name] = np.sqrt(np.maximum(
+                    0.0, np.einsum("ij,ij->i", residual, residual * weights)
+                ))
+            enriched = enriched_basis
+            gram = enriched.T @ (weights[:, None] * enriched)
+            rhs = projection_state @ (weights[:, None] * enriched)
+            enriched_coords = np.linalg.solve(gram, rhs.T).T
+            residual = projection_state - enriched_coords @ enriched.T
+            full_residual = np.sqrt(np.maximum(
+                0.0, np.einsum("ij,ij->i", residual, residual * weights)
+            ))
+            physical_norm = np.sqrt(np.maximum(
+                0.0, np.einsum("ij,ij->i", physical, physical * weights)
+            ))
+            with open(out_path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                coord_names = [f"{name}_{i+1}" for name in family_basis
+                               for i in range(family_basis[name].shape[1])]
+                writer.writerow(["step", "time", *coord_names,
+                                 *[f"enriched_{i+1}" for i in range(enriched.shape[1])]])
+                with open(metric_path, "w", newline="", encoding="utf-8") as metrics:
+                    metric_writer = csv.writer(metrics)
+                    metric_writer.writerow(["step", "time", "physical_norm",
+                                            *[f"{name}_residual_norm" for name in active_spaces],
+                                            "enriched_residual_norm"])
+                    for row_index in range(len(physical)):
+                        coordinates = []
+                        for name in family_basis:
+                            if name in family_coords:
+                                coordinates.extend(family_coords[name][row_index].tolist())
+                            else:
+                                coordinates.extend([0.0] * family_basis[name].shape[1])
+                        writer.writerow([rows[row_index][0], rows[row_index][1],
+                                         *coordinates, *enriched_coords[row_index]])
+                        metric_writer.writerow([
+                            rows[row_index][0], rows[row_index][1],
+                            physical_norm[row_index],
+                            *[residual_norms[name][row_index]
+                              for name in active_spaces],
+                            full_residual[row_index],
+                        ])
+            count += 1
+        return count
+
+    forward_count = project_file("forward", trial, True)
+    adjoint_count = project_file("adjoint", test, False)
+
+    # The current-trajectory POD histories provide the reference physical
+    # states. Reconstruct q_POD = U * a_POD, then project those states into the
+    # actual active ROM family and enriched spaces using their weighted Gram
+    # matrices. These are separate from the per-inner ODE states projected
+    # above.
+    def project_pod_reference(family: str, family_basis: np.ndarray) -> int:
+        factor_path = os.path.join(
+            outer_dir, f"{family}_pod_reference_rank000.npz"
+        )
+        coefficient_path = os.path.join(outer_dir, f"{family}_pod_coefficients.csv")
+        if not os.path.isfile(factor_path) or not os.path.isfile(coefficient_path):
+            return 0
+        with np.load(factor_path) as saved:
+            modes = np.asarray(saved["modes"], dtype=np.float64)
+            mode_count = int(saved["mode_count"])
+            python_rank = int(saved["python_rank"]) if "python_rank" in saved else 0
+            python_ranks = (int(saved["python_mpi_ranks"])
+                            if "python_mpi_ranks" in saved else None)
+            python_spatial_rows = (int(saved["python_local_spatial_rows"])
+                                   if "python_local_spatial_rows" in saved else None)
+        neko_ranks = metadata.get("neko_mpi_ranks")
+        if python_rank != 0:
+            raise PodReferenceLayoutError(
+                f"{factor_path}: expected Python rank 0 shard, found rank {python_rank}"
+            )
+        if python_ranks is not None and neko_ranks is not None and python_ranks != int(neko_ranks):
+            raise PodReferenceLayoutError(
+                f"{family} POD/Neko partition mismatch: Python uses {python_ranks} ranks, "
+                f"Neko uses {int(neko_ranks)}; rank-local element shards cannot be paired"
+            )
+        if python_spatial_rows is not None and python_spatial_rows != spatial_weights.size:
+            raise PodReferenceLayoutError(
+                f"{family} POD/Neko partition mismatch: Python rank 0 has "
+                f"{python_spatial_rows} spatial rows, Neko rank 0 has "
+                f"{spatial_weights.size}; element-local mode rows cannot be paired"
+            )
+        if modes.ndim != 2 or modes.shape[0] != nrows or modes.shape[1] != mode_count:
+            raise PodReferenceLayoutError(
+                f"{family} POD/Neko local layout mismatch: {factor_path} has shape "
+                f"{modes.shape}, active basis requires ({nrows}, {mode_count}); "
+                "projection is withheld because rows may refer to different element shards"
+            )
+        with open(coefficient_path, newline="", encoding="utf-8") as handle:
+            rows = list(csv.reader(handle, skipinitialspace=True))
+        pod_coeff = np.asarray([[float(value) for value in row] for row in rows[1:]])
+        if pod_coeff.shape[1] < mode_count + 1:
+            raise ValueError(f"{coefficient_path}: POD coefficient rank mismatch")
+        physical = pod_coeff[:, 1:1 + mode_count] @ modes.T
+        # The POD factor snapshots were lift-subtracted by Neko before they
+        # entered the POD.  Do not subtract the lift a second time here.
+        projection_state = physical
+        if family_basis.ndim != 2 or family_basis.shape[0] != nrows:
+            raise ValueError(f"active {family} family basis has incompatible row shape")
+        family_gram = family_basis.T @ (weights[:, None] * family_basis)
+        family_coeff = np.linalg.solve(
+            family_gram,
+            family_basis.T @ (weights[:, None] * projection_state.T),
+        ).T
+        residual = projection_state - family_coeff @ family_basis.T
+        out_path = os.path.join(outer_dir, f"{family}_pod_projection.csv")
+        with open(out_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["step", "time", *[
+                f"{family}_family_{i+1}" for i in range(family_basis.shape[1])
+            ]])
+            for i, row in enumerate(family_coeff):
+                writer.writerow([i, rows[i+1][0], *row.tolist()])
+        metric_path = os.path.join(
+            outer_dir, f"{family}_pod_projection_metrics.csv"
+        )
+        with open(metric_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["step", "time", "physical_norm", "family_residual_norm"])
+            for i, value in enumerate(residual):
+                writer.writerow([
+                    i, rows[i+1][0],
+                    np.sqrt(max(0.0, physical[i] @ (weights * physical[i]))),
+                    np.sqrt(max(0.0, value @ (weights * value))),
+                ])
+        return physical, rows, 1
+
+    forward_pod_count = 0
+    adjoint_pod_count = 0
+    enriched_pod_count = 0
+    reference_states = {}
+    try:
+        if "forward" in family_columns:
+            reference = project_pod_reference("forward", family_basis["forward"])
+            if reference:
+                reference_states["forward"] = reference[0]
+                forward_pod_count = reference[2]
+        if "adjoint" in family_columns:
+            reference = project_pod_reference("adjoint", family_basis["adjoint"])
+            if reference:
+                reference_states["adjoint"] = reference[0]
+                adjoint_pod_count = reference[2]
+    except PodReferenceLayoutError as exc:
+        return {"status": "unavailable", "reason": str(exc),
+                "forward_histories": forward_count,
+                "adjoint_histories": adjoint_count,
+                "forward_pod_histories": 0,
+                "adjoint_pod_histories": 0,
+                "enriched_pod_histories": 0}
+
+    if reference_states:
+        enriched_gram = enriched_basis.T @ (weights[:, None] * enriched_basis)
+        for family, physical in reference_states.items():
+            coefficient_path = os.path.join(outer_dir, f"{family}_pod_coefficients.csv")
+            with open(coefficient_path, newline="", encoding="utf-8") as handle:
+                rows = list(csv.reader(handle, skipinitialspace=True))
+            projection_state = physical
+            basis = enriched_basis
+            enriched_coeff = np.linalg.solve(
+                enriched_gram,
+                basis.T @ (weights[:, None] * projection_state.T),
+            ).T
+            residual = projection_state - enriched_coeff @ basis.T
+            out_path = os.path.join(
+                outer_dir, f"{family}_enriched_pod_projection.csv"
+            )
+            with open(out_path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", *[
+                    f"enriched_{i+1}" for i in range(enriched_basis.shape[1])
+                ]])
+                for i, row in enumerate(enriched_coeff):
+                    writer.writerow([i, rows[i+1][0], *row.tolist()])
+            with open(os.path.join(
+                    outer_dir, f"{family}_enriched_pod_projection_metrics.csv"),
+                    "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["step", "time", "physical_norm", "enriched_residual_norm"])
+                for i, value in enumerate(residual):
+                    writer.writerow([
+                        i, rows[i+1][0],
+                        np.sqrt(max(0.0, physical[i] @ (weights * physical[i]))),
+                        np.sqrt(max(0.0, value @ (weights * value))),
+                    ])
+            enriched_pod_count += 1
+
+    # Export overlaps between the actual family subspaces.  These are the
+    # weighted cross-Gram entries used to diagnose family mixing.
+    overlap_path = os.path.join(outer_dir, "family_overlaps.csv")
+    names = list(family_basis)
+    with open(overlap_path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["row_family", "row_mode", "column_family", "column_mode",
+                         "weighted_overlap"])
+        for left_name in names:
+            left = family_basis[left_name]
+            for right_name in names:
+                right = family_basis[right_name]
+                cross = left.T @ (weights[:, None] * right)
+                for i in range(cross.shape[0]):
+                    for j in range(cross.shape[1]):
+                        writer.writerow([left_name, i + 1, right_name, j + 1,
+                                         f"{cross[i,j]:.16e}"])
+    return {"status": "available", "forward_histories": forward_count,
+            "adjoint_histories": adjoint_count,
+            "forward_pod_histories": forward_pod_count,
+            "adjoint_pod_histories": adjoint_pod_count,
+            "enriched_pod_histories": enriched_pod_count, "family_rank": {
+                name: int(basis.shape[1]) for name, basis in family_basis.items()
+            }}
+
+
+def write_pod_reference_factors(
+    comm: MPI.Comm,
+    outer_dir: str,
+    family: str,
+    pod,
+    n_fields: int,
+    times: list[float],
+    field_size: int,
+    mode_limit: int,
+    layout_fingerprint: str,
+) -> None:
+    """Persist compact physical POD modes and coefficient time labels.
+
+    A rank-local shard is written for each Python peer rank. The row order is
+    field-major, then local elements, then GLL points.
+    """
+
+    modes = np.asarray(getattr(pod, "u_1t", np.empty((0, 0))), dtype=np.float64)
+    singular = np.asarray(getattr(pod, "d_1t", np.empty(0)), dtype=np.float64)
+    # factors_from_pod consumes every paired POD mode/singular value, without
+    # applying the output/plotting mode limit.  Keep the raw factor complete so
+    # a later process can replay the history recurrence exactly.
+    usable = min(modes.shape[1] if modes.ndim == 2 else 0, singular.size)
+    if (field_size < 1 or modes.shape[0] % field_size != 0
+            or n_fields > modes.shape[0] // field_size or usable < 1):
+        raise ValueError(f"cannot persist empty or malformed {family} POD factors")
+    raw_physical_modes = np.concatenate([
+        modes[field * field_size:(field + 1) * field_size, :usable]
+        for field in range(n_fields)
+    ], axis=0)
+    projection_count = min(usable, int(mode_limit))
+    physical_modes = raw_physical_modes[:, :projection_count]
+    path = os.path.join(
+        outer_dir, f"{family}_pod_reference_rank{comm.Get_rank():03d}.npz"
+    )
+    np.savez_compressed(
+        path,
+        modes=physical_modes,
+        singular_values=singular[:projection_count],
+        times=np.asarray(times, dtype=np.float64),
+        mode_count=np.asarray(projection_count, dtype=np.int64),
+        layout_fingerprint=np.asarray(str(layout_fingerprint)),
+        n_fields=np.asarray(n_fields, dtype=np.int64),
+        python_rank=np.asarray(comm.Get_rank(), dtype=np.int64),
+        python_mpi_ranks=np.asarray(comm.Get_size(), dtype=np.int64),
+        python_local_spatial_rows=np.asarray(field_size, dtype=np.int64),
+    )
+
+
+def restart_outer_index(case_cfg: dict, case_path: str) -> int:
+    """Return the next ROM outer index implied by an optimizer checkpoint."""
+
+    optimization = case_cfg.get("optimization", {})
+    solver = optimization.get("solver", {}) if isinstance(optimization, dict) else {}
+    restart_file = solver.get("restart_file") if isinstance(solver, dict) else None
+    if not restart_file:
+        return 0
+    checkpoint_path = os.path.expanduser(str(restart_file))
+    if not os.path.isabs(checkpoint_path):
+        checkpoint_path = os.path.join(os.path.dirname(os.path.abspath(case_path)), checkpoint_path)
+    if not os.path.isfile(checkpoint_path):
+        raise FileNotFoundError(f"optimizer restart checkpoint not found: {checkpoint_path}")
+    try:
+        import h5py
+        with h5py.File(checkpoint_path, "r") as checkpoint:
+            iteration = int(checkpoint["Optimizer/checkpoint"].attrs["iter"])
+    except (ImportError, KeyError, OSError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"cannot read optimizer iteration from checkpoint {checkpoint_path}"
+        ) from exc
+    if iteration < 0:
+        raise ValueError(f"checkpoint iteration must be nonnegative, got {iteration}")
+    return iteration
+
+
+def validate_restart_history(
+    output_root: str,
+    start_outer: int,
+    cfg,
+    python_size: int,
+) -> None:
+    """Validate complete, compatible prior outer records before restart."""
+
+    if start_outer == 0:
+        existing = [
+            name for name in os.listdir(output_root) if re.fullmatch(r"outer_\d+", name)
+        ] if os.path.isdir(output_root) else []
+        if existing:
+            raise RuntimeError(
+                "fresh optimizer start would overwrite existing ROM outputs; "
+                "move them or set optimization.solver.restart_file"
+            )
+        return
+    if not os.path.isdir(output_root):
+        raise RuntimeError(
+            f"checkpoint resumes at outer {start_outer}, but {output_root} is missing"
+        )
+    expected_names = {f"outer_{i:03d}" for i in range(start_outer)}
+    actual_names = {
+        name for name in os.listdir(output_root) if re.fullmatch(r"outer_\d+", name)
+    }
+    missing = sorted(expected_names - actual_names)
+    unexpected = sorted(
+        name for name in actual_names
+        if int(name.split("_")[1]) >= start_outer
+    )
+    if missing or unexpected:
+        raise RuntimeError(
+            "restart output sequence is incomplete or would overwrite data: "
+            f"missing={missing}, existing_at_or_after_resume={unexpected}"
+        )
+    for outer in range(start_outer):
+        outer_dir = os.path.join(output_root, f"outer_{outer:03d}")
+        metadata_path = os.path.join(outer_dir, "basis_metadata.json")
+        history_path = os.path.join(outer_dir, "recycled_rom_history.json")
+        if not (os.path.isfile(metadata_path) and os.path.isfile(history_path)):
+            raise RuntimeError(f"outer {outer} is incomplete; required history manifests are missing")
+        with open(metadata_path, encoding="utf-8") as handle:
+            metadata = json.load(handle)
+        if int(metadata.get("outer_iteration", -1)) != outer:
+            raise RuntimeError(f"outer {outer} metadata has a mismatched outer_iteration")
+        expected_policy = {
+            "history_type": cfg.history_type,
+            "forgetting_factor": float(cfg.forgetting_factor),
+            "history_outer_iterations_requested": int(cfg.history_outer_iterations),
+            "history_forward_rank": int(cfg.history_forward_rank),
+            "history_adjoint_rank": int(cfg.history_adjoint_rank),
+            "field_metric_weights": [float(value) for value in cfg.field_metric_weights],
+            "scalar_metric_weight": float(cfg.scalar_metric_weight),
+        }
+        absent = [key for key in expected_policy if key not in metadata]
+        if absent:
+            raise RuntimeError(
+                f"outer {outer} predates restart history policy metadata: {absent}; "
+                "cannot guarantee the same history recurrence"
+            )
+        changed = {
+            key: (metadata[key], expected)
+            for key, expected in expected_policy.items()
+            if metadata[key] != expected
+        }
+        if changed:
+            raise RuntimeError(f"outer {outer} history configuration differs from restart: {changed}")
+    state_dir = os.path.join(output_root, "history_state")
+    if not os.path.isdir(state_dir):
+        raise RuntimeError("bounded optimizer history_state directory is missing")
+    for family in ("forward", "adjoint"):
+        required = family == "forward" or cfg.basis_adjoint != "forward"
+        if not required:
+            continue
+        for py_rank in range(python_size):
+            state_path = os.path.join(state_dir, f"{family}_rank{py_rank:03d}.npz")
+            if not os.path.isfile(state_path):
+                raise RuntimeError(f"bounded {family} history state is missing: {state_path}")
+            with np.load(state_path) as saved:
+                if (int(saved["python_rank"]) != py_rank
+                        or int(saved["python_mpi_ranks"]) != python_size
+                        or str(saved["history_type"]) != cfg.history_type
+                        or int(saved["outer_iteration"]) != start_outer - 1):
+                    raise RuntimeError(
+                        f"bounded {family} history state does not match checkpoint outer "
+                        f"{start_outer - 1}: {state_path}"
+                    )
+
+
+def write_recycled_history_state(
+    comm: MPI.Comm,
+    outer_dir: str,
+    family: str,
+    history: list,
+    n_fields: int,
+    local_rows: int,
+    layout_fingerprint: str,
+    cfg,
+) -> None:
+    """Persist only the bounded aggregate/window needed by the next restart."""
+
+    if not history:
+        raise ValueError(f"cannot save empty {family} history state")
+    counts = [int(item.modes.shape[1]) for item in history]
+    modes = np.concatenate([np.asarray(item.modes, dtype=np.float64) for item in history], axis=1)
+    singular = np.concatenate([
+        np.asarray(item.singular_values, dtype=np.float64) for item in history
+    ])
+    if (modes.shape != (n_fields * local_rows, sum(counts))
+            or singular.shape != (sum(counts),)
+            or np.any(~np.isfinite(modes))
+            or np.any(~np.isfinite(singular))
+            or np.any(singular < 0.0)):
+        raise ValueError(f"malformed or nonfinite {family} history state")
+    state_dir = os.path.join(os.path.dirname(outer_dir), "history_state")
+    os.makedirs(state_dir, exist_ok=True)
+    path = os.path.join(state_dir, f"{family}_rank{comm.Get_rank():03d}.npz")
+    temporary_path = path + f".tmp.{os.getpid()}"
+    with open(temporary_path, "wb") as handle:
+        np.savez_compressed(
+        handle,
+        modes=modes,
+        singular_values=singular,
+        mode_counts=np.asarray(counts, dtype=np.int64),
+        iterations=np.asarray([int(item.iteration) for item in history], dtype=np.int64),
+        history_type=np.asarray(cfg.history_type),
+        outer_iteration=np.asarray(int(history[-1].iteration), dtype=np.int64),
+        forgetting_factor=np.asarray(cfg.forgetting_factor, dtype=np.float64),
+        history_outer_iterations=np.asarray(cfg.history_outer_iterations, dtype=np.int64),
+        history_rank=np.asarray(
+            cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank,
+            dtype=np.int64,
+        ),
+        field_metric_weights=np.asarray(cfg.field_metric_weights, dtype=np.float64),
+        scalar_metric_weight=np.asarray(cfg.scalar_metric_weight, dtype=np.float64),
+        layout_fingerprint=np.asarray(layout_fingerprint),
+        n_fields=np.asarray(n_fields, dtype=np.int64),
+        local_rows=np.asarray(local_rows, dtype=np.int64),
+        python_rank=np.asarray(comm.Get_rank(), dtype=np.int64),
+        python_mpi_ranks=np.asarray(comm.Get_size(), dtype=np.int64),
+        )
+    os.replace(temporary_path, path)
+def restore_factor_history(
+    comm: MPI.Comm,
+    output_root: str,
+    start_outer: int,
+    family: str,
+    local_mass: np.ndarray,
+    n_fields: int,
+    local_rows: int,
+    cfg,
+    svd,
+    layout_fingerprint: str,
+) -> list:
+    """Restore the bounded history state saved beside the previous outer basis."""
+
+    if start_outer == 0:
+        return []
+    raw_factors = []
+    local_error = None
+    try:
+        state_outer = start_outer - 1
+        path = os.path.join(
+            output_root, "history_state",
+            f"{family}_rank{comm.Get_rank():03d}.npz",
+        )
+        with np.load(path) as saved:
+            modes = np.asarray(saved["modes"], dtype=np.float64)
+            singular = np.asarray(saved["singular_values"], dtype=np.float64)
+            counts = np.asarray(saved["mode_counts"], dtype=np.int64)
+            iterations = np.asarray(saved["iterations"], dtype=np.int64)
+            expected_rank = cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank
+            if (int(saved["python_rank"]) != comm.Get_rank()
+                    or int(saved["python_mpi_ranks"]) != comm.Get_size()
+                    or int(saved["n_fields"]) != n_fields
+                    or int(saved["local_rows"]) != local_rows
+                    or str(saved["history_type"]) != cfg.history_type
+                    or float(saved["forgetting_factor"]) != float(cfg.forgetting_factor)
+                    or int(saved["history_outer_iterations"]) != int(cfg.history_outer_iterations)
+                    or int(saved["history_rank"]) != int(expected_rank)
+                    or int(saved["outer_iteration"]) != state_outer
+                    or not np.array_equal(
+                        np.asarray(saved["field_metric_weights"], dtype=np.float64),
+                        np.asarray(cfg.field_metric_weights, dtype=np.float64),
+                    )
+                    or float(saved["scalar_metric_weight"]) != float(cfg.scalar_metric_weight)
+                    or str(saved["layout_fingerprint"]) != layout_fingerprint
+                    or modes.shape != (n_fields * local_rows, int(np.sum(counts)))
+                    or singular.shape != (int(np.sum(counts)),)
+                    or counts.ndim != 1 or iterations.shape != counts.shape
+                    or np.any(counts < 0) or np.any(~np.isfinite(modes))
+                    or np.any(~np.isfinite(singular)) or np.any(singular < 0.0)
+                    or not np.all(np.isfinite(local_mass))
+                    or np.any(np.asarray(local_mass) <= 0.0)
+                    or (cfg.history_type == "exponential" and counts.size != 1)
+                    or (cfg.history_type == "fixed_depth" and (
+                        counts.size > cfg.history_outer_iterations
+                        or not np.array_equal(
+                            iterations,
+                            np.arange(max(0, start_outer - cfg.history_outer_iterations), start_outer),
+                        )
+                    ))
+                    or (cfg.history_type == "exponential" and (
+                        iterations.shape != (1,) or int(iterations[0]) != state_outer
+                    ))):
+                raise RuntimeError(
+                    f"saved {family} checkpoint history at outer {state_outer} has incompatible metadata/layout"
+                )
+        offsets = np.concatenate(([0], np.cumsum(counts)))
+        for index, (outer, count) in enumerate(zip(iterations, counts)):
+            raw_factors.append(DistributedPODFactors(
+                modes[:, offsets[index]:offsets[index + 1]],
+                singular[offsets[index]:offsets[index + 1]],
+                int(outer),
+            ))
+    except Exception as exc:
+        local_error = f"Python rank {comm.Get_rank()}: {exc}"
+    errors = [item for item in comm.allgather(local_error) if item]
+    if errors:
+        raise RuntimeError("could not restore distributed POD factors: " + "; ".join(errors))
+
+    return raw_factors
 
 
 def set_debug(enabled: bool) -> None:
@@ -173,6 +1409,10 @@ class PODConfig:
     stream_adjoint: bool = False
     adjoint_i_stream: int = 1
     history_outer_iterations: int = 3
+    history_type: str = "fixed_depth"
+    forgetting_factor: float = 0.7
+    history_forward_rank: int = 0
+    history_adjoint_rank: int = 0
     basis_forward: str = "forward"
     basis_adjoint: str = "forward"
     scalar_metric_weight: float = 1.0
@@ -328,6 +1568,23 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         basis_forward, basis_adjoint
     )
 
+    history_cfg = rom_cfg.get("history", {})
+    if not isinstance(history_cfg, dict):
+        raise ValueError("optimization.solver.rom.history must be an object")
+    history_type = str(history_cfg.get("type", "fixed_depth")).strip().lower()
+    if history_type not in ("fixed_depth", "exponential"):
+        raise ValueError("ROM history.type must be fixed_depth or exponential")
+    forgetting_factor = float(history_cfg.get("forgetting_factor", 0.7))
+    if not np.isfinite(forgetting_factor) or not 0.0 <= forgetting_factor <= 1.0:
+        raise ValueError("history.forgetting_factor must be finite in [0, 1]")
+    def history_rank(name):
+        value = history_cfg.get(name, state_recovery["n_modes"])
+        if isinstance(value, bool) or int(value) != value or int(value) < 1:
+            raise ValueError(f"history.{name} must be a positive integer")
+        return int(value)
+    history_forward_rank = history_rank("forward_rank")
+    history_adjoint_rank = history_rank("adjoint_rank")
+
     (basis_transform, basis_transform_tau, differentiate_basis,
      sensitivity_source) = derive_rom_transform(
         rom_cfg, basis_forward, basis_adjoint
@@ -382,6 +1639,10 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         stream_adjoint=as_bool(state_recovery.get("stream_adjoint", rom_cfg.get("stream_adjoint", False))),
         adjoint_i_stream=max(1, int(state_recovery.get("adjoint_i_stream", i_stream))),
         history_outer_iterations=max(1, int(rom_cfg.get("history_outer_iterations", 3))),
+        history_type=history_type,
+        forgetting_factor=forgetting_factor,
+        history_forward_rank=history_forward_rank,
+        history_adjoint_rank=history_adjoint_rank,
         basis_forward=basis_forward,
         basis_adjoint=basis_adjoint,
         scalar_metric_weight=float(rom_cfg.get("scalar_metric_weight", 1.0)),
@@ -1092,3 +2353,49 @@ def write_modes_to_disk(
         )
 
     raise ValueError(f"Unsupported output_format '{fmt}'")
+
+
+def _projection_cli() -> None:
+    """Run rank-independent POD projections from saved files only."""
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Project saved Python POD reference states onto saved Neko active "
+            "bases. Run with the same Python MPI rank count used to create the "
+            "POD factor shards."
+        )
+    )
+    parser.add_argument(
+        "outer_dirs", nargs="+",
+        help="one or more rom_output/outer_NNN directories",
+    )
+    args = parser.parse_args()
+    comm = MPI.COMM_WORLD
+    for outer_dir in args.outer_dirs:
+        if comm.Get_rank() == 0:
+            preflight = offline_projection_preflight(os.path.abspath(outer_dir))
+            if (preflight["status"] == "available"
+                    and int(preflight["python_mpi_ranks"]) != comm.Get_size()):
+                preflight = {
+                    "status": "unavailable",
+                    "reason": (
+                        f"this run has {comm.Get_size()} Python ranks; saved factor "
+                        f"shards require {preflight['python_mpi_ranks']}"
+                    ),
+                }
+        else:
+            preflight = None
+        preflight = comm.bcast(preflight, root=0)
+        if preflight["status"] != "available":
+            if comm.Get_rank() == 0:
+                print(json.dumps({"outer_dir": outer_dir, **preflight}, indent=2), flush=True)
+            continue
+        result = export_rank_independent_pod_reference_projections(
+            os.path.abspath(outer_dir), comm
+        )
+        if comm.Get_rank() == 0:
+            print(json.dumps({"outer_dir": outer_dir, **result}, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    _projection_cli()

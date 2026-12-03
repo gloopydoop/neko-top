@@ -335,7 +335,7 @@ contains
          'Petrov test-basis projection requires an initialized adjoint fluid')
     select type (adjoint_fluid => simulation%adjoint_case%fluid_adj)
     type is (adjoint_fluid_pnpn_t)
-       call rom_project_basis(simulation, basis, n_modes, n_fields, &
+       call rom_project_basis_with_projector(simulation, basis, n_modes, n_fields, &
             adjoint_fluid%bcs_vel_projector, 'adjoint')
     class default
        call neko_error('Petrov test-basis projection requires adjoint_fluid_pnpn')
@@ -364,6 +364,29 @@ contains
     integer, intent(in), optional :: n_fields
     class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+
+    if (present(velocity_projector)) then
+       call rom_project_basis_with_projector(simulation, basis, n_modes, &
+            n_fields, velocity_projector, basis_family)
+    else
+       select type (fluid => simulation%fluid)
+       type is (fluid_pnpn_t)
+          call rom_project_basis_with_projector(simulation, basis, n_modes, &
+               n_fields, fluid%bcs_vel_projector, 'forward')
+       class default
+          call neko_error('ROM basis handoff requires a Pn/Pn fluid')
+       end select
+    end if
+  end subroutine rom_project_basis
+
+  subroutine rom_project_basis_with_projector(simulation, basis, n_modes, n_fields, &
+       velocity_projector, basis_family)
+    type(simulation_t), intent(inout) :: simulation
+    real(kind=rp), allocatable, intent(inout) :: basis(:, :)
+    integer, intent(inout) :: n_modes
+    integer, intent(in), optional :: n_fields
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
+    character(len=*), intent(in), optional :: basis_family
     character(len=:), allocatable :: projection
     character(len=16) :: family
     type(json_file) :: rom_parameters
@@ -383,7 +406,7 @@ contains
     case default
        call neko_error('ROM admissibility_projection must be direct_pod or pressure')
     end select
-  end subroutine rom_project_basis
+  end subroutine rom_project_basis_with_projector
 
   !> Handoff DNS-derived POD columns without a pressure correction.
   !!
@@ -400,7 +423,7 @@ contains
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
-    class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
     type(field_t), pointer :: u_work, v_work, w_work, divergence
     type(field_t), pointer :: bc_u, bc_v, bc_w
@@ -546,7 +569,7 @@ contains
        modified = bc_before(mode) > admissibility_tolerance
        if (modified) then
           call rom_apply_velocity_bc(fluid, velocity_projector, &
-               u_work%x, v_work%x, w_work%x, n)
+               u_work, v_work, w_work, n)
           boundary_modified(mode) = .true.
        end if
        call rom_divergence_norm(fluid, u_work, v_work, w_work, &
@@ -666,7 +689,7 @@ contains
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
-    class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
     real(kind=rp), allocatable :: velocity_basis(:, :), scalar_basis(:, :)
     integer, allocatable :: kept_indices(:)
@@ -722,7 +745,7 @@ contains
     integer, allocatable, intent(out), optional :: kept_indices(:)
     real(kind=rp), allocatable, intent(inout), optional :: scalar_basis(:, :)
     real(kind=rp), intent(in), optional :: scalar_weight
-    class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
     real(kind=rp) :: pressure_abs_tol, pressure_rel_tol
     integer :: pressure_max_iter, projection_outer_iterations
@@ -797,6 +820,7 @@ contains
     integer :: phi_copy_i
     integer :: n
     type(rom_projection_ax_t) :: projection_ax
+    class(vector_bc_projector_t), pointer :: selected_projector
     type(ksp_monitor_t) :: ksp_result
     real(kind=rp) :: saved_abs_tol, saved_rel_tol
     real(kind=rp) :: rhs_norm
@@ -804,6 +828,11 @@ contains
     type(c_ptr) :: event
 
     n = fluid%u%dof%size()
+    if (present(velocity_projector)) then
+       selected_projector => velocity_projector
+    else
+       selected_projector => fluid%bcs_vel_projector
+    end if
     residual = huge(0.0_rp)
     call neko_scratch_registry%request_field(p_zero, p_zero_i, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(p_res, p_res_i, fluid%dm_Xh, .true.)
@@ -822,7 +851,7 @@ contains
     call neko_scratch_registry%request_field(w_zero, w_zero_i, fluid%dm_Xh, .true.)
     call field_rzero(u_zero); call field_rzero(v_zero); call field_rzero(w_zero)
 
-    call rom_apply_velocity_bc(fluid, velocity_projector, u%x, v%x, w%x, n)
+    call rom_apply_velocity_bc(fluid, selected_projector, u, v, w, n)
     call field_col3(f_x, u, fluid%rho); call field_col3(f_y, v, fluid%rho)
     call field_col3(f_z, w, fluid%rho)
     call rom_col2_B(f_x, fluid, n); call rom_col2_B(f_y, fluid, n)
@@ -846,7 +875,7 @@ contains
     ! bound residual field; aliasing it with the KSP RHS corrupts GMRES's
     ! fixed right-hand side after the first application.
     call projection_ax%init(fluid, q_op, p_zero, p_op, grad_x, grad_y, grad_z, &
-         f_x, f_y, f_z, u_zero, v_zero, w_zero, velocity_projector, .true.)
+         f_x, f_y, f_z, u_zero, v_zero, w_zero, selected_projector, .true.)
     ! Solve the constrained Schur operator paired with the actual correction
     ! map.  Its mismatch with native Ax_prs is retained as an explicit
     ! scientific diagnostic; substituting Ax_prs would solve a different
@@ -885,8 +914,8 @@ contains
     call fluid%gs_Xh%op(grad_x%x, grad_y%x, grad_z%x, n, GS_OP_ADD)
     call rom_col2_Binv(grad_x, fluid, n); call rom_col2_Binv(grad_y, fluid, n)
     call rom_col2_Binv(grad_z, fluid, n)
-    call rom_apply_velocity_bc(fluid, velocity_projector, grad_x%x, grad_y%x, &
-         grad_z%x, n)
+    call rom_apply_velocity_bc(fluid, selected_projector, grad_x, grad_y, &
+         grad_z, n)
     call field_add2s2(u, grad_x, -1.0_rp, n)
     call field_add2s2(v, grad_y, -1.0_rp, n)
     call field_add2s2(w, grad_z, -1.0_rp, n)
@@ -895,7 +924,7 @@ contains
     call fluid%gs_Xh%op(u%x, v%x, w%x, n, GS_OP_ADD)
     call rom_col2_Binv(u, fluid, n); call rom_col2_Binv(v, fluid, n)
     call rom_col2_Binv(w, fluid, n)
-    call rom_apply_velocity_bc(fluid, velocity_projector, u%x, v%x, w%x, n)
+    call rom_apply_velocity_bc(fluid, selected_projector, u, v, w, n)
 
     call field_col3(f_x, u, fluid%rho); call field_col3(f_y, v, fluid%rho)
     call field_col3(f_z, w, fluid%rho)
@@ -955,9 +984,15 @@ contains
     call rom_col2_Binv(gx, fluid, n)
     call rom_col2_Binv(gy, fluid, n)
     call rom_col2_Binv(gz, fluid, n)
-    call rom_project_velocity_column(fluid, gx, gy, gz, residual, &
+    if (present(velocity_projector)) then
+       call rom_project_velocity_column(fluid, gx, gy, gz, residual, &
          velocity_projector, linear_residual, iterations, converged, &
          true_relative_residual)
+    else
+       call rom_project_velocity_column(fluid, gx, gy, gz, residual, &
+            linear_residual=linear_residual, iterations=iterations, &
+            converged=converged, true_relative_residual=true_relative_residual)
+    end if
     call rom_col2_B(gx, fluid, n)
     call rom_col2_B(gy, fluid, n)
     call rom_col2_B(gz, fluid, n)
@@ -968,15 +1003,13 @@ contains
   !! handoff; the forward trial path continues to use the fluid projector.
   subroutine rom_apply_velocity_bc(fluid, velocity_projector, u, v, w, n)
     type(fluid_pnpn_t), intent(inout) :: fluid
-    class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
-    real(kind=rp), intent(inout) :: u(:,:,:,:), v(:,:,:,:), w(:,:,:,:)
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
+    type(field_t), intent(inout) :: u, v, w
     integer, intent(in) :: n
 
-    if (present(velocity_projector)) then
-       call velocity_projector%apply(u, v, w, n)
-    else
-       call fluid%bcs_vel_projector%apply(u, v, w, n)
-    end if
+    ! Preserve the identity of mapped field storage across the polymorphic
+    ! projector call; assumed-shape forwarding can create a temporary on CCE.
+    call velocity_projector%apply(u%x, v%x, w%x, n)
   end subroutine rom_apply_velocity_bc
 
   !> Project a streamed Pn/Pn basis using Neko's constrained Schur operator.
@@ -1189,7 +1222,7 @@ contains
        call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
             n, divergence_before(mode))
        call rom_bc_residual_norm(fluid, u_work, v_work, w_work, bc_u, bc_v, &
-            bc_w, n, bc_before(mode))
+            bc_w, n, bc_before(mode), velocity_projector)
 
        ! Preserve the assembled weak continuity norm of the raw streamed
        ! column before imposing the homogeneous forward velocity restriction.
@@ -1216,8 +1249,8 @@ contains
        ! Restrict the incoming column to the homogeneous forward velocity
        ! space before forming the pressure RHS. This uses Neko's resolved
        ! projector; it is not a boundary-node approximation.
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work%x, v_work%x, &
-            w_work%x, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
+            w_work, n)
        ! Keep the engineering fallback in the same homogeneous velocity space
        ! as the strict projected path.  The basis is deliberately not marked
        ! admissible here: the per-mode diagnostics remain the scientific gate.
@@ -1331,8 +1364,8 @@ contains
        call rom_col2_Binv(grad_x, fluid, n)
        call rom_col2_Binv(grad_y, fluid, n)
        call rom_col2_Binv(grad_z, fluid, n)
-       call rom_apply_velocity_bc(fluid, velocity_projector, grad_x%x, grad_y%x, &
-            grad_z%x, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, grad_x, grad_y, &
+            grad_z, n)
        call div(divergence%x, grad_x%x, grad_y%x, grad_z%x, fluid%c_Xh)
        gradient_divergence_norm = sqrt(max(0.0_rp, &
             rom_weighted_norm(divergence, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
@@ -1371,8 +1404,8 @@ contains
        call rom_col2_Binv(w_work, fluid, n)
        call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
             n, divergence_before_final_bc)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work%x, v_work%x, &
-            w_work%x, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
+            w_work, n)
 
        call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
             n, divergence_after(mode))
@@ -1406,17 +1439,17 @@ contains
        call field_add2s2(u_work, grad_x, 2.0_rp)
        call field_add2s2(v_work, grad_y, 2.0_rp)
        call field_add2s2(w_work, grad_z, 2.0_rp)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work%x, v_work%x, &
-            w_work%x, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
+            w_work, n)
        call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
             n, divergence_plus)
        call field_add2s2(u_work, grad_x, -2.0_rp)
        call field_add2s2(v_work, grad_y, -2.0_rp)
        call field_add2s2(w_work, grad_z, -2.0_rp)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work%x, v_work%x, &
-            w_work%x, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
+            w_work, n)
        call rom_bc_residual_norm(fluid, u_work, v_work, w_work, bc_u, bc_v, &
-            bc_w, n, bc_after(mode))
+            bc_w, n, bc_after(mode), velocity_projector)
        write(pressure_log, '(A,I0,A,I0,A,ES12.4,A,ES12.4,A,ES12.4)') &
             'ROM projection mode ', mode, ': pass ', projection_pass, &
             ': divergence,pressure_residual,pressure_relative=', &
@@ -1747,24 +1780,25 @@ contains
   !> Measure the residual of Neko's homogeneous velocity projector.
   subroutine rom_bc_residual_norm(fluid, u, v, w, bc_u, bc_v, bc_w, n, value, &
        velocity_projector)
-    type(fluid_pnpn_t), intent(inout) :: fluid
-    type(field_t), intent(in) :: u, v, w
+    type(fluid_pnpn_t), target, intent(inout) :: fluid
+    type(field_t), intent(inout) :: u, v, w
     type(field_t), intent(inout) :: bc_u, bc_v, bc_w
     integer, intent(in) :: n
     real(kind=rp), intent(out) :: value
     class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
     real(kind=rp) :: norm_squared
+    class(vector_bc_projector_t), pointer :: selected_projector
 
-    call field_copy(bc_u, u); call field_copy(bc_v, v); call field_copy(bc_w, w)
-    call rom_apply_velocity_bc(fluid, velocity_projector, bc_u%x, bc_v%x, bc_w%x, n)
-    call field_sub3(bc_u, bc_u, u, n)
-    call field_sub3(bc_v, bc_v, v, n)
-    call field_sub3(bc_w, bc_w, w, n)
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call bc_u%copy_from(HOST_TO_DEVICE, sync=.true.)
-       call bc_v%copy_from(HOST_TO_DEVICE, sync=.true.)
-       call bc_w%copy_from(HOST_TO_DEVICE, sync=.true.)
+    if (present(velocity_projector)) then
+       selected_projector => velocity_projector
+    else
+       selected_projector => fluid%bcs_vel_projector
     end if
+    call field_copy(bc_u, u); call field_copy(bc_v, v); call field_copy(bc_w, w)
+    call rom_apply_velocity_bc(fluid, selected_projector, bc_u, bc_v, bc_w, n)
+    call field_add2s2(bc_u, u, -1.0_rp, n)
+    call field_add2s2(bc_v, v, -1.0_rp, n)
+    call field_add2s2(bc_w, w, -1.0_rp, n)
     norm_squared = rom_weighted_norm(bc_u, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
          rom_weighted_norm(bc_v, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
          rom_weighted_norm(bc_w, fluid%c_Xh%B, fluid%c_Xh%B_d, n)

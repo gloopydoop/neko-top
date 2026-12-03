@@ -80,7 +80,7 @@ module adjoint_fluid_pnpn
        segregated_vector_bc_projector_t
   use zero_dirichlet, only: zero_dirichlet_t
   use utils, only: neko_error
-  use field_math, only: field_add2, field_copy
+  use field_math, only: field_add2, field_copy, field_rzero, field_cmult
   use bc, only: bc_t, BC_DIRICHLET
   use file, only: file_t
   use operators, only: ortho
@@ -307,6 +307,10 @@ contains
     !
 
     call json_get(params, 'case.numerics.time_order', integer_val)
+    ! The reordered fluid adjoint is derived for first-order EXT/BDF only.
+    if (integer_val .ne. 1) then
+       call neko_error("Reordered fluid adjoint requires time_order = 1")
+    end if
     allocate(this%ext_bdf)
     call this%ext_bdf%init(integer_val)
 
@@ -719,41 +723,14 @@ contains
       call this%bcs_vel%apply_vector(f_x%x, f_y%x, f_z%x, &
            this%dm_Xh%size(), time, strong = .false.)
 
-      ! Add the adjoint of the primal's curl-curl pressure-residual term, a
-      ! volume load explicit in the adjoint pressure (see adjoint_curl_curl).
-      ! It is added before makeabf, so that the extrapolation weights the
-      ! adjoint pressures of the later primal steps as the primal's sumab
-      ! weights u_e; makeabf scales f by rho, which the load's mu / rho
-      ! factor accounts for.
-      call neko_scratch_registry%request_field(cc_x, cc_indices(1), .false.)
-      call neko_scratch_registry%request_field(cc_y, cc_indices(2), .false.)
-      call neko_scratch_registry%request_field(cc_z, cc_indices(3), .false.)
-      call neko_scratch_registry%request_field(work1, cc_indices(4), .false.)
-      call neko_scratch_registry%request_field(work2, cc_indices(5), .false.)
-      call neko_scratch_registry%request_field(work3, cc_indices(6), .false.)
-      call neko_scratch_registry%request_field(work4, cc_indices(7), .false.)
-
-      call adjoint_curl_curl_load(cc_x, cc_y, cc_z, p, c_Xh, gs_Xh, &
-           mu%x(1,1,1,1), rho%x(1,1,1,1), work1, work2, work3, work4)
-      call field_add2(f_x, cc_x, n)
-      call field_add2(f_y, cc_y, n)
-      call field_add2(f_z, cc_z, n)
-
-      call neko_scratch_registry%relinquish_field(cc_indices)
-
       if (oifs) then
          call neko_error("OIFS not implemented for adjoint")
 
       else
-         ! Add the advection operators to the right-hand-side.
-         call this%adv%compute_adjoint(u, v, w, u_b, v_b, w_b, &
-              f_x, f_y, f_z, &
-              Xh, this%c_Xh, dm_Xh%size())
-
-         ! At this point the RHS contains the sum of the advection operator and
-         ! additional source terms, evaluated using the velocity field from the
-         ! previous time-step. Now, this value is used in the explicit time
-         ! scheme to advance both terms in time.
+         ! Retain the current source-term extrapolation and density scaling.
+         ! Reverse the implicit velocity solve and pressure operation before
+         ! applying the fluid advection and curl-curl transposes below.
+         ! For EXT1/BDF1 the explicit extrapolation coefficient is one.
          call makeabf%compute_fluid(this%abx1, this%aby1, this%abz1,&
               this%abx2, this%aby2, this%abz2, &
               f_x%x, f_y%x, f_z%x, &
@@ -940,6 +917,69 @@ contains
       end if
 
       call neko_scratch_registry%relinquish_field(temp_indices)
+
+      ! Apply the fluid explicit transpose last (first-order EXT/BDF).
+      ! Use the pressure-corrected velocity, not the incoming adjoint state.
+      ! Advection returns an element-local mass-weighted load. Multiply by
+      ! rho as makeabf does, without advancing the source AB history again.
+      call field_rzero(f_x)
+      call field_rzero(f_y)
+      call field_rzero(f_z)
+      call this%adv%compute_adjoint(u, v, w, u_b, v_b, w_b, &
+           f_x, f_y, f_z, Xh, c_Xh, n)
+      call field_cmult(f_x, rho%x(1,1,1,1))
+      call field_cmult(f_y, rho%x(1,1,1,1))
+      call field_cmult(f_z, rho%x(1,1,1,1))
+
+      ! The forward pressure residual depends explicitly on the extrapolated
+      ! velocity through its curl-curl term. Its transpose therefore belongs
+      ! here, after the adjoint pressure solve has produced p.
+      call neko_scratch_registry%request_field(cc_x, cc_indices(1), .false.)
+      call neko_scratch_registry%request_field(cc_y, cc_indices(2), .false.)
+      call neko_scratch_registry%request_field(cc_z, cc_indices(3), .false.)
+      call neko_scratch_registry%request_field(work1, cc_indices(4), .false.)
+      call neko_scratch_registry%request_field(work2, cc_indices(5), .false.)
+      call neko_scratch_registry%request_field(work3, cc_indices(6), .false.)
+      call neko_scratch_registry%request_field(work4, cc_indices(7), .false.)
+      call adjoint_curl_curl_load(cc_x, cc_y, cc_z, p, c_Xh, gs_Xh, &
+           mu%x(1,1,1,1), rho%x(1,1,1,1), work1, work2, work3, work4)
+      call field_add2(f_x, cc_x, n)
+      call field_add2(f_y, cc_y, n)
+      call field_add2(f_z, cc_z, n)
+      call neko_scratch_registry%relinquish_field(cc_indices)
+
+      ! Assemble the two element-local loads before applying inverse mass.
+      ! Cyclic boundaries are already rejected by adjoint_curl_curl_check.
+      call gs_Xh%op(f_x, GS_OP_ADD, event)
+      call device_event_sync(event)
+      call gs_Xh%op(f_y, GS_OP_ADD, event)
+      call device_event_sync(event)
+      call gs_Xh%op(f_z, GS_OP_ADD, event)
+      call device_event_sync(event)
+
+      if (NEKO_BCKND_DEVICE .eq. 1) then
+         call device_col2(f_x%x_d, c_Xh%Binv_d, n)
+         call device_col2(f_y%x_d, c_Xh%Binv_d, n)
+         call device_col2(f_z%x_d, c_Xh%Binv_d, n)
+         call device_cmult(f_x%x_d, dt / rho%x(1,1,1,1), n)
+         call device_cmult(f_y%x_d, dt / rho%x(1,1,1,1), n)
+         call device_cmult(f_z%x_d, dt / rho%x(1,1,1,1), n)
+         call device_opadd2cm(u%x_d, v%x_d, w%x_d, &
+              f_x%x_d, f_y%x_d, f_z%x_d, 1.0_rp, n, msh%gdim)
+      else
+         call col2(f_x%x, c_Xh%Binv, n)
+         call col2(f_y%x, c_Xh%Binv, n)
+         call col2(f_z%x, c_Xh%Binv, n)
+         call cmult(f_x%x, dt / rho%x(1,1,1,1), n)
+         call cmult(f_y%x, dt / rho%x(1,1,1,1), n)
+         call cmult(f_z%x, dt / rho%x(1,1,1,1), n)
+         call opadd2cm(u%x, v%x, w%x, f_x%x, f_y%x, f_z%x, &
+              1.0_rp, n, msh%gdim)
+      end if
+
+      ! Reapply strong velocity boundary conditions.
+      call this%bc_apply_vel(time, strong = .true.)
+
       !------------------------------------------------------------------------!
 
       ! The adjoint always stores separate convergence records for U, V, W,

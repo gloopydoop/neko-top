@@ -160,6 +160,10 @@ add_rom_rugby_ball_diagnostic(
     reduced_bdf1_adjoint_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_nonorthogonal_dictionary_diagnostic
+    nonorthogonal_dictionary_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_reduced_system_export_diagnostic
     reduced_system_export_diagnostic.f90)
 

@@ -145,13 +145,11 @@ contains
   !! \f$ \mathbf{L} = \frac{\mu}{\rho} D_c^T M^T D_c^T M^T G p^\dagger \f$.
   !! @details See the module description for the notation. The load is
   !! element-local (not gather-scattered), since it is added to the adjoint
-  !! forcing, which the velocity residual gather-scatters. It is added to the
-  !! forcing before `makeabf`, which scales the forcing by \f$ \rho \f$ and
-  !! extrapolates it in time, so the velocity right-hand side receives
-  !! \f$ \mu D_c^T M^T D_c^T M^T G p^\dagger \f$, weighted over the lagged
-  !! adjoint pressures as the primal's extrapolation weights
-  !! \f$ \mathbf{u}_e \f$. The material properties are taken as constant, as
-  !! in the primal residual. The cyclic rotations and the symmetry-surface
+  !! forcing. In the first-order reordered adjoint, it is added after the
+  !! pressure solve to the density-weighted advection transpose load, then
+  !! gather-scattered and multiplied by dt * Binv / rho. It is not passed
+  !! through makeabf. The material properties are taken as constant, as in
+  !! the primal residual. The cyclic rotations and the symmetry-surface
   !! part of the primal term are not transposed, so the load is not valid for
   !! cyclic or symmetry boundaries (see `adjoint_curl_curl_check`), nor for a
   !! two-dimensional mesh. All field arguments must be distinct.

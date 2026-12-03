@@ -1,0 +1,300 @@
+!> Regression for general reduced mass matrices in an unmodified dictionary.
+!!
+!! The same physical four-dimensional subspace is represented by (i) an
+!! orthonormal basis Q and (ii) E=[V,A], where V and A are each internally
+!! orthonormal but have nonzero cross overlap. The BDF1 trajectories,
+!! objective, and exact discrete-adjoint parameter derivative must agree
+!! after mapping both coefficient histories to physical fields.
+program rom_nonorthogonal_dictionary_diagnostic
+  use neko, only: neko_init, neko_finalize
+  use num_types, only: rp
+  use matrix, only: matrix_t
+  use vector, only: vector_t
+  use rom_model, only: rom_model_t
+  use utils, only: neko_error
+  implicit none
+
+  integer, parameter :: n = 4, n_steps = 7
+  real(kind=rp), parameter :: dt = 0.035_rp, p0 = 0.37_rp, eps = 2.0e-6_rp
+  real(kind=rp), parameter :: tol = 2.0e-10_rp
+  type(matrix_t) :: v, a, e, cross, gram, rfac, q
+  type(matrix_t) :: qstates, estates, qadj, eadj
+  real(kind=rp) :: trajectory_error, objective_error, sensitivity_error
+  real(kind=rp) :: qobjective, eobjective, qsensitivity, esensitivity
+  real(kind=rp) :: qplus, qminus, eplus, eminus, finite_difference, efd, fd_error
+  real(kind=rp) :: unused_sensitivity
+  type(matrix_t) :: scratch_states, scratch_adjoint
+  real(kind=rp), parameter :: metric(n) = [0.8_rp,1.3_rp,1.1_rp,1.7_rp]
+  integer :: i
+
+  call neko_init()
+  call build_dictionary()
+  call check_family_and_cross_gram()
+  call build_coordinate_map()
+
+  call evaluate_and_sensitivity(.false., p0, qobjective, qstates, qsensitivity, qadj)
+  call evaluate_and_sensitivity(.true., p0, eobjective, estates, esensitivity, eadj)
+  ! evaluate_and_sensitivity returns both histories in the orthonormal
+  ! coordinates, so the E history has already been mapped through R.
+  trajectory_error = maxval(abs(qstates%x - estates%x)) / &
+       max(1.0_rp, maxval(abs(qstates%x)))
+  objective_error = abs(qobjective-eobjective) / max(1.0_rp,abs(qobjective))
+  sensitivity_error = abs(qsensitivity-esensitivity) / max(1.0_rp,abs(qsensitivity))
+  call evaluate_and_sensitivity(.false., p0+eps, qplus, scratch_states, &
+       unused_sensitivity, scratch_adjoint)
+  call scratch_states%free(); call scratch_adjoint%free()
+  call evaluate_and_sensitivity(.false., p0-eps, qminus, scratch_states, &
+       unused_sensitivity, scratch_adjoint)
+  call scratch_states%free(); call scratch_adjoint%free()
+  finite_difference=(qplus-qminus)/(2.0_rp*eps)
+  call evaluate_and_sensitivity(.true., p0+eps, eplus, scratch_states, &
+       unused_sensitivity, scratch_adjoint)
+  call scratch_states%free(); call scratch_adjoint%free()
+  call evaluate_and_sensitivity(.true., p0-eps, eminus, scratch_states, &
+       unused_sensitivity, scratch_adjoint)
+  call scratch_states%free(); call scratch_adjoint%free()
+  efd=(eplus-eminus)/(2.0_rp*eps)
+  fd_error=max(abs(finite_difference-qsensitivity)/max(1.0_rp,abs(finite_difference)), &
+       abs(efd-esensitivity)/max(1.0_rp,abs(efd)))
+  write(*,'(A,ES12.4)') 'nonorthogonal physical trajectory relative error = ', trajectory_error
+  write(*,'(A,ES12.4)') 'nonorthogonal objective relative error = ', objective_error
+  write(*,'(A,ES12.4)') 'nonorthogonal exact sensitivity relative error = ', sensitivity_error
+  write(*,'(A,ES12.4)') 'max coordinate BDF1 sensitivity FD relative error = ', fd_error
+  write(*,'(A,3(ES16.8,1X))') 'Q sensitivity / FD / E sensitivity = ', &
+       qsensitivity, finite_difference, esensitivity
+  if (max(trajectory_error,objective_error,sensitivity_error,fd_error) > tol) &
+       call neko_error('nonorthogonal dictionary coordinate-invariance gate failed')
+
+  call qstates%free(); call estates%free(); call qadj%free(); call eadj%free()
+  call v%free(); call a%free(); call e%free(); call cross%free(); call gram%free()
+  call rfac%free(); call q%free()
+  call neko_finalize()
+
+contains
+
+  subroutine build_dictionary()
+    integer :: j
+    real(kind=rp) :: c, weighted_e(n,4)
+    c = 0.35_rp
+    call v%init(n,2); call a%init(n,2); call e%init(n,4)
+    call cross%init(2,2); call gram%init(4,4)
+    v%x = 0.0_rp; a%x = 0.0_rp
+    do j=1,2
+       v%x(j,j)=1.0_rp/sqrt(metric(j))
+       a%x(j,j)=c/sqrt(metric(j))
+       a%x(j+2,j)=sqrt(1.0_rp-c*c)/sqrt(metric(j+2))
+    end do
+    e%x(:,1:2)=v%x; e%x(:,3:4)=a%x
+    cross%x=matmul(transpose(v%x),spread(metric,2,2)*a%x)
+    weighted_e=spread(metric,2,4)*e%x
+    gram%x=matmul(transpose(e%x),weighted_e)
+    ! Explicit family maps and active dimensions for the required selectors:
+    ! F:F -> [1:2],[1:2]; F:A -> [1:2],[3:4]; F:E -> [1:2],[1:4];
+    ! E:E -> [1:4],[1:4]. Every selected Gram matrix is full rank here.
+    call require_rank2(v%x, 'F family')
+    call require_rank2(a%x, 'A family')
+    call require_rank2(e%x(:,1:2), 'F:F active mass')
+    call require_rank2(e%x(:,3:4), 'F:A adjoint active mass')
+    call require_rank2(e%x, 'F:E/E:E active mass')
+  end subroutine build_dictionary
+
+  subroutine check_family_and_cross_gram()
+    real(kind=rp) :: err
+    err=maxval(abs(matmul(transpose(v%x),spread(metric,2,2)*v%x)-identity(2)))
+    if(err>tol) call neko_error('forward family is not internally orthonormal')
+    err=maxval(abs(matmul(transpose(a%x),spread(metric,2,2)*a%x)-identity(2)))
+    if(err>tol) call neko_error('adjoint family is not internally orthonormal')
+    if(maxval(abs(cross%x)) < 0.1_rp) call neko_error('cross-family overlap was lost')
+    if(abs(cross%x(1,1)*cross%x(2,2)-cross%x(1,2)*cross%x(2,1))<1.0e-12_rp) &
+         call neko_error('F:A selected cross mass is rank deficient')
+    if(maxval(abs(gram%x(1:2,3:4)-cross%x))>tol) &
+         call neko_error('general reduced mass omitted the V^T M A block')
+    if(maxval(abs(gram%x(3:4,1:2)-transpose(cross%x)))>tol) &
+         call neko_error('general reduced mass omitted the A^T M V block')
+  end subroutine check_family_and_cross_gram
+
+  subroutine build_coordinate_map()
+    type(matrix_t) :: l
+    call l%init(n,n); call rfac%init(n,n); call q%init(n,n)
+    ! For this block Gram matrix, upper Cholesky R satisfies H=R^T R.
+    ! Its diagonal blocks are I; off-diagonal blocks are c I.
+    rfac%x=0.0_rp
+    rfac%x(1,1)=1.0_rp; rfac%x(2,2)=1.0_rp
+    rfac%x(1,3)=cross%x(1,1); rfac%x(2,4)=cross%x(2,2)
+    rfac%x(3,3)=sqrt(1.0_rp-cross%x(1,1)**2)
+    rfac%x(4,4)=sqrt(1.0_rp-cross%x(2,2)**2)
+    l%x=matmul(transpose(rfac%x),rfac%x)
+    if(maxval(abs(l%x-gram%x))>tol) call neko_error('dictionary Gram Cholesky mismatch')
+    ! E=Q R; solve Q=E R^{-1} by a small explicit triangular solve, columnwise.
+    call inverse_upper(rfac%x,l%x)
+    q%x=matmul(e%x,l%x)
+    if(maxval(abs(matmul(transpose(q%x),spread(metric,2,n)*q%x)-identity(n)))>tol) &
+         call neko_error('orthonormal coordinate comparison basis construction failed')
+    call l%free()
+  end subroutine build_coordinate_map
+
+  subroutine evaluate_and_sensitivity(nonorthogonal, parameter, objective, states, &
+       sensitivity, adjoints)
+    logical, intent(in) :: nonorthogonal
+    real(kind=rp), intent(in) :: parameter
+    real(kind=rp), intent(out) :: objective, sensitivity
+    type(matrix_t), intent(inout) :: states, adjoints
+    type(rom_model_t) :: model
+    type(matrix_t) :: mass, linear, implicit_linear, wh, running
+    type(matrix_t), allocatable :: quadratic(:)
+    type(vector_t) :: constant, initial, terminal, rhs_dual, lambda
+    real(kind=rp) :: c0(n), dc(n), l0(n,n), dl(n,n), w0(n,n), xstate(n)
+    integer :: k, row, col
+
+    call mass%init(n,n); call linear%init(n,n); call implicit_linear%init(n,n)
+    call wh%init(n,n); call running%init(n,n_steps)
+    call constant%init(n); call initial%init(n); call terminal%init(n)
+    call rhs_dual%init(n); call lambda%init(n)
+    allocate(quadratic(n))
+    c0=[0.13_rp,-0.09_rp,0.07_rp,0.04_rp]; dc=[0.08_rp,-0.05_rp,0.03_rp,0.06_rp]
+    l0=0.0_rp; dl=0.0_rp; w0=0.0_rp
+    do row=1,n
+       l0(row,row)=-0.16_rp-0.025_rp*row
+       dl(row,row)=0.012_rp*row
+       w0(row,row)=0.8_rp+0.1_rp*row
+       if(row<n) then
+          l0(row,row+1)=0.018_rp*row; l0(row+1,row)=-0.011_rp*row
+          dl(row,row+1)=0.003_rp; dl(row+1,row)=-0.002_rp
+          w0(row,row+1)=0.04_rp; w0(row+1,row)=0.04_rp
+       end if
+    end do
+    if(nonorthogonal) then
+       mass%x=gram%x
+       constant%x=matmul(transpose(rfac%x),c0+parameter*dc)
+       linear%x=matmul(transpose(rfac%x),matmul(l0,rfac%x))
+       implicit_linear%x=parameter*matmul(transpose(rfac%x),matmul(dl,rfac%x))
+       wh%x=matmul(transpose(rfac%x),matmul(w0,rfac%x))
+       initial%x=matmul(inverse_map(),[0.12_rp,-0.07_rp,0.09_rp,0.04_rp])
+    else
+       mass%x=identity(n); constant%x=c0+parameter*dc
+       linear%x=l0; implicit_linear%x=parameter*dl; wh%x=w0
+       initial%x=[0.12_rp,-0.07_rp,0.09_rp,0.04_rp]
+    end if
+    do row=1,n
+       call quadratic(row)%init(n,n)
+       quadratic(row)%x=0.0_rp
+    end do
+    ! A small genuinely quadratic residual, transformed covariantly below.
+    quadratic(1)%x(1,2)=0.004_rp; quadratic(1)%x(2,1)=0.004_rp
+    quadratic(2)%x(2,3)=-0.003_rp; quadratic(2)%x(3,2)=-0.003_rp
+    quadratic(3)%x(1,4)=0.002_rp; quadratic(3)%x(4,1)=0.002_rp
+    quadratic(4)%x(3,4)=0.003_rp; quadratic(4)%x(4,3)=0.003_rp
+    if(nonorthogonal) call transform_quadratic(quadratic)
+    call model%init(mass,constant,linear,quadratic,implicit_linear)
+    call states%init(n,n_steps+1)
+    call model%forward_bdf1(initial,dt,states)
+    objective=0.0_rp
+    do k=1,n_steps
+       objective=objective+0.5_rp*dt*dot_product(states%x(:,k+1), &
+            matmul(wh%x,states%x(:,k+1)))
+    end do
+    running%x=0.0_rp
+    terminal%x=dt*matmul(wh%x,states%x(:,n_steps+1))
+    do k=1,n_steps-1
+       running%x(:,k+1)=matmul(wh%x,states%x(:,k+1))
+    end do
+    call adjoints%init(n,n_steps+1)
+    call model%discrete_adjoint_bdf1(states,dt,running,terminal,adjoints)
+    sensitivity=0.0_rp
+    do k=1,n_steps
+       rhs_dual%x=adjoints%x(:,k+1)
+       call model%solve_step_transpose(dt,rhs_dual,lambda)
+       if(nonorthogonal) then
+          sensitivity=sensitivity+dt*dot_product(lambda%x, &
+               matmul(transpose(rfac%x),dc)+ &
+               matmul(transpose(rfac%x),matmul(dl,matmul(rfac%x,states%x(:,k+1)))))
+       else
+          sensitivity=sensitivity+dt*dot_product(lambda%x,dc+matmul(dl,states%x(:,k+1)))
+       end if
+    end do
+    if(nonorthogonal) states%x=matmul(rfac%x,states%x)
+    call model%free(); call mass%free(); call linear%free(); call implicit_linear%free()
+    call wh%free(); call running%free(); call constant%free(); call initial%free()
+    call terminal%free(); call rhs_dual%free(); call lambda%free()
+    do row=1,n; call quadratic(row)%free(); end do
+    deallocate(quadratic)
+  end subroutine evaluate_and_sensitivity
+
+  subroutine transform_quadratic(b)
+    type(matrix_t), intent(inout) :: b(:)
+    type(matrix_t), allocatable :: original(:)
+    integer :: out, inner
+    allocate(original(n))
+    do inner=1,n
+       call original(inner)%init(n,n); original(inner)%x=b(inner)%x
+    end do
+    do out=1,n
+       b(out)%x=0.0_rp
+       do inner=1,n
+          b(out)%x=b(out)%x+rfac%x(inner,out)* &
+               matmul(transpose(rfac%x),matmul(original(inner)%x,rfac%x))
+       end do
+    end do
+    do inner=1,n; call original(inner)%free(); end do
+    deallocate(original)
+  end subroutine transform_quadratic
+
+  function inverse_map() result(inv)
+    real(kind=rp) :: inv(n,n), aug(n,2*n), pivot
+    integer :: irow, jcol
+    aug=0.0_rp; aug(:,1:n)=rfac%x; aug(:,n+1:2*n)=identity(n)
+    do irow=1,n
+       pivot=aug(irow,irow)
+       if(abs(pivot)<1.0e-14_rp) call neko_error('singular coordinate map')
+       aug(irow,:)=aug(irow,:)/pivot
+       do jcol=1,n
+          if(jcol/=irow) aug(jcol,:)=aug(jcol,:)-aug(jcol,irow)*aug(irow,:)
+       end do
+    end do
+    inv=aug(:,n+1:2*n)
+  end function inverse_map
+
+  subroutine inverse_upper(u,inv)
+    real(kind=rp), intent(in) :: u(:,:)
+    real(kind=rp), intent(out) :: inv(:,:)
+    integer :: col,row
+    inv=0.0_rp
+    do col=1,size(u,1)
+       do row=size(u,1),1,-1
+          if(row==col) then
+             inv(row,col)=1.0_rp/u(row,row)
+          else if(row<col) then
+             inv(row,col)=-dot_product(u(row,row+1:col),inv(row+1:col,col))/u(row,row)
+          end if
+       end do
+    end do
+  end subroutine inverse_upper
+
+  function identity(m) result(out)
+    integer, intent(in) :: m
+    real(kind=rp) :: out(m,m)
+    integer :: idx
+    out=0.0_rp
+    do idx=1,m; out(idx,idx)=1.0_rp; end do
+  end function identity
+
+  subroutine require_rank2(basis,label)
+    real(kind=rp), intent(in) :: basis(:,:)
+    character(len=*), intent(in) :: label
+    real(kind=rp) :: work(size(basis,2),size(basis,2)), factor, scale
+    integer :: pivot, col, row
+    if(size(basis,2)>size(basis,1)) call neko_error(trim(label)//' is overcomplete')
+    work=matmul(transpose(basis),basis); scale=max(1.0_rp,maxval(abs(work)))
+    do pivot=1,size(work,1)
+       if(abs(work(pivot,pivot))<1.0e-12_rp*scale) &
+            call neko_error(trim(label)//' selected mass is rank deficient')
+       do row=pivot+1,size(work,1)
+          factor=work(row,pivot)/work(pivot,pivot)
+          do col=pivot+1,size(work,2)
+             work(row,col)=work(row,col)-factor*work(pivot,col)
+          end do
+       end do
+    end do
+  end subroutine require_rank2
+
+end program rom_nonorthogonal_dictionary_diagnostic

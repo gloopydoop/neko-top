@@ -43,6 +43,12 @@ from pod_state_recover_tools import report_energy_capture
 from pod_state_recover_tools import set_debug
 from pod_state_recover_tools import stream_mode_fields
 from pod_state_recover_tools import write_modes_to_disk
+from pod_state_recover_tools import write_pod_reference_factors
+from pod_state_recover_tools import restart_outer_index
+from pod_state_recover_tools import validate_restart_history
+from pod_state_recover_tools import restore_factor_history
+from pod_state_recover_tools import spatial_layout_fingerprint
+from pod_state_recover_tools import write_recycled_history_state
 from pod_state_recover_tools import write_singular_values
 from pod_state_recover_tools import write_time_coefficients
 from pod_state_recover_tools import WindowStatistics
@@ -53,6 +59,7 @@ from recycled_pod_tools import (
     cross_mass_singular_values,
     factors_from_pod,
     recycle_distributed,
+    update_exponential_history,
 )
 from pod_rank_mode_diagnostics import append_family_mode_diagnostics
 
@@ -170,6 +177,14 @@ def write_basis_metadata(
         "differentiate_basis": cfg.differentiate_basis,
         "basis_transform_tau": float(cfg.basis_transform_tau),
         "history_outer_iterations_requested": cfg.history_outer_iterations,
+        "history_type": cfg.history_type,
+        "forgetting_factor": float(cfg.forgetting_factor),
+        "history_forward_rank": int(cfg.history_forward_rank),
+        "history_adjoint_rank": int(cfg.history_adjoint_rank),
+        "field_metric_weights": [
+            float(value) for value in cfg.field_metric_weights
+        ],
+        "scalar_metric_weight": float(cfg.scalar_metric_weight),
         "history_outer_iterations_included": history_length,
         "forward_history_iterations": [
             int(item.iteration) for item in forward_history
@@ -279,7 +294,9 @@ def stream_rom_basis(comm, ds, ctrl, common_basis, bm, cfg) -> None:
     comm.Barrier()
 
 
-def stream_rom_bases(comm, ds, ctrl, trial_basis, test_basis, bm, cfg) -> None:
+def stream_rom_bases(
+    comm, ds, ctrl, trial_basis, test_basis, bm, cfg,
+) -> None:
     """Stream independent forward-trial and adjoint-test basis blocks.
 
     Each block has its own header and payload.  The Fortran receiver consumes
@@ -320,7 +337,6 @@ def init_runtime(
     DataStreamer,
     Mesh,
     Coef,
-    np.ndarray,
     POD,
     IoHelp,
     list[np.ndarray],
@@ -330,10 +346,10 @@ def init_runtime(
     x = recv_field(ds, cfg.dtype)
     y = recv_field(ds, cfg.dtype)
     z = recv_field(ds, cfg.dtype)
-
     initial_fields = recv_fields(ds, cfg.n_input_fields, cfg.dtype)
 
     mesh = Mesh(comm, x=x, y=y, z=z, create_connectivity=False)
+    mesh.pod_layout_fingerprint = spatial_layout_fingerprint(x, y, z)
     coef = Coef(mesh, comm)
     pod, ioh = make_pod(comm, coef.B, cfg)
     return ds, mesh, coef, pod, ioh, initial_fields
@@ -360,19 +376,28 @@ def build_forward_only_basis(
     distinct from silently omitting the basis handoff altogether.
     """
 
-    append_factor_history(
-        forward_history,
-        factors_from_pod(
+    current_factor = factors_from_pod(
             pod, ioh, bm, cfg.n_input_fields, pod_iteration,
             cfg.scalar_metric_weight,
-        ),
-        cfg.history_outer_iterations,
-    )
+        )
     local_field_weights = cfg.field_metric_weights[:cfg.n_input_fields]
     local_mass = np.concatenate([
         weight * np.asarray(bm, dtype=np.float64).reshape(-1)
         for weight in local_field_weights
     ])
+    if cfg.history_type == "exponential":
+        previous = forward_history[-1] if forward_history else None
+        updated = update_exponential_history(
+            comm, previous, current_factor, local_mass, cfg.forgetting_factor,
+            cfg.history_forward_rank, pod.svd,
+        )
+        forward_history[:] = [updated]
+    else:
+        append_factor_history(forward_history, current_factor, cfg.history_outer_iterations)
+    write_recycled_history_state(
+        comm, outer_dir, "forward", forward_history, cfg.n_input_fields,
+        np.asarray(bm).size, mesh.pod_layout_fingerprint, cfg,
+    )
     rank_cap = None
     recycled_forward = recycle_distributed(
         comm, forward_history, local_mass, rank_cap
@@ -491,6 +516,27 @@ def main() -> None:
     case_cfg, cfg = load_pod_config(case_path)
     set_debug(cfg.debug)
 
+    preflight_error = None
+    start_outer = 0
+    try:
+        start_outer = restart_outer_index(case_cfg, case_path)
+        validate_restart_history(
+            ROM_OUTPUT_ROOT, start_outer, cfg, comm.Get_size()
+        )
+    except Exception as exc:
+        preflight_error = f"Python rank {rank}: {exc}"
+    preflight_errors = [item for item in comm.allgather(preflight_error) if item]
+    if preflight_errors:
+        raise RuntimeError(
+            "POD restart preflight failed before MPMD initialization: "
+            + "; ".join(preflight_errors)
+        )
+    restart_indices = comm.allgather(start_outer)
+    if any(index != restart_indices[0] for index in restart_indices):
+        raise RuntimeError(
+            f"Python ranks resolved different restart outer indices: {restart_indices}"
+        )
+
     ds, mesh, coef, pod, ioh, initial_fields = init_runtime(comm, cfg)
     bm = coef.B
     received_reference_design = False
@@ -517,7 +563,7 @@ def main() -> None:
     adjoint_mode_output_index = 0
     forward_pod_rank = None
     adjoint_pod_rank = None
-    pod_iteration = 0
+    pod_iteration = start_outer
     singular_value_history_new = True
     adjoint_pod = None
     adjoint_ioh = None
@@ -532,6 +578,33 @@ def main() -> None:
     )
     forward_history = []
     adjoint_history = []
+
+    # Rebuild compact distributed history from raw per-outer POD factors.
+    # This does not add any stream messages.
+    if start_outer > 0:
+        local_field_weights = cfg.field_metric_weights[:cfg.n_input_fields]
+        local_mass = np.concatenate([
+            weight * np.asarray(bm, dtype=np.float64).reshape(-1)
+            for weight in local_field_weights
+        ])
+        forward_history = restore_factor_history(
+            comm, ROM_OUTPUT_ROOT, start_outer, "forward", local_mass,
+            cfg.n_input_fields, np.asarray(bm).size, cfg, pod.svd,
+            mesh.pod_layout_fingerprint,
+        )
+        if cfg.basis_adjoint != "forward":
+            adjoint_history = restore_factor_history(
+                comm, ROM_OUTPUT_ROOT, start_outer, "adjoint", local_mass,
+                adjoint_cfg.n_fields, np.asarray(bm).size, cfg, pod.svd,
+                mesh.pod_layout_fingerprint,
+            )
+        if rank == 0:
+            print(
+                f"Restored POD history before outer {start_outer}: "
+                f"type={cfg.history_type}, forward={len(forward_history)}, "
+                f"adjoint={len(adjoint_history)}",
+                flush=True,
+            )
 
     ctrl = None
     if rank == 0:
@@ -742,6 +815,17 @@ def main() -> None:
                 flush_buffer(comm, pod, ioh)
                 pod.scale_modes(comm, bm1sqrt=ioh.bm1sqrt, op="div")
                 pod.rotate_local_modes_to_global(comm)
+                write_pod_reference_factors(
+                    comm,
+                    outer_dir,
+                    "forward",
+                    pod,
+                    cfg.n_input_fields,
+                    times,
+                    np.asarray(bm).size,
+                    cfg.keep_modes,
+                        mesh.pod_layout_fingerprint,
+                )
 
                 coeffs, header, n_avail = build_time_coefficients(
                     comm, pod, cfg, times
@@ -815,6 +899,17 @@ def main() -> None:
                     flush_buffer(comm, adjoint_pod, adjoint_ioh)
                     adjoint_pod.scale_modes(comm, bm1sqrt=adjoint_ioh.bm1sqrt, op="div")
                     adjoint_pod.rotate_local_modes_to_global(comm)
+                    write_pod_reference_factors(
+                        comm,
+                        outer_dir,
+                        "adjoint",
+                        adjoint_pod,
+                        adjoint_cfg.n_fields,
+                        adjoint_times,
+                        np.asarray(bm).size,
+                        adjoint_cfg.keep_modes,
+                    mesh.pod_layout_fingerprint,
+                    )
                     adjoint_coeffs, adjoint_header, adjoint_pod_rank = build_time_coefficients(
                         comm, adjoint_pod, adjoint_cfg, adjoint_times
                     )
@@ -867,27 +962,19 @@ def main() -> None:
                     # Retain per-iteration V Sigma factors, never a recycled
                     # aggregate.  The compact Gram-matrix SVD is distributed:
                     # only small rank-by-rank matrices are reduced over MPI.
-                    append_factor_history(
-                        forward_history,
-                        factors_from_pod(
+                    current_forward = factors_from_pod(
                             pod,
                             ioh,
                             bm,
                             cfg.n_input_fields,
                             pod_iteration,
                             cfg.scalar_metric_weight,
-                        ),
-                        cfg.history_outer_iterations,
-                    )
-                    append_factor_history(
-                        adjoint_history,
-                        factors_from_pod(
+                        )
+                    current_adjoint = factors_from_pod(
                             adjoint_pod, adjoint_ioh, bm,
                             adjoint_cfg.n_fields, pod_iteration,
                             cfg.scalar_metric_weight,
-                        ),
-                        cfg.history_outer_iterations,
-                    )
+                        )
                     history_length = min(len(forward_history), len(adjoint_history))
                     forward_candidate_modes = int(sum(
                         item.modes.shape[1] for item in forward_history
@@ -900,6 +987,30 @@ def main() -> None:
                         weight * np.asarray(bm, dtype=np.float64).reshape(-1)
                         for weight in local_field_weights
                     ])
+                    if cfg.history_type == "exponential":
+                        prev_f = forward_history[-1] if forward_history else None
+                        prev_a = adjoint_history[-1] if adjoint_history else None
+                        forward_history[:] = [update_exponential_history(
+                            comm, prev_f, current_forward, local_mass,
+                            cfg.forgetting_factor, cfg.history_forward_rank, pod.svd,
+                        )]
+                        adjoint_history[:] = [update_exponential_history(
+                            comm, prev_a, current_adjoint, local_mass,
+                            cfg.forgetting_factor, cfg.history_adjoint_rank, adjoint_pod.svd,
+                        )]
+                    else:
+                        append_factor_history(forward_history, current_forward, cfg.history_outer_iterations)
+                        append_factor_history(adjoint_history, current_adjoint, cfg.history_outer_iterations)
+                    write_recycled_history_state(
+                        comm, outer_dir, "forward", forward_history,
+                        cfg.n_input_fields, np.asarray(bm).size,
+                        mesh.pod_layout_fingerprint, cfg,
+                    )
+                    write_recycled_history_state(
+                        comm, outer_dir, "adjoint", adjoint_history,
+                        adjoint_cfg.n_fields, np.asarray(bm).size,
+                        mesh.pod_layout_fingerprint, cfg,
+                    )
                     # Dual-space formulations always stream independent V_f and
                     # V_a blocks.  The Fortran handoff constructs V_E when the
                     # selected formulation requests it; Python never projects

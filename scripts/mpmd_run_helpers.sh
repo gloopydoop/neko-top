@@ -286,7 +286,7 @@ function mpmd_launch_shared() {
     abs_neko_exe=$(realpath "${neko_exe}") || return 1
     pyexe=$(mpmd_python_exe) || return 1
     launcher=$(mpmd_selected_launcher) || return 1
-    startup_delay=${NEKO_STARTUP_DELAY:-0}
+    startup_delay=$(mpmd_startup_delay)
 
     # The launcher assigns MPMD roles; it does not split communicators. Neko
     # and the Python peer must perform matching MPI collectives after startup.

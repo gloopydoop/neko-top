@@ -77,6 +77,75 @@ def factors_from_pod(
     )
 
 
+def update_exponential_history(
+    comm: MPI.Comm,
+    previous: DistributedPODFactors | None,
+    current: DistributedPODFactors,
+    mass: np.ndarray,
+    forgetting_factor: float,
+    rank: int,
+    svd,
+    tolerance: float | None = None,
+) -> DistributedPODFactors:
+    """Merge physical ``U Sigma`` factors with covariance forgetting once.
+
+    The pySEMTools global SVD acts on mass-weighted rows.  Modes below
+    ``eps * max(B.shape) * sigma_max`` are treated as numerically dependent.
+    If any rank has fewer local rows than compact columns, use the existing
+    small-Gram distributed compressor instead of native gbl_svd.
+    """
+    lam = float(forgetting_factor)
+    rank = int(rank)
+    mass = np.asarray(mass, dtype=np.float64).reshape(-1)
+    if not np.isfinite(lam) or not 0.0 <= lam <= 1.0 or rank < 1:
+        raise ValueError("invalid exponential history factor or rank")
+    if np.any(~np.isfinite(mass)) or np.any(mass <= 0.0):
+        raise ValueError("history mass entries must be positive and finite")
+    if current.modes.ndim != 2 or current.modes.shape[0] != mass.size:
+        raise ValueError("current history factor has incompatible local dimensions")
+    if previous is not None:
+        if previous.modes.shape[0] != mass.size:
+            raise ValueError("previous history factor has incompatible local dimensions")
+        if current.iteration <= previous.iteration:
+            raise ValueError("history updates must use strictly increasing outer iterations")
+    blocks = []
+    if previous is not None and lam > 0.0 and previous.modes.shape[1]:
+        blocks.append(previous.modes * (np.sqrt(lam) * previous.singular_values[None, :]))
+    if current.modes.shape[1]:
+        blocks.append(current.modes * current.singular_values[None, :])
+    if not blocks:
+        return DistributedPODFactors(np.empty((mass.size, 0)), np.empty(0), current.iteration)
+    compact = np.concatenate(blocks, axis=1)
+    root_mass = np.sqrt(mass)
+    weighted = root_mass[:, None] * compact
+    local_ok = int(weighted.shape[0] >= weighted.shape[1])
+    all_ok = comm.allreduce(local_ok, op=MPI.MIN)
+    if not all_ok:
+        discounted = []
+        if previous is not None and lam > 0.0 and previous.modes.shape[1]:
+            discounted.append(DistributedPODFactors(
+                previous.modes, previous.singular_values * np.sqrt(lam), previous.iteration
+            ))
+        discounted.append(current)
+        result = recycle_distributed(comm, discounted, mass, rank)
+        result.iteration = current.iteration
+        return result
+    u, sigma, _vt = svd.gbl_svd(weighted, comm)
+    sigma = np.asarray(sigma, dtype=np.float64)
+    if sigma.size == 0:
+        return DistributedPODFactors(np.empty((mass.size, 0)), np.empty(0), current.iteration)
+    tol = (np.finfo(np.float64).eps * max(weighted.shape) if tolerance is None
+           else float(tolerance))
+    keep = min(rank, int(np.count_nonzero(sigma > tol * sigma[0])))
+    modes = np.asarray(u[:, :keep], dtype=np.float64) / root_mass[:, None]
+    return DistributedPODFactors(
+        modes, sigma[:keep].copy(), current.iteration,
+        rank_diagnostics={"method": "pySEMTools.gbl_svd", "tolerance": tol,
+                          "candidate_rank": int(sigma.size), "retained_rank": keep,
+                          "rank_cap": rank, "forgetting_factor": lam},
+    )
+
+
 def _global_gram(comm: MPI.Comm, left: np.ndarray, right: np.ndarray, mass: np.ndarray):
     mass = np.asarray(mass, dtype=np.float64).reshape(-1)
     left = np.asarray(left, dtype=np.float64)
