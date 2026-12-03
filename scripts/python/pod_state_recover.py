@@ -31,7 +31,9 @@ from neko_communicator import make_local_comm
 from pod_state_recover_tools import EnergyState
 from pod_state_recover_tools import PODConfig
 from pod_state_recover_tools import add_snapshot
+from pod_state_recover_tools import adjoint_pod_snapshot_scale
 from pod_state_recover_tools import available_modes
+from pod_state_recover_tools import mass_weighted_snapshot_norm
 from pod_state_recover_tools import build_time_coefficients
 from pod_state_recover_tools import flush_buffer
 from pod_state_recover_tools import load_pod_config
@@ -40,6 +42,7 @@ from pod_state_recover_tools import make_admissibility_projector
 from pod_state_recover_tools import recv_field
 from pod_state_recover_tools import recv_fields
 from pod_state_recover_tools import report_energy_capture
+from pod_state_recover_tools import restore_physical_pod_coefficients
 from pod_state_recover_tools import set_debug
 from pod_state_recover_tools import stream_mode_fields
 from pod_state_recover_tools import write_modes_to_disk
@@ -51,6 +54,7 @@ from pod_state_recover_tools import spatial_layout_fingerprint
 from pod_state_recover_tools import write_recycled_history_state
 from pod_state_recover_tools import write_singular_values
 from pod_state_recover_tools import write_time_coefficients
+from pod_state_recover_tools import write_adjoint_pod_normalization
 from pod_state_recover_tools import WindowStatistics
 from statistical_closure import fit_boussinesq_nut, fit_scalar_gammat
 from recycled_pod_tools import (
@@ -185,6 +189,16 @@ def write_basis_metadata(
             float(value) for value in cfg.field_metric_weights
         ],
         "scalar_metric_weight": float(cfg.scalar_metric_weight),
+        "adjoint_pod_normalization_exponent": float(
+            cfg.adjoint_pod_normalization_exponent
+            if cfg.basis_adjoint != "forward" else 0.0
+        ),
+        "configured_adjoint_pod_normalization_exponent": float(
+            cfg.adjoint_pod_normalization_exponent
+        ),
+        "adjoint_pod_normalization_floor": float(
+            np.sqrt(np.finfo(np.float64).eps)
+        ),
         "history_outer_iterations_included": history_length,
         "forward_history_iterations": [
             int(item.iteration) for item in forward_history
@@ -225,6 +239,10 @@ def write_basis_metadata(
                 "time_coefficients": "adjoint_pod_coefficients.csv",
                 "singular_values": "adjoint_pod_singular_values.csv",
                 "modes": "adjoint_pod_modes",
+                **(
+                    {"normalization": "adjoint_pod_normalization.csv"}
+                    if cfg.adjoint_pod_normalization_exponent > 0.0 else {}
+                ),
             }
             if adjoint_history
             else None
@@ -527,15 +545,24 @@ def main() -> None:
         preflight_error = f"Python rank {rank}: {exc}"
     preflight_errors = [item for item in comm.allgather(preflight_error) if item]
     if preflight_errors:
-        raise RuntimeError(
+        message = (
             "POD restart preflight failed before MPMD initialization: "
             + "; ".join(preflight_errors)
         )
+        if rank == 0:
+            print(message, file=sys.stderr, flush=True)
+        # A Python-only exception leaves the Neko MPMD peer blocked in its
+        # startup receive. Abort the shared MPI job after all Python ranks
+        # have agreed on the preflight failure.
+        world.Abort(2)
+        raise RuntimeError(message)
     restart_indices = comm.allgather(start_outer)
     if any(index != restart_indices[0] for index in restart_indices):
-        raise RuntimeError(
-            f"Python ranks resolved different restart outer indices: {restart_indices}"
-        )
+        message = f"Python ranks resolved different restart outer indices: {restart_indices}"
+        if rank == 0:
+            print(message, file=sys.stderr, flush=True)
+        world.Abort(2)
+        raise RuntimeError(message)
 
     ds, mesh, coef, pod, ioh, initial_fields = init_runtime(comm, cfg)
     bm = coef.B
@@ -569,6 +596,8 @@ def main() -> None:
     adjoint_ioh = None
     adjoint_times = []
     adjoint_energy = EnergyState()
+    adjoint_snapshot_norms = []
+    adjoint_snapshot_scales = []
     adjoint_cfg = replace(
         cfg,
         closure_enabled=False,
@@ -582,22 +611,29 @@ def main() -> None:
     # Rebuild compact distributed history from raw per-outer POD factors.
     # This does not add any stream messages.
     if start_outer > 0:
-        local_field_weights = cfg.field_metric_weights[:cfg.n_input_fields]
-        local_mass = np.concatenate([
-            weight * np.asarray(bm, dtype=np.float64).reshape(-1)
-            for weight in local_field_weights
-        ])
-        forward_history = restore_factor_history(
-            comm, ROM_OUTPUT_ROOT, start_outer, "forward", local_mass,
-            cfg.n_input_fields, np.asarray(bm).size, cfg, pod.svd,
-            mesh.pod_layout_fingerprint,
-        )
-        if cfg.basis_adjoint != "forward":
-            adjoint_history = restore_factor_history(
-                comm, ROM_OUTPUT_ROOT, start_outer, "adjoint", local_mass,
-                adjoint_cfg.n_fields, np.asarray(bm).size, cfg, pod.svd,
+        try:
+            local_field_weights = cfg.field_metric_weights[:cfg.n_input_fields]
+            local_mass = np.concatenate([
+                weight * np.asarray(bm, dtype=np.float64).reshape(-1)
+                for weight in local_field_weights
+            ])
+            forward_history = restore_factor_history(
+                comm, ROM_OUTPUT_ROOT, start_outer, "forward", local_mass,
+                cfg.n_input_fields, np.asarray(bm).size, cfg, pod.svd,
                 mesh.pod_layout_fingerprint,
             )
+            if cfg.basis_adjoint != "forward":
+                adjoint_history = restore_factor_history(
+                    comm, ROM_OUTPUT_ROOT, start_outer, "adjoint", local_mass,
+                    adjoint_cfg.n_fields, np.asarray(bm).size, cfg, pod.svd,
+                    mesh.pod_layout_fingerprint,
+                )
+        except Exception as exc:
+            message = f"POD checkpoint history restoration failed: {exc}"
+            if rank == 0:
+                print(message, file=sys.stderr, flush=True)
+            world.Abort(2)
+            raise RuntimeError(message) from exc
         if rank == 0:
             print(
                 f"Restored POD history before outer {start_outer}: "
@@ -882,8 +918,26 @@ def main() -> None:
             if mode == MODE_ADJOINT and phase == PHASE_ADJ_SNAPSHOT:
                 fields = recv_fields(ds, cfg.n_input_fields, cfg.dtype)
                 if cfg.basis_adjoint != "forward":
+                    if cfg.adjoint_pod_normalization_exponent > 0.0:
+                        snapshot_norm = mass_weighted_snapshot_norm(
+                            comm,
+                            fields,
+                            bm,
+                            cfg.field_metric_weights[:cfg.n_input_fields],
+                        )
+                        snapshot_scale = adjoint_pod_snapshot_scale(
+                            snapshot_norm,
+                            cfg.adjoint_pod_normalization_exponent,
+                        )
+                        weighted_fields = [
+                            np.asarray(field) / snapshot_scale for field in fields
+                        ]
+                        adjoint_snapshot_norms.append(snapshot_norm)
+                        adjoint_snapshot_scales.append(snapshot_scale)
+                    else:
+                        weighted_fields = fields
                     add_snapshot(
-                        comm, adjoint_pod, adjoint_ioh, bm, fields, tcur,
+                        comm, adjoint_pod, adjoint_ioh, bm, weighted_fields, tcur,
                         adjoint_times, adjoint_energy
                     )
                 continue
@@ -913,6 +967,15 @@ def main() -> None:
                     adjoint_coeffs, adjoint_header, adjoint_pod_rank = build_time_coefficients(
                         comm, adjoint_pod, adjoint_cfg, adjoint_times
                     )
+                    if cfg.adjoint_pod_normalization_exponent > 0.0:
+                        if len(adjoint_snapshot_scales) != adjoint_coeffs.shape[0]:
+                            raise RuntimeError(
+                                "adjoint POD coefficient rows do not match the "
+                                "per-snapshot normalization history"
+                            )
+                        adjoint_coeffs = restore_physical_pod_coefficients(
+                            adjoint_coeffs, adjoint_snapshot_scales
+                        )
                     adjoint_pod_rank = int(adjoint_pod_rank)
                     outer_dir = outer_output_directory(pod_iteration)
                     adjoint_output_cfg = replace(
@@ -930,6 +993,16 @@ def main() -> None:
                         ),
                         latest_alias="adjoint_pod_time_coeffs.csv",
                     )
+                    if cfg.adjoint_pod_normalization_exponent > 0.0:
+                        write_adjoint_pod_normalization(
+                            comm,
+                            adjoint_coeffs[:, 0].tolist(),
+                            adjoint_snapshot_norms,
+                            adjoint_snapshot_scales,
+                            os.path.join(
+                                outer_dir, "adjoint_pod_normalization.csv"
+                            ),
+                        )
                     write_singular_values(
                         comm,
                         adjoint_pod,
@@ -1144,6 +1217,8 @@ def main() -> None:
                     )
                     adjoint_pod = None
                     adjoint_ioh = None
+                    adjoint_snapshot_norms = []
+                    adjoint_snapshot_scales = []
                 # The next forward/adjoint lifecycle belongs to the next
                 # physical design.  The current basis and all of its files
                 # remain permanently under outer_NNN.

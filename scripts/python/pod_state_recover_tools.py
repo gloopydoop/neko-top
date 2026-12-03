@@ -7,6 +7,7 @@ import os
 import re
 import glob
 import hashlib
+import shutil
 from dataclasses import dataclass
 from typing import Optional
 
@@ -17,9 +18,17 @@ try:
 except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .statistical_closure import reynolds_stress, fit_scalar_gammat
 try:
-    from rom_config_tools import derive_rom_basis_pair, derive_rom_transform
+    from rom_config_tools import (
+        derive_adjoint_pod_normalization_exponent,
+        derive_rom_basis_pair,
+        derive_rom_transform,
+    )
 except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
-    from .rom_config_tools import derive_rom_basis_pair, derive_rom_transform
+    from .rom_config_tools import (
+        derive_adjoint_pod_normalization_exponent,
+        derive_rom_basis_pair,
+        derive_rom_transform,
+    )
 from mpi4py import MPI
 
 try:
@@ -40,6 +49,119 @@ DEBUG = False
 
 class PodReferenceLayoutError(ValueError):
     """The local POD shard and active Neko basis use different partitions."""
+
+
+# The fixed floor is expressed in the global coupled mass norm. It prevents
+# near-zero snapshots from receiving an unbounded amplitude weight and, unlike
+# a trajectory-relative threshold, is independent of snapshot ordering.
+ADJOINT_POD_NORM_FLOOR = float(np.sqrt(np.finfo(np.float64).eps))
+
+
+def mass_weighted_snapshot_norm(
+    comm: MPI.Comm,
+    fields: list[np.ndarray],
+    bm: np.ndarray,
+    field_metric_weights: list[float] | tuple[float, ...],
+) -> float:
+    """Return the global coupled SEM mass norm of one physical snapshot."""
+
+    mass = np.asarray(bm, dtype=np.float64).reshape(-1)
+    local_valid = (
+        bool(np.all(np.isfinite(mass)) and np.all(mass > 0.0))
+        and len(fields) == len(field_metric_weights)
+        and bool(fields)
+    )
+    local_max = 0.0
+    for field, weight in zip(fields, field_metric_weights):
+        try:
+            values = np.asarray(field, dtype=np.float64).reshape(-1)
+        except (TypeError, ValueError):
+            local_valid = False
+            continue
+        if values.size != mass.size:
+            local_valid = False
+        if not np.isfinite(weight) or weight <= 0.0:
+            local_valid = False
+        if np.any(~np.isfinite(values)):
+            local_valid = False
+        elif values.size:
+            local_max = max(local_max, float(np.max(np.abs(values))))
+    # Agree on malformed input before any rank enters a later collective.
+    if not comm.allreduce(int(local_valid), op=MPI.MIN):
+        raise ValueError("snapshot fields, mass, or metric weights are invalid")
+    global_max = float(comm.allreduce(local_max, op=MPI.MAX))
+    if global_max == 0.0:
+        return 0.0
+    local_scaled_norm2 = 0.0
+    for field, weight in zip(fields, field_metric_weights):
+        scaled = np.asarray(field, dtype=np.float64).reshape(-1) / global_max
+        local_scaled_norm2 += float(weight) * float(np.dot(mass, scaled * scaled))
+    global_scaled_norm2 = float(comm.allreduce(local_scaled_norm2, op=MPI.SUM))
+    result = global_max * float(np.sqrt(max(global_scaled_norm2, 0.0)))
+    if not np.isfinite(result):
+        raise ValueError("global coupled mass norm is not finite")
+    return result
+
+
+def adjoint_pod_snapshot_scale(
+    norm: float,
+    exponent: float,
+    epsilon: float = ADJOINT_POD_NORM_FLOOR,
+) -> float:
+    """Return the divisor max(norm, epsilon)**exponent for one snapshot."""
+
+    if not np.isfinite(norm) or norm < 0.0:
+        raise ValueError("snapshot norm must be finite and nonnegative")
+    if not np.isfinite(exponent) or exponent < 0.0:
+        raise ValueError("adjoint POD normalization exponent must be finite and nonnegative")
+    if not np.isfinite(epsilon) or epsilon <= 0.0:
+        raise ValueError("adjoint POD normalization floor must be finite and positive")
+    scale = float(max(norm, epsilon) ** exponent)
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("adjoint POD snapshot divisor is not finite and positive")
+    return scale
+
+
+def restore_physical_pod_coefficients(
+    coefficient_data: np.ndarray, snapshot_scales: list[float] | np.ndarray
+) -> np.ndarray:
+    """Undo per-snapshot POD amplitude scaling in exported physical coefficients."""
+
+    data = np.asarray(coefficient_data, dtype=np.float64)
+    scales = np.asarray(snapshot_scales, dtype=np.float64).reshape(-1)
+    if data.ndim != 2 or data.shape[0] != scales.size:
+        raise ValueError(
+            "coefficient rows and per-snapshot divisors must have identical lengths"
+        )
+    if np.any(~np.isfinite(scales)) or np.any(scales <= 0.0):
+        raise ValueError("snapshot divisors must be finite and positive")
+    physical = np.array(data, copy=True)
+    if physical.shape[1] > 1:
+        physical[:, 1:] *= scales[:, None]
+    return physical
+
+
+def write_adjoint_pod_normalization(
+    comm: MPI.Comm,
+    times: list[float],
+    norms: list[float],
+    scales: list[float],
+    file_name: str,
+) -> None:
+    """Write the exact per-snapshot mass norms and POD divisors used."""
+
+    if comm.Get_rank() != 0:
+        return
+    if not (len(times) == len(norms) == len(scales)):
+        raise ValueError("normalization times, norms, and divisors must align")
+    data = np.column_stack((times, norms, scales))
+    np.savetxt(
+        file_name,
+        data,
+        delimiter=",",
+        header="t,mass_norm,pod_divisor",
+        comments="",
+    )
 
 
 def spatial_layout_fingerprint(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> str:
@@ -1040,6 +1162,73 @@ def restart_outer_index(case_cfg: dict, case_path: str) -> int:
     return iteration
 
 
+def promote_history_state_after_checkpoint(
+    comm: MPI.Comm,
+    case_cfg: dict,
+    case_path: str,
+    output_root: str,
+    state_outer: int,
+) -> bool:
+    """Promote current history only after its matching HDF5 checkpoint exists."""
+
+    if state_outer < 0:
+        return False
+    optimization = case_cfg.get("optimization", {})
+    solver = optimization.get("solver", {}) if isinstance(optimization, dict) else {}
+    checkpoint = solver.get("checkpoint", {}) if isinstance(solver, dict) else {}
+    checkpoint = checkpoint if isinstance(checkpoint, dict) else {}
+    checkpoint_dir = os.path.expanduser(str(checkpoint.get("path", "./checkpoints/")))
+    if not os.path.isabs(checkpoint_dir):
+        checkpoint_dir = os.path.join(
+            os.path.dirname(os.path.abspath(case_path)), checkpoint_dir
+        )
+    base = str(checkpoint.get("base", "optimizer_checkpoint"))
+    file_format = str(checkpoint.get("format", "hdf5")).lower()
+    extension = "h5" if file_format in ("h5", "hdf5", "hf5", "hdf") else file_format
+    checkpoint_path = os.path.join(
+        checkpoint_dir, f"{base}_{state_outer + 1:05d}.{extension}"
+    )
+    visibility = comm.allgather(os.path.isfile(checkpoint_path))
+    if not any(visibility):
+        return False
+    if not all(visibility):
+        raise RuntimeError(f"checkpoint visibility differs across Python ranks: {checkpoint_path}")
+    local_error = None
+    try:
+        import h5py
+        with h5py.File(checkpoint_path, "r") as handle:
+            saved_iteration = int(handle["Optimizer/checkpoint"].attrs["iter"])
+        if saved_iteration != state_outer + 1:
+            raise RuntimeError(
+                f"checkpoint file {checkpoint_path} has iteration {saved_iteration}, "
+                f"expected {state_outer + 1}"
+            )
+    except Exception as exc:
+        local_error = f"Python rank {comm.Get_rank()}: {exc}"
+    errors = [item for item in comm.allgather(local_error) if item]
+    if errors:
+        raise RuntimeError("could not verify optimizer checkpoint: " + "; ".join(errors))
+
+    state_dir = os.path.join(output_root, "history_state")
+    for family in ("forward", "adjoint"):
+        current = os.path.join(
+            state_dir, f"{family}_current_rank{comm.Get_rank():03d}.npz"
+        )
+        if not os.path.isfile(current):
+            continue
+        with np.load(current) as saved:
+            matches = int(saved["outer_iteration"]) == state_outer
+        if not comm.allreduce(int(matches), op=MPI.MIN):
+            continue
+        committed = os.path.join(
+            state_dir, f"{family}_committed_rank{comm.Get_rank():03d}.npz"
+        )
+        temporary = committed + f".tmp.{os.getpid()}"
+        shutil.copyfile(current, temporary)
+        os.replace(temporary, committed)
+    return True
+
+
 def validate_restart_history(
     output_root: str,
     start_outer: int,
@@ -1049,12 +1238,10 @@ def validate_restart_history(
     """Validate complete, compatible prior outer records before restart."""
 
     if start_outer == 0:
-        existing = [
-            name for name in os.listdir(output_root) if re.fullmatch(r"outer_\d+", name)
-        ] if os.path.isdir(output_root) else []
+        existing = os.listdir(output_root) if os.path.isdir(output_root) else []
         if existing:
             raise RuntimeError(
-                "fresh optimizer start would overwrite existing ROM outputs; "
+                "fresh optimizer start would overwrite existing ROM outputs/state; "
                 "move them or set optimization.solver.restart_file"
             )
         return
@@ -1094,8 +1281,18 @@ def validate_restart_history(
             "history_adjoint_rank": int(cfg.history_adjoint_rank),
             "field_metric_weights": [float(value) for value in cfg.field_metric_weights],
             "scalar_metric_weight": float(cfg.scalar_metric_weight),
+            "adjoint_pod_normalization_exponent": float(
+                cfg.adjoint_pod_normalization_exponent
+                if cfg.basis_adjoint != "forward" else 0.0
+            ),
         }
-        absent = [key for key in expected_policy if key not in metadata]
+        absent = [
+            key for key in expected_policy
+            if key not in metadata and not (
+                key == "adjoint_pod_normalization_exponent"
+                and expected_policy[key] == 0.0
+            )
+        ]
         if absent:
             raise RuntimeError(
                 f"outer {outer} predates restart history policy metadata: {absent}; "
@@ -1104,7 +1301,10 @@ def validate_restart_history(
         changed = {
             key: (metadata[key], expected)
             for key, expected in expected_policy.items()
-            if metadata[key] != expected
+            if metadata.get(
+                key,
+                0.0 if key == "adjoint_pod_normalization_exponent" else None,
+            ) != expected
         }
         if changed:
             raise RuntimeError(f"outer {outer} history configuration differs from restart: {changed}")
@@ -1176,6 +1376,9 @@ def write_recycled_history_state(
         ),
         field_metric_weights=np.asarray(cfg.field_metric_weights, dtype=np.float64),
         scalar_metric_weight=np.asarray(cfg.scalar_metric_weight, dtype=np.float64),
+        adjoint_pod_normalization_exponent=np.asarray(
+            cfg.adjoint_pod_normalization_exponent, dtype=np.float64
+        ),
         layout_fingerprint=np.asarray(layout_fingerprint),
         n_fields=np.asarray(n_fields, dtype=np.int64),
         local_rows=np.asarray(local_rows, dtype=np.int64),
@@ -1227,6 +1430,13 @@ def restore_factor_history(
                         np.asarray(cfg.field_metric_weights, dtype=np.float64),
                     )
                     or float(saved["scalar_metric_weight"]) != float(cfg.scalar_metric_weight)
+                    or (family == "adjoint" and (
+                        ("adjoint_pod_normalization_exponent" not in saved.files
+                         and cfg.adjoint_pod_normalization_exponent != 0.0)
+                        or ("adjoint_pod_normalization_exponent" in saved.files
+                            and float(saved["adjoint_pod_normalization_exponent"])
+                            != float(cfg.adjoint_pod_normalization_exponent))
+                    ))
                     or str(saved["layout_fingerprint"]) != layout_fingerprint
                     or modes.shape != (n_fields * local_rows, int(np.sum(counts)))
                     or singular.shape != (int(np.sum(counts)),)
@@ -1426,6 +1636,7 @@ class PODConfig:
     basis_transform: str = "none"
     differentiate_basis: bool = False
     basis_transform_tau: float = 1.0
+    adjoint_pod_normalization_exponent: float = 0.0
 
     @property
     def n_fields(self) -> int:
@@ -1589,6 +1800,9 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
      sensitivity_source) = derive_rom_transform(
         rom_cfg, basis_forward, basis_adjoint
     )
+    adjoint_pod_normalization_exponent = derive_adjoint_pod_normalization_exponent(
+        state_recovery
+    )
     if basis_transform != "none":
         if str(state_recovery.get("input_mode", "instantaneous")).lower() != "instantaneous":
             raise ValueError(
@@ -1659,6 +1873,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         basis_transform=basis_transform,
         differentiate_basis=differentiate_basis,
         basis_transform_tau=basis_transform_tau,
+        adjoint_pod_normalization_exponent=adjoint_pod_normalization_exponent,
     )
     if cfg.input_mode not in ("instantaneous", "windowed_statistics"):
         raise ValueError("input_mode must be instantaneous or windowed_statistics")

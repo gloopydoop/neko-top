@@ -14,6 +14,33 @@ SUPPORTED_BASIS_PAIRS = (
 SUPPORTED_BASIS_TRANSFORMS = ("none", "algebraic", "projected", "vector_potential")
 
 
+def derive_adjoint_pod_normalization_exponent(state_recovery_cfg: dict) -> float:
+    """Read and validate the optional adjoint snapshot normalization exponent.
+
+    The value belongs to ``state_recovery`` because it controls construction
+    of the adjoint POD from streamed snapshots. Zero is the legacy, unweighted
+    behavior. Positive exponents progressively reduce the influence of
+    snapshots with large physical mass norm.
+    """
+
+    raw_exponent = state_recovery_cfg.get("adjoint_pod_normalization_exponent", 0.0)
+    if isinstance(raw_exponent, bool):
+        raise ValueError(
+            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
+        )
+    try:
+        exponent = float(raw_exponent)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
+        ) from exc
+    if not math.isfinite(exponent) or exponent < 0.0:
+        raise ValueError(
+            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
+        )
+    return exponent
+
+
 def derive_rom_basis_pair(forward: str, adjoint: str) -> tuple[str, str]:
     """Derive the existing ROM implementation from public basis names."""
 
