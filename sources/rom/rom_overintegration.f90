@@ -90,7 +90,10 @@ contains
     n_el = coef_gll%msh%nelv
     n_gl = n_el * this%adv%Xh_GL%lxyz
     call this%weights%init(n_gl)
-    this%weights%x = reshape(this%coef_gl_full%B, [n_gl])
+    ! Native opgrad on adv%coef_GL already returns B_GL * grad(mode).
+    ! The convection contractions must therefore use unit weights, not B_GL.
+    ! This also applies to the lift, scalar and projected-adjoint terms.
+    this%weights%x = 1.0_rp
     if (NEKO_BCKND_DEVICE .eq. 1) &
          call this%weights%copy_from(HOST_TO_DEVICE, sync=.true.)
 
