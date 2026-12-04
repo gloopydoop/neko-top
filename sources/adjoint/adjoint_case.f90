@@ -34,6 +34,7 @@
 
 ! Implements the `adjoint_case_t` type.
 module adjoint_case
+  use, intrinsic :: iso_fortran_env, only: error_unit, output_unit
   use num_types, only: rp, dp, sp
   use case, only: case_t
   use adjoint_fluid_scheme, only: adjoint_fluid_scheme_t
@@ -61,9 +62,11 @@ module adjoint_case
        adjoint_scalar_convection_source_term_t
   use json_utils_ext, only: json_key_fallback
   use adjoint_scalars, only: adjoint_scalars_t
+  use comm, only: pe_rank
   implicit none
   private
   public :: adjoint_case_t
+  public :: adjoint_norm_io_trace
 
   !> Adjoint case type.
   !! Todo: This should Ideally be a subclass of case_t, however, that is not yet
@@ -126,6 +129,8 @@ contains
     type(json_file) :: scalar_params_primal, scalar_params_adjoint, json_subdict
     character(len=:), allocatable :: json_key
     logical :: dealias_adjoint_scalar_convection
+    integer :: log_unit
+    logical :: log_unit_captured
 
     !
     ! Setup adjoint fluid
@@ -473,8 +478,12 @@ contains
        call json_get_or_default(neko_case%params, &
             'case.adjoint_fluid.norm_output_file', norm_file, &
             'adjoint_norm.csv')
-       call this%norm_output_file%init(trim(neko_case%output_directory) // &
-            trim(norm_file))
+       name = trim(neko_case%output_directory) // trim(norm_file)
+       call adjoint_norm_io_trace('before init', name, log_unit, &
+            log_unit_captured, .true.)
+       call this%norm_output_file%init(name)
+       call adjoint_norm_io_trace('after init', name, log_unit, &
+            log_unit_captured, .false.)
        call this%norm_output_file%set_header('Time, Norm')
        call this%norm_output_file%set_overwrite(.true.)
        call this%norm_output_ctrl%init(this%time%start_time, &
@@ -512,6 +521,9 @@ contains
   ! Destructor.
   subroutine adjoint_free(this)
     class(adjoint_case_t), intent(inout) :: this
+    integer :: log_unit
+    logical :: log_unit_captured
+    character(len=1024) :: norm_file_name
 
     if (allocated(this%fluid_adj)) then
        call this%fluid_adj%free()
@@ -538,10 +550,96 @@ contains
     call this%f_out%free()
     call this%output_controller%free()
     call this%norm_output_ctrl%free()
+    if (this%norm_output_enabled) then
+       norm_file_name = this%norm_output_file%get_fname()
+       call adjoint_norm_io_trace('before free', trim(norm_file_name), &
+            log_unit, log_unit_captured, .true.)
+    end if
     call this%norm_output_file%free()
+    if (this%norm_output_enabled) then
+       call adjoint_norm_io_trace('after free', trim(norm_file_name), &
+            log_unit, log_unit_captured, .false.)
+    end if
 
     this%have_scalar = .false.
 
   end subroutine adjoint_free
+
+  !> Optionally trace the main logger unit around adjoint norm file operations.
+  !! The logger uses NEWUNIT for NEKO_LOG_FILE, so negative unit numbers are
+  !! valid and must not be used as an unopened sentinel.
+  subroutine adjoint_norm_io_trace(phase, file_name, log_unit, captured, capture)
+    character(len=*), intent(in) :: phase, file_name
+    integer, intent(inout) :: log_unit
+    logical, intent(inout) :: captured
+    logical, intent(in) :: capture
+    character(len=1024) :: env_log_file, unit_name
+    character(len=16) :: trace_setting
+    integer :: env_length, env_status, ios, file_ios
+    logical :: enabled, opened, file_exists, file_opened
+
+    if (pe_rank .ne. 0) return
+
+    call get_environment_variable('NEKO_TOP_IO_TRACE', trace_setting, &
+         length=env_length, status=env_status)
+    enabled = env_length .gt. 0 .and. env_status .eq. 0
+    if (enabled) then
+       enabled = trim(trace_setting) .ne. '0' .and. &
+            trim(trace_setting) .ne. 'false' .and. &
+            trim(trace_setting) .ne. 'FALSE'
+    end if
+    if (.not. enabled) return
+
+    file_exists = .false.
+    file_opened = .false.
+    file_ios = 0
+    if (len_trim(file_name) .gt. 0) then
+       inquire(file=trim(file_name), exist=file_exists, opened=file_opened, &
+            iostat=file_ios)
+    else
+       file_exists = .false.
+       file_opened = .false.
+       file_ios = -1
+    end if
+    unit_name = ''
+    opened = .false.
+    if (capture) then
+       call get_environment_variable('NEKO_LOG_FILE', env_log_file, &
+            length=env_length, status=env_status)
+       if (env_length .gt. 0 .and. env_status .eq. 0) then
+          opened = .false.
+          inquire(file=trim(env_log_file), number=log_unit, opened=opened, &
+               iostat=ios)
+          captured = ios .eq. 0 .and. opened
+       else
+          log_unit = output_unit
+          opened = .false.
+          inquire(unit=log_unit, opened=opened, name=unit_name, iostat=ios)
+          captured = ios .eq. 0 .and. opened
+       end if
+       if (captured) then
+          opened = .false.
+          inquire(unit=log_unit, opened=opened, name=unit_name, iostat=ios)
+       else
+          log_unit = 0
+          opened = .false.
+          ios = env_status
+       end if
+    else if (captured) then
+       opened = .false.
+       inquire(unit=log_unit, opened=opened, name=unit_name, iostat=ios)
+    else
+       opened = .false.
+       ios = -1
+    end if
+
+    write(error_unit, '(A,A,A,A,A,L1,A,L1,A,I0,A,I0,A,L1,A,I0,A,A)') &
+         '[NEKO_TOP_IO_TRACE] ', trim(phase), ' file=', trim(file_name), &
+         ' exists=', file_exists, ' file_opened=', file_opened, &
+         ' file_iostat=', file_ios, ' logger_unit=', log_unit, &
+         ' logger_opened=', opened, ' logger_iostat=', ios, &
+         ' logger_name=', trim(unit_name)
+    flush(error_unit)
+  end subroutine adjoint_norm_io_trace
 
 end module adjoint_case

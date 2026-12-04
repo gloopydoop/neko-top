@@ -19,13 +19,11 @@ except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .statistical_closure import reynolds_stress, fit_scalar_gammat
 try:
     from rom_config_tools import (
-        derive_adjoint_pod_normalization_exponent,
         derive_rom_basis_pair,
         derive_rom_transform,
     )
 except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .rom_config_tools import (
-        derive_adjoint_pod_normalization_exponent,
         derive_rom_basis_pair,
         derive_rom_transform,
     )
@@ -1229,6 +1227,26 @@ def promote_history_state_after_checkpoint(
     return True
 
 
+def _stream_policy(stream):
+    if stream is None:
+        return None
+    return {
+        "batch_size": int(stream.batch_size),
+        "n_modes": int(stream.n_modes),
+        "i_stream": int(stream.i_stream),
+        "dtype": np.dtype(stream.dtype).name,
+        "write_modes": bool(stream.write_modes),
+        "output_reconstruction": bool(stream.output_reconstruction),
+        "normalization_exponent": float(stream.normalization_exponent),
+        "output_precision": stream.output_precision,
+        "output_format": stream.output_format,
+        "output_file_name": stream.output_file_name,
+        "reconstruction_output_precision": stream.reconstruction_output_precision,
+        "reconstruction_output_format": stream.reconstruction_output_format,
+        "reconstruction_output_file_name": stream.reconstruction_output_file_name,
+    }
+
+
 def validate_restart_history(
     output_root: str,
     start_outer: int,
@@ -1286,6 +1304,15 @@ def validate_restart_history(
                 if cfg.basis_adjoint != "forward" else 0.0
             ),
         }
+        # A few direct restart-validator callers construct the historical
+        # lightweight policy namespace. Production PODConfig always carries
+        # both resolved stream fields, for which these policies are strict.
+        if hasattr(cfg, "forward_stream"):
+            expected_policy["forward_stream"] = _stream_policy(cfg.forward_stream)
+        if hasattr(cfg, "adjoint_stream_config"):
+            expected_policy["adjoint_stream"] = _stream_policy(
+                cfg.adjoint_stream_config
+            )
         absent = [
             key for key in expected_policy
             if key not in metadata and not (
@@ -1637,6 +1664,10 @@ class PODConfig:
     differentiate_basis: bool = False
     basis_transform_tau: float = 1.0
     adjoint_pod_normalization_exponent: float = 0.0
+    # Stream settings are kept as resolved records so independent Python
+    # forward/adjoint POD policies remain inspectable and reproducible.
+    forward_stream: "PODStreamConfig | None" = None
+    adjoint_stream_config: "PODStreamConfig | None" = None
 
     @property
     def n_fields(self) -> int:
@@ -1664,6 +1695,25 @@ class PODConfig:
             weights.append(self.scalar_metric_weight)
         weights.extend([1.0] * (self.n_fields - len(weights)))
         return weights
+
+
+@dataclass(frozen=True)
+class PODStreamConfig:
+    """Resolved settings for one physical snapshot stream."""
+
+    batch_size: int
+    n_modes: int
+    i_stream: int
+    dtype: type
+    write_modes: bool
+    output_reconstruction: bool
+    normalization_exponent: float = 0.0
+    output_precision: str = "sp"
+    output_format: str = "fld"
+    output_file_name: str = "POD_modes"
+    reconstruction_output_precision: str | None = None
+    reconstruction_output_format: str | None = None
+    reconstruction_output_file_name: str = "pod_reconstruction"
 
 
 @dataclass
@@ -1696,8 +1746,147 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     rom_cfg = nested_rom
     if not isinstance(rom_cfg, dict):
         raise KeyError("optimization.solver.rom must be a JSON object")
+    if "stream_adjoint" in rom_cfg:
+        raise ValueError(
+            "optimization.solver.rom.stream_adjoint is obsolete; use "
+            "state_recovery.adjoint_stream"
+        )
     if not isinstance(state_recovery, dict):
         raise KeyError("case['state_recovery'] must be a dict")
+
+    # ROM recovery has one explicit forward stream policy and an optional
+    # independent adjoint policy. Presence of adjoint_stream, including an
+    # empty object, enables that stream. Do not mix the old flat stream keys
+    # with the nested schema: that made Python and Fortran resolve different
+    # values depending on which field happened to be present.
+    forward_stream_raw = state_recovery.get("forward_stream")
+    if not isinstance(forward_stream_raw, dict):
+        raise ValueError("state_recovery.forward_stream must be an object")
+    legacy_stream_keys = {
+        "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
+        "output_reconstruction", "stream_adjoint", "adjoint_i_stream",
+        "adjoint_pod_normalization_exponent", "output_precision",
+        "output_format", "output_file_name", "reconstruction_output_precision",
+        "reconstruction_output_format", "reconstruction_output_file_name",
+    }
+    legacy_present = legacy_stream_keys.intersection(state_recovery)
+    if legacy_present:
+        raise ValueError(
+            "legacy flat state_recovery stream fields are not supported with "
+            "forward_stream: " + ", ".join(sorted(legacy_present))
+        )
+    adjoint_present = "adjoint_stream" in state_recovery
+    adjoint_stream_raw = state_recovery.get("adjoint_stream")
+    if adjoint_present and not isinstance(adjoint_stream_raw, dict):
+        raise ValueError("state_recovery.adjoint_stream must be an object")
+
+    def resolve_stream(raw: dict, base: dict, *, adjoint: bool = False):
+        allowed = {
+            "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
+            "output_reconstruction", "output_precision", "output_format",
+            "output_file_name", "reconstruction_output_precision",
+            "reconstruction_output_format", "reconstruction_output_file_name",
+        }
+        if adjoint:
+            allowed.add("normalization_exponent")
+        unknown = set(raw).difference(allowed)
+        if unknown:
+            name = "adjoint_stream" if adjoint else "forward_stream"
+            raise ValueError(
+                f"unsupported state_recovery.{name} fields: {sorted(unknown)}"
+            )
+        if adjoint and as_bool(raw.get("output_reconstruction"), False):
+            raise ValueError(
+                "state_recovery.adjoint_stream.output_reconstruction is not "
+                "supported; reconstruction output is forward-stream only"
+            )
+        values = {**base, **raw}
+        required = ("batch_size", "n_modes", "i_stream", "dtype")
+        missing = [key for key in required if key not in values]
+        if missing:
+            name = "adjoint_stream" if adjoint else "forward_stream"
+            raise ValueError(f"state_recovery.{name} missing required fields: {missing}")
+        integer_values = {}
+        for key in ("batch_size", "n_modes", "i_stream"):
+            value = values[key]
+            if isinstance(value, bool):
+                raise ValueError(f"stream {key} must be a positive integer")
+            try:
+                integer = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"stream {key} must be a positive integer") from exc
+            if integer != value or integer < 1:
+                raise ValueError(f"stream {key} must be a positive integer")
+            integer_values[key] = integer
+        dtype_name = str(values["dtype"]).strip().lower()
+        if dtype_name == "single":
+            stream_dtype = np.float32
+        elif dtype_name == "double":
+            stream_dtype = np.float64
+        else:
+            raise ValueError(f"Unsupported stream dtype '{dtype_name}'")
+        output_precision = str(values.get("output_precision", "sp")).strip().lower()
+        if output_precision not in ("sp", "single", "dp", "double"):
+            raise ValueError(
+                f"Unsupported stream output_precision '{output_precision}'"
+            )
+        exponent = 0.0
+        if adjoint:
+            exponent_raw = values.get("normalization_exponent", 0.0)
+            try:
+                exponent = float(exponent_raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "adjoint_stream.normalization_exponent must be finite and nonnegative"
+                ) from exc
+            if isinstance(exponent_raw, bool) or not np.isfinite(exponent) or exponent < 0.0:
+                raise ValueError(
+                    "adjoint_stream.normalization_exponent must be finite and nonnegative"
+                )
+        return PODStreamConfig(
+            **integer_values,
+            dtype=stream_dtype,
+            write_modes=as_bool(values.get("write_modes")),
+            output_reconstruction=as_bool(values.get("output_reconstruction")),
+            normalization_exponent=exponent,
+            output_precision=output_precision,
+            output_format=str(values.get("output_format", "fld")),
+            output_file_name=str(values.get("output_file_name", "POD_modes")),
+            reconstruction_output_precision=(
+                str(values["reconstruction_output_precision"])
+                if values.get("reconstruction_output_precision") is not None
+                else None
+            ),
+            reconstruction_output_format=(
+                str(values["reconstruction_output_format"])
+                if values.get("reconstruction_output_format") is not None
+                else None
+            ),
+            reconstruction_output_file_name=str(
+                values.get("reconstruction_output_file_name", "pod_reconstruction")
+            ),
+        )
+
+    forward_stream = resolve_stream(forward_stream_raw, {})
+    adjoint_stream = (
+        resolve_stream(adjoint_stream_raw, {
+            "batch_size": forward_stream.batch_size,
+            "n_modes": forward_stream.n_modes,
+            "i_stream": forward_stream.i_stream,
+            "dtype": "single" if forward_stream.dtype is np.float32 else "double",
+            "write_modes": forward_stream.write_modes,
+            # Neko has a single forward reconstruction writer. Do not report
+            # the forward setting as an effective adjoint capability.
+            "output_reconstruction": False,
+            "output_precision": forward_stream.output_precision,
+            "output_format": forward_stream.output_format,
+            "output_file_name": forward_stream.output_file_name,
+            "reconstruction_output_precision": forward_stream.reconstruction_output_precision,
+            "reconstruction_output_format": forward_stream.reconstruction_output_format,
+            "reconstruction_output_file_name": forward_stream.reconstruction_output_file_name,
+        }, adjoint=True)
+        if adjoint_present else None
+    )
 
     enabled_scalars = count_enabled_scalars(case)
     include_scalar = enabled_scalars > 0
@@ -1707,17 +1896,9 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             "scalar in the case."
         )
 
-    dtype_name = str(state_recovery.get("dtype", "double")).strip().lower()
-    if dtype_name == "single":
-        dtype = np.float32
-    elif dtype_name == "double":
-        dtype = np.float64
-    else:
-        raise ValueError(f"Unsupported dtype '{dtype_name}'")
+    dtype = forward_stream.dtype
 
-    output_precision = str(
-        state_recovery.get("output_precision", "sp")
-    ).strip().lower()
+    output_precision = str(forward_stream.output_precision).strip().lower()
     if output_precision in ("sp", "single"):
         mode_output_dtype = np.float32
     elif output_precision in ("dp", "double"):
@@ -1727,17 +1908,13 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             f"Unsupported output_precision '{output_precision}'"
         )
 
-    mode_output_format = str(
-        state_recovery.get("output_format", "fld")
-    ).strip().lower()
-    mode_output_file_name = str(
-        state_recovery.get("output_file_name", "POD_modes")
-    ).strip()
+    mode_output_format = str(forward_stream.output_format).strip().lower()
+    mode_output_file_name = str(forward_stream.output_file_name).strip()
     adjoint_mode_output_file_name = str(
         state_recovery.get("adjoint_output_file_name", "adjoint_POD_modes")
     ).strip()
 
-    i_stream = int(state_recovery["i_stream"])
+    i_stream = forward_stream.i_stream
     timestep = float(case["case"]["time"]["timestep"])
 
     # Public ROM selection is the basis pair, basis transformation, and
@@ -1748,7 +1925,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     }
     if any(key in state_recovery for key in state_rank_keys):
         raise ValueError(
-            "state_recovery rank fields are obsolete; use state_recovery.n_modes"
+            "state_recovery rank fields are obsolete; use "
+            "state_recovery.forward_stream.n_modes"
         )
     if "history_outer_iterations" in state_recovery:
         raise ValueError(
@@ -1763,7 +1941,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     if present_obsolete:
         raise ValueError(
             "removed ROM fields " + ", ".join(present_obsolete) +
-            "; use basis.forward, basis.adjoint and state_recovery.n_modes"
+            "; use basis.forward, basis.adjoint and state_recovery.forward_stream.n_modes"
         )
     basis_cfg = rom_cfg.get("basis")
     if not isinstance(basis_cfg, dict) or \
@@ -1788,20 +1966,24 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     forgetting_factor = float(history_cfg.get("forgetting_factor", 0.7))
     if not np.isfinite(forgetting_factor) or not 0.0 <= forgetting_factor <= 1.0:
         raise ValueError("history.forgetting_factor must be finite in [0, 1]")
-    def history_rank(name):
-        value = history_cfg.get(name, state_recovery["n_modes"])
+    def history_rank(name, default):
+        value = history_cfg.get(name, default)
         if isinstance(value, bool) or int(value) != value or int(value) < 1:
             raise ValueError(f"history.{name} must be a positive integer")
         return int(value)
-    history_forward_rank = history_rank("forward_rank")
-    history_adjoint_rank = history_rank("adjoint_rank")
+    history_forward_rank = history_rank("forward_rank", forward_stream.n_modes)
+    history_adjoint_rank = history_rank(
+        "adjoint_rank",
+        (adjoint_stream.n_modes if adjoint_stream is not None
+         else forward_stream.n_modes),
+    )
 
     (basis_transform, basis_transform_tau, differentiate_basis,
      sensitivity_source) = derive_rom_transform(
         rom_cfg, basis_forward, basis_adjoint
     )
-    adjoint_pod_normalization_exponent = derive_adjoint_pod_normalization_exponent(
-        state_recovery
+    adjoint_pod_normalization_exponent = (
+        adjoint_stream.normalization_exponent if adjoint_stream is not None else 0.0
     )
     if basis_transform != "none":
         if str(state_recovery.get("input_mode", "instantaneous")).lower() != "instantaneous":
@@ -1811,11 +1993,11 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             )
 
     cfg = PODConfig(
-        batch_size=int(state_recovery["batch_size"]),
-        keep_modes=int(state_recovery["n_modes"]),
+        batch_size=forward_stream.batch_size,
+        keep_modes=forward_stream.n_modes,
         i_stream=i_stream,
         dtype=dtype,
-        write_modes=as_bool(state_recovery.get("write_modes")),
+        write_modes=forward_stream.write_modes,
         mode_output_dtype=mode_output_dtype,
         mode_output_format=mode_output_format,
         mode_output_file_name=mode_output_file_name,
@@ -1850,8 +2032,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         ),
         gammat_field_scale=float(state_recovery.get("gammat_field_scale", 1.0)),
         turbulent_schmidt=float(state_recovery.get("turbulent_schmidt", 0.7)),
-        stream_adjoint=as_bool(state_recovery.get("stream_adjoint", rom_cfg.get("stream_adjoint", False))),
-        adjoint_i_stream=max(1, int(state_recovery.get("adjoint_i_stream", i_stream))),
+        stream_adjoint=adjoint_present,
+        adjoint_i_stream=(adjoint_stream.i_stream if adjoint_stream is not None else i_stream),
         history_outer_iterations=max(1, int(rom_cfg.get("history_outer_iterations", 3))),
         history_type=history_type,
         forgetting_factor=forgetting_factor,
@@ -1874,6 +2056,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         differentiate_basis=differentiate_basis,
         basis_transform_tau=basis_transform_tau,
         adjoint_pod_normalization_exponent=adjoint_pod_normalization_exponent,
+        forward_stream=forward_stream,
+        adjoint_stream_config=adjoint_stream,
     )
     if cfg.input_mode not in ("instantaneous", "windowed_statistics"):
         raise ValueError("input_mode must be instantaneous or windowed_statistics")
@@ -1898,7 +2082,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     if cfg.basis_adjoint != "forward" and not cfg.stream_adjoint:
         raise ValueError(
             f"basis.adjoint={cfg.basis_adjoint} requires "
-            "state_recovery.stream_adjoint=true"
+            "state_recovery.adjoint_stream (an object; it may be empty)"
         )
     if cfg.input_mode == "windowed_statistics" and cfg.window_duration <= 0.0:
         raise ValueError("window_duration must be positive for windowed_statistics")

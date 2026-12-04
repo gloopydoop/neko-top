@@ -44,7 +44,7 @@ module simulation_adjoint
   use json_utils, only: json_get_or_default
   use time_state, only : time_state_t
   use time_step_controller, only: time_step_controller_t
-  use adjoint_case, only: adjoint_case_t
+  use adjoint_case, only: adjoint_case_t, adjoint_norm_io_trace
   use scratch_registry, only: neko_scratch_registry
   use device_math, only: device_glsc3
   use math, only: glsc3
@@ -298,6 +298,8 @@ contains
     type(vector_t), pointer :: data_line
     real(kind=rp) :: norm_l2
     integer :: n, idx
+    integer :: log_unit
+    logical :: log_unit_captured
 
     if (.not. C%norm_output_enabled) return
     if (.not. C%norm_output_ctrl%check(time_output)) return
@@ -323,7 +325,13 @@ contains
 
     call neko_scratch_registry%request(data_line, idx, 1, .false.)
     data_line%x = [norm_l2]
+    call adjoint_norm_io_trace('before write', &
+         trim(C%norm_output_file%get_fname()), log_unit, &
+         log_unit_captured, .true.)
     call C%norm_output_file%write(data_line, time_output%t)
+    call adjoint_norm_io_trace('after write', &
+         trim(C%norm_output_file%get_fname()), log_unit, &
+         log_unit_captured, .false.)
     call neko_scratch_registry%relinquish(idx)
     call C%norm_output_ctrl%register_execution(time_output)
   end subroutine simulation_adjoint_norm_output

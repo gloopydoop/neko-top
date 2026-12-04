@@ -171,6 +171,25 @@ def write_basis_metadata(
 ) -> None:
     """Write one explicit provenance manifest for a streamed ROM basis."""
 
+    def stream_manifest(stream):
+        if stream is None:
+            return None
+        return {
+            "batch_size": int(stream.batch_size),
+            "n_modes": int(stream.n_modes),
+            "i_stream": int(stream.i_stream),
+            "dtype": np.dtype(stream.dtype).name,
+            "write_modes": bool(stream.write_modes),
+            "output_reconstruction": bool(stream.output_reconstruction),
+            "normalization_exponent": float(stream.normalization_exponent),
+            "output_precision": stream.output_precision,
+            "output_format": stream.output_format,
+            "output_file_name": stream.output_file_name,
+            "reconstruction_output_precision": stream.reconstruction_output_precision,
+            "reconstruction_output_format": stream.reconstruction_output_format,
+            "reconstruction_output_file_name": stream.reconstruction_output_file_name,
+        }
+
     metadata = {
         "outer_iteration": outer,
         "basis_forward": cfg.basis_forward,
@@ -199,6 +218,8 @@ def write_basis_metadata(
         "adjoint_pod_normalization_floor": float(
             np.sqrt(np.finfo(np.float64).eps)
         ),
+        "forward_stream": stream_manifest(cfg.forward_stream),
+        "adjoint_stream": stream_manifest(cfg.adjoint_stream_config),
         "history_outer_iterations_included": history_length,
         "forward_history_iterations": [
             int(item.iteration) for item in forward_history
@@ -602,8 +623,41 @@ def main() -> None:
         cfg,
         closure_enabled=False,
         scalar_closure="off",
-        keep_modes=cfg.keep_modes,
-        mode_output_file_name=cfg.adjoint_mode_output_file_name,
+        batch_size=(cfg.adjoint_stream_config.batch_size
+                    if cfg.adjoint_stream_config is not None else cfg.batch_size),
+        keep_modes=(cfg.adjoint_stream_config.n_modes
+                    if cfg.adjoint_stream_config is not None else cfg.keep_modes),
+        i_stream=(cfg.adjoint_stream_config.i_stream
+                  if cfg.adjoint_stream_config is not None else cfg.i_stream),
+        dtype=(cfg.adjoint_stream_config.dtype
+               if cfg.adjoint_stream_config is not None else cfg.dtype),
+        write_modes=(cfg.adjoint_stream_config.write_modes
+                     if cfg.adjoint_stream_config is not None else cfg.write_modes),
+        mode_output_dtype=(
+            np.float32
+            if cfg.adjoint_stream_config is not None
+            and cfg.adjoint_stream_config.output_precision.strip().lower()
+            in ("sp", "single")
+            else np.float64
+            if cfg.adjoint_stream_config is not None
+            else cfg.mode_output_dtype
+        ),
+        mode_output_format=(
+            cfg.adjoint_stream_config.output_format.strip().lower()
+            if cfg.adjoint_stream_config is not None else cfg.mode_output_format
+        ),
+        # Prefix the resolved adjoint base so inherited filenames can never
+        # overwrite the forward family's persisted modes.
+        mode_output_file_name=(
+            "adjoint_" + os.path.basename(
+                cfg.adjoint_stream_config.output_file_name
+            )
+            if cfg.adjoint_stream_config is not None
+            else cfg.adjoint_mode_output_file_name
+        ),
+        snapshot_dt=(float(case_cfg["case"]["time"]["timestep"])
+                     * (cfg.adjoint_stream_config.i_stream
+                        if cfg.adjoint_stream_config is not None else cfg.i_stream)),
     )
     forward_history = []
     adjoint_history = []
@@ -916,7 +970,14 @@ def main() -> None:
                 continue
 
             if mode == MODE_ADJOINT and phase == PHASE_ADJ_SNAPSHOT:
-                fields = recv_fields(ds, cfg.n_input_fields, cfg.dtype)
+                # Receive in the shared Neko/forward transport precision,
+                # then cast to the independent adjoint compute precision.
+                # The reverse basis handoff is likewise emitted in the
+                # forward transport precision expected by Neko.
+                fields = [
+                    field.astype(adjoint_cfg.dtype, copy=False)
+                    for field in recv_fields(ds, cfg.n_input_fields, cfg.dtype)
+                ]
                 if cfg.basis_adjoint != "forward":
                     if cfg.adjoint_pod_normalization_exponent > 0.0:
                         snapshot_norm = mass_weighted_snapshot_norm(
@@ -981,7 +1042,8 @@ def main() -> None:
                     adjoint_output_cfg = replace(
                         adjoint_cfg,
                         mode_output_file_name=os.path.join(
-                            outer_dir, "adjoint_pod_modes"
+                            outer_dir,
+                            os.path.basename(adjoint_cfg.mode_output_file_name),
                         ),
                     )
                     write_time_coefficients(

@@ -104,7 +104,7 @@ contains
          rom_parameters%valid_path('rank_enriched') .or. &
          rom_parameters%valid_path('rank_total_max')) call neko_error( &
          'removed ROM selection; use basis.forward, basis.adjoint and '// &
-         'state_recovery.n_modes')
+         'state_recovery.forward_stream.n_modes')
     if (.not. has_basis_forward .or. .not. has_basis_adjoint) call neko_error( &
          'optimization.solver.rom requires basis.forward and basis.adjoint; '// &
          'supported pairs are (forward,forward), (forward,adjoint), '// &

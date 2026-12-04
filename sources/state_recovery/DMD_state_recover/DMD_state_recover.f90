@@ -48,7 +48,7 @@ module simulation_DMD_state_recover
   use state_recover, only: state_recover_t
   use time_state, only: time_state_t
   use logger, only : neko_log
-  use comm, only: neko_comm, mpi_real_precision
+  use comm, only: neko_comm, mpi_real_precision, pe_rank
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM
 
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -61,7 +61,8 @@ module simulation_DMD_state_recover
        MODE_IDLE, MODE_FORWARD, MODE_ADJOINT, MODE_STOP, &
        PHASE_INIT, PHASE_FWD_RUNNING, PHASE_FWD_DONE, &
        PHASE_ADJ_RUNNING, PHASE_ADJ_DONE
-  use, intrinsic :: iso_fortran_env, only: int32, real64
+  use, intrinsic :: iso_fortran_env, only: int32, real64, error_unit, &
+       output_unit, iostat_end
 
   implicit none
   private
@@ -140,6 +141,11 @@ module simulation_DMD_state_recover
      procedure, public, pass(this) :: save => DMD_state_recover_save
      procedure, public, pass(this) :: restore => DMD_state_recover_restore
   end type DMD_state_recover_t
+
+  integer, save :: trace_logger_unit = -huge(1)
+  character(len=1024), save :: trace_logger_file = '<uncaptured>'
+  character(len=1024), save :: trace_logger_name_before = '<unknown>'
+  logical, save :: trace_logger_captured = .false.
 
 contains
 
@@ -691,7 +697,11 @@ contains
        call neko_error('DMD spectral file must contain one row per mode.')
     end if
     call this%spectral_data%init(this%n_modes, 5)
+    call csv_io_trace('before matrix read', &
+         this%spectral_reader%get_fname(), .true.)
     call this%spectral_reader%read(this%spectral_data)
+    call csv_io_trace('after matrix read', &
+         this%spectral_reader%get_fname(), .false.)
 
     call MPI_Allreduce(MPI_IN_PLACE, this%spectral_data%x, &
          this%spectral_data%size(), mpi_real_precision, MPI_SUM, &
@@ -765,23 +775,153 @@ contains
     class(file_t), intent(in) :: file_in
     integer :: n
     integer :: ierr, file_unit
+    character(len=256) :: iomsg
+    character(len=1024) :: fname
 
-    open(file = trim(file_in%get_fname()), status = 'old', &
-         newunit = file_unit, iostat = ierr)
+    fname = trim(file_in%get_fname())
+    call csv_io_trace('before line count', fname, .true.)
+    open(file = trim(fname), status = 'old', newunit = file_unit, &
+         iostat = ierr, iomsg = iomsg)
     if (ierr .ne. 0) then
-       call neko_error("Error opening " // trim(file_in%get_fname()))
+       call csv_io_trace('line count open failed', fname, .false., ierr)
+       call neko_error('Error opening CSV file ' // trim(fname) // ': ' // &
+            trim(iomsg))
     end if
-    rewind(file_unit)
+
+    rewind(file_unit, iostat = ierr, iomsg = iomsg)
+    if (ierr .ne. 0) then
+       call csv_io_trace('line count rewind failed', fname, .false., ierr, &
+            file_unit)
+       call neko_error('Error rewinding CSV file ' // trim(fname) // ': ' // &
+            trim(iomsg))
+    end if
 
     n = 0
     do
-       read(file_unit, *, iostat = ierr)
-       if (ierr .ne. 0) exit
+       read(file_unit, *, iostat = ierr, iomsg = iomsg)
+       if (ierr .eq. iostat_end) exit
+       if (ierr .ne. 0) then
+          call csv_io_trace('line count read failed', fname, .false., ierr, &
+               file_unit)
+          call neko_error('Error counting CSV lines in ' // trim(fname) // &
+               ': ' // trim(iomsg))
+       end if
        n = n + 1
     end do
-
-    close(unit = file_unit)
+    close(unit = file_unit, iostat = ierr, iomsg = iomsg)
+    if (ierr .ne. 0) then
+       call csv_io_trace('line count close failed', fname, .false., ierr, &
+            file_unit)
+       call neko_error('Error closing CSV file ' // trim(fname) // ': ' // &
+            trim(iomsg))
+    end if
+    call csv_io_trace('after line count', fname, .false., ierr, file_unit)
   end function csv_file_count_lines
+
+  subroutine csv_io_trace(stage, fname, before, operation_iostat, unit)
+    character(len=*), intent(in) :: stage, fname
+    logical, intent(in) :: before
+    integer, intent(in), optional :: operation_iostat, unit
+    character(len=32) :: trace_setting
+    character(len=1024) :: unit_name
+    character(len=1024) :: logger_file, logger_name, logger_inquired_name
+    integer :: env_len, inquiry_iostat, trace_unit
+    integer :: logger_len, logger_iostat
+    logical :: opened, logger_opened, logger_inquired_opened
+
+    if (pe_rank .ne. 0) return
+    call get_environment_variable('NEKO_TOP_IO_TRACE', trace_setting, &
+         length = env_len)
+    if (env_len .le. 0 .or. trim(trace_setting) .eq. '0' .or. &
+         trim(trace_setting) .eq. 'false' .or. &
+         trim(trace_setting) .eq. 'off') return
+
+    unit_name = '<not queried>'
+    trace_unit = -huge(trace_unit)
+    opened = .false.
+    inquiry_iostat = 0
+    if (present(unit)) then
+       trace_unit = unit
+       inquire(unit = unit, opened = opened, name = unit_name, &
+            iostat = inquiry_iostat)
+    else
+       inquire(file = trim(fname), number = trace_unit, opened = opened, &
+            name = unit_name, iostat = inquiry_iostat)
+    end if
+    if (before) then
+       logger_file = '<stdout>'
+       call get_environment_variable('NEKO_LOG_FILE', logger_file, &
+            length = logger_len)
+       trace_logger_unit = -huge(trace_logger_unit)
+       trace_logger_file = '<stdout>'
+       trace_logger_name_before = '<unknown>'
+       trace_logger_captured = .false.
+       logger_opened = .false.
+       logger_name = '<unknown>'
+       logger_inquired_name = '<unknown>'
+       logger_inquired_opened = .false.
+       logger_iostat = -huge(logger_iostat)
+       if (logger_len .gt. 0) then
+          trace_logger_file = logger_file
+          inquire(file = trim(logger_file), number = trace_logger_unit, &
+               opened = logger_inquired_opened, name = logger_inquired_name, &
+               iostat = logger_iostat)
+          if (logger_iostat .eq. 0) then
+             logger_opened = logger_inquired_opened
+             logger_name = logger_inquired_name
+             if (logger_opened) then
+                trace_logger_captured = .true.
+                trace_logger_name_before = logger_name
+             end if
+          end if
+       else
+          trace_logger_unit = output_unit
+          trace_logger_file = '<stdout>'
+          inquire(unit = output_unit, opened = logger_inquired_opened, &
+               name = logger_inquired_name, iostat = logger_iostat)
+          if (logger_iostat .eq. 0) then
+             logger_opened = logger_inquired_opened
+             logger_name = logger_inquired_name
+             if (logger_opened) then
+                trace_logger_captured = .true.
+                trace_logger_name_before = logger_name
+             end if
+          end if
+       end if
+    else
+       logger_file = trace_logger_file
+       logger_name = '<uncaptured>'
+       logger_opened = .false.
+       logger_iostat = -huge(logger_iostat)
+       if (trace_logger_captured) then
+          logger_inquired_name = '<unknown>'
+          logger_inquired_opened = .false.
+          inquire(unit = trace_logger_unit, opened = logger_inquired_opened, &
+               name = logger_inquired_name, iostat = logger_iostat)
+          if (logger_iostat .eq. 0) then
+             logger_opened = logger_inquired_opened
+             logger_name = logger_inquired_name
+          end if
+       else
+          logger_iostat = -1
+       end if
+    end if
+    write(error_unit, *) 'NEKO_TOP_IO_TRACE phase=', trim(stage), &
+         ' file=', trim(fname), ' unit_name=', trim(unit_name), &
+         ' unit=', trace_unit, ' opened=', opened, &
+         ' inquire_iostat=', inquiry_iostat, &
+         ' logger_file=', trim(logger_file), &
+         ' logger_name_before=', trim(trace_logger_name_before), &
+         ' logger_name_after=', trim(logger_name), &
+         ' logger_unit=', trace_logger_unit, &
+         ' logger_opened=', logger_opened, &
+         ' logger_iostat=', logger_iostat
+    if (present(operation_iostat)) then
+       write(error_unit, *) 'NEKO_TOP_IO_TRACE operation_iostat=', &
+            operation_iostat
+    end if
+    flush(error_unit)
+  end subroutine csv_io_trace
 
   subroutine evaluate_dmd_dynamics(this, tq)
     class(DMD_state_recover_t), intent(inout) :: this

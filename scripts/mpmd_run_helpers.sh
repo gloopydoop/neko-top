@@ -270,6 +270,7 @@ function mpmd_launch_shared() {
     local startup_delay
     local py_cmd
     local neko_cmd
+    local neko_no_log_cmd
     local conf_file
     local rc
     local i
@@ -303,6 +304,15 @@ function mpmd_launch_shared() {
     printf -v neko_cmd '%sNEKO_CTRL_PEER_ROOT=0 %q %q' \
         "${neko_cmd}" "${abs_neko_exe}" "${abs_case_path}"
 
+    # Only the first Neko task (the first Neko world rank) is rank 0 in
+    # NEKO_COMM_ID=0. Other Neko tasks must not open the same log with
+    # STATUS='replace'; an empty value makes logger%init select stdout.
+    printf -v neko_no_log_cmd \
+        'cd %q && sleep %q && exec /usr/bin/env NEKO_LOG_FILE= NEKO_COMM_ID=0 ' \
+        "${abs_case_dir}" "${startup_delay}"
+    printf -v neko_no_log_cmd '%sNEKO_CTRL_PEER_ROOT=0 %q %q' \
+        "${neko_no_log_cmd}" "${abs_neko_exe}" "${abs_case_path}"
+
     if [ "${launcher}" = "mpirun" ]; then
         mpirun_cmd=(
             mpirun
@@ -312,11 +322,23 @@ function mpmd_launch_shared() {
             -c
             "${py_cmd}"
             :
-            -n "${neko_ranks}"
+            -n 1
             /bin/bash
             -c
             "${neko_cmd}"
         )
+
+        # Keep Neko tasks contiguous and in the same MPI_COMM_WORLD order,
+        # while giving only its first task the inherited NEKO_LOG_FILE.
+        if [ "${neko_ranks}" -gt 1 ]; then
+            mpirun_cmd+=(
+                :
+                -n "$((neko_ranks - 1))"
+                /bin/bash
+                -c
+                "${neko_no_log_cmd}"
+            )
+        fi
 
         printf 'Launching shared MPI job:'
         printf ' %q' "${mpirun_cmd[@]}"
@@ -331,7 +353,11 @@ function mpmd_launch_shared() {
             printf '%s /bin/bash -c %q\n' "${i}" "${py_cmd}"
         done
         for ((i = py_ranks; i < total_ranks; i++)); do
-            printf '%s /bin/bash -c %q\n' "${i}" "${neko_cmd}"
+            if [ "${i}" -eq "${py_ranks}" ]; then
+                printf '%s /bin/bash -c %q\n' "${i}" "${neko_cmd}"
+            else
+                printf '%s /bin/bash -c %q\n' "${i}" "${neko_no_log_cmd}"
+            fi
         done
     } > "${conf_file}"
 

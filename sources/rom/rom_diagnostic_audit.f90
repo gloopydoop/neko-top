@@ -56,10 +56,6 @@ module rom_diagnostic_audit
      real(kind=rp) :: mma_xmax = 1.0_rp
      integer :: mma_max_iter = 100
      character(len=:), allocatable :: mma_backend_subsolver
-     integer :: iteration_unit = -1
-     integer :: gradient_unit = -1
-     integer :: fd_unit = -1
-     integer :: objective_unit = -1
    contains
      procedure, pass(this) :: init => rom_audit_init
      procedure, pass(this) :: free => rom_audit_free
@@ -202,11 +198,11 @@ contains
     call rom_audit_write_partition(this)
 
     if (pe_rank == 0) then
-       open(newunit=this%iteration_unit, &
+       open(newunit=unit, &
             file=trim(this%directory)//'/iteration_diagnostics.csv', &
             status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM audit iteration CSV')
-       write(this%iteration_unit, '(A)') &
+       write(unit, '(A)') &
             'outer_iteration,inner_iteration,event,design_before,design_after,'// &
             'gradient_before,gradient_after,gradient_exact_before,'// &
             'gradient_projected_before,gradient_exact_after,'// &
@@ -219,45 +215,46 @@ contains
             'g_exact_dot_update,g_projected_dot_update,g_mma_dot_update,'// &
             'kkt_max,kkt_l2,gradient_source,formulation,trial_rank,test_rank,'// &
             'enriched_rank,dt,n_steps,selected_gradient_device_error'
-       close(this%iteration_unit)
-       this%iteration_unit = -1
+       close(unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM audit CSV')
 
-       open(newunit=this%gradient_unit, &
+       open(newunit=unit, &
             file=trim(this%directory)//'/gradient_comparison.csv', &
             status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM audit gradient CSV')
-       write(this%gradient_unit, '(A)') &
+       write(unit, '(A)') &
             'point,outer_iteration,inner_iteration,norm_exact,norm_projected,'// &
             'norm_full,relative_exact_full,relative_projected_full,'// &
             'relative_exact_projected,cosine_exact_full,cosine_projected_full,'// &
             'cosine_exact_projected,dot_exact_projected,dot_exact_full,'// &
             'dot_projected_full'
-       close(this%gradient_unit)
-       this%gradient_unit = -1
+       close(unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM audit CSV')
 
-       open(newunit=this%fd_unit, &
+       open(newunit=unit, &
             file=trim(this%directory)//'/directional_fd.csv', &
             status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM audit finite-difference CSV')
-       write(this%fd_unit, '(A)') &
+       write(unit, '(A)') &
             'outer_iteration,direction,epsilon,feasible,objective_plus,'// &
             'objective_minus,fd_derivative,exact_dot_direction,'// &
             'projected_dot_direction,fd_minus_exact,fd_minus_projected,'// &
             'exact_localB_dot_direction,projected_localB_dot_direction,'// &
             'fd_minus_exact_localB,fd_minus_projected_localB,'// &
             'direction_file,base_design_file'
-       close(this%fd_unit)
-       this%fd_unit = -1
+       close(unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM audit CSV')
 
-       open(newunit=this%objective_unit, &
+       open(newunit=unit, &
             file=trim(this%directory)//'/objective_comparison.csv', &
             status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM audit objective CSV')
-       write(this%objective_unit, '(A)') &
+       write(unit, '(A)') &
             'point,outer_iteration,inner_iteration,design_file,rom_total,'// &
             'rom_scalar_mixing,rom_viscous,rom_brinkman,full_order_total,'// &
             'full_scalar_mixing,full_viscous,full_brinkman,rom_minus_full'
-       close(this%objective_unit)
+       close(unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM audit CSV')
     end if
     call MPI_Barrier(NEKO_COMM)
   end subroutine rom_audit_init
@@ -265,14 +262,6 @@ contains
   !> Close streams and release the audit path.
   subroutine rom_audit_free(this)
     class(rom_diagnostic_audit_t), intent(inout) :: this
-    if (this%iteration_unit > 0) close(this%iteration_unit)
-    if (this%gradient_unit > 0) close(this%gradient_unit)
-    if (this%fd_unit > 0) close(this%fd_unit)
-    if (this%objective_unit > 0) close(this%objective_unit)
-    this%iteration_unit = -1
-    this%gradient_unit = -1
-    this%fd_unit = -1
-    this%objective_unit = -1
     this%initialized = .false.
     this%enabled = .false.
     if (allocated(this%directory)) deallocate(this%directory)
