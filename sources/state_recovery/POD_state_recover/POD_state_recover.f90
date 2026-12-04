@@ -1009,21 +1009,21 @@ contains
           weighted = w * weights * basis((c-1)*n+1:c*n,i)
           if (c <= 3) then
              overlap(i,m+1) = overlap(i,m+1) + sum(weighted * &
-                  (this%rom_lift%velocity(c)%x - lift%velocity(c)%x))
+                  reshape(this%rom_lift%velocity(c)%x - lift%velocity(c)%x, [n]))
           else
              overlap(i,m+1) = overlap(i,m+1) + sum(weighted * &
-                  (this%rom_lift%scalar%x - lift%scalar%x))
+                  reshape(this%rom_lift%scalar%x - lift%scalar%x, [n]))
           end if
           do j = 1, m
              select case (c)
              case (1)
-                overlap(i,j) = overlap(i,j) + sum(weighted * this%u_modes(j)%x)
+                overlap(i,j) = overlap(i,j) + sum(weighted * reshape(this%u_modes(j)%x, [n]))
              case (2)
-                overlap(i,j) = overlap(i,j) + sum(weighted * this%v_modes(j)%x)
+                overlap(i,j) = overlap(i,j) + sum(weighted * reshape(this%v_modes(j)%x, [n]))
              case (3)
-                overlap(i,j) = overlap(i,j) + sum(weighted * this%w_modes(j)%x)
+                overlap(i,j) = overlap(i,j) + sum(weighted * reshape(this%w_modes(j)%x, [n]))
              case (4)
-                overlap(i,j) = overlap(i,j) + sum(weighted * this%s_modes(j)%x)
+                overlap(i,j) = overlap(i,j) + sum(weighted * reshape(this%s_modes(j)%x, [n]))
              end select
           end do
        end do
