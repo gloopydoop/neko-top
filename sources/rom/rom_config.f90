@@ -13,6 +13,9 @@ module rom_config
   !> Canonical settings shared by the ROM optimiser and ROM problem.
   type :: rom_config_t
      logical :: enabled = .true.
+     ! ROM convection may use over-integration independently of the full-order
+     ! solver.  When omitted, initialization inherits case.numerics.dealias.
+     logical :: dealias = .false.
      ! User-facing basis selection.  The formulation and sensitivity source
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
@@ -82,7 +85,7 @@ contains
     class(rom_config_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
-    logical :: found, has_basis_forward, has_basis_adjoint
+    logical :: found, has_basis_forward, has_basis_adjoint, dealias_fallback
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, admissibility_projection
@@ -96,6 +99,9 @@ contains
     has_basis_forward = rom_parameters%valid_path('basis.forward')
     has_basis_adjoint = rom_parameters%valid_path('basis.adjoint')
     call json_get_or_default(rom_parameters, 'enabled', this%enabled, .true.)
+    call json_get(parameters, 'case.numerics.dealias', dealias_fallback)
+    call json_get_or_default(rom_parameters, 'dealias', this%dealias, &
+         dealias_fallback)
 
     if (rom_parameters%valid_path('formulation') .or. &
          ('sensitivity_source' .in. rom_parameters) .or. &

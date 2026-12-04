@@ -175,13 +175,15 @@
     "unsteady": true,
     "state_recovery": {
         "type": "rom",
-        "batch_size": 10,
-        "n_modes": 8,
-        "i_stream": 20,
-        "stream_adjoint": true,
-        "dtype": "double",
-        "write_modes": false,
-        "output_reconstruction": false
+        "forward_stream": {
+            "batch_size": 10,
+            "n_modes": 8,
+            "i_stream": 20,
+            "dtype": "double",
+            "write_modes": false,
+            "output_reconstruction": false
+        },
+        "adjoint_stream": {}
     },
     "optimization": {
         "design": {
@@ -214,17 +216,21 @@
         },
         "solver": {
             "type": "rom_mma",
-            "max_iterations": 50,
+            "max_iterations": 100,
             "tolerance": 1.0e-12,
             "rom": {
                 "enabled": true,
-                "inner_iterations": 3,
+                "inner_iterations": 5,
                 "basis_transform": "none",
                 "differentiate_basis": false,
                 "basis_transform_tau": 1.0,
                 "basis": {
                     "forward": "enriched",
                     "adjoint": "enriched"
+                },
+                "history": {
+                    "type": "exponential",
+                    "forgetting_factor": 0.7
                 },
                 "substeps": 1,
                 "history_outer_iterations": 3,

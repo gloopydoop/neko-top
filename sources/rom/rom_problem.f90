@@ -40,11 +40,12 @@ module rom_problem
        rom_project_velocity_column, rom_project_velocity_cotangent, &
        rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
   use operators, only: grad, cdtp
+  use rom_overintegration, only: rom_overintegration_t
   use num_types, only: rp, sp, dp
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
-       json_extract_item
+       json_extract_item, json_get_or_lookup_or_default
   use vector, only: vector_t, vector_ptr_t
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
@@ -87,6 +88,8 @@ module rom_problem
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: petrov_galerkin = .false.
+     logical :: dealias = .false.
+     integer :: dealias_gl_order = 0
      logical :: forward_constrained_enriched = .false.
      logical :: forward_galerkin = .true.
      logical :: separate_pod = .false.
@@ -183,6 +186,7 @@ module rom_problem
      real(kind=rp) :: scalar_mixing_domain = 0.0_rp
      real(kind=rp) :: scalar_reference_value = 0.5_rp
 
+     type(rom_overintegration_t) :: convection_gl
      type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
      type(vector_t), allocatable :: velocity_modes(:, :)
      type(vector_t), allocatable :: velocity_gradients(:, :, :)
@@ -389,8 +393,9 @@ contains
     type(json_file), intent(inout) :: parameters
     class(problem_t), intent(in) :: problem
     type(rom_config_t) :: config
+    type(json_file) :: numerics_parameters
     logical :: dealias, variable_dt
-    integer :: time_order
+    integer :: time_order, polynomial_order
 
     call this%free()
     call config%init(parameters)
@@ -422,6 +427,16 @@ contains
          this%forward_enriched_adjoint .or. this%enriched_galerkin
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
+    this%dealias = config%dealias
+    if (this%dealias .and. this%basis_transform_adaptive) call neko_error( &
+         'ROM dealiasing currently requires a fixed basis (basis_transform=none)')
+    this%dealias_gl_order = 0
+    if (this%dealias) then
+       call json_get(parameters, 'case.numerics', numerics_parameters)
+       call json_get_or_lookup(numerics_parameters, 'polynomial_order', polynomial_order)
+       call json_get_or_lookup_or_default(numerics_parameters, 'dealiased_polynomial_order', &
+            this%dealias_gl_order, (3 * (polynomial_order + 1)) / 2)
+    end if
     this%differentiate_basis = config%differentiate_basis
     this%experimental_algebraic = config%experimental_algebraic
     this%basis_transform_tau = config%basis_transform_tau
@@ -433,12 +448,6 @@ contains
     ! silently selects a Petrov forward operator.
     this%petrov_galerkin = .false.
     call json_get(parameters, 'case.numerics.dealias', dealias)
-    ! Full-order convection may be overintegrated independently of the ROM.
-    ! Keep the existing native-GLL reduced operators and their derivatives.
-    if (dealias) then
-       call neko_log%warning('case.numerics.dealias=true: full-order advection is '// &
-            'dealiased; ROM uses its existing native-GLL operators')
-    end if
     call json_get_or_lookup(parameters, 'case.numerics.time_order', time_order)
     if (time_order /= 1) call neko_error('rom_mma currently requires case.numerics.time_order=1')
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
@@ -1161,6 +1170,9 @@ contains
     filename = trim(this%reduced_system_export_directory)//'/metadata.json'
     open(newunit=unit, file=trim(filename), status='replace', action='write')
     write(unit, '(A)') '{'
+    logical_string = rom_problem_json_logical(this%dealias)
+    write(unit, '(A,A,A)') '  "convection_dealias": ', trim(logical_string), ','
+    write(unit, '(A,I0,A)') '  "convection_gl_points_per_direction": ', this%dealias_gl_order, ','
     write(unit, '(A,I0,A)') '  "n_state": ', r, ','
     write(unit, '(A,I0,A)') '  "retained_rank": ', r, ','
     write(unit, '(A,I0,A)') '  "trial_basis_rank": ', trial_rank, ','
@@ -1708,7 +1720,7 @@ contains
        end do
        can_reuse_tensor = this%projected_tensor_cache_valid .and. &
             .not. this%basis_transform_adaptive .and. &
-            NEKO_BCKND_DEVICE .eq. 0 .and. &
+            (NEKO_BCKND_DEVICE .eq. 0 .or. this%dealias) .and. &
             this%projected_tensor_cache_forward_rank == r .and. &
             this%projected_tensor_cache_adjoint_rank == e
        if (can_reuse_tensor) then
@@ -1726,22 +1738,42 @@ contains
        else
           this%projected_tensor_cache_valid = .false.
           timer_start = real(MPI_WTIME(),rp)
-          if (this%has_scalar) then
-             call rom_assemble_linearized_convection_tensor( &
-                  this%weights, this%velocity_modes, this%velocity_gradients, &
-                  this%scalar_modes, this%scalar_gradients, this%test_velocity_modes, &
-                  this%test_velocity_gradients, this%test_scalar_modes, &
-                  this%test_scalar_gradients, this%scalar_metric_weight, &
-                  convection_jacobian)
+          if (this%dealias) then
+             if (this%has_scalar) then
+                call rom_assemble_linearized_convection_tensor( &
+                     this%convection_gl%weights, this%convection_gl%velocity_modes, &
+                     this%convection_gl%velocity_gradients, this%convection_gl%scalar_modes, &
+                     this%convection_gl%scalar_gradients, this%convection_gl%test_velocity_modes, &
+                     this%convection_gl%test_velocity_gradients, this%convection_gl%test_scalar_modes, &
+                     this%convection_gl%test_scalar_gradients, this%scalar_metric_weight, &
+                     convection_jacobian)
+             else
+                call rom_assemble_linearized_convection_tensor( &
+                     this%convection_gl%weights, this%convection_gl%velocity_modes, &
+                     this%convection_gl%velocity_gradients, &
+                     adjoint_velocity_modes=this%convection_gl%test_velocity_modes, &
+                     adjoint_velocity_gradients=this%convection_gl%test_velocity_gradients, &
+                     scalar_weight=this%scalar_metric_weight, tensor=convection_jacobian)
+             end if
           else
-             call rom_assemble_linearized_convection_tensor( &
-                  this%weights, this%velocity_modes, this%velocity_gradients, &
-                  adjoint_velocity_modes=this%test_velocity_modes, &
-                  adjoint_velocity_gradients=this%test_velocity_gradients, &
-                  scalar_weight=this%scalar_metric_weight, tensor=convection_jacobian)
+             if (this%has_scalar) then
+                call rom_assemble_linearized_convection_tensor( &
+                     this%weights, this%velocity_modes, this%velocity_gradients, &
+                     this%scalar_modes, this%scalar_gradients, this%test_velocity_modes, &
+                     this%test_velocity_gradients, this%test_scalar_modes, &
+                     this%test_scalar_gradients, this%scalar_metric_weight, &
+                     convection_jacobian)
+             else
+                call rom_assemble_linearized_convection_tensor( &
+                     this%weights, this%velocity_modes, this%velocity_gradients, &
+                     adjoint_velocity_modes=this%test_velocity_modes, &
+                     adjoint_velocity_gradients=this%test_velocity_gradients, &
+                     scalar_weight=this%scalar_metric_weight, tensor=convection_jacobian)
+             end if
           end if
           this%projected_tensor_assembly_seconds = real(MPI_WTIME(),rp) - timer_start
-          if (.not. this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE .eq. 0) then
+          if (.not. this%basis_transform_adaptive .and. &
+               (NEKO_BCKND_DEVICE .eq. 0 .or. this%dealias)) then
              if (allocated(this%projected_convection_cache)) then
                 do k = 1, size(this%projected_convection_cache)
                    call this%projected_convection_cache(k)%free()
@@ -3193,6 +3225,8 @@ contains
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t), allocatable :: quad_local(:)
+    type(matrix_t) :: gl_scalar_diffusion
+    type(vector_t) :: gl_scalar_diffusion_lift
     type(vector_t), pointer :: rhs_local, constant_local, enriched_constant_local, initial_difference
     type(field_t), pointer :: field, gx, gy, gz
     type(field_t), pointer :: scalar_field, scalar_gx, scalar_gy, scalar_gz
@@ -3504,28 +3538,51 @@ contains
           mass_local%x = trial_mass_local%x
        end if
     end if
+    if (this%dealias) then
+       if (this%has_scalar) then
+          call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
+               this%velocity_modes, this%test_velocity_modes, this%lift_velocity, &
+               scalar_modes=this%scalar_modes, test_scalar_modes=this%test_scalar_modes, &
+               scalar_lift=this%scalar_lift)
+       else
+          call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
+               this%velocity_modes, this%test_velocity_modes, this%lift_velocity)
+       end if
+    end if
     call rom_problem_check_active_dictionary_mass(this, trial_mass_local, 'trial')
     call rom_uniform_coefficient(simulation%fluid%mu, this%weights, &
          'viscosity', this%viscosity)
     call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
          'density', this%density)
     nu = this%viscosity / this%density
-    if (this%petrov_galerkin) then
-       call rom_assemble_lift_convection_petrov(this%weights, this%velocity_modes, &
-            this%velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
-            this%lift_gradients, linear_local, constant_local)
-       call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
-            this%velocity_gradients, implicit_local, this%lift_gradients, constant_local)
-       call rom_assemble_convection_petrov(this%weights, this%test_velocity_modes, &
-            this%velocity_modes, this%velocity_gradients, quad_local)
-    else
-       call rom_assemble_lift_convection(this%weights, this%velocity_modes, &
-            this%velocity_gradients, this%lift_velocity, this%lift_gradients, &
-            linear_local, constant_local)
+    if (this%dealias) then
+       call rom_assemble_lift_convection_petrov(this%convection_gl%weights, &
+            this%convection_gl%velocity_modes, this%convection_gl%velocity_gradients, &
+            this%convection_gl%velocity_modes, this%convection_gl%lift_velocity, &
+            this%convection_gl%lift_gradients, linear_local, constant_local)
        call rom_assemble_diffusion(this%weights, nu, this%velocity_gradients, &
             implicit_local, this%lift_gradients, constant_local)
-       call rom_assemble_convection(this%weights, this%velocity_modes, &
-            this%velocity_gradients, quad_local)
+       call rom_assemble_convection_petrov(this%convection_gl%weights, &
+            this%convection_gl%velocity_modes, this%convection_gl%velocity_modes, &
+            this%convection_gl%velocity_gradients, quad_local)
+    else
+       if (this%petrov_galerkin) then
+          call rom_assemble_lift_convection_petrov(this%weights, this%velocity_modes, &
+               this%velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
+               this%lift_gradients, linear_local, constant_local)
+          call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
+               this%velocity_gradients, implicit_local, this%lift_gradients, constant_local)
+          call rom_assemble_convection_petrov(this%weights, this%test_velocity_modes, &
+               this%velocity_modes, this%velocity_gradients, quad_local)
+       else
+          call rom_assemble_lift_convection(this%weights, this%velocity_modes, &
+               this%velocity_gradients, this%lift_velocity, this%lift_gradients, &
+               linear_local, constant_local)
+          call rom_assemble_diffusion(this%weights, nu, this%velocity_gradients, &
+               implicit_local, this%lift_gradients, constant_local)
+          call rom_assemble_convection(this%weights, this%velocity_modes, &
+               this%velocity_gradients, quad_local)
+       end if
     end if
     if (this%forward_constrained_enriched) then
        if (this%has_scalar) then
@@ -3535,9 +3592,16 @@ contains
           call rom_assemble_mass(this%weights, this%test_velocity_modes, enriched_mass_local)
        end if
        call rom_problem_check_active_dictionary_mass(this, enriched_mass_local, 'test')
-       call rom_assemble_lift_convection_petrov(this%weights, this%test_velocity_modes, &
-            this%test_velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
-            this%lift_gradients, enriched_linear_local, enriched_constant_local)
+       if (this%dealias) then
+          call rom_assemble_lift_convection_petrov(this%convection_gl%weights, &
+               this%convection_gl%test_velocity_modes, this%convection_gl%test_velocity_gradients, &
+               this%convection_gl%test_velocity_modes, this%convection_gl%lift_velocity, &
+               this%convection_gl%lift_gradients, enriched_linear_local, enriched_constant_local)
+       else
+          call rom_assemble_lift_convection_petrov(this%weights, this%test_velocity_modes, &
+               this%test_velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
+               this%lift_gradients, enriched_linear_local, enriched_constant_local)
+       end if
        call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
             this%test_velocity_gradients, enriched_implicit_local, this%lift_gradients, &
             enriched_constant_local)
@@ -3559,26 +3623,60 @@ contains
        call this%scalar_diffusivity%init(n)
        call field_to_vector(this%scalar_diffusivity, scalar_diff_field)
        call rom_problem_build_scalar_transport_cache(this)
-       if (this%petrov_galerkin) then
-          call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
-               this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
-               this%scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
-               this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
-               this%scalar_diffusivity, linear_local, constant_local, quad_local, implicit_local)
+       if (this%dealias) then
+          ! Scalar diffusion retains the native GLL rule; only advection uses GL.
+          call rom_assemble_scalar_diffusion_petrov(this%weights, this%scalar_metric_weight, &
+               this%scalar_diffusivity, this%scalar_gradients, this%scalar_gradients, &
+               this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
+          implicit_local%x = implicit_local%x + gl_scalar_diffusion%x
+          constant_local%x = constant_local%x + gl_scalar_diffusion_lift%x
+          call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
+          call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
+               this%scalar_metric_weight, this%convection_gl%velocity_modes, &
+               this%convection_gl%scalar_modes, this%convection_gl%velocity_gradients, &
+               this%convection_gl%scalar_gradients, this%convection_gl%scalar_modes, &
+               this%convection_gl%scalar_gradients, this%convection_gl%lift_velocity, &
+               this%convection_gl%scalar_lift, this%convection_gl%scalar_lift_gradients, &
+               this%convection_gl%weights, linear_local, constant_local, quad_local, &
+               implicit_local, include_diffusion=.false.)
+          if (this%forward_constrained_enriched) then
+             call rom_assemble_scalar_diffusion_petrov(this%weights, this%scalar_metric_weight, &
+                  this%scalar_diffusivity, this%test_scalar_gradients, this%test_scalar_gradients, &
+                  this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
+             enriched_implicit_local%x = enriched_implicit_local%x + gl_scalar_diffusion%x
+             enriched_constant_local%x = enriched_constant_local%x + gl_scalar_diffusion_lift%x
+             call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
+             call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
+                  this%scalar_metric_weight, this%convection_gl%test_velocity_modes, &
+                  this%convection_gl%test_scalar_modes, this%convection_gl%test_velocity_gradients, &
+                  this%convection_gl%test_scalar_gradients, this%convection_gl%test_scalar_modes, &
+                  this%convection_gl%test_scalar_gradients, this%convection_gl%lift_velocity, &
+                  this%convection_gl%scalar_lift, this%convection_gl%scalar_lift_gradients, &
+                  this%convection_gl%weights, enriched_linear_local, enriched_constant_local, &
+                  implicit_linear=enriched_implicit_local, include_diffusion=.false.)
+          end if
        else
-          call rom_assemble_scalar_transport(this%weights, this%scalar_metric_weight, &
-               this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
-               this%scalar_gradients, this%lift_velocity, &
-               this%scalar_lift, this%scalar_lift_gradients, this%scalar_diffusivity, &
-               linear_local, constant_local, quad_local, implicit_local)
-       end if
-       if (this%forward_constrained_enriched) then
-          call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
-               this%test_velocity_modes, this%test_scalar_modes, this%test_velocity_gradients, &
-               this%test_scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
-               this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
-               this%scalar_diffusivity, enriched_linear_local, enriched_constant_local, &
-               implicit_linear=enriched_implicit_local)
+          if (this%petrov_galerkin) then
+             call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
+                  this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
+                  this%scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
+                  this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
+                  this%scalar_diffusivity, linear_local, constant_local, quad_local, implicit_local)
+          else
+             call rom_assemble_scalar_transport(this%weights, this%scalar_metric_weight, &
+                  this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
+                  this%scalar_gradients, this%lift_velocity, &
+                  this%scalar_lift, this%scalar_lift_gradients, this%scalar_diffusivity, &
+                  linear_local, constant_local, quad_local, implicit_local)
+          end if
+          if (this%forward_constrained_enriched) then
+             call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
+                  this%test_velocity_modes, this%test_scalar_modes, this%test_velocity_gradients, &
+                  this%test_scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
+                  this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
+                  this%scalar_diffusivity, enriched_linear_local, enriched_constant_local, &
+                  implicit_linear=enriched_implicit_local)
+          end if
        end if
     end if
     call this%mass%init(r,r); call this%trial_mass%init(r,r)
@@ -5004,6 +5102,9 @@ contains
     write(unit, '(A)') '{'
     write(unit, '(A,I0,A)') '  "outer_iteration": ', &
          this%output_outer_iteration, ','
+    logical_string = rom_problem_json_logical(this%dealias)
+    write(unit, '(A,A,A)') '  "convection_dealias": ', trim(logical_string), ','
+    write(unit, '(A,I0,A)') '  "convection_gl_points_per_direction": ', this%dealias_gl_order, ','
     write(unit, '(A,A,A)') '  "basis_forward": "', trim(this%basis_forward), '",'
     write(unit, '(A,A,A)') '  "basis_adjoint": "', trim(this%basis_adjoint), '",'
     write(unit, '(A,A,A)') '  "formulation": "', trim(this%formulation), '",'
@@ -5719,6 +5820,7 @@ contains
     integer :: i, j, k
     logical :: preserve_indices
 
+    call this%convection_gl%free()
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     if (allocated(this%projected_convection_cache)) then

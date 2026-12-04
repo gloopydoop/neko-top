@@ -25,19 +25,40 @@ with Neko's `genmeshbox` tool.
 
 The public ROM interface is deliberately small. Put ROM settings under
 `optimization.solver.rom`; select the two basis names and set the history
-length. The number of modes per streamed POD block is controlled only by
-`state_recovery.n_modes`; all independent modes received from the available
-history are retained after projection and linear-dependence rejection.
+length. POD input settings live in independent `state_recovery` stream objects.
+`forward_stream` is required. `adjoint_stream` is optional, and its presence
+enables adjoint snapshot streaming for ROM basis pairs that use an independent
+adjoint family.
+
+Both streams use `batch_size`, `n_modes`, `i_stream`, `dtype` and
+`write_modes`. `adjoint_stream` inherits these values from `forward_stream`
+and may override them, so an empty object enables matching settings.
+`output_reconstruction` applies only to the forward stream. The streams can use different mode
+counts, batch sizes and snapshot strides. A non-`forward:forward` basis pair
+requires `adjoint_stream`. Adjoint snapshot normalization is configured only
+on `adjoint_stream.normalization_exponent` and defaults to `0.0`.
+
+History defaults to fixed-depth recycling over three outer iterations; set
+`optimization.solver.rom.history.type` to `exponential` to select the bounded
+exponential accumulator. A checkpoint restart validates the saved forward and
+adjoint stream settings, including batch size, mode count, snapshot stride,
+dtype, output flags and normalization exponent, before reusing prior history.
 
 The canonical interface is:
 
 ```json
 "optimization": {"solver": {"rom": {
   "basis": {"forward": "forward", "adjoint": "adjoint"},
+  "dealias": true,
   "inner_iterations": 5, "history_outer_iterations": 3,
   "substeps": 4
 }}}
 ```
+
+`dealias` selects over-integration for ROM convection. If omitted, the ROM
+inherits `case.numerics.dealias`; the maintained case omits this setting and
+inherits `false`. Set it to `true` to enable ROM convection over-integration
+independently of the full-order case.
 
 The supported basis pairs are `(forward,forward)`, `(forward,adjoint)`,
 `(forward,enriched)` and `(enriched,enriched)`; each is represented by its own
@@ -45,6 +66,35 @@ example directory and case file.
 Formulation names, `sensitivity_source` and rank fields are obsolete in
 migrated cases. The old top-level `rom` object remains a narrowly scoped
 compatibility path for older examples; this case uses the nested object above.
+
+Adjoint snapshot weighting is an optional adjoint-stream setting:
+
+```json
+"state_recovery": {
+  "forward_stream": {
+    "batch_size": 10,
+    "n_modes": 8,
+    "i_stream": 20,
+    "dtype": "double",
+    "write_modes": false,
+    "output_reconstruction": false
+  },
+  "adjoint_stream": {
+    "normalization_exponent": 0.0
+  }
+}
+```
+
+The default `0.0` preserves the existing unweighted adjoint POD. For an
+exponent `p > 0`, each physical adjoint snapshot is divided by
+`max(n, epsilon)^p` before it contributes to the adjoint POD, where `n` is its
+global coupled mass norm. The fixed floor is `epsilon = sqrt(machine epsilon)`
+for float64 arithmetic (about `1.49e-8` in coupled mass norm units). This limits
+the influence of large-norm snapshots and bounds the amplification of
+near-zero snapshots. The exponent must be finite and nonnegative. This
+experimental weighting changes adjoint POD snapshot importance; it leaves
+forward POD weighting and the adjoint equations, objective and sensitivity
+conventions unchanged. Saved temporal coefficients retain physical amplitude.
 
 ROM output is permanently indexed by the physical design entering each ROM
 lifecycle. The first reference lifecycle is `outer_000`. Its standard Neko
@@ -91,3 +141,24 @@ The objective weights in all four comparison cases are `(120, 15, 15)` for
 scalar mixing, viscous dissipation and Brinkman dissipation. The existing
 admissibility and objective/gradient validation gates remain active; a run is
 an engineering experiment unless those records pass.
+
+After a ROM run, generate the enriched coefficient and outside-family figures
+from its case directory with no arguments:
+
+```bash
+python /path/to/neko-top-pod-restack/examples/ROM_low_Re_mini/plot_enriched_coefficients.py
+```
+
+The script finds the latest completed `rom_output/outer_NNN` in the current case
+directory and writes both the own-family and full-enriched POD reference
+figures, plus their outside-family diagnostics, into `rom_output/`. When a run
+does not contain valid POD-to-active-basis projections, it plots the saved
+active ROM coefficients and reports that the POD reference is unavailable; it
+does not create an empty figure or invent a reference curve.
+
+Python and Neko may use different rank counts. POD references are rank-local
+element shards, and correct projection requires matching them to active Neko
+basis values by global element ID and local field/GLL ordering, then reducing
+only the small weighted Gram and right-hand-side arrays. The old 4-Python/9-
+Neko run lacked that mapping and must not be used as evidence for a reference
+overlay; the rank-independent projection path is being completed and tested.

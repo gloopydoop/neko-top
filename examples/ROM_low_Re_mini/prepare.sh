@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-N=${N:-4}
+N=${N:-8}
 LENGTH=${LENGTH:-6}
 for arg in "$@"; do
     case "${arg}" in
