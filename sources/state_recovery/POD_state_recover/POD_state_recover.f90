@@ -144,6 +144,8 @@ module simulation_POD_state_recover
      type(ctrl_stream_t) :: ctrl
 
      logical :: have_received_modes = .false.
+     logical :: retain_rom_reference = .false.
+     logical :: rom_reference_ready = .false.
      logical :: adjoint_started = .false.
      logical :: adj_running_sent = .false.
    contains
@@ -157,6 +159,8 @@ module simulation_POD_state_recover
      procedure, public, pass(this) :: save => POD_state_recover_save
      procedure, public, pass(this) :: restore => POD_state_recover_restore
      procedure, public, pass(this) :: save_adjoint => POD_state_recover_save_adjoint
+     procedure, public, pass(this) :: project_rom_reference => &
+          POD_state_recover_project_rom_reference
      procedure, public, pass(this) :: receive_rom_basis_header => &
           POD_state_recover_receive_rom_basis_header
      procedure, public, pass(this) :: receive_rom_basis_field => &
@@ -208,6 +212,7 @@ contains
     integer :: mode_output_precision
     integer :: recon_output_precision
     integer :: adjoint_i_stream
+    real(kind=rp) :: rom_eddy_ratio
     logical :: stream_adjoint, has_adjoint_stream
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
@@ -337,6 +342,10 @@ contains
     this%stream_adjoint = stream_adjoint
     this%adjoint_i_stream = adjoint_i_stream
     this%adaptive_design_pending = this%adaptive_basis_transform
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.eddy_viscosity.ratio', rom_eddy_ratio, 0.0_rp)
+    this%retain_rom_reference = rom_eddy_ratio == -1.0_rp
+    this%rom_reference_ready = .false.
   end subroutine POD_state_recover_init_from_json
 
 
@@ -647,6 +656,8 @@ contains
     nullify(this%nut)
     nullify(this%gammat)
     this%enabled = .false.
+    this%retain_rom_reference = .false.
+    this%rom_reference_ready = .false.
   end subroutine POD_state_recover_free
 
 
@@ -676,6 +687,10 @@ contains
 
     call this%set_n_timesteps(0)
 
+    ! The ROM refresh happens after reset. Retain the already received modes
+    ! and coefficient table for that refresh only; restore() still receives
+    ! fresh modes before reconstructing the next full-order adjoint.
+    if (this%retain_rom_reference .and. this%rom_reference_ready) return
     do i = 1, this%n_modes
        call field_rzero(this%u_modes(i))
        call field_rzero(this%v_modes(i))
@@ -734,6 +749,8 @@ contains
     end if
     neko_case => this%neko_case
 
+    ! A new forward pass invalidates the previous POD reference.
+    this%rom_reference_ready = .false.
     this%pod_tstep = this%pod_tstep + 1
     call this%set_n_timesteps(max(this%get_n_timesteps(), this%pod_tstep))
     if (mod(this%pod_tstep, this%i_stream) .ne. 0) return
@@ -948,8 +965,78 @@ contains
          neko_comm, ierr)
 
     this%have_received_modes = .true.
+    this%rom_reference_ready = this%retain_rom_reference
     call profiler_end_region("POD receive modes")
   end subroutine POD_state_recover_receive_modes
+
+  !> Project the current physical POD reconstruction into the final ROM
+  !! dictionary.  The ROM caller solves its Gram system.  No ADIOS changes,
+  !! spatial snapshot replay or assumptions about signs/rotations/recycling.
+  subroutine POD_state_recover_project_rom_reference(this, basis, weights, &
+       scalar_weight, lift, times, rhs)
+    class(POD_state_recover_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: basis(:,:), weights(:), scalar_weight
+    type(rom_lift_t), intent(inout) :: lift
+    real(kind=rp), allocatable, intent(out) :: times(:), rhs(:,:)
+    real(kind=rp), allocatable :: overlap(:,:), weighted(:)
+    integer :: n, r, m, i, j, c, nf, nt, ierr
+    real(kind=rp) :: w
+
+    if (.not. this%rom_reference_ready) call neko_error( &
+         'ROM eddy viscosity fit requires the current streamed forward POD')
+    if (.not. this%rom_lift%enabled .or. .not. lift%enabled) call neko_error( &
+         'ROM eddy viscosity fit requires both affine lifts')
+    n = size(weights); r = size(basis,2); m = this%n_modes
+    nf = 3
+    if (this%include_scalar) nf = 4
+    if (size(basis,1) /= n*nf .or. r < 1 .or. m < 1) &
+         call neko_error('ROM eddy viscosity reference basis shape mismatch')
+    if (this%include_scalar .neqv. lift%scalar_enabled) &
+         call neko_error('ROM eddy viscosity reference scalar mismatch')
+    nt = this%time_coefs%get_nrows()
+    if (nt < 2 .or. this%time_coefs%get_ncols() /= m+1) &
+         call neko_error('ROM eddy viscosity reference coefficient shape mismatch')
+    allocate(overlap(r,m+1), weighted(n), times(nt), rhs(r,nt))
+    overlap = 0.0_rp
+    ! The mode host arrays were populated by the existing receive path;
+    ! explicitly synchronise the lifts, which were constructed on-device.
+    call this%rom_lift%sync_host()
+    call lift%sync_host()
+    do i = 1, r
+       do c = 1, nf
+          w = 1.0_rp
+          if (c == 4) w = scalar_weight
+          weighted = w * weights * basis((c-1)*n+1:c*n,i)
+          if (c <= 3) then
+             overlap(i,m+1) = overlap(i,m+1) + sum(weighted * &
+                  (this%rom_lift%velocity(c)%x - lift%velocity(c)%x))
+          else
+             overlap(i,m+1) = overlap(i,m+1) + sum(weighted * &
+                  (this%rom_lift%scalar%x - lift%scalar%x))
+          end if
+          do j = 1, m
+             select case (c)
+             case (1)
+                overlap(i,j) = overlap(i,j) + sum(weighted * this%u_modes(j)%x)
+             case (2)
+                overlap(i,j) = overlap(i,j) + sum(weighted * this%v_modes(j)%x)
+             case (3)
+                overlap(i,j) = overlap(i,j) + sum(weighted * this%w_modes(j)%x)
+             case (4)
+                overlap(i,j) = overlap(i,j) + sum(weighted * this%s_modes(j)%x)
+             end select
+          end do
+       end do
+    end do
+    call MPI_Allreduce(MPI_IN_PLACE, overlap, size(overlap), &
+         mpi_real_precision, MPI_SUM, neko_comm, ierr)
+    times = this%time_coefs%x(:,1)
+    rhs = matmul(overlap(:,1:m), transpose(this%time_coefs%x(:,2:m+1)))
+    do j = 1, nt
+       rhs(:,j) = rhs(:,j) + overlap(:,m+1)
+    end do
+    this%rom_reference_ready = .false.
+  end subroutine POD_state_recover_project_rom_reference
 
   logical function recon_should_output(this, time, time_out)
     class(POD_state_recover_t), intent(in) :: this

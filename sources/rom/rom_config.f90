@@ -16,6 +16,9 @@ module rom_config
      ! ROM convection may use over-integration independently of the full-order
      ! solver.  When omitted, initialization inherits case.numerics.dealias.
      logical :: dealias = .false.
+     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
+     real(kind=rp) :: eddy_viscosity_max_ratio = 20.0_rp
+     logical :: eddy_viscosity_objective = .true.
      ! User-facing basis selection.  The formulation and sensitivity source
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
@@ -102,6 +105,17 @@ contains
     call json_get(parameters, 'case.numerics.dealias', dealias_fallback)
     call json_get_or_default(rom_parameters, 'dealias', this%dealias, &
          dealias_fallback)
+    call json_get_or_default(rom_parameters, 'eddy_viscosity.ratio', &
+         this%eddy_viscosity_ratio, 0.0_rp)
+    call json_get_or_default(rom_parameters, 'eddy_viscosity.max_ratio', &
+         this%eddy_viscosity_max_ratio, 20.0_rp)
+    call json_get_or_default(rom_parameters, 'eddy_viscosity.include_in_objective', &
+         this%eddy_viscosity_objective, .true.)
+    if (this%eddy_viscosity_ratio < 0.0_rp .and. &
+         this%eddy_viscosity_ratio /= -1.0_rp) call neko_error( &
+         'ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
+    if (this%eddy_viscosity_max_ratio <= 0.0_rp) call neko_error( &
+         'ROM eddy_viscosity.max_ratio must be positive')
 
     if (rom_parameters%valid_path('formulation') .or. &
          ('sensitivity_source' .in. rom_parameters) .or. &
@@ -169,6 +183,9 @@ contains
     call json_get_or_default(rom_parameters, 'basis_transform', &
          basis_transform, 'none')
     this%basis_transform = trim(basis_transform)
+    if (this%eddy_viscosity_ratio /= 0.0_rp .and. &
+         this%basis_transform /= 'none') call neko_error( &
+         'ROM eddy viscosity currently requires a fixed basis')
     call json_get_or_default(rom_parameters, 'differentiate_basis', &
          this%differentiate_basis, .false.)
     if (('basis_transform_model' .in. rom_parameters) .or. &

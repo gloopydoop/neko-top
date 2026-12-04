@@ -258,16 +258,19 @@ contains
   !! reduced BDF1 Helmholtz solve.  The solved matrix is
   !! `mass - dt*implicit_linear`.
   !> Integrate the reduced model with the supported BDF1 scheme.
-  subroutine rom_model_forward_bdf1(this, initial_state, dt, states, export_context)
+  subroutine rom_model_forward_bdf1(this, initial_state, dt, states, export_context, success, state_limit)
     class(rom_model_t), intent(inout) :: this
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: dt
     type(matrix_t), intent(inout) :: states
     type(rom_bdf1_export_context_t), intent(in), optional :: export_context
+    logical, intent(out), optional :: success
+    real(kind=rp), intent(in), optional :: state_limit
     type(vector_t), pointer :: state, residual, rhs
     integer :: state_index, residual_index, rhs_index
     integer :: n_steps, step
 
+    if (present(success)) success = .false.
     n_steps = states%get_ncols() - 1
     if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state) &
          error stop 'ROM BDF1 trajectory size mismatch'
@@ -282,6 +285,10 @@ contains
     call rom_model_prepare_bdf1_factor(this, dt)
     states%x(:,1) = initial_state%x
     if (any(.not. ieee_is_finite(states%x(:,1)))) then
+       if (present(success)) then
+          call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
+          return
+       end if
        write(*,'(A)') 'ROM BDF1 failure: non-finite initial reduced state'
        error stop 'non-finite ROM BDF1 initial state'
     end if
@@ -289,22 +296,32 @@ contains
        state%x = states%x(:,step)
        call rom_model_explicit_residual(this, state, residual)
        if (any(.not. ieee_is_finite(residual%x))) then
+          if (present(success)) exit
           write(*,'(A,I0,A,ES14.6)') 'ROM BDF1 failure: non-finite residual at step ', &
                step, ', max_abs_state=', maxval(abs(state%x))
           error stop 'non-finite ROM BDF1 residual'
        end if
        rhs%x = matmul(this%mass%x, state%x) + dt * residual%x
        if (any(.not. ieee_is_finite(rhs%x))) then
+          if (present(success)) exit
           write(*,'(A,I0)') 'ROM BDF1 failure: non-finite right-hand side at step ', step
           error stop 'non-finite ROM BDF1 right-hand side'
        end if
        call rom_lu_solve(this%bdf1_lu, this%bdf1_pivots, rhs, state)
        if (any(.not. ieee_is_finite(state%x))) then
+          if (present(success)) exit
           write(*,'(A,I0)') 'ROM BDF1 failure: non-finite state at step ', step
           error stop 'non-finite ROM BDF1 state'
        end if
+       if (present(state_limit)) then
+          if (maxval(abs(state%x)) > state_limit) then
+             if (present(success)) exit
+             error stop 'ROM BDF1 state exceeded specified limit'
+          end if
+       end if
        states%x(:,step+1) = state%x
     end do
+    if (present(success)) success = step > n_steps
     call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
     nullify(state); nullify(residual); nullify(rhs)
   end subroutine rom_model_forward_bdf1
