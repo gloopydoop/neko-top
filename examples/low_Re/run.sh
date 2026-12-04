@@ -73,7 +73,15 @@ chmod +x ./select_gpu
 rm -f ./mpmd.conf
 
 for ((rank=0; rank<NEKO_RANKS; rank++)); do
-    echo "${rank} /usr/bin/env NEKO_COMM_ID=0 NEKO_CTRL_PEER_ROOT=${NEKO_RANKS} ./select_gpu ${NEKO_EXE} ${CASE_FILE}" >> mpmd.conf
+    if [ "${rank}" -eq 0 ]; then
+        # Neko ranks are listed first, so MPMD rank 0 becomes Neko's
+        # communicator rank 0 and is the only rank that owns the log file.
+        echo "${rank} /usr/bin/env NEKO_COMM_ID=0 NEKO_CTRL_PEER_ROOT=${NEKO_RANKS} ./select_gpu ${NEKO_EXE} ${CASE_FILE}" >> mpmd.conf
+    else
+        # The logger selects stdout when NEKO_LOG_FILE is empty. This avoids
+        # every Neko process opening the same path with STATUS='replace'.
+        echo "${rank} /usr/bin/env NEKO_LOG_FILE= NEKO_COMM_ID=0 NEKO_CTRL_PEER_ROOT=${NEKO_RANKS} ./select_gpu ${NEKO_EXE} ${CASE_FILE}" >> mpmd.conf
+    fi
 done
 
 for ((rank=NEKO_RANKS; rank<NEKO_RANKS + PY_RANKS; rank++)); do

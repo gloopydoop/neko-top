@@ -106,15 +106,18 @@
     "unsteady" : true,
     "state_recovery": {
         "type": "rom",
-        "batch_size": 30,
-        "n_modes": 4,
-        "stream_adjoint": true,
-        "adjoint_i_stream": 50,
+        "forward_stream": {
+            "batch_size": 30,
+            "n_modes": 4,
+            "i_stream": 50,
+            "dtype": "double",
+            "output_reconstruction": false,
+            "write_modes": false
+        },
+        "adjoint_stream": {
+            "i_stream": 50
+        },
         "scalar_metric_weight": 1.0,
-        "i_stream": 50,
-        "dtype": "double",
-        "output_reconstruction": false,
-        "write_modes": false,
         "adjoint_output_file_name": "adjoint_POD_modes",
     },
     "optimization": {
