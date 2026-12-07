@@ -10,6 +10,13 @@ module rom_lift
   use data_streamer, only: data_streamer_t
   use field, only: field_t
   use rom_config, only: rom_config_t, rom_config_get_json
+  use bc, only: bc_t, BC_DIRICHLET
+  use bc_list, only: bc_list_t
+  use expression_dirichlet, only: expression_dirichlet_t
+  use expression_dirichlet_vector, only: expression_dirichlet_vector_t
+  use dirichlet, only: dirichlet_t
+  use zero_dirichlet, only: zero_dirichlet_t
+  use no_slip, only: no_slip_t
   use scalar_pnpn, only: scalar_pnpn_t
   use json_module, only: json_file
   use field_math, only: field_add2s2, field_copy
@@ -70,6 +77,18 @@ contains
     call rom_config_get_json(neko_case%params, unused_parameters, found)
     if (.not. found) return
     call rom_parameters%init(neko_case%params)
+    if (rom_parameters%urans_closure_enabled) then
+       call rom_lift_check_fixed_velocity_bcs(neko_case%fluid%bcs_vel)
+       if (allocated(neko_case%scalars)) then
+          if (size(neko_case%scalars%scalar_fields) > 0) then
+             select type (scalar_scheme => &
+                  neko_case%scalars%scalar_fields(1)%scalar)
+             type is (scalar_pnpn_t)
+                call rom_lift_check_fixed_scalar_bcs(scalar_scheme%bcs)
+             end select
+          end if
+       end if
+    end if
     source = trim(rom_parameters%lift_source)
     select case (trim(source))
     case ('initial_velocity', 'reference_velocity')
@@ -158,6 +177,57 @@ contains
     end if
     this%enabled = .true.
   end subroutine rom_lift_init
+
+  !> Reject expression boundary data whose value changes with physical time.
+  !! The URANS ROM closure is frozen over a forward/reverse lifecycle and v1
+  !! streams one spatial lift.  A time-dependent boundary lift would require
+  !! an additional lift trajectory in the wire protocol.
+  subroutine rom_lift_check_fixed_velocity_bcs(bcs)
+    type(bc_list_t), intent(in), target :: bcs
+    class(bc_t), pointer :: bc_item
+    integer :: i
+    do i = 1, bcs%size()
+       bc_item => bcs%get(i)
+       if (bc_item%bc_type /= BC_DIRICHLET) cycle
+       select type (bc_item)
+       type is (expression_dirichlet_vector_t)
+          if (any(bc_item%expr%time_dependent)) call neko_error( &
+               'URANS ROM closure requires time-independent velocity lift boundary data')
+       type is (dirichlet_t)
+          continue
+       type is (zero_dirichlet_t)
+          continue
+       type is (no_slip_t)
+          continue
+       class default
+          call neko_error( &
+               'URANS ROM closure does not support mutable or unknown velocity Dirichlet BC types')
+       end select
+    end do
+  end subroutine rom_lift_check_fixed_velocity_bcs
+
+  !> Scalar counterpart of rom_lift_check_fixed_velocity_bcs.
+  subroutine rom_lift_check_fixed_scalar_bcs(bcs)
+    type(bc_list_t), intent(in), target :: bcs
+    class(bc_t), pointer :: bc_item
+    integer :: i
+    do i = 1, bcs%size()
+       bc_item => bcs%get(i)
+       if (bc_item%bc_type /= BC_DIRICHLET) cycle
+       select type (bc_item)
+       type is (expression_dirichlet_t)
+          if (bc_item%expr%time_dependent) call neko_error( &
+               'URANS ROM closure requires time-independent scalar lift boundary data')
+       type is (dirichlet_t)
+          continue
+       type is (zero_dirichlet_t)
+          continue
+       class default
+          call neko_error( &
+               'URANS ROM closure does not support mutable or unknown scalar Dirichlet BC types')
+       end select
+    end do
+  end subroutine rom_lift_check_fixed_scalar_bcs
 
   !> Free all fields owned by the lifting object.
   !! @param[inout] this Lift storage.

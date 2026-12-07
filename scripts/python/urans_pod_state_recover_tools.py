@@ -162,9 +162,15 @@ class PODConfig:
     turbulent_schmidt: float = 0.7
     closure_inner_product_weight: float = 0.0
     closure_inner_product_epsilon: float = 1.0e-12
+    rom_closure_enabled: bool = False
+    rom_closure_representation: str = "direct"
+    rom_objective_statistics: str = "reference"
+    rom_scalar_metric_weight: float = 1.0
 
     @property
     def n_fields(self) -> int:
+        if self.rom_closure_enabled:
+            return self.n_input_fields
         return (4 if self.include_scalar else 3) + int(self.closure_enabled) + int(self.scalar_closure_enabled)
 
     @property
@@ -173,11 +179,20 @@ class PODConfig:
 
     @property
     def n_statistics_fields(self) -> int:
-        return self.n_input_fields + 6 + (3 if self.include_scalar else 0)
+        # Means, six unique symmetric Reynolds stresses, three scalar fluxes,
+        # and the scalar variance (the final field) when a scalar is enabled.
+        return self.n_input_fields + 6 + (4 if self.include_scalar else 0)
 
     @property
     def pod_field_weights(self) -> list[float]:
-        closure_count = int(self.closure_enabled) + int(self.scalar_closure_enabled)
+        if self.rom_closure_enabled:
+            weights = [1.0] * self.n_input_fields
+            if self.include_scalar:
+                weights[3] = self.rom_scalar_metric_weight
+            return weights
+        closure_count = 0 if self.rom_closure_enabled else (
+            int(self.closure_enabled) + int(self.scalar_closure_enabled)
+        )
         if closure_count == 0:
             return [1.0] * self.n_input_fields
         closure_weight = max(
@@ -216,6 +231,44 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     state_recovery = case.get("state_recovery", {})
     if not isinstance(state_recovery, dict):
         raise KeyError("case['state_recovery'] must be a dict")
+
+    rom = case.get("optimization", {}).get("solver", {}).get("rom", {})
+    urans_rom = rom.get("urans_closure", {}) if isinstance(rom, dict) else {}
+    rom_mode = str(urans_rom.get("mode", "off")).strip().lower()
+    representation = str(urans_rom.get("representation", "direct")).strip().lower()
+    objective_statistics = str(
+        urans_rom.get("objective_statistics", "reference")
+    ).strip().lower()
+    if rom_mode not in ("off", "eddy"):
+        raise ValueError("urans_closure.mode must be 'off' or 'eddy'")
+    if representation != "direct":
+        raise ValueError("URANS ROM supports only direct closure representation")
+    if objective_statistics not in ("reference", "mean_only"):
+        raise ValueError("urans_closure.objective_statistics must be reference or mean_only")
+    rom_closure_enabled = rom_mode == "eddy"
+    scalar_metric_weight = float(rom.get("scalar_metric_weight", 1.0)) if isinstance(rom, dict) else 1.0
+    if rom_closure_enabled:
+        if objective_statistics == "reference":
+            raise ValueError(
+                "reference objective corrections require trace_R and scalar variance "
+                "payload support; select mean_only explicitly"
+            )
+        if state_recovery.get("type") != "urans_pod":
+            raise ValueError("URANS ROM closure requires state_recovery.type=urans_pod")
+        if str(rom.get("basis", {}).get("forward", "forward")) != "forward" or \
+                str(rom.get("basis", {}).get("adjoint", "forward")) != "forward":
+            raise ValueError("URANS ROM closure currently requires F:F basis")
+        if float(rom.get("eddy_viscosity", {}).get("ratio", 0.0)) != 0.0:
+            raise ValueError("URANS ROM closure cannot combine legacy eddy_viscosity.ratio")
+        if str(rom.get("basis_transform", "none")) != "none":
+            raise ValueError("URANS ROM closure does not support transformed/adaptive bases")
+        if as_bool(rom.get("export_reduced_system")):
+            raise ValueError("URANS ROM reduced-system export is unsupported")
+        history_depth = int(rom.get("history_outer_iterations", 1))
+        if history_depth != 1:
+            raise ValueError("URANS ROM currently requires history_outer_iterations=1")
+        if not np.isfinite(scalar_metric_weight) or scalar_metric_weight <= 0.0:
+            raise ValueError("URANS ROM scalar_metric_weight must be finite and positive")
 
     enabled_scalars = count_enabled_scalars(case)
     include_scalar = enabled_scalars > 0
@@ -295,6 +348,10 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         closure_inner_product_epsilon=float(
             state_recovery.get("closure_inner_product_epsilon", 1.0e-12)
         ),
+        rom_closure_enabled=rom_closure_enabled,
+        rom_closure_representation=representation,
+        rom_objective_statistics=objective_statistics,
+        rom_scalar_metric_weight=scalar_metric_weight,
     )
     if cfg.batch_size < 1:
         raise ValueError("batch_size must be at least 1")
@@ -412,13 +469,15 @@ def build_time_coefficients(
     if len(times) == n_snaps:
         time_vec = np.asarray(times, dtype=np.float64)
     else:
-        if times:
-            log(
-                comm,
-                f"time list length {len(times)} != n_snaps {n_snaps}; "
-                "falling back to dt",
-            )
-        time_vec = np.arange(n_snaps, dtype=np.float64) * cfg.window_duration
+        raise ValueError(
+            "URANS-POD record-time count "
+            f"({len(times)}) does not match coefficient snapshot count "
+            f"({n_snaps}); refusing to invent reconstruction times"
+        )
+    if not np.all(np.isfinite(time_vec)):
+        raise ValueError("URANS-POD record times must all be finite")
+    if time_vec.size > 1 and np.any(np.diff(time_vec) <= 0.0):
+        raise ValueError("URANS-POD record times must be strictly increasing")
 
     if coeffs.shape[1] < cfg.keep_modes:
         coeffs = np.hstack(
@@ -687,9 +746,9 @@ def vtk_mode_field_names(cfg: PODConfig) -> list[str]:
         )
         if cfg.include_scalar:
             names.append(f"s_mode_{mode_idx + 1}")
-        if cfg.closure_enabled:
+        if cfg.closure_enabled and not cfg.rom_closure_enabled:
             names.append(f"nut_mode_{mode_idx + 1}")
-        if cfg.scalar_closure_enabled:
+        if cfg.scalar_closure_enabled and not cfg.rom_closure_enabled:
             names.append(f"gammat_mode_{mode_idx + 1}")
     return names
 
@@ -791,9 +850,11 @@ def write_modes_to_disk(
             n_avail,
             fld_mode_field_names(
                 cfg.keep_modes * cfg.n_fields,
-                closure_enabled=cfg.closure_enabled,
+                closure_enabled=cfg.closure_enabled and not cfg.rom_closure_enabled,
                 include_scalar=cfg.include_scalar,
-                scalar_closure_enabled=cfg.scalar_closure_enabled,
+                scalar_closure_enabled=(
+                    cfg.scalar_closure_enabled and not cfg.rom_closure_enabled
+                ),
             ),
         )
 

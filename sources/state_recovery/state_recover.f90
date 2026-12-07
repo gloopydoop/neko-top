@@ -49,6 +49,8 @@ module state_recover
   use field, only: field_t
   use json_file_module, only: json_file
   use num_types, only: rp
+  use mpi_f08, only: MPI_Abort, MPI_COMM_WORLD
+  use, intrinsic :: iso_fortran_env, only: error_unit
   implicit none
   private
 
@@ -74,6 +76,8 @@ module state_recover
           state_recover_receive_rom_basis_header
      procedure, pass(this), public :: receive_rom_basis_field => &
           state_recover_receive_rom_basis_field
+     procedure, pass(this), public :: receive_urans_rom_closure => &
+          state_recover_receive_urans_rom_closure
      procedure, pass(this), public :: get_n_timesteps => &
           state_recover_get_n_timesteps
      procedure, pass(this), public :: set_n_timesteps => &
@@ -159,6 +163,22 @@ contains
     real(kind=rp), intent(inout) :: field(:,:,:,:)
 
   end subroutine state_recover_receive_rom_basis_field
+
+  !> Fail closed when a recovery strategy does not implement the direct
+  !! URANS closure handoff required by the ROM configuration.
+  subroutine state_recover_receive_urans_rom_closure(this, expected_outer, &
+       expected_scalar, times, fields)
+    class(state_recover_t), intent(inout) :: this
+    integer, intent(in) :: expected_outer
+    logical, intent(in) :: expected_scalar
+    real(kind=rp), allocatable, intent(out) :: times(:)
+    type(field_t), allocatable, intent(out) :: fields(:)
+    integer :: ierr
+
+    write(error_unit, '(A)') 'Configured URANS ROM closure requires a recovery '// &
+         'implementation with direct-knot receive support'
+    call MPI_Abort(MPI_COMM_WORLD, 2, ierr)
+  end subroutine state_recover_receive_urans_rom_closure
 
   !> Get the number of states recorded by this recovery strategy.
   !! @param[in] this State recovery instance.

@@ -33,6 +33,19 @@ module rom_model
      real(kind=rp) :: time_start = 0.0_rp
   end type rom_bdf1_export_context_t
 
+  !> Frozen reduced closure operators sampled at relative physical-time knots.
+  !! The integration start is independent of the physical time origin so the
+  !! same knots support production and centre-to-centre verification runs.
+  type, public :: rom_bdf1_closure_t
+     real(kind=rp) :: integration_start_rel = 0.0_rp
+     real(kind=rp), allocatable :: knot_times(:)
+     type(matrix_t), allocatable :: reduced_operator(:)
+     type(vector_t), allocatable :: lift(:)
+   contains
+     procedure, public :: init => rom_bdf1_closure_init
+     procedure, public :: free => rom_bdf1_closure_free
+  end type rom_bdf1_closure_t
+
   type, public :: rom_model_t
      integer :: n_state = 0
      type(matrix_t) :: mass
@@ -167,6 +180,120 @@ contains
     this%n_state = 0
   end subroutine rom_model_free
 
+  !> Copy the closure knot data into host-owned reduced containers.
+  subroutine rom_bdf1_closure_init(this, integration_start_rel, knot_times, &
+       reduced_operator, lift)
+    class(rom_bdf1_closure_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: integration_start_rel, knot_times(:)
+    real(kind=rp), intent(in) :: reduced_operator(:,:,:), lift(:,:)
+    integer :: n, n_knots, knot
+
+    n = size(reduced_operator, 1)
+    n_knots = size(knot_times)
+    if (n < 1 .or. size(reduced_operator, 2) /= n .or. n_knots < 1 .or. &
+         size(reduced_operator, 3) /= n_knots .or. &
+         size(lift, 1) /= n .or. size(lift, 2) /= n_knots) &
+         error stop 'ROM BDF1 closure data has inconsistent dimensions'
+    call this%free()
+    this%integration_start_rel = integration_start_rel
+    this%knot_times = knot_times
+    allocate(this%reduced_operator(n_knots), this%lift(n_knots))
+    do knot = 1, n_knots
+       call this%reduced_operator(knot)%init(n, n)
+       call this%lift(knot)%init(n)
+       this%reduced_operator(knot)%x = reduced_operator(:,:,knot)
+       this%lift(knot)%x = lift(:,knot)
+    end do
+    call rom_bdf1_closure_validate_shape(this, n)
+  end subroutine rom_bdf1_closure_init
+
+  !> Release frozen knot data.
+  subroutine rom_bdf1_closure_free(this)
+    class(rom_bdf1_closure_t), intent(inout) :: this
+    integer :: knot
+    if (allocated(this%reduced_operator)) then
+       do knot = 1, size(this%reduced_operator)
+          call this%reduced_operator(knot)%free()
+       end do
+       deallocate(this%reduced_operator)
+    end if
+    if (allocated(this%lift)) then
+       do knot = 1, size(this%lift)
+          call this%lift(knot)%free()
+       end do
+       deallocate(this%lift)
+    end if
+    if (allocated(this%knot_times)) deallocate(this%knot_times)
+    this%integration_start_rel = 0.0_rp
+  end subroutine rom_bdf1_closure_free
+
+  !> Validate the frozen knot dimensions, ordering and finite values.
+  subroutine rom_bdf1_closure_validate_shape(closure, n_state)
+    type(rom_bdf1_closure_t), intent(in) :: closure
+    integer, intent(in) :: n_state
+    integer :: n_knots, knot
+
+    if (.not. ieee_is_finite(closure%integration_start_rel)) &
+         error stop 'non-finite ROM BDF1 closure integration start'
+    if (.not. allocated(closure%knot_times) .or. &
+         .not. allocated(closure%reduced_operator) .or. .not. allocated(closure%lift)) &
+         error stop 'ROM BDF1 closure is not initialized'
+    n_knots = size(closure%knot_times)
+    if (n_knots < 1 .or. size(closure%reduced_operator) /= n_knots .or. &
+         size(closure%lift) /= n_knots) error stop 'ROM BDF1 closure knot count mismatch'
+    if (any(.not. ieee_is_finite(closure%knot_times))) &
+         error stop 'non-finite ROM BDF1 closure knot time'
+    do knot = 1, n_knots
+       if (knot > 1) then
+          if (closure%knot_times(knot) <= closure%knot_times(knot-1)) &
+               error stop 'ROM BDF1 closure knot times must be strictly increasing'
+       end if
+       if (closure%reduced_operator(knot)%get_nrows() /= n_state .or. &
+            closure%reduced_operator(knot)%get_ncols() /= n_state .or. &
+            closure%lift(knot)%size() /= n_state) &
+            error stop 'ROM BDF1 closure operator dimensions mismatch'
+       if (any(.not. ieee_is_finite(closure%reduced_operator(knot)%x)) .or. &
+            any(.not. ieee_is_finite(closure%lift(knot)%x))) &
+            error stop 'non-finite ROM BDF1 closure operator or lift'
+    end do
+  end subroutine rom_bdf1_closure_validate_shape
+
+  !> Interpolate one frozen knot operator and lift with endpoint holds.
+  subroutine rom_bdf1_closure_interpolate(closure, time_rel, reduced_operator, lift)
+    type(rom_bdf1_closure_t), intent(in) :: closure
+    real(kind=rp), intent(in) :: time_rel
+    real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
+    integer :: n_knots, lower, upper, middle
+    real(kind=rp) :: fraction
+
+    if (.not. ieee_is_finite(time_rel)) error stop 'non-finite ROM BDF1 closure query time'
+    n_knots = size(closure%knot_times)
+    if (time_rel <= closure%knot_times(1)) then
+       reduced_operator = closure%reduced_operator(1)%x
+       lift = closure%lift(1)%x
+       return
+    else if (time_rel >= closure%knot_times(n_knots)) then
+       reduced_operator = closure%reduced_operator(n_knots)%x
+       lift = closure%lift(n_knots)%x
+       return
+    end if
+    lower = 1
+    upper = n_knots
+    do while (upper - lower > 1)
+       middle = lower + (upper - lower) / 2
+       if (closure%knot_times(middle) <= time_rel) then
+          lower = middle
+       else
+          upper = middle
+       end if
+    end do
+    fraction = (time_rel - closure%knot_times(lower)) / &
+         (closure%knot_times(upper) - closure%knot_times(lower))
+    reduced_operator = (1.0_rp - fraction) * closure%reduced_operator(lower)%x + &
+         fraction * closure%reduced_operator(upper)%x
+    lift = (1.0_rp - fraction) * closure%lift(lower)%x + fraction * closure%lift(upper)%x
+  end subroutine rom_bdf1_closure_interpolate
+
   !> Evaluate the explicit reduced nonlinear residual.
   subroutine rom_model_rhs(this, state, rhs)
     class(rom_model_t), intent(in) :: this
@@ -258,7 +385,8 @@ contains
   !! reduced BDF1 Helmholtz solve.  The solved matrix is
   !! `mass - dt*implicit_linear`.
   !> Integrate the reduced model with the supported BDF1 scheme.
-  subroutine rom_model_forward_bdf1(this, initial_state, dt, states, export_context, success, state_limit)
+  subroutine rom_model_forward_bdf1(this, initial_state, dt, states, export_context, success, &
+       state_limit, closure)
     class(rom_model_t), intent(inout) :: this
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: dt
@@ -266,11 +394,19 @@ contains
     type(rom_bdf1_export_context_t), intent(in), optional :: export_context
     logical, intent(out), optional :: success
     real(kind=rp), intent(in), optional :: state_limit
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
     type(vector_t), pointer :: state, residual, rhs
     integer :: state_index, residual_index, rhs_index
     integer :: n_steps, step
 
     if (present(success)) success = .false.
+    if (present(closure)) then
+       if (present(export_context)) call neko_error( &
+            'time-varying URANS closure cannot use the legacy constant BDF1 export')
+       call rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, closure, &
+            success, state_limit)
+       return
+    end if
     n_steps = states%get_ncols() - 1
     if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state) &
          error stop 'ROM BDF1 trajectory size mismatch'
@@ -325,6 +461,84 @@ contains
     call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
     nullify(state); nullify(residual); nullify(rhs)
   end subroutine rom_model_forward_bdf1
+
+  !> Integrate the frozen time-varying BDF1 closure without using the legacy
+  !! dt-only LU cache.
+  subroutine rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, &
+       closure, success, state_limit)
+    class(rom_model_t), intent(inout) :: this
+    type(vector_t), intent(in) :: initial_state
+    real(kind=rp), intent(in) :: dt
+    type(matrix_t), intent(inout) :: states
+    type(rom_bdf1_closure_t), intent(in) :: closure
+    logical, intent(out), optional :: success
+    real(kind=rp), intent(in), optional :: state_limit
+    type(vector_t) :: state, residual, rhs, closure_lift
+    type(matrix_t) :: closure_operator, step_lu
+    integer, allocatable :: pivots(:)
+    integer :: n_steps, step
+    real(kind=rp) :: time_rel
+
+    if (present(success)) success = .false.
+    n_steps = states%get_ncols() - 1
+    if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state .or. &
+         n_steps < 0) error stop 'ROM time-varying BDF1 trajectory size mismatch'
+    if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
+         error stop 'ROM time-varying BDF1 timestep must be finite and positive'
+    call rom_bdf1_closure_validate_shape(closure, this%n_state)
+    if (present(state_limit)) then
+       if (.not. ieee_is_finite(state_limit) .or. state_limit <= 0.0_rp) &
+            error stop 'invalid ROM time-varying BDF1 state limit'
+    end if
+    call state%init(this%n_state); call residual%init(this%n_state)
+    call rhs%init(this%n_state); call closure_lift%init(this%n_state)
+    call closure_operator%init(this%n_state, this%n_state)
+    call step_lu%init(this%n_state, this%n_state)
+    states%x(:,1) = initial_state%x
+    if (any(.not. ieee_is_finite(states%x(:,1)))) then
+       if (present(success)) then
+          call state%free(); call residual%free(); call rhs%free()
+          call closure_lift%free(); call closure_operator%free(); call step_lu%free()
+          return
+       end if
+       error stop 'non-finite ROM time-varying BDF1 initial state'
+    end if
+    do step = 1, n_steps
+       time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
+       call rom_bdf1_closure_interpolate(closure, time_rel, closure_operator%x, closure_lift%x)
+       step_lu%x = this%mass%x - dt * this%implicit_linear%x + dt * closure_operator%x
+       if (any(.not. ieee_is_finite(step_lu%x))) error stop &
+            'non-finite ROM time-varying BDF1 step matrix'
+       call rom_lu_factorize(step_lu, pivots)
+       state%x = states%x(:,step)
+       call rom_model_explicit_residual(this, state, residual)
+       if (any(.not. ieee_is_finite(residual%x))) then
+          if (present(success)) exit
+          error stop 'non-finite ROM time-varying BDF1 residual'
+       end if
+       rhs%x = matmul(this%mass%x, state%x) + dt * (residual%x - closure_lift%x)
+       if (any(.not. ieee_is_finite(rhs%x))) then
+          if (present(success)) exit
+          error stop 'non-finite ROM time-varying BDF1 right-hand side'
+       end if
+       call rom_lu_solve(step_lu, pivots, rhs, state)
+       if (any(.not. ieee_is_finite(state%x))) then
+          if (present(success)) exit
+          error stop 'non-finite ROM time-varying BDF1 state'
+       end if
+       if (present(state_limit)) then
+          if (maxval(abs(state%x)) > state_limit) then
+             if (present(success)) exit
+             error stop 'ROM time-varying BDF1 state exceeded specified limit'
+          end if
+       end if
+       states%x(:,step+1) = state%x
+    end do
+    if (present(success)) success = step > n_steps
+    call state%free(); call residual%free(); call rhs%free()
+    call closure_lift%free(); call closure_operator%free(); call step_lu%free()
+    if (allocated(pivots)) deallocate(pivots)
+  end subroutine rom_model_forward_bdf1_timevarying
 
   !> Export one candidate reduced system using the standalone ROM reader's
   !! `metadata.json`, `H.csv`, `b.csv`, `linear_explicit.csv`,
@@ -499,19 +713,26 @@ contains
   !> Discrete adjoint of the first-order Neko Pn/Pn BDF1 map.
   !> Integrate the BDF1 discrete adjoint backward through the trajectory.
   subroutine rom_model_discrete_adjoint_bdf1(this, states, dt, &
-       running_state_gradient, terminal_state_gradient, adjoint, lambda_history)
+       running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
     class(rom_model_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states, running_state_gradient
     real(kind=rp), intent(in) :: dt
     type(vector_t), intent(in) :: terminal_state_gradient
     type(matrix_t), intent(inout) :: adjoint
     type(matrix_t), intent(inout), optional :: lambda_history
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
     type(vector_t), pointer :: state, running, terminal, next_adjoint, current_adjoint
     type(vector_t), pointer :: lambda, mass_adjoint
     type(matrix_t), pointer :: residual_jacobian
     integer :: state_index, running_index, terminal_index, next_index, current_index
     integer :: lambda_index, mass_adjoint_index, jacobian_index
     integer :: n_steps, step
+
+    if (present(closure)) then
+       call rom_model_discrete_adjoint_bdf1_timevarying_closure(this, states, dt, &
+            running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
+       return
+    end if
 
     n_steps = states%get_ncols() - 1
     if (states%get_nrows() /= this%n_state .or. &
@@ -564,6 +785,72 @@ contains
     nullify(current_adjoint); nullify(lambda); nullify(mass_adjoint)
     nullify(residual_jacobian)
   end subroutine rom_model_discrete_adjoint_bdf1
+
+  !> Exact transpose recursion for the frozen time-varying BDF1 operator.
+  subroutine rom_model_discrete_adjoint_bdf1_timevarying_closure(this, states, dt, &
+       running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
+    class(rom_model_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states, running_state_gradient
+    real(kind=rp), intent(in) :: dt
+    type(vector_t), intent(in) :: terminal_state_gradient
+    type(matrix_t), intent(inout) :: adjoint
+    type(matrix_t), intent(inout), optional :: lambda_history
+    type(rom_bdf1_closure_t), intent(in) :: closure
+    type(vector_t) :: state, running, next_adjoint, current_adjoint, lambda
+    type(vector_t) :: closure_lift
+    type(matrix_t) :: closure_operator, step_lu, residual_jacobian
+    integer, allocatable :: pivots(:)
+    integer :: n_steps, step
+    real(kind=rp) :: time_rel
+
+    n_steps = states%get_ncols() - 1
+    if (states%get_nrows() /= this%n_state .or. n_steps < 0 .or. &
+         running_state_gradient%get_nrows() /= this%n_state .or. &
+         running_state_gradient%get_ncols() /= n_steps .or. &
+         terminal_state_gradient%size() /= this%n_state) &
+         error stop 'ROM time-varying BDF1 adjoint state size mismatch'
+    if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
+         error stop 'ROM time-varying BDF1 adjoint timestep must be finite and positive'
+    call rom_bdf1_closure_validate_shape(closure, this%n_state)
+    if (any(adjoint%get_dims() /= [this%n_state, n_steps + 1])) &
+         call adjoint%init(this%n_state, n_steps + 1)
+    if (present(lambda_history)) then
+       if (any(lambda_history%get_dims() /= [this%n_state, n_steps])) &
+            call lambda_history%init(this%n_state, n_steps)
+    end if
+    call state%init(this%n_state); call running%init(this%n_state)
+    call next_adjoint%init(this%n_state); call current_adjoint%init(this%n_state)
+    call lambda%init(this%n_state); call closure_lift%init(this%n_state)
+    call closure_operator%init(this%n_state, this%n_state)
+    call step_lu%init(this%n_state, this%n_state)
+    call residual_jacobian%init(this%n_state, this%n_state)
+    adjoint%x(:,n_steps+1) = terminal_state_gradient%x
+    if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) &
+         error stop 'non-finite ROM time-varying BDF1 terminal adjoint'
+    do step = n_steps, 1, -1
+       time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
+       call rom_bdf1_closure_interpolate(closure, time_rel, closure_operator%x, closure_lift%x)
+       step_lu%x = this%mass%x - dt * this%implicit_linear%x + dt * closure_operator%x
+       if (any(.not. ieee_is_finite(step_lu%x))) error stop &
+            'non-finite ROM time-varying BDF1 adjoint step matrix'
+       call rom_lu_factorize(step_lu, pivots)
+       next_adjoint%x = adjoint%x(:,step+1)
+       call rom_lu_solve_transpose(step_lu, pivots, next_adjoint, lambda)
+       if (present(lambda_history)) lambda_history%x(:,step) = lambda%x
+       state%x = states%x(:,step)
+       running%x = running_state_gradient%x(:,step)
+       call this%jacobian_residual_state(state, residual_jacobian)
+       current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + dt * &
+            matmul(transpose(residual_jacobian%x), lambda%x) + dt * running%x
+       if (any(.not. ieee_is_finite(current_adjoint%x))) &
+            error stop 'non-finite ROM time-varying BDF1 adjoint state'
+       adjoint%x(:,step) = current_adjoint%x
+    end do
+    call state%free(); call running%free(); call next_adjoint%free()
+    call current_adjoint%free(); call lambda%free(); call closure_lift%free()
+    call closure_operator%free(); call step_lu%free(); call residual_jacobian%free()
+    if (allocated(pivots)) deallocate(pivots)
+  end subroutine rom_model_discrete_adjoint_bdf1_timevarying_closure
 
   !> Integrate an enriched adjoint with a time-dependent projected Jacobian.
   !!

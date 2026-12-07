@@ -41,6 +41,9 @@ CTRL_TAG_STATE_INT = 4101
 CTRL_TAG_STATE_REAL = 4102
 CTRL_TAG_CMD = 4103
 CTRL_TAG_BASIS_HEADER = 4104
+CTRL_TAG_URANS_HEADER = 4105
+CTRL_TAG_URANS_TIMES = 4106
+CTRL_TAG_URANS_ACK = 4107
 
 
 def get_comm_color() -> Optional[int]:
@@ -141,6 +144,36 @@ class CtrlClient:
             [header, MPI.INT],
             dest=self.peer_root,
             tag=CTRL_TAG_BASIS_HEADER,
+        )
+
+    def send_urans_header(self, header: np.ndarray) -> None:
+        """Send the versioned direct-knot closure header to Neko."""
+        values = np.asarray(header, dtype=np.int32)
+        if values.shape != (13,):
+            raise ValueError("URANS closure header must contain 13 int32 values")
+        self.world.Send(
+            [values, MPI.INT], dest=self.peer_root, tag=CTRL_TAG_URANS_HEADER
+        )
+
+    def receive_urans_ack(self, expected_stage: int) -> int:
+        """Receive and validate a Neko header/times acknowledgement."""
+        ack = np.zeros(2, dtype=np.int32)
+        self.world.Recv(
+            [ack, MPI.INT], source=self.peer_root, tag=CTRL_TAG_URANS_ACK
+        )
+        if int(ack[0]) != int(expected_stage):
+            raise RuntimeError(
+                f"URANS closure ACK stage {int(ack[0])} != {expected_stage}"
+            )
+        return int(ack[1])
+
+    def send_urans_times(self, times: np.ndarray) -> None:
+        """Send relative knot centres as MPI REAL8 after header ACK success."""
+        values = np.ascontiguousarray(times, dtype=np.float64)
+        if values.ndim != 1 or values.size < 1:
+            raise ValueError("URANS closure times must be a nonempty vector")
+        self.world.Send(
+            [values, MPI.DOUBLE], dest=self.peer_root, tag=CTRL_TAG_URANS_TIMES
         )
 
     def close(self) -> None:

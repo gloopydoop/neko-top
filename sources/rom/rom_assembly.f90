@@ -6,6 +6,7 @@
 !! is used as in the rest of Neko-TOP.
 module rom_assembly
   use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_int
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use num_types, only: rp, xp
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_alloc, device_free, device_memcpy, HOST_TO_DEVICE
@@ -15,7 +16,7 @@ module rom_assembly
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, vector_cmult2, &
-       vector_glsc2, vector_glsc3
+       vector_glsc2, vector_glsc3, vector_copy, vector_add3, vector_sub2
   use scratch_registry, only: neko_scratch_registry
   implicit none
   private
@@ -45,6 +46,8 @@ module rom_assembly
   public :: rom_assemble_scalar_transport
   public :: rom_assemble_scalar_transport_petrov
   public :: rom_assemble_scalar_diffusion_petrov
+  public :: rom_assemble_urans_closure
+  public :: rom_build_deviatoric_strains
   public :: rom_glsc2_local
   public :: rom_glsc3_local
   public :: rom_reduce_buffer
@@ -1112,6 +1115,212 @@ contains
     nullify(effective)
     deallocate(local)
   end subroutine rom_assemble_scalar_diffusion_petrov
+
+  !> Form physical deviatoric symmetric-strain components from native SEM
+  !! velocity gradients.  Input gradients are indexed (component, mode,
+  !! derivative direction); output is (xx, yy, zz, xy, yz, xz).
+  subroutine rom_build_deviatoric_strains(velocity_gradients, lift_gradients, &
+       strain_modes, lift_strain)
+    type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
+    type(vector_t), intent(inout) :: strain_modes(:, :), lift_strain(:)
+    type(vector_t), pointer :: divergence
+    integer :: n, n_modes, divergence_index, mode, component, direction
+
+    n_modes = size(velocity_gradients,2)
+    if (size(velocity_gradients,1) /= 3 .or. size(velocity_gradients,3) /= 3 .or. &
+         n_modes < 1 .or. size(lift_gradients,1) /= 3 .or. &
+         size(lift_gradients,2) /= 3 .or. size(strain_modes,1) /= 6 .or. &
+         size(strain_modes,2) /= n_modes .or. size(lift_strain) /= 6) &
+         error stop 'ROM deviatoric strain shape mismatch'
+    n = velocity_gradients(1,1,1)%size()
+    if (n < 1) error stop 'ROM deviatoric strain contains empty vectors'
+    do mode = 1, n_modes
+       do component = 1, 3
+          do direction = 1, 3
+             if (velocity_gradients(component,mode,direction)%size() /= n) &
+                  error stop 'ROM velocity gradient vector size mismatch'
+          end do
+       end do
+    end do
+    do component = 1, 3
+       do direction = 1, 3
+          if (lift_gradients(component,direction)%size() /= n) &
+               error stop 'ROM lift gradient vector size mismatch'
+       end do
+    end do
+
+    call neko_scratch_registry%request_vector(divergence, divergence_index, n, .true.)
+    do mode = 1, n_modes
+       call vector_copy(divergence, velocity_gradients(1,mode,1))
+       call vector_add2(divergence, velocity_gradients(2,mode,2))
+       call vector_add2(divergence, velocity_gradients(3,mode,3))
+       call vector_cmult(divergence, 1.0_rp/3.0_rp)
+       do component = 1, 6
+          if (strain_modes(component,mode)%size() /= n) call strain_modes(component,mode)%init(n)
+       end do
+       call vector_copy(strain_modes(1,mode), velocity_gradients(1,mode,1))
+       call vector_sub2(strain_modes(1,mode), divergence)
+       call vector_copy(strain_modes(2,mode), velocity_gradients(2,mode,2))
+       call vector_sub2(strain_modes(2,mode), divergence)
+       call vector_copy(strain_modes(3,mode), velocity_gradients(3,mode,3))
+       call vector_sub2(strain_modes(3,mode), divergence)
+       call vector_add3(strain_modes(4,mode), velocity_gradients(1,mode,2), &
+            velocity_gradients(2,mode,1))
+       call vector_cmult(strain_modes(4,mode), 0.5_rp)
+       call vector_add3(strain_modes(5,mode), velocity_gradients(2,mode,3), &
+            velocity_gradients(3,mode,2))
+       call vector_cmult(strain_modes(5,mode), 0.5_rp)
+       call vector_add3(strain_modes(6,mode), velocity_gradients(1,mode,3), &
+            velocity_gradients(3,mode,1))
+       call vector_cmult(strain_modes(6,mode), 0.5_rp)
+    end do
+
+    call vector_copy(divergence, lift_gradients(1,1))
+    call vector_add2(divergence, lift_gradients(2,2))
+    call vector_add2(divergence, lift_gradients(3,3))
+    call vector_cmult(divergence, 1.0_rp/3.0_rp)
+    do component = 1, 6
+       if (lift_strain(component)%size() /= n) call lift_strain(component)%init(n)
+    end do
+    call vector_copy(lift_strain(1), lift_gradients(1,1))
+    call vector_sub2(lift_strain(1), divergence)
+    call vector_copy(lift_strain(2), lift_gradients(2,2))
+    call vector_sub2(lift_strain(2), divergence)
+    call vector_copy(lift_strain(3), lift_gradients(3,3))
+    call vector_sub2(lift_strain(3), divergence)
+    call vector_add3(lift_strain(4), lift_gradients(1,2), lift_gradients(2,1))
+    call vector_cmult(lift_strain(4), 0.5_rp)
+    call vector_add3(lift_strain(5), lift_gradients(2,3), lift_gradients(3,2))
+    call vector_cmult(lift_strain(5), 0.5_rp)
+    call vector_add3(lift_strain(6), lift_gradients(1,3), lift_gradients(3,1))
+    call vector_cmult(lift_strain(6), 0.5_rp)
+    call neko_scratch_registry%relinquish_vector(divergence_index)
+    nullify(divergence)
+  end subroutine rom_build_deviatoric_strains
+
+  !> Assemble one frozen URANS closure knot on the final, fixed F:F basis.
+  !! The packed strain fields are S_d components in order xx, yy, zz, xy,
+  !! yz, xz.  Thus 2*S_d(test):S_d(trial) uses factors 2 on diagonal entries
+  !! and 4 on the three packed shear entries (both symmetric tensor entries).
+  !! The scalar block and scalar lift receive the scalar metric exactly once.
+  !! Outputs use the positive H contribution and positive lift convention:
+  !! H = M - dt*L + dt*K and rhs = M*a + dt*(F - lift).
+  subroutine rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
+       closure_operator, closure_lift, kappa, scalar_gradients, &
+       lift_scalar_gradient, scalar_weight)
+    type(vector_t), intent(in) :: weights, nut, strain_modes(:, :), lift_strain(:)
+    type(matrix_t), intent(inout) :: closure_operator
+    type(vector_t), intent(inout) :: closure_lift
+    type(vector_t), intent(in), optional :: kappa, scalar_gradients(:, :)
+    type(vector_t), intent(in), optional :: lift_scalar_gradient(:)
+    real(kind=rp), intent(in), optional :: scalar_weight
+    type(vector_t), pointer :: effective
+    real(kind=rp), allocatable :: local(:), values(:)
+    integer :: effective_index
+    integer :: n, r, i, j, component, matrix_size
+    logical :: has_scalar
+    real(kind=rp) :: factor
+
+    n = weights%size(); r = size(strain_modes,2)
+    if (n < 1 .or. nut%size() /= n .or. r < 1 .or. &
+         size(strain_modes,1) /= 6 .or. size(lift_strain) /= 6) &
+         error stop 'ROM URANS closure velocity shape mismatch'
+    do component = 1, 6
+       if (lift_strain(component)%size() /= n) &
+            error stop 'ROM URANS closure lift strain vector size mismatch'
+       do i = 1, r
+          if (strain_modes(component,i)%size() /= n) &
+               error stop 'ROM URANS closure strain vector size mismatch'
+       end do
+    end do
+    ! CPU vectors have authoritative host storage. On device builds the mesh
+    ! weights and closure coefficients are validated by their host owners
+    ! before upload; never inspect a stale vector_t%x mirror here.
+    if (NEKO_BCKND_DEVICE .eq. 0) then
+       if (any(.not. ieee_is_finite(weights%x)) .or. any(weights%x <= 0.0_rp) .or. &
+            any(.not. ieee_is_finite(nut%x)) .or. any(nut%x < 0.0_rp)) &
+            error stop 'ROM URANS closure weights or nut are invalid'
+    end if
+
+    has_scalar = present(kappa) .or. present(scalar_gradients) .or. &
+         present(lift_scalar_gradient) .or. present(scalar_weight)
+    if (has_scalar) then
+       if (.not. present(kappa) .or. .not. present(scalar_gradients) .or. &
+            .not. present(lift_scalar_gradient) .or. .not. present(scalar_weight)) &
+            error stop 'ROM URANS scalar closure arguments must be supplied together'
+       if (kappa%size() /= n .or. size(scalar_gradients,1) /= r .or. &
+            size(scalar_gradients,2) /= 3 .or. size(lift_scalar_gradient) /= 3 .or. &
+            .not. ieee_is_finite(scalar_weight) .or. scalar_weight <= 0.0_rp) &
+            error stop 'ROM URANS scalar closure shape/metric mismatch'
+       do component = 1, 3
+          if (lift_scalar_gradient(component)%size() /= n) &
+               error stop 'ROM URANS scalar lift gradient vector size mismatch'
+          do i = 1, r
+             if (scalar_gradients(i,component)%size() /= n) &
+                  error stop 'ROM URANS scalar gradient vector size mismatch'
+          end do
+       end do
+       if (NEKO_BCKND_DEVICE .eq. 0) then
+          if (any(.not. ieee_is_finite(kappa%x)) .or. any(kappa%x < 0.0_rp)) &
+               error stop 'ROM URANS closure kappa is invalid'
+       end if
+    end if
+
+    matrix_size = r*r
+    allocate(local(matrix_size+r), values(r))
+    local = 0.0_rp
+    call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
+    call vector_col3(effective, weights, nut)
+    do component = 1, 6
+       factor = 2.0_rp
+       if (component > 3) factor = 4.0_rp
+       do i = 1, r
+          call rom_glsc3_many_scalar_modes(strain_modes(component,i), &
+               strain_modes(component,:), effective, values)
+          do j = 1, r
+             local((j-1)*r+i) = local((j-1)*r+i) + factor*values(j)
+          end do
+       end do
+       call rom_glsc3_many_scalar_modes(lift_strain(component), &
+            strain_modes(component,:), effective, values)
+       local(matrix_size+1:matrix_size+r) = local(matrix_size+1:matrix_size+r) + &
+            factor*values
+    end do
+
+    if (has_scalar) then
+       call vector_col3(effective, weights, kappa)
+       call vector_cmult(effective, scalar_weight)
+       do component = 1, 3
+          do i = 1, r
+             call rom_glsc3_many_scalar_modes(scalar_gradients(i,component), &
+                  scalar_gradients(:,component), effective, values)
+             do j = 1, r
+                local((j-1)*r+i) = local((j-1)*r+i) + values(j)
+             end do
+          end do
+          call rom_glsc3_many_scalar_modes(lift_scalar_gradient(component), &
+               scalar_gradients(:,component), effective, values)
+          local(matrix_size+1:matrix_size+r) = &
+               local(matrix_size+1:matrix_size+r) + values
+       end do
+    end if
+
+    ! Host contractions are local and packed into one collective. Device
+    ! contractions are already globally reduced by Neko's vector kernels.
+    call rom_reduce_buffer(local)
+    if (any(.not. ieee_is_finite(local))) &
+         error stop 'non-finite ROM URANS closure reduced operator or lift'
+    call closure_operator%init(r,r); call closure_lift%init(r)
+    do j = 1, r
+       do i = 1, r
+          closure_operator%x(i,j) = local((j-1)*r+i)
+       end do
+    end do
+    closure_lift%x = local(matrix_size+1:matrix_size+r)
+    call neko_scratch_registry%relinquish_vector(effective_index)
+    nullify(effective)
+    deallocate(local, values)
+  end subroutine rom_assemble_urans_closure
 
   !> Assemble scalar transport with trial velocity/scalar states and test
   !! scalar modes.  The scalar equation shares the Petrov test index with the

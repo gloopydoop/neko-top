@@ -45,19 +45,22 @@ module simulation_URANS_POD_state_recover
   use field_output, only: field_output_t
   use coefs, only: coef_t
   use data_streamer, only: data_streamer_t
+  use rom_lift, only: rom_lift_t
   use profiler, only: profiler_start_region, profiler_end_region
   use state_recover, only: state_recover_t
   use time_state, only: time_state_t
   use logger, only : neko_log
   use comm, only: neko_comm, mpi_real_precision, pe_rank
-  use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM
+  use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM, MPI_MAX, &
+       MPI_INTEGER4, MPI_COMM_WORLD, MPI_Abort
   use gs_ops, only: GS_OP_ADD
 
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: DEVICE_TO_HOST, device_memcpy, HOST_TO_DEVICE
   use utils, only: neko_error
   use vector, only: vector_t
-  use field_math, only: field_add2s2, field_rzero
+  use field_math, only: field_col3, &
+       field_cmult, field_rzero, field_add2s2, field_copy, field_sub2
   use math, only: col2
 
   use neko_ctrl_mod, only: ctrl_stream_t, &
@@ -66,9 +69,16 @@ module simulation_URANS_POD_state_recover
        PHASE_ADJ_RUNNING, PHASE_ADJ_DONE
   use, intrinsic :: iso_fortran_env, only: int32, real64, error_unit, &
        output_unit, iostat_end
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 
   implicit none
   private
+
+  integer, parameter :: MOM_U = 1, MOM_V = 2, MOM_W = 3, MOM_S = 4
+  integer, parameter :: MOM_UU = 5, MOM_VV = 6, MOM_WW = 7
+  integer, parameter :: MOM_UV = 8, MOM_UW = 9, MOM_VW = 10
+  integer, parameter :: MOM_US = 11, MOM_VS = 12, MOM_WS = 13, MOM_SS = 14
+  integer, parameter :: N_WINDOW_MOMENTS = 14
 
   ! Control protocol used by save()/restore() and the Python POD driver:
   ! - MODE_IDLE + PHASE_INIT is a startup tick sent after ctrl init.
@@ -95,15 +105,16 @@ module simulation_URANS_POD_state_recover
      integer :: window_step = 0
      integer :: window_count = 0
      real(kind=rp) :: window_duration = 0.0_rp
-     real(kind=rp), allocatable :: sum_u(:,:,:,:), sum_v(:,:,:,:), sum_w(:,:,:,:)
-     real(kind=rp), allocatable :: sum_uu(:,:,:,:), sum_vv(:,:,:,:), sum_ww(:,:,:,:)
-     real(kind=rp), allocatable :: sum_uv(:,:,:,:), sum_uw(:,:,:,:), sum_vw(:,:,:,:)
-     real(kind=rp), allocatable :: sum_s(:,:,:,:), sum_us(:,:,:,:), sum_vs(:,:,:,:), sum_ws(:,:,:,:)
+     type(field_t), allocatable :: moments(:)
+     type(field_t), allocatable :: deltas(:)
+     type(field_t) :: moment_tmp
      logical :: include_scalar = .false.
      logical :: include_nut = .false.
      logical :: include_gammat = .false.
+     logical :: rom_closure_enabled = .false.
      character(len=16) :: dtype = "double"
      type(coef_t), pointer :: coef => null()
+     type(rom_lift_t) :: rom_lift
 
      ! SINGLE lifetime streamer (both directions)
      type(data_streamer_t) :: dstream
@@ -153,6 +164,12 @@ module simulation_URANS_POD_state_recover
      procedure, public, pass(this) :: reset => URANS_POD_state_recover_reset
      procedure, public, pass(this) :: save => URANS_POD_state_recover_save
      procedure, public, pass(this) :: restore => URANS_POD_state_recover_restore
+     procedure, public, pass(this) :: receive_rom_basis_header => &
+          URANS_POD_state_recover_receive_rom_basis_header
+     procedure, public, pass(this) :: receive_rom_basis_field => &
+          URANS_POD_state_recover_receive_rom_basis_field
+     procedure, public, pass(this) :: receive_urans_rom_closure => &
+          URANS_POD_state_recover_receive_rom_closure
   end type URANS_POD_state_recover_t
 
   integer, save :: trace_logger_unit = -huge(1)
@@ -312,6 +329,9 @@ contains
     logical, intent(in), optional :: fit_scalar_diffusivity
     integer :: i
     character(len=80) :: str
+    logical :: variable_timestep
+    character(len=:), allocatable :: restart_file
+    character(len=:), allocatable :: rom_closure_mode
 
     this%neko_case => neko_case
     this%enabled = .true.
@@ -335,9 +355,23 @@ contains
     this%window_step = 0
     this%window_count = 0
     this%coef => neko_case%fluid%c_Xh
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.urans_closure.mode', rom_closure_mode, 'off')
+    this%rom_closure_enabled = trim(rom_closure_mode) == 'eddy'
 
     if (this%window_duration .le. 0.0_rp) then
        call neko_error('URANS-POD requires a positive window_duration.')
+    end if
+    call json_get_or_default(neko_case%params, &
+         'case.time.variable_timestep', variable_timestep, .false.)
+    if (variable_timestep) then
+       call neko_error('URANS-POD fixed windows do not support variable_timestep.')
+    end if
+    call json_get_or_default(neko_case%params, &
+         'case.restart_file', restart_file, '')
+    if (len_trim(restart_file) .gt. 0) then
+       call neko_error('URANS-POD restart is unsupported because window ' // &
+            'statistics are not checkpointed.')
     end if
     this%window_steps = nint(this%window_duration / neko_case%time%dt)
     if (this%window_steps .lt. 1 .or. abs(real(this%window_steps, rp) * &
@@ -355,6 +389,7 @@ contains
     end if
 
     this%include_scalar = allocated(neko_case%scalars)
+    if (this%rom_closure_enabled) call this%rom_lift%init(neko_case)
     this%include_nut = .false.
     if (present(fit_eddy_viscosity)) this%include_nut = fit_eddy_viscosity
     this%include_gammat = .false.
@@ -364,24 +399,26 @@ contains
        ! cases.
        this%include_gammat = fit_scalar_diffusivity .and. this%include_scalar
     end if
+    if (this%rom_closure_enabled) then
+       ! The ROM state basis contains physical means only. Fitted closure
+       ! fields are transmitted independently as direct window knots.
+       this%include_nut = .false.
+       this%include_gammat = .false.
+    end if
     this%n_flds = 3 + merge(1, 0, this%include_scalar) + &
          merge(1, 0, this%include_nut) + merge(1, 0, this%include_gammat)
 
-    allocate(this%sum_u, mold=neko_case%fluid%u%x)
-    allocate(this%sum_v, mold=neko_case%fluid%v%x)
-    allocate(this%sum_w, mold=neko_case%fluid%w%x)
-    allocate(this%sum_uu, mold=neko_case%fluid%u%x)
-    allocate(this%sum_vv, mold=neko_case%fluid%v%x)
-    allocate(this%sum_ww, mold=neko_case%fluid%w%x)
-    allocate(this%sum_uv, mold=neko_case%fluid%u%x)
-    allocate(this%sum_uw, mold=neko_case%fluid%u%x)
-    allocate(this%sum_vw, mold=neko_case%fluid%u%x)
-    if (this%include_scalar) then
-       allocate(this%sum_s, mold=neko_case%fluid%u%x)
-       allocate(this%sum_us, mold=neko_case%fluid%u%x)
-       allocate(this%sum_vs, mold=neko_case%fluid%u%x)
-       allocate(this%sum_ws, mold=neko_case%fluid%u%x)
-    end if
+    allocate(this%moments(N_WINDOW_MOMENTS))
+    do i = 1, N_WINDOW_MOMENTS
+       write(str, '(A,I0)') 'window_moment_', i
+       call this%moments(i)%init(this%coef%dof, trim(str))
+    end do
+    allocate(this%deltas(4))
+    do i = 1, size(this%deltas)
+       write(str, '(A,I0)') 'window_delta_', i
+       call this%deltas(i)%init(this%coef%dof, trim(str))
+    end do
+    call this%moment_tmp%init(this%coef%dof, 'window_moment_product')
     call URANS_POD_state_recover_reset_window(this)
 
     if (this%include_nut) then
@@ -528,6 +565,8 @@ contains
 
     ! Stream the initial condition before the forward time loop begins.
     call URANS_POD_state_recover_stream_fields(this, neko_case)
+    if (this%rom_closure_enabled) &
+         call URANS_POD_state_recover_stream_rom_lift(this)
 
     ! Control init for root-to-root MPI coordination with Python.
     if (present(debug)) then
@@ -544,23 +583,15 @@ contains
 
   subroutine URANS_POD_state_recover_reset_window(this)
     class(URANS_POD_state_recover_t), intent(inout) :: this
+    integer :: i
 
     this%window_step = 0
-    this%sum_u = 0.0_rp
-    this%sum_v = 0.0_rp
-    this%sum_w = 0.0_rp
-    this%sum_uu = 0.0_rp
-    this%sum_vv = 0.0_rp
-    this%sum_ww = 0.0_rp
-    this%sum_uv = 0.0_rp
-    this%sum_uw = 0.0_rp
-    this%sum_vw = 0.0_rp
-    if (this%include_scalar) then
-       this%sum_s = 0.0_rp
-       this%sum_us = 0.0_rp
-       this%sum_vs = 0.0_rp
-       this%sum_ws = 0.0_rp
-    end if
+    do i = 1, N_WINDOW_MOMENTS
+       call field_rzero(this%moments(i))
+    end do
+    do i = 1, size(this%deltas)
+       call field_rzero(this%deltas(i))
+    end do
   end subroutine URANS_POD_state_recover_reset_window
 
 
@@ -599,19 +630,20 @@ contains
        do i = 1, size(this%gammat_modes); call this%gammat_modes(i)%free(); end do
        deallocate(this%gammat_modes)
     end if
-    if (allocated(this%sum_u)) deallocate(this%sum_u)
-    if (allocated(this%sum_v)) deallocate(this%sum_v)
-    if (allocated(this%sum_w)) deallocate(this%sum_w)
-    if (allocated(this%sum_uu)) deallocate(this%sum_uu)
-    if (allocated(this%sum_vv)) deallocate(this%sum_vv)
-    if (allocated(this%sum_ww)) deallocate(this%sum_ww)
-    if (allocated(this%sum_uv)) deallocate(this%sum_uv)
-    if (allocated(this%sum_uw)) deallocate(this%sum_uw)
-    if (allocated(this%sum_vw)) deallocate(this%sum_vw)
-    if (allocated(this%sum_s)) deallocate(this%sum_s)
-    if (allocated(this%sum_us)) deallocate(this%sum_us)
-    if (allocated(this%sum_vs)) deallocate(this%sum_vs)
-    if (allocated(this%sum_ws)) deallocate(this%sum_ws)
+    if (allocated(this%moments)) then
+       do i = 1, size(this%moments)
+          call this%moments(i)%free()
+       end do
+       deallocate(this%moments)
+    end if
+    if (allocated(this%deltas)) then
+       do i = 1, size(this%deltas)
+          call this%deltas(i)%free()
+       end do
+       deallocate(this%deltas)
+    end if
+    call this%moment_tmp%free()
+    call this%rom_lift%free()
 
     call this%recon_output%free()
     call this%dstream%free()
@@ -714,10 +746,27 @@ contains
     if (this%include_scalar) call this%dstream%stream(s%x)
   end subroutine URANS_POD_state_recover_stream_fields
 
+  !> Send the fixed spatial lift separately so Python can train POD on U-L.
+  subroutine URANS_POD_state_recover_stream_rom_lift(this)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    integer :: component
+
+    call this%rom_lift%sync_host()
+    do component = 1, 3
+       call this%dstream%stream(this%rom_lift%velocity(component)%x)
+    end do
+    if (this%include_scalar) then
+       if (.not. this%rom_lift%scalar_enabled) call urans_rom_protocol_abort( &
+            'scalar URANS ROM closure requires the matching scalar lift stream')
+       call this%dstream%stream(this%rom_lift%scalar%x)
+    end if
+  end subroutine URANS_POD_state_recover_stream_rom_lift
+
 
   subroutine URANS_POD_state_recover_accumulate_window(this, neko_case)
     class(URANS_POD_state_recover_t), intent(inout) :: this
     class(case_t), intent(inout) :: neko_case
+    integer :: n
     type(field_t), pointer :: u, v, w, s
 
     u => neko_case%fluid%u
@@ -725,46 +774,73 @@ contains
     w => neko_case%fluid%w
     if (this%include_scalar) s => this%s
 
-    call URANS_POD_state_recover_copy_fields(this, neko_case)
-    this%sum_u = this%sum_u + u%x
-    this%sum_v = this%sum_v + v%x
-    this%sum_w = this%sum_w + w%x
-    this%sum_uu = this%sum_uu + u%x * u%x
-    this%sum_vv = this%sum_vv + v%x * v%x
-    this%sum_ww = this%sum_ww + w%x * w%x
-    this%sum_uv = this%sum_uv + u%x * v%x
-    this%sum_uw = this%sum_uw + u%x * w%x
-    this%sum_vw = this%sum_vw + v%x * w%x
+    n = this%window_step + 1
+    ! Welford's centered update, applied pointwise through Neko field kernels.
+    call update_centered_mean(this%deltas(1), this%moments(MOM_U), u, n)
+    call update_centered_mean(this%deltas(2), this%moments(MOM_V), v, n)
+    call update_centered_mean(this%deltas(3), this%moments(MOM_W), w, n)
+    if (this%include_scalar) call update_centered_mean(this%deltas(4), &
+         this%moments(MOM_S), s, n)
+    if (n > 1) then
+       call field_col3(this%moment_tmp, this%deltas(1), this%deltas(1))
+       call field_add2s2(this%moments(MOM_UU), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       call field_col3(this%moment_tmp, this%deltas(2), this%deltas(2))
+       call field_add2s2(this%moments(MOM_VV), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       call field_col3(this%moment_tmp, this%deltas(3), this%deltas(3))
+       call field_add2s2(this%moments(MOM_WW), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       call field_col3(this%moment_tmp, this%deltas(1), this%deltas(2))
+       call field_add2s2(this%moments(MOM_UV), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       call field_col3(this%moment_tmp, this%deltas(1), this%deltas(3))
+       call field_add2s2(this%moments(MOM_UW), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       call field_col3(this%moment_tmp, this%deltas(2), this%deltas(3))
+       call field_add2s2(this%moments(MOM_VW), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+    end if
     if (this%include_scalar) then
-       this%sum_s = this%sum_s + s%x
-       this%sum_us = this%sum_us + u%x * s%x
-       this%sum_vs = this%sum_vs + v%x * s%x
-       this%sum_ws = this%sum_ws + w%x * s%x
+       if (n > 1) then
+          call field_col3(this%moment_tmp, this%deltas(1), this%deltas(4))
+          call field_add2s2(this%moments(MOM_US), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+          call field_col3(this%moment_tmp, this%deltas(2), this%deltas(4))
+          call field_add2s2(this%moments(MOM_VS), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+          call field_col3(this%moment_tmp, this%deltas(3), this%deltas(4))
+          call field_add2s2(this%moments(MOM_WS), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+          call field_col3(this%moment_tmp, this%deltas(4), this%deltas(4))
+          call field_add2s2(this%moments(MOM_SS), this%moment_tmp, real(n - 1, rp) / real(n, rp))
+       end if
     end if
     this%window_step = this%window_step + 1
   end subroutine URANS_POD_state_recover_accumulate_window
+
+  subroutine update_centered_mean(delta, mean, sample, n)
+    type(field_t), intent(inout) :: delta, mean
+    type(field_t), intent(in) :: sample
+    integer, intent(in) :: n
+
+    call field_copy(delta, sample)
+    call field_sub2(delta, mean)
+    call field_add2s2(mean, delta, 1.0_rp / real(n, rp))
+  end subroutine update_centered_mean
 
 
   subroutine URANS_POD_state_recover_stream_window(this, neko_case)
     class(URANS_POD_state_recover_t), intent(inout) :: this
     class(case_t), intent(inout) :: neko_case
     real(kind=rp) :: scale
+    integer :: i, n_stream
 
     scale = 1.0_rp / real(this%window_steps, rp)
-    this%sum_u = this%sum_u * scale
-    this%sum_v = this%sum_v * scale
-    this%sum_w = this%sum_w * scale
-    this%sum_uu = this%sum_uu * scale - this%sum_u * this%sum_u
-    this%sum_vv = this%sum_vv * scale - this%sum_v * this%sum_v
-    this%sum_ww = this%sum_ww * scale - this%sum_w * this%sum_w
-    this%sum_uv = this%sum_uv * scale - this%sum_u * this%sum_v
-    this%sum_uw = this%sum_uw * scale - this%sum_u * this%sum_w
-    this%sum_vw = this%sum_vw * scale - this%sum_v * this%sum_w
+    ! Welford means are already normalized by the recurrence. Only the
+    ! accumulated centered products need population normalization here.
+    call field_cmult(this%moments(MOM_UU), scale)
+    call field_cmult(this%moments(MOM_VV), scale)
+    call field_cmult(this%moments(MOM_WW), scale)
+    call field_cmult(this%moments(MOM_UV), scale)
+    call field_cmult(this%moments(MOM_UW), scale)
+    call field_cmult(this%moments(MOM_VW), scale)
     if (this%include_scalar) then
-       this%sum_s = this%sum_s * scale
-       this%sum_us = this%sum_us * scale - this%sum_u * this%sum_s
-       this%sum_vs = this%sum_vs * scale - this%sum_v * this%sum_s
-       this%sum_ws = this%sum_ws * scale - this%sum_w * this%sum_s
+       call field_cmult(this%moments(MOM_US), scale)
+       call field_cmult(this%moments(MOM_VS), scale)
+       call field_cmult(this%moments(MOM_WS), scale)
+       call field_cmult(this%moments(MOM_SS), scale)
     end if
 
     this%window_count = this%window_count + 1
@@ -775,20 +851,34 @@ contains
             0.5_rp * this%window_duration, real64))
     end if
 
-    call this%dstream%stream(this%sum_u)
-    call this%dstream%stream(this%sum_v)
-    call this%dstream%stream(this%sum_w)
-    if (this%include_scalar) call this%dstream%stream(this%sum_s)
-    call this%dstream%stream(this%sum_uu)
-    call this%dstream%stream(this%sum_vv)
-    call this%dstream%stream(this%sum_ww)
-    call this%dstream%stream(this%sum_uv)
-    call this%dstream%stream(this%sum_uw)
-    call this%dstream%stream(this%sum_vw)
+    n_stream = 10
+    if (this%include_scalar) n_stream = N_WINDOW_MOMENTS
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       do i = 1, 3
+          call device_memcpy(this%moments(i)%x, this%moments(i)%x_d, &
+               this%moments(i)%size(), DEVICE_TO_HOST, sync = .true.)
+       end do
+       if (this%include_scalar) then
+          call device_memcpy(this%moments(MOM_S)%x, &
+               this%moments(MOM_S)%x_d, this%moments(MOM_S)%size(), &
+               DEVICE_TO_HOST, sync = .true.)
+       end if
+       do i = MOM_UU, n_stream
+          call device_memcpy(this%moments(i)%x, this%moments(i)%x_d, &
+               this%moments(i)%size(), DEVICE_TO_HOST, sync = .true.)
+       end do
+    end if
+    do i = 1, 3
+       call this%dstream%stream(this%moments(i)%x)
+    end do
+    if (this%include_scalar) call this%dstream%stream(this%moments(MOM_S)%x)
+    do i = MOM_UU, MOM_VW
+       call this%dstream%stream(this%moments(i)%x)
+    end do
     if (this%include_scalar) then
-       call this%dstream%stream(this%sum_us)
-       call this%dstream%stream(this%sum_vs)
-       call this%dstream%stream(this%sum_ws)
+       do i = MOM_US, MOM_SS
+          call this%dstream%stream(this%moments(i)%x)
+       end do
     end if
   end subroutine URANS_POD_state_recover_stream_window
 
@@ -865,6 +955,17 @@ contains
     t_pod = time%t - time%start_time
     call interpolate_time_coeffs_vec(this%a_interp, this%time_coefs, t_pod)
     call reconstruct_from_coeffs(this, neko_case, this%a_interp)
+    if (this%rom_closure_enabled .and. this%rom_lift%enabled) then
+       call field_add2s2(neko_case%fluid%u, this%rom_lift%velocity(1), &
+            1.0_rp, neko_case%fluid%u%dof%size())
+       call field_add2s2(neko_case%fluid%v, this%rom_lift%velocity(2), &
+            1.0_rp, neko_case%fluid%v%dof%size())
+       call field_add2s2(neko_case%fluid%w, this%rom_lift%velocity(3), &
+            1.0_rp, neko_case%fluid%w%dof%size())
+       if (this%include_scalar .and. this%rom_lift%scalar_enabled) &
+            call field_add2s2(this%s, this%rom_lift%scalar, &
+                 1.0_rp, this%s%dof%size())
+    end if
     if (this%output_reconstruction) then
        if (recon_should_output(this, time, time_out)) then
           call this%recon_output%sample(time_out%t)
@@ -1312,5 +1413,123 @@ contains
        end if
     end do
   end subroutine reconstruct_from_coeffs
+
+  !> Receive direct per-window closure fields after the physical ROM basis.
+  !! The payload remains separate from the physical POD mode coefficients.
+  subroutine URANS_POD_state_recover_receive_rom_closure(this, expected_outer, &
+       expected_scalar, times, fields)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    integer, intent(in) :: expected_outer
+    logical, intent(in) :: expected_scalar
+    real(kind=rp), allocatable, intent(out) :: times(:)
+    type(field_t), allocatable, intent(out) :: fields(:)
+    integer(int32) :: header(13), status, local_invalid, global_invalid
+    integer :: n_knots, fields_per_knot, n_payload_fields, i, ierr
+    integer :: expected_scalar_i, expected_bytes
+    real(kind=real64), allocatable :: times_wire(:)
+    character(len=256) :: message
+
+    call this%ctrl%receive_urans_header(header)
+    n_knots = int(header(4))
+    expected_scalar_i = merge(1, 0, expected_scalar)
+    status = 0_int32
+    if (header(1) /= 1431454035_int32 .or. header(2) /= 1_int32) then
+       status = 1_int32
+    else if (header(3) /= int(expected_outer, int32)) then
+       status = 2_int32
+    else if (n_knots < 1 .or. n_knots > 4096) then
+       status = 3_int32
+    else if (header(5) /= int(expected_scalar_i, int32)) then
+       status = 4_int32
+    end if
+    expected_bytes = storage_size(0.0_rp) / 8
+    if (status == 0 .and. header(6) /= int(expected_bytes, int32)) &
+         status = 5_int32
+    fields_per_knot = 1 + expected_scalar_i
+    if (status == 0 .and. (header(7) /= 1_int32 .or. &
+         header(8) /= 1_int32 .or. header(9) /= 0_int32 .or. &
+         header(10) /= int(fields_per_knot, int32))) status = 6_int32
+    if (status == 0) then
+       if (header(11) /= int(this%coef%msh%glb_nelv, int32) .or. &
+            header(12) /= int(this%coef%Xh%lx * this%coef%Xh%ly * &
+            this%coef%Xh%lz, int32) .or. &
+            header(13) /= int(this%coef%msh%gdim, int32)) status = 7_int32
+    end if
+    call this%ctrl%send_urans_ack(1_int32, status)
+    if (status /= 0_int32) then
+       write(message, '("URANS closure header rejected; status=",I0)') status
+       call urans_rom_protocol_abort(trim(message))
+    end if
+
+    allocate(times_wire(n_knots))
+    call this%ctrl%receive_urans_times(times_wire)
+    status = 0_int32
+    if (any(.not. ieee_is_finite(times_wire))) status = 8_int32
+    if (status == 0 .and. n_knots > 1) then
+       if (any(times_wire(2:n_knots) <= times_wire(1:n_knots-1))) &
+            status = 9_int32
+    end if
+    if (status == 0) then
+       if (any(times_wire < 0.0_real64) .or. &
+            any(times_wire > real(this%neko_case%time%end_time - &
+            this%neko_case%time%start_time, real64))) status = 10_int32
+    end if
+    call this%ctrl%send_urans_ack(2_int32, status)
+    if (status /= 0_int32) then
+       write(message, '("URANS closure knot times rejected; status=",I0)') status
+       call urans_rom_protocol_abort(trim(message))
+    end if
+    allocate(times(n_knots))
+    times = real(times_wire, rp)
+    n_payload_fields = n_knots * fields_per_knot
+    allocate(fields(n_payload_fields))
+    do i = 1, n_payload_fields
+       call fields(i)%init(this%coef%dof, 'urans_rom_closure')
+       call this%dstream%recieve(fields(i)%x)
+       local_invalid = 0_int32
+       if (any(.not. ieee_is_finite(fields(i)%x)) .or. &
+            any(fields(i)%x < 0.0_rp)) local_invalid = 1_int32
+       call MPI_Allreduce(local_invalid, global_invalid, 1, MPI_INTEGER4, &
+            MPI_MAX, neko_comm, ierr)
+       if (global_invalid /= 0_int32) then
+          write(message, '("URANS closure payload field ",I0," invalid")') i
+          call urans_rom_protocol_abort(trim(message))
+       end if
+    end do
+  end subroutine URANS_POD_state_recover_receive_rom_closure
+
+  subroutine URANS_POD_state_recover_receive_rom_basis_header(this, n_modes, &
+       n_fields)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    integer, intent(out) :: n_modes, n_fields
+    integer :: expected_fields
+
+    if (.not. this%rom_closure_enabled) then
+       call neko_error('URANS ROM basis receive requires urans_closure.mode=eddy')
+    end if
+    call this%ctrl%receive_basis_header(n_modes, n_fields)
+    expected_fields = 3 + merge(1, 0, this%include_scalar)
+    if (n_modes < 1 .or. n_fields /= expected_fields) then
+       call urans_rom_protocol_abort('URANS ROM physical basis header mismatch')
+    end if
+  end subroutine URANS_POD_state_recover_receive_rom_basis_header
+
+  subroutine URANS_POD_state_recover_receive_rom_basis_field(this, field)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    real(kind=rp), intent(inout) :: field(:,:,:,:)
+
+    if (.not. this%rom_closure_enabled) then
+       call neko_error('URANS ROM basis receive requires urans_closure.mode=eddy')
+    end if
+    call this%dstream%recieve(field)
+  end subroutine URANS_POD_state_recover_receive_rom_basis_field
+
+  subroutine urans_rom_protocol_abort(message)
+    character(len=*), intent(in) :: message
+    integer :: ierr
+
+    write(error_unit, '(A)') trim(message)
+    call MPI_Abort(MPI_COMM_WORLD, 2, ierr)
+  end subroutine urans_rom_protocol_abort
 
 end module simulation_URANS_POD_state_recover

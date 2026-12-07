@@ -2319,13 +2319,15 @@ def build_time_coefficients(
     if len(times) == n_snaps:
         time_vec = np.asarray(times, dtype=np.float64)
     else:
-        if times:
-            log(
-                comm,
-                f"time list length {len(times)} != n_snaps {n_snaps}; "
-                "falling back to dt",
-            )
-        time_vec = np.arange(n_snaps, dtype=np.float64) * cfg.snapshot_dt
+        raise ValueError(
+            "POD record-time count "
+            f"({len(times)}) does not match coefficient snapshot count "
+            f"({n_snaps}); refusing to invent reconstruction times"
+        )
+    if not np.all(np.isfinite(time_vec)):
+        raise ValueError("POD record times must all be finite")
+    if time_vec.size > 1 and np.any(np.diff(time_vec) <= 0.0):
+        raise ValueError("POD record times must be strictly increasing")
 
     if coeffs.shape[1] < cfg.keep_modes:
         coeffs = np.hstack(

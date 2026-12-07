@@ -19,6 +19,9 @@ module rom_config
      real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
      real(kind=rp) :: eddy_viscosity_max_ratio = 20.0_rp
      logical :: eddy_viscosity_objective = .true.
+     logical :: urans_closure_enabled = .false.
+     character(len=16) :: urans_closure_representation = 'direct'
+     character(len=16) :: urans_objective_statistics = 'reference'
      ! User-facing basis selection.  The formulation and sensitivity source
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
@@ -94,6 +97,10 @@ contains
     character(len=:), allocatable :: pressure_treatment, admissibility_projection
     character(len=:), allocatable :: diagnostics_file, lift_source
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: urans_closure_mode
+    character(len=:), allocatable :: urans_closure_representation
+    character(len=:), allocatable :: state_recovery_type
+    character(len=:), allocatable :: urans_objective_statistics
 
     call rom_config_get_json(parameters, rom_parameters, found)
     if (.not. found) call neko_error( &
@@ -111,6 +118,30 @@ contains
          this%eddy_viscosity_max_ratio, 20.0_rp)
     call json_get_or_default(rom_parameters, 'eddy_viscosity.include_in_objective', &
          this%eddy_viscosity_objective, .true.)
+    call json_get_or_default(rom_parameters, 'urans_closure.mode', &
+         urans_closure_mode, 'off')
+    call json_get_or_default(rom_parameters, 'urans_closure.representation', &
+         urans_closure_representation, 'direct')
+    call json_get_or_default(rom_parameters, 'urans_closure.objective_statistics', &
+         urans_objective_statistics, 'reference')
+    urans_closure_mode = trim(adjustl(urans_closure_mode))
+    urans_closure_representation = trim(adjustl(urans_closure_representation))
+    select case (urans_closure_mode)
+    case ('off')
+       this%urans_closure_enabled = .false.
+    case ('eddy')
+       this%urans_closure_enabled = .true.
+    case default
+       call neko_error('optimization.solver.rom.urans_closure.mode must be off or eddy')
+    end select
+    if (urans_closure_representation /= 'direct') call neko_error( &
+         'optimization.solver.rom.urans_closure.representation must be direct')
+    this%urans_closure_representation = urans_closure_representation
+    urans_objective_statistics = trim(adjustl(urans_objective_statistics))
+    if (urans_objective_statistics /= 'reference' .and. &
+         urans_objective_statistics /= 'mean_only') call neko_error( &
+         'urans_closure.objective_statistics must be reference or mean_only')
+    this%urans_objective_statistics = urans_objective_statistics
     if (this%eddy_viscosity_ratio < 0.0_rp .and. &
          this%eddy_viscosity_ratio /= -1.0_rp) call neko_error( &
          'ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
@@ -134,11 +165,30 @@ contains
     this%basis_forward = trim(basis_forward)
     this%basis_adjoint = trim(basis_adjoint)
     call rom_config_derive_formulation(this)
+    call json_get_or_default(parameters, 'state_recovery.type', &
+         state_recovery_type, 'pod')
+    if (this%urans_closure_enabled) then
+       if (trim(state_recovery_type) /= 'urans_pod') call neko_error( &
+            'URANS ROM closure requires state_recovery.type=urans_pod')
+       if (this%basis_forward /= 'forward' .or. &
+            this%basis_adjoint /= 'forward') call neko_error( &
+            'URANS ROM closure currently requires basis.forward=forward and basis.adjoint=forward')
+       if (this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+            'URANS ROM closure cannot be combined with legacy eddy_viscosity.ratio')
+       if (this%urans_objective_statistics == 'reference') call neko_error( &
+            'URANS ROM reference objective requires trace_R and scalar variance '// &
+            'payload support; select mean_only explicitly')
+    end if
+    if (trim(state_recovery_type) == 'urans_pod' .and. &
+         .not. this%urans_closure_enabled) call neko_error( &
+         'ROM with state_recovery.type=urans_pod requires explicit urans_closure.mode=eddy')
 
     call json_get_or_default(rom_parameters, 'inner_iterations', &
          this%inner_iterations, 3)
     call json_get_or_default(rom_parameters, 'history_outer_iterations', &
          this%history_outer_iterations, 3)
+    if (this%urans_closure_enabled .and. this%history_outer_iterations /= 1) &
+         call neko_error('URANS ROM currently requires history_outer_iterations=1')
     call json_get_or_default(rom_parameters, 'substeps', this%substeps, 1)
     call json_get_or_default(rom_parameters, 'scalar_metric_weight', &
          this%scalar_metric_weight, 1.0_rp)
@@ -153,6 +203,8 @@ contains
          this%trajectory_output_interval, 0.5_rp)
     call json_get_or_default(rom_parameters, 'export_reduced_system', &
          this%export_reduced_system, .false.)
+    if (this%urans_closure_enabled .and. this%export_reduced_system) &
+         call neko_error('URANS ROM reduced-system export is unsupported until closure operators are exported')
     call json_get_or_default(rom_parameters, 'reduced_system_export_directory', &
          reduced_directory, 'rom_reduced_system')
     this%reduced_system_export_directory = trim(reduced_directory)
@@ -247,6 +299,8 @@ contains
     else if (this%basis_transform /= 'none') then
        call neko_error('basis_transform must be none, algebraic, projected or vector_potential')
     end if
+    if (this%urans_closure_enabled .and. this%basis_transform /= 'none') &
+         call neko_error('URANS ROM closure does not support adaptive or transformed bases')
     if (trim(this%basis_transform) == 'projected' .and. &
          (trim(this%basis_forward) /= 'forward' .or. &
           trim(this%basis_adjoint) /= 'forward')) call neko_error( &

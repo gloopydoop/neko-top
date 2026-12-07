@@ -1,0 +1,495 @@
+!> Manufactured exactness test for the frozen time-varying BDF1 closure map.
+program rom_timevarying_closure_bdf1_diagnostic
+  use neko, only: neko_init, neko_finalize
+  use num_types, only: rp
+  use num_types, only: xp
+  use matrix, only: matrix_t
+  use vector, only: vector_t
+  use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_assembly, only: rom_assemble_urans_closure
+  use rom_assembly, only: rom_build_deviatoric_strains
+  use comm, only: NEKO_COMM, pe_rank, MPI_EXTRA_PRECISION
+  use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_COMM_SIZE, MPI_SUM
+  use device, only: HOST_TO_DEVICE
+  use utils, only: neko_error
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+  implicit none
+
+  integer, parameter :: n = 2, n_steps = 5, n_knots = 3
+  real(kind=rp), parameter :: dt = 0.07_rp, dt_alt = 0.11_rp, chi = 0.23_rp
+  real(kind=rp), parameter :: t_start = 0.31_rp, fd_h = 2.0e-5_rp
+  real(kind=rp) :: knot_times(n_knots), knot_k(n,n,n_knots), knot_lift(n,n_knots)
+  real(kind=rp) :: predicted, objective, objective_plus, objective_minus, fd, rel_error
+  real(kind=rp) :: state_fd, state_pairing, state_pairing_error
+  real(kind=rp) :: h, remainder, previous_remainder
+  real(kind=rp) :: direction(n), dot_h
+  real(kind=rp) :: zero_k(n,n,n_knots), zero_lift(n,n_knots)
+  type(rom_model_t) :: model
+  type(rom_bdf1_closure_t) :: closure
+  type(matrix_t) :: states, adjoint, lambda_history, running_gradient
+  type(matrix_t) :: legacy_states, zero_closure_states
+  type(matrix_t) :: alternate_substep_states
+  type(matrix_t) :: legacy_adjoint, zero_closure_adjoint
+  type(matrix_t) :: legacy_lambda, zero_closure_lambda
+  type(matrix_t) :: mass, linear, implicit_linear
+  type(matrix_t), allocatable :: quadratic(:)
+  type(vector_t) :: constant, initial_state, terminal_gradient
+  type(rom_bdf1_closure_t) :: zero_closure
+  integer :: i, step
+
+  call neko_init()
+  call check_urans_closure_assembly()
+  call make_closure_data(knot_times, knot_k, knot_lift)
+  call closure%init(t_start, knot_times, knot_k, knot_lift)
+  call make_fixed_operators(mass, linear, quadratic)
+  call constant%init(n); call implicit_linear%init(n,n)
+  call initial_state%init(n); initial_state%x = [0.17_rp, -0.11_rp]
+
+  call parameterized_model(chi, mass, linear, quadratic, constant, implicit_linear, model)
+  call states%init(n, n_steps+1)
+  call model%forward_bdf1(initial_state, dt, states, closure=closure)
+  call running_gradient%init(n,n_steps)
+  call terminal_gradient%init(n)
+  call build_objective_gradients(states, running_gradient, terminal_gradient)
+  call adjoint%init(n,n_steps+1)
+  call lambda_history%init(n,n_steps)
+  call model%discrete_adjoint_bdf1(states, dt, running_gradient, terminal_gradient, &
+       adjoint, lambda_history, closure)
+  predicted = design_gradient(lambda_history, states)
+  objective = objective_value(states)
+  write(*,'(A,1X,ES24.16)') 'OBJECTIVE', objective
+  write(*,'(A,1X,ES24.16)') 'PREDICTED_GRADIENT', predicted
+  do step = 1, n_steps+1
+     write(*,'(A,1X,I0,2(1X,ES24.16))') 'STATE', step, states%x(:,step)
+  end do
+  do step = 1, n_steps
+     write(*,'(A,1X,I0,2(1X,ES24.16))') 'LAMBDA', step, lambda_history%x(:,step)
+  end do
+  do step = 1, n_steps+1
+     write(*,'(A,1X,I0,2(1X,ES24.16))') 'ADJOINT', step, adjoint%x(:,step)
+  end do
+  call alternate_substep_states%init(n,n_steps+1)
+  call model%forward_bdf1(initial_state, dt_alt, alternate_substep_states, closure=closure)
+  do step = 1, n_steps+1
+     write(*,'(A,1X,I0,2(1X,ES24.16))') 'ALT_STATE', step, &
+          alternate_substep_states%x(:,step)
+  end do
+
+  call evaluate(chi + fd_h, objective_plus)
+  call evaluate(chi - fd_h, objective_minus)
+  fd = (objective_plus - objective_minus) / (2.0_rp * fd_h)
+  rel_error = abs(fd - predicted) / max(tiny(1.0_rp), abs(fd))
+  write(*,'(A,3(1X,ES24.16))') 'FD_CHECK', fd, predicted, rel_error
+  if (rel_error > 2.0e-8_rp) call neko_error( &
+       'time-varying closure BDF1 discrete gradient finite-difference check failed')
+
+  ! Full-map transpose pairing: dJ/da0 from the Fortran adjoint equals the
+  ! centred directional derivative of the same Fortran forward map.
+  direction = [0.37_rp,-0.29_rp]; dot_h = 1.0e-6_rp
+  call evaluate_initial(initial_state%x + dot_h * direction, objective_plus)
+  call evaluate_initial(initial_state%x - dot_h * direction, objective_minus)
+  state_fd = (objective_plus - objective_minus) / (2.0_rp * dot_h)
+  state_pairing = dot_product(adjoint%x(:,1), direction)
+  state_pairing_error = abs(state_fd-state_pairing) / max(tiny(1.0_rp),abs(state_fd))
+  write(*,'(A,3(1X,ES24.16))') 'STATE_DOT_CHECK', &
+       state_fd, state_pairing, state_pairing_error
+  if (state_pairing_error > 2.0e-8_rp) call neko_error( &
+       'time-varying closure BDF1 transpose pairing check failed')
+
+  previous_remainder = -1.0_rp
+  do i = 1, 4
+     h = 2.0e-3_rp / 2.0_rp**(i-1)
+     call evaluate(chi + h, objective_plus)
+     remainder = abs(objective_plus - objective - h * predicted)
+     write(*,'(A,2(1X,ES24.16))') 'TAYLOR', h, remainder
+     if (previous_remainder > 0.0_rp) then
+        if (remainder >= 0.35_rp * previous_remainder) call neko_error( &
+             'time-varying closure BDF1 Taylor remainder did not decrease quadratically')
+     end if
+     previous_remainder = remainder
+  end do
+
+  ! Zero closure must reproduce the exact legacy primal and transpose maps.
+  zero_k = 0.0_rp; zero_lift = 0.0_rp
+  call zero_closure%init(t_start, knot_times, zero_k, zero_lift)
+  call legacy_states%init(n,n_steps+1)
+  call zero_closure_states%init(n,n_steps+1)
+  call model%forward_bdf1(initial_state, dt, legacy_states)
+  call model%forward_bdf1(initial_state, dt, zero_closure_states, closure=zero_closure)
+  if (maxval(abs(legacy_states%x-zero_closure_states%x)) > 2.0e-14_rp) &
+       call neko_error('zero URANS closure changed the legacy BDF1 trajectory')
+  call build_objective_gradients(legacy_states, running_gradient, terminal_gradient)
+  call legacy_adjoint%init(n,n_steps+1); call zero_closure_adjoint%init(n,n_steps+1)
+  call legacy_lambda%init(n,n_steps); call zero_closure_lambda%init(n,n_steps)
+  call model%discrete_adjoint_bdf1(legacy_states, dt, running_gradient, &
+       terminal_gradient, legacy_adjoint, legacy_lambda)
+  call model%discrete_adjoint_bdf1(legacy_states, dt, running_gradient, &
+       terminal_gradient, zero_closure_adjoint, zero_closure_lambda, zero_closure)
+  if (maxval(abs(legacy_adjoint%x-zero_closure_adjoint%x)) > 2.0e-14_rp .or. &
+       maxval(abs(legacy_lambda%x-zero_closure_lambda%x)) > 2.0e-14_rp) &
+       call neko_error('zero URANS closure changed the legacy BDF1 adjoint')
+  write(*,'(A,1X,ES12.4)') 'ZERO_CLOSURE_MAX_ERROR', &
+       max(maxval(abs(legacy_states%x-zero_closure_states%x)), &
+       maxval(abs(legacy_lambda%x-zero_closure_lambda%x)))
+  call model%free(); call closure%free()
+  call zero_closure%free()
+  call states%free(); call adjoint%free(); call lambda_history%free()
+  call alternate_substep_states%free()
+  call legacy_states%free(); call zero_closure_states%free()
+  call legacy_adjoint%free(); call zero_closure_adjoint%free()
+  call legacy_lambda%free(); call zero_closure_lambda%free()
+  call running_gradient%free(); call terminal_gradient%free()
+  call mass%free(); call linear%free(); call implicit_linear%free()
+  call constant%free(); call initial_state%free()
+  do i = 1, n; call quadratic(i)%free(); end do
+  deallocate(quadratic)
+  call neko_finalize()
+
+contains
+
+  subroutine check_urans_closure_assembly()
+    integer, parameter :: nq = 5, nmode = 2
+    real(kind=rp), parameter :: scalar_metric = 2.4_rp, tolerance = 2.0e-12_rp
+    type(vector_t) :: weights, nut, nut_zero, kappa, kappa_zero
+    type(vector_t) :: strain_modes(6,nmode), lift_strain(6)
+    type(vector_t) :: velocity_gradients(3,nmode,3), lift_velocity_gradients(3,3)
+    type(vector_t) :: scalar_gradients(nmode,3), lift_scalar_gradient(3)
+    type(matrix_t) :: total_k, velocity_k, scalar_k
+    type(vector_t) :: total_lift, velocity_lift, scalar_lift
+    real(kind=rp) :: w_data(nq), nut_data(nq), kappa_data(nq)
+    real(kind=rp) :: strains(6,nmode,nq), lift_strains(6,nq)
+    real(kind=rp) :: raw_velocity_gradients(3,nmode,3,nq)
+    real(kind=rp) :: raw_lift_velocity_gradients(3,3,nq)
+    real(kind=rp) :: gradients(nmode,3,nq), lift_gradients(3,nq)
+    real(kind=xp) :: expected_velocity(nmode,nmode), expected_scalar(nmode,nmode)
+    real(kind=xp) :: expected_velocity_lift(nmode), expected_scalar_lift(nmode)
+    real(kind=rp) :: error_scale, determinant
+    integer :: p, i, j, c, d, ierr, rank_count
+
+    call weights%init(nq); call nut%init(nq); call nut_zero%init(nq)
+    call kappa%init(nq); call kappa_zero%init(nq)
+    do c = 1, 6
+       call lift_strain(c)%init(nq)
+       do i = 1, nmode
+          call strain_modes(c,i)%init(nq)
+       end do
+    end do
+    do c = 1, 3
+       do d = 1, 3
+          call lift_velocity_gradients(c,d)%init(nq)
+       end do
+       do i = 1, nmode
+          do d = 1, 3; call velocity_gradients(c,i,d)%init(nq); end do
+       end do
+    end do
+    do i = 1, nmode
+       do c = 1, 3
+          call scalar_gradients(i,c)%init(nq)
+       end do
+    end do
+    do c = 1, 3; call lift_scalar_gradient(c)%init(nq); end do
+
+    do p = 1, nq
+       w_data(p) = 0.8_rp + 0.15_rp*real(p,rp) + 0.07_rp*real(pe_rank,rp)
+       nut_data(p) = 0.12_rp + 0.03_rp*real(mod(p+pe_rank,3),rp)
+       kappa_data(p) = 0.04_rp + 0.01_rp*real(p+pe_rank,rp)
+       do i = 1, nmode
+          raw_velocity_gradients(1,i,1,p) = &
+               0.031_rp*real(p+i+pe_rank,rp)
+          raw_velocity_gradients(2,i,2,p) = &
+               -0.014_rp*real(2*p+i,rp)
+          raw_velocity_gradients(3,i,3,p) = &
+               0.009_rp*real(p+2*i+pe_rank,rp)
+          raw_velocity_gradients(1,i,2,p) = 0.008_rp*real(p+i+pe_rank,rp)
+          raw_velocity_gradients(2,i,1,p) = -0.003_rp*real(p+2*i,rp)
+          raw_velocity_gradients(2,i,3,p) = 0.006_rp*real(p+i,rp)
+          raw_velocity_gradients(3,i,2,p) = -0.002_rp*real(2*p+i+pe_rank,rp)
+          raw_velocity_gradients(1,i,3,p) = 0.004_rp*real(p+3*i,rp)
+          raw_velocity_gradients(3,i,1,p) = 0.001_rp*real(p+i+pe_rank,rp)
+          do c = 1, 3
+             gradients(i,c,p) = 0.01_rp*real(p+i+2*c+pe_rank,rp)
+          end do
+          block
+            real(kind=rp) :: div
+            div = raw_velocity_gradients(1,i,1,p) + &
+                 raw_velocity_gradients(2,i,2,p) + raw_velocity_gradients(3,i,3,p)
+            strains(1,i,p) = raw_velocity_gradients(1,i,1,p) - div/3.0_rp
+            strains(2,i,p) = raw_velocity_gradients(2,i,2,p) - div/3.0_rp
+            strains(3,i,p) = raw_velocity_gradients(3,i,3,p) - div/3.0_rp
+            strains(4,i,p) = 0.5_rp*(raw_velocity_gradients(1,i,2,p) + &
+                 raw_velocity_gradients(2,i,1,p))
+            strains(5,i,p) = 0.5_rp*(raw_velocity_gradients(2,i,3,p) + &
+                 raw_velocity_gradients(3,i,2,p))
+            strains(6,i,p) = 0.5_rp*(raw_velocity_gradients(1,i,3,p) + &
+                 raw_velocity_gradients(3,i,1,p))
+          end block
+       end do
+       raw_lift_velocity_gradients(1,1,p) = 0.022_rp*real(p+pe_rank,rp)
+       raw_lift_velocity_gradients(2,2,p) = -0.011_rp*real(2*p+pe_rank,rp)
+       raw_lift_velocity_gradients(3,3,p) = 0.007_rp*real(p+3+pe_rank,rp)
+       raw_lift_velocity_gradients(1,2,p) = 0.005_rp*real(p+1,rp)
+       raw_lift_velocity_gradients(2,1,p) = -0.004_rp*real(p+2,rp)
+       raw_lift_velocity_gradients(2,3,p) = 0.006_rp*real(p+pe_rank,rp)
+       raw_lift_velocity_gradients(3,2,p) = -0.003_rp*real(p+2,rp)
+       raw_lift_velocity_gradients(1,3,p) = 0.002_rp*real(p+3,rp)
+       raw_lift_velocity_gradients(3,1,p) = 0.004_rp*real(p+pe_rank,rp)
+       block
+         real(kind=rp) :: div
+         div = raw_lift_velocity_gradients(1,1,p) + &
+              raw_lift_velocity_gradients(2,2,p) + raw_lift_velocity_gradients(3,3,p)
+         lift_strains(1,p) = raw_lift_velocity_gradients(1,1,p) - div/3.0_rp
+         lift_strains(2,p) = raw_lift_velocity_gradients(2,2,p) - div/3.0_rp
+         lift_strains(3,p) = raw_lift_velocity_gradients(3,3,p) - div/3.0_rp
+         lift_strains(4,p) = 0.5_rp*(raw_lift_velocity_gradients(1,2,p) + &
+              raw_lift_velocity_gradients(2,1,p))
+         lift_strains(5,p) = 0.5_rp*(raw_lift_velocity_gradients(2,3,p) + &
+              raw_lift_velocity_gradients(3,2,p))
+         lift_strains(6,p) = 0.5_rp*(raw_lift_velocity_gradients(1,3,p) + &
+              raw_lift_velocity_gradients(3,1,p))
+       end block
+       do c = 1, 3
+          lift_gradients(c,p) = 0.017_rp*real(p+2*c+pe_rank,rp)
+       end do
+    end do
+    weights%x = w_data; nut%x = nut_data; nut_zero%x = 0.0_rp
+    kappa%x = kappa_data; kappa_zero%x = 0.0_rp
+    call weights%copy_from(HOST_TO_DEVICE,.true.)
+    call nut%copy_from(HOST_TO_DEVICE,.true.)
+    call nut_zero%copy_from(HOST_TO_DEVICE,.true.)
+    call kappa%copy_from(HOST_TO_DEVICE,.true.)
+    call kappa_zero%copy_from(HOST_TO_DEVICE,.true.)
+    do c = 1, 3
+       do d = 1, 3
+          lift_velocity_gradients(c,d)%x = raw_lift_velocity_gradients(c,d,:)
+          call lift_velocity_gradients(c,d)%copy_from(HOST_TO_DEVICE,.true.)
+          do i = 1, nmode
+             velocity_gradients(c,i,d)%x = raw_velocity_gradients(c,i,d,:)
+             call velocity_gradients(c,i,d)%copy_from(HOST_TO_DEVICE,.true.)
+          end do
+       end do
+    end do
+    call rom_build_deviatoric_strains(velocity_gradients, lift_velocity_gradients, &
+         strain_modes, lift_strain)
+    do i = 1, nmode
+       do c = 1, 3
+          scalar_gradients(i,c)%x = gradients(i,c,:)
+          call scalar_gradients(i,c)%copy_from(HOST_TO_DEVICE,.true.)
+       end do
+    end do
+    do c = 1, 3
+       lift_scalar_gradient(c)%x = lift_gradients(c,:)
+       call lift_scalar_gradient(c)%copy_from(HOST_TO_DEVICE,.true.)
+    end do
+
+    expected_velocity = 0.0_xp; expected_scalar = 0.0_xp
+    expected_velocity_lift = 0.0_xp; expected_scalar_lift = 0.0_xp
+    do p = 1, nq
+       do i = 1, nmode
+          do j = 1, nmode
+             expected_velocity(i,j) = expected_velocity(i,j) + &
+                  real(w_data(p)*nut_data(p),xp) * &
+                  real(2.0_rp*(strains(1,i,p)*strains(1,j,p) + &
+                  strains(2,i,p)*strains(2,j,p) + strains(3,i,p)*strains(3,j,p)) + &
+                  4.0_rp*(strains(4,i,p)*strains(4,j,p) + &
+                  strains(5,i,p)*strains(5,j,p) + strains(6,i,p)*strains(6,j,p)),xp)
+             expected_scalar(i,j) = expected_scalar(i,j) + &
+                  real(scalar_metric*w_data(p)*kappa_data(p),xp) * &
+                  real(sum(gradients(i,:,p)*gradients(j,:,p)),xp)
+          end do
+          expected_velocity_lift(i) = expected_velocity_lift(i) + &
+               real(w_data(p)*nut_data(p),xp) * &
+               real(2.0_rp*(strains(1,i,p)*lift_strains(1,p) + &
+               strains(2,i,p)*lift_strains(2,p) + strains(3,i,p)*lift_strains(3,p)) + &
+               4.0_rp*(strains(4,i,p)*lift_strains(4,p) + &
+               strains(5,i,p)*lift_strains(5,p) + strains(6,i,p)*lift_strains(6,p)),xp)
+          expected_scalar_lift(i) = expected_scalar_lift(i) + &
+               real(scalar_metric*w_data(p)*kappa_data(p),xp) * &
+               real(sum(gradients(i,:,p)*lift_gradients(:,p)),xp)
+       end do
+    end do
+    call MPI_COMM_SIZE(NEKO_COMM, rank_count, ierr)
+    call MPI_Allreduce(MPI_IN_PLACE, expected_velocity, nmode*nmode, &
+         MPI_EXTRA_PRECISION, MPI_SUM, NEKO_COMM, ierr)
+    call MPI_Allreduce(MPI_IN_PLACE, expected_scalar, nmode*nmode, &
+         MPI_EXTRA_PRECISION, MPI_SUM, NEKO_COMM, ierr)
+    call MPI_Allreduce(MPI_IN_PLACE, expected_velocity_lift, nmode, &
+         MPI_EXTRA_PRECISION, MPI_SUM, NEKO_COMM, ierr)
+    call MPI_Allreduce(MPI_IN_PLACE, expected_scalar_lift, nmode, &
+         MPI_EXTRA_PRECISION, MPI_SUM, NEKO_COMM, ierr)
+
+    call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
+         total_k, total_lift, kappa, scalar_gradients, lift_scalar_gradient, scalar_metric)
+    call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
+         velocity_k, velocity_lift)
+    call rom_assemble_urans_closure(weights, nut_zero, strain_modes, lift_strain, &
+         scalar_k, scalar_lift, kappa, scalar_gradients, lift_scalar_gradient, scalar_metric)
+    error_scale = max(1.0_rp, maxval(abs(real(expected_velocity+expected_scalar,rp))))
+    if (maxval(abs(total_k%x-real(expected_velocity+expected_scalar,rp))) > &
+         tolerance*error_scale) call neko_error('URANS closure direct quadrature K mismatch')
+    if (maxval(abs(total_lift%x-real(expected_velocity_lift+expected_scalar_lift,rp))) > &
+         tolerance*error_scale) call neko_error('URANS closure direct quadrature lift mismatch')
+    if (maxval(abs(velocity_k%x-real(expected_velocity,rp))) > tolerance*error_scale .or. &
+         maxval(abs(scalar_k%x-real(expected_scalar,rp))) > tolerance*error_scale) &
+         call neko_error('URANS velocity/scalar closure block isolation failed')
+    if (maxval(abs(total_k%x-velocity_k%x-scalar_k%x)) > tolerance*error_scale .or. &
+         maxval(abs(total_lift%x-velocity_lift%x-scalar_lift%x)) > tolerance*error_scale) &
+         call neko_error('URANS closure velocity/scalar additivity failed')
+    if (maxval(abs(total_k%x-transpose(total_k%x))) > tolerance*error_scale .or. &
+         minval([(total_k%x(i,i),i=1,nmode)]) < -tolerance*error_scale) &
+         call neko_error('URANS closure operator symmetry/positivity failed')
+    determinant = total_k%x(1,1)*total_k%x(2,2)-total_k%x(1,2)*total_k%x(2,1)
+    if (determinant < -tolerance*error_scale**2) &
+         call neko_error('URANS closure operator is not positive semidefinite')
+    call rom_assemble_urans_closure(weights, nut_zero, strain_modes, lift_strain, &
+         velocity_k, velocity_lift, kappa_zero, scalar_gradients, &
+         lift_scalar_gradient, scalar_metric)
+    if (maxval(abs(velocity_k%x)) > tolerance .or. maxval(abs(velocity_lift%x)) > tolerance) &
+         call neko_error('zero URANS closure did not produce zero reduced operators')
+    write(*,'(A,1X,I0,A,ES12.4)') 'URANS_ASSEMBLY_MPI_RANKS', rank_count, &
+         ' max_error=', max(maxval(abs(total_k%x-real(expected_velocity+expected_scalar,rp))), &
+         maxval(abs(total_lift%x-real(expected_velocity_lift+expected_scalar_lift,rp))))
+
+    call weights%free(); call nut%free(); call nut_zero%free()
+    call kappa%free(); call kappa_zero%free()
+    do c = 1, 6
+       call lift_strain(c)%free()
+       do i = 1, nmode; call strain_modes(c,i)%free(); end do
+    end do
+    do c = 1, 3
+       do d = 1, 3
+          call lift_velocity_gradients(c,d)%free()
+          do i = 1, nmode; call velocity_gradients(c,i,d)%free(); end do
+       end do
+    end do
+    do i = 1, nmode
+       do c = 1, 3; call scalar_gradients(i,c)%free(); end do
+    end do
+    do c = 1, 3; call lift_scalar_gradient(c)%free(); end do
+    call total_k%free(); call velocity_k%free(); call scalar_k%free()
+    call total_lift%free(); call velocity_lift%free(); call scalar_lift%free()
+  end subroutine check_urans_closure_assembly
+
+  subroutine make_closure_data(times, operators, lifts)
+    real(kind=rp), intent(out) :: times(:), operators(:,:,:), lifts(:,:)
+    times = [0.42_rp, 0.52_rp, 0.60_rp]
+    operators(:,:,1) = reshape([0.45_rp,0.04_rp,0.04_rp,0.25_rp],[n,n])
+    operators(:,:,2) = reshape([0.50_rp,0.06_rp,0.06_rp,0.32_rp],[n,n])
+    operators(:,:,3) = reshape([0.55_rp,0.03_rp,0.03_rp,0.34_rp],[n,n])
+    lifts(:,1) = [0.12_rp,-0.07_rp]
+    lifts(:,2) = [0.04_rp,0.09_rp]
+    lifts(:,3) = [-0.05_rp,0.08_rp]
+  end subroutine make_closure_data
+
+  subroutine make_fixed_operators(local_mass, local_linear, local_quadratic)
+    type(matrix_t), intent(inout) :: local_mass, local_linear
+    type(matrix_t), allocatable, intent(out) :: local_quadratic(:)
+    integer :: row
+    call local_mass%init(n,n); call local_linear%init(n,n)
+    local_mass%x = reshape([1.4_rp,0.15_rp,0.15_rp,1.1_rp],[n,n])
+    local_linear%x = reshape([0.08_rp,-0.04_rp,0.03_rp,0.06_rp],[n,n])
+    allocate(local_quadratic(n))
+    do row = 1, n
+       call local_quadratic(row)%init(n,n)
+       local_quadratic(row)%x = 0.0_rp
+    end do
+    local_quadratic(1)%x = reshape([0.010_rp,0.004_rp,0.004_rp,-0.006_rp],[n,n])
+    local_quadratic(2)%x = reshape([-0.005_rp,0.003_rp,0.003_rp,0.008_rp],[n,n])
+  end subroutine make_fixed_operators
+
+  subroutine parameterized_model(parameter, local_mass, local_linear, local_quadratic, &
+       local_constant, local_implicit, local_model)
+    real(kind=rp), intent(in) :: parameter
+    type(matrix_t), intent(in) :: local_mass, local_linear
+    type(matrix_t), intent(in) :: local_quadratic(:)
+    type(vector_t), intent(inout) :: local_constant
+    type(matrix_t), intent(inout) :: local_implicit
+    type(rom_model_t), intent(inout) :: local_model
+    local_constant%x = [0.18_rp,-0.13_rp] + parameter * [0.09_rp,-0.06_rp]
+    local_implicit%x = reshape([-0.24_rp,0.025_rp,0.015_rp,-0.18_rp],[n,n]) + &
+         parameter * reshape([-0.07_rp,0.02_rp,-0.01_rp,0.04_rp],[n,n])
+    call local_model%init(local_mass, local_constant, local_linear, local_quadratic, &
+         local_implicit)
+  end subroutine parameterized_model
+
+  subroutine evaluate(parameter, value)
+    real(kind=rp), intent(in) :: parameter
+    real(kind=rp), intent(out) :: value
+    type(rom_model_t) :: local_model
+    type(matrix_t) :: local_states
+    type(vector_t) :: local_constant
+    type(matrix_t) :: local_implicit
+    call local_constant%init(n); call local_implicit%init(n,n)
+    call parameterized_model(parameter, mass, linear, quadratic, local_constant, &
+         local_implicit, local_model)
+    call local_states%init(n,n_steps+1)
+    call local_model%forward_bdf1(initial_state, dt, local_states, closure=closure)
+    value = objective_value(local_states)
+    call local_model%free(); call local_states%free()
+    call local_constant%free(); call local_implicit%free()
+  end subroutine evaluate
+
+  subroutine evaluate_initial(start_state, value)
+    real(kind=rp), intent(in) :: start_state(:)
+    real(kind=rp), intent(out) :: value
+    type(rom_model_t) :: local_model
+    type(matrix_t) :: local_states, local_implicit
+    type(vector_t) :: local_constant, local_initial
+    call local_constant%init(n); call local_implicit%init(n,n)
+    call local_initial%init(n); local_initial%x = start_state
+    call parameterized_model(chi, mass, linear, quadratic, local_constant, &
+         local_implicit, local_model)
+    call local_states%init(n,n_steps+1)
+    call local_model%forward_bdf1(local_initial, dt, local_states, closure=closure)
+    value = objective_value(local_states)
+    call local_model%free(); call local_states%free()
+    call local_constant%free(); call local_implicit%free(); call local_initial%free()
+  end subroutine evaluate_initial
+
+  real(kind=rp) function objective_value(trajectory)
+    type(matrix_t), intent(in) :: trajectory
+    real(kind=rp) :: q(n,n)
+    integer :: k
+    objective_value = 0.0_rp
+    do k = 1, n_steps
+       q = objective_matrix(k)
+       objective_value = objective_value + 0.5_rp * dt * &
+            dot_product(trajectory%x(:,k), matmul(q, trajectory%x(:,k)))
+    end do
+    q = objective_matrix(n_steps+1)
+    objective_value = objective_value + 0.5_rp * dt * &
+         dot_product(trajectory%x(:,n_steps+1), matmul(q, trajectory%x(:,n_steps+1)))
+  end function objective_value
+
+  subroutine build_objective_gradients(trajectory, running, terminal)
+    type(matrix_t), intent(in) :: trajectory
+    type(matrix_t), intent(inout) :: running
+    type(vector_t), intent(inout) :: terminal
+    integer :: k
+    do k = 1, n_steps
+       running%x(:,k) = matmul(objective_matrix(k), trajectory%x(:,k))
+    end do
+    terminal%x = dt * matmul(objective_matrix(n_steps+1), trajectory%x(:,n_steps+1))
+  end subroutine build_objective_gradients
+
+  function objective_matrix(knot) result(q)
+    integer, intent(in) :: knot
+    real(kind=rp) :: q(n,n)
+    real(kind=rp) :: scale
+    scale = 1.0_rp + 0.08_rp * real(knot-1, kind=rp)
+    q = scale * reshape([0.9_rp,0.12_rp,0.12_rp,0.65_rp],[n,n])
+  end function objective_matrix
+
+  real(kind=rp) function design_gradient(lambdas, trajectory)
+    type(matrix_t), intent(in) :: lambdas, trajectory
+    real(kind=rp) :: implicit_direction(n,n), constant_direction(n)
+    integer :: k
+    implicit_direction = reshape([-0.07_rp,0.02_rp,-0.01_rp,0.04_rp],[n,n])
+    constant_direction = [0.09_rp,-0.06_rp]
+    design_gradient = 0.0_rp
+    do k = 1, n_steps
+       design_gradient = design_gradient + dt * dot_product(lambdas%x(:,k), &
+            matmul(implicit_direction, trajectory%x(:,k+1)) + constant_direction)
+    end do
+  end function design_gradient
+
+end program rom_timevarying_closure_bdf1_diagnostic

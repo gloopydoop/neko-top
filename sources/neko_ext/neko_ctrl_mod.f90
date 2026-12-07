@@ -77,6 +77,9 @@ module neko_ctrl_mod
   integer, parameter :: CTRL_TAG_STATE_REAL = 4102
   integer, parameter :: CTRL_TAG_CMD = 4103
   integer, parameter :: CTRL_TAG_BASIS_HEADER = 4104
+  integer(int32), public, parameter :: CTRL_TAG_URANS_HEADER = 4105
+  integer(int32), public, parameter :: CTRL_TAG_URANS_TIMES = 4106
+  integer(int32), public, parameter :: CTRL_TAG_URANS_ACK = 4107
 
   !> Lightweight control channel for coordinating POD streaming phases.
   type, public :: ctrl_stream_t
@@ -90,6 +93,11 @@ module neko_ctrl_mod
      procedure, pass(this) :: receive => ctrl_stream_receive
      procedure, pass(this) :: receive_basis_header => &
           ctrl_stream_receive_basis_header
+     procedure, pass(this) :: receive_urans_header => &
+          ctrl_stream_receive_urans_header
+     procedure, pass(this) :: receive_urans_times => &
+          ctrl_stream_receive_urans_times
+     procedure, pass(this) :: send_urans_ack => ctrl_stream_send_urans_ack
   end type ctrl_stream_t
 
 contains
@@ -287,5 +295,61 @@ contains
     n_modes = int(header(1))
     n_fields = int(header(2))
   end subroutine ctrl_stream_receive_basis_header
+
+  !> Receive the fixed-size v1 URANS closure header and broadcast it locally.
+  subroutine ctrl_stream_receive_urans_header(this, header)
+    class(ctrl_stream_t), intent(inout) :: this
+    integer(int32), intent(out) :: header(13)
+    integer :: ierr, rank
+
+    if (.not. this%inited) then
+       header = 0_int32
+       return
+    end if
+    call MPI_Comm_rank(neko_comm, rank, ierr)
+    if (rank == 0) then
+       call MPI_Recv(header, size(header), MPI_INTEGER4, this%peer_root, &
+            CTRL_TAG_URANS_HEADER, MPI_COMM_WORLD, MPI_STATUS_IGNORE, ierr)
+    else
+       header = 0_int32
+    end if
+    call MPI_Bcast(header, size(header), MPI_INTEGER4, 0, neko_comm, ierr)
+  end subroutine ctrl_stream_receive_urans_header
+
+  !> Receive relative knot centres after a successful header acknowledgement.
+  subroutine ctrl_stream_receive_urans_times(this, times)
+    class(ctrl_stream_t), intent(inout) :: this
+    real(kind=real64), intent(out) :: times(:)
+    integer :: ierr, rank
+
+    if (.not. this%inited) then
+       times = 0.0_real64
+       return
+    end if
+    call MPI_Comm_rank(neko_comm, rank, ierr)
+    if (rank == 0) then
+       call MPI_Recv(times, size(times), MPI_REAL8, this%peer_root, &
+            CTRL_TAG_URANS_TIMES, MPI_COMM_WORLD, MPI_STATUS_IGNORE, ierr)
+    else
+       times = 0.0_real64
+    end if
+    call MPI_Bcast(times, size(times), MPI_REAL8, 0, neko_comm, ierr)
+  end subroutine ctrl_stream_receive_urans_times
+
+  !> Acknowledge header or time validation before the peer sends the next stage.
+  subroutine ctrl_stream_send_urans_ack(this, stage, status)
+    class(ctrl_stream_t), intent(inout) :: this
+    integer(int32), intent(in) :: stage, status
+    integer(int32) :: ack(2)
+    integer :: ierr, rank
+
+    if (.not. this%inited) return
+    call MPI_Comm_rank(neko_comm, rank, ierr)
+    if (rank == 0) then
+       ack = [stage, status]
+       call MPI_Send(ack, size(ack), MPI_INTEGER4, this%peer_root, &
+            CTRL_TAG_URANS_ACK, MPI_COMM_WORLD, ierr)
+    end if
+  end subroutine ctrl_stream_send_urans_ack
 
 end module neko_ctrl_mod
