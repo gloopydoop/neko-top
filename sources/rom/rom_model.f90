@@ -401,8 +401,8 @@ contains
 
     if (present(success)) success = .false.
     if (present(closure)) then
-       if (present(export_context)) call neko_error( &
-            'time-varying URANS closure cannot use the legacy constant BDF1 export')
+       if (present(export_context)) call rom_model_export_bdf1_system( &
+            this, initial_state, dt, states%get_ncols() - 1, export_context, closure)
        call rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, closure, &
             success, state_limit)
        return
@@ -543,13 +543,14 @@ contains
   !> Export one candidate reduced system using the standalone ROM reader's
   !! `metadata.json`, `H.csv`, `b.csv`, `linear_explicit.csv`,
   !! `linear_implicit.csv`, `Q.csv`, and `a0.csv` contract.
-  subroutine rom_model_export_bdf1_system(this, initial_state, dt, n_steps, context)
+  subroutine rom_model_export_bdf1_system(this, initial_state, dt, n_steps, context, closure)
     class(rom_model_t), intent(in) :: this
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: dt
     integer, intent(in) :: n_steps
     type(rom_bdf1_export_context_t), intent(in) :: context
-    integer :: unit, ios, i, j, k
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    integer :: unit, ios, i, j, k, knot
     character(len=1024) :: filename
 
     if (pe_rank /= 0) return
@@ -569,6 +570,40 @@ contains
     call rom_model_write_matrix_csv(trim(filename), this%implicit_linear%x)
     filename = trim(context%directory)//'/a0.csv'
     call rom_model_write_vector_csv(trim(filename), initial_state%x)
+
+    if (present(closure)) then
+       call rom_bdf1_closure_validate_shape(closure, this%n_state)
+       filename = trim(context%directory)//'/closure_times.csv'
+       ! The closure table stores times relative to the simulation origin.
+       ! Export those in the case's absolute time coordinate; the integration
+       ! offset is only used to query the closure during a restarted ROM solve.
+       call rom_model_write_vector_csv(trim(filename), closure%knot_times + &
+            context%time_start)
+       filename = trim(context%directory)//'/closure_operators.csv'
+       open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
+       if (ios /= 0) call neko_error('could not open ROM closure operator export')
+       write(unit, '(A)') 'knot,i,j,value'
+       do knot = 1, size(closure%reduced_operator)
+          do i = 1, this%n_state
+             do j = 1, this%n_state
+                write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') knot, i, j, &
+                     closure%reduced_operator(knot)%x(i,j)
+             end do
+          end do
+       end do
+       close(unit)
+       filename = trim(context%directory)//'/closure_lifts.csv'
+       open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
+       if (ios /= 0) call neko_error('could not open ROM closure lift export')
+       write(unit, '(A)') 'knot,i,value'
+       do knot = 1, size(closure%lift)
+          do i = 1, this%n_state
+             write(unit, '(I0,",",I0,",",ES27.16E3)') knot, i, &
+                  closure%lift(knot)%x(i)
+          end do
+       end do
+       close(unit)
+    end if
 
     filename = trim(context%directory)//'/Q.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
@@ -612,16 +647,35 @@ contains
     write(unit, '(A)') '  "b_definition": "constant residual vector",'
     write(unit, '(A)') '  "linear_explicit_definition": "linear residual matrix",'
     write(unit, '(A)') '  "linear_implicit_definition": "implicit BDF1 residual matrix",'
+    write(unit, '(A)') '  "time_varying_closure": '// &
+         trim(rom_model_json_logical(present(closure)))//','
     write(unit, '(A)') '  "files": {'
     write(unit, '(A)') '    "H": "H.csv", "b": "b.csv",'
     write(unit, '(A)') '    "linear_explicit": "linear_explicit.csv",'
     write(unit, '(A)') '    "linear_implicit": "linear_implicit.csv",'
-    write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv"'
+    if (present(closure)) then
+       write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv",'
+       write(unit, '(A)') '    "closure_times": "closure_times.csv",'
+       write(unit, '(A)') '    "closure_operators": "closure_operators.csv",'
+       write(unit, '(A)') '    "closure_lifts": "closure_lifts.csv"'
+    else
+       write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv"'
+    end if
     write(unit, '(A)') '  }'
     write(unit, '(A)') '}'
     flush(unit)
     close(unit)
   end subroutine rom_model_export_bdf1_system
+
+  pure function rom_model_json_logical(value) result(text)
+    logical, intent(in) :: value
+    character(len=5) :: text
+    if (value) then
+       text = 'true '
+    else
+       text = 'false'
+    end if
+  end function rom_model_json_logical
 
   !> Write dense reduced rows using an explicit three-digit exponent.
   subroutine rom_model_write_matrix_csv(filename, values)

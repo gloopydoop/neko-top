@@ -163,15 +163,23 @@ class PODConfig:
     closure_inner_product_weight: float = 0.0
     closure_inner_product_epsilon: float = 1.0e-12
     rom_closure_enabled: bool = False
+    fom_closure_enabled: bool = False
+    direct_closure_enabled: bool = False
+    # Physical URANS POD always uses the same lift-removed mean convention.
+    rom_mean_enabled: bool = False
+    # Only this flag controls the optional optimizer basis protocol.
+    rom_basis_enabled: bool = False
+    rom_adjoint_basis: str = "forward"
+    adjoint_stream_cadence: int = 1
     rom_closure_representation: str = "direct"
     rom_objective_statistics: str = "reference"
     rom_scalar_metric_weight: float = 1.0
 
     @property
     def n_fields(self) -> int:
-        if self.rom_closure_enabled:
-            return self.n_input_fields
-        return (4 if self.include_scalar else 3) + int(self.closure_enabled) + int(self.scalar_closure_enabled)
+        # Closure fields are transported as direct time knots. They are
+        # independent of the physical mean POD dictionary.
+        return self.n_input_fields
 
     @property
     def n_input_fields(self) -> int:
@@ -185,21 +193,7 @@ class PODConfig:
 
     @property
     def pod_field_weights(self) -> list[float]:
-        if self.rom_closure_enabled:
-            weights = [1.0] * self.n_input_fields
-            if self.include_scalar:
-                weights[3] = self.rom_scalar_metric_weight
-            return weights
-        closure_count = 0 if self.rom_closure_enabled else (
-            int(self.closure_enabled) + int(self.scalar_closure_enabled)
-        )
-        if closure_count == 0:
-            return [1.0] * self.n_input_fields
-        closure_weight = max(
-            self.closure_inner_product_weight,
-            self.closure_inner_product_epsilon,
-        )
-        return [1.0] * self.n_input_fields + [closure_weight] * closure_count
+        return [1.0] * self.n_input_fields
 
     @property
     def scalar_closure_enabled(self) -> bool:
@@ -246,6 +240,31 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     if objective_statistics not in ("reference", "mean_only"):
         raise ValueError("urans_closure.objective_statistics must be reference or mean_only")
     rom_closure_enabled = rom_mode == "eddy"
+    rom_basis_enabled = isinstance(rom, dict) and as_bool(rom.get("enabled", False), False)
+    rom_mean_enabled = True
+    adjoint_fluid = case.get("case", {}).get("adjoint_fluid", {})
+    adjoint_scalar = case.get("case", {}).get("adjoint_scalar", {})
+    fom_closure_enabled = bool(
+        isinstance(adjoint_fluid, dict) and adjoint_fluid.get("nut_field")
+    ) or bool(
+        isinstance(adjoint_scalar, dict)
+        and as_bool(adjoint_scalar.get("variable_material_properties"), False)
+    )
+    direct_closure_enabled = fom_closure_enabled or rom_closure_enabled
+    basis_cfg = rom.get("basis", {}) if isinstance(rom, dict) else {}
+    if not isinstance(basis_cfg, dict):
+        raise ValueError("optimization.solver.rom.basis must be a dict")
+    rom_adjoint_basis = str(basis_cfg.get("adjoint", "forward")).strip().lower()
+    if not rom_adjoint_basis:
+        raise ValueError("optimization.solver.rom.basis.adjoint must be non-empty")
+    adjoint_stream_cfg = state_recovery.get("adjoint_stream", {})
+    if adjoint_stream_cfg is None:
+        adjoint_stream_cfg = {}
+    if not isinstance(adjoint_stream_cfg, dict):
+        raise ValueError("state_recovery.adjoint_stream must be a dict")
+    adjoint_stream_cadence = int(adjoint_stream_cfg.get("i_stream", 1))
+    if adjoint_stream_cadence < 1:
+        raise ValueError("state_recovery.adjoint_stream.i_stream must be >= 1")
     scalar_metric_weight = float(rom.get("scalar_metric_weight", 1.0)) if isinstance(rom, dict) else 1.0
     if rom_closure_enabled:
         if objective_statistics == "reference":
@@ -255,15 +274,12 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             )
         if state_recovery.get("type") != "urans_pod":
             raise ValueError("URANS ROM closure requires state_recovery.type=urans_pod")
-        if str(rom.get("basis", {}).get("forward", "forward")) != "forward" or \
-                str(rom.get("basis", {}).get("adjoint", "forward")) != "forward":
-            raise ValueError("URANS ROM closure currently requires F:F basis")
+        # Supported basis family is selected by the Fortran ROM contract.
+        # The Python window-statistics peer does not impose an F:F restriction.
         if float(rom.get("eddy_viscosity", {}).get("ratio", 0.0)) != 0.0:
             raise ValueError("URANS ROM closure cannot combine legacy eddy_viscosity.ratio")
         if str(rom.get("basis_transform", "none")) != "none":
             raise ValueError("URANS ROM closure does not support transformed/adaptive bases")
-        if as_bool(rom.get("export_reduced_system")):
-            raise ValueError("URANS ROM reduced-system export is unsupported")
         history_depth = int(rom.get("history_outer_iterations", 1))
         if history_depth != 1:
             raise ValueError("URANS ROM currently requires history_outer_iterations=1")
@@ -349,6 +365,12 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             state_recovery.get("closure_inner_product_epsilon", 1.0e-12)
         ),
         rom_closure_enabled=rom_closure_enabled,
+        fom_closure_enabled=fom_closure_enabled,
+        direct_closure_enabled=direct_closure_enabled,
+        rom_mean_enabled=rom_mean_enabled,
+        rom_basis_enabled=rom_basis_enabled,
+        rom_adjoint_basis=rom_adjoint_basis,
+        adjoint_stream_cadence=adjoint_stream_cadence,
         rom_closure_representation=representation,
         rom_objective_statistics=objective_statistics,
         rom_scalar_metric_weight=scalar_metric_weight,
@@ -499,17 +521,18 @@ def write_time_coefficients(
     data: np.ndarray,
     header: str,
     rotate_existing: bool,
+    file_name: str = "pod_time_coeffs.csv",
 ) -> None:
     if comm.Get_rank() != 0:
         return
 
     if rotate_existing:
-        rotated = rotate_existing_file("pod_time_coeffs.csv")
+        rotated = rotate_existing_file(file_name)
         if rotated:
-            log(comm, f"archived pod_time_coeffs.csv -> {rotated}")
+            log(comm, f"archived {file_name} -> {rotated}")
 
     np.savetxt(
-        "pod_time_coeffs.csv",
+        file_name,
         data,
         delimiter=",",
         header=header,
@@ -557,11 +580,12 @@ def write_singular_values(
     keep_modes: int,
     iteration: int,
     rotate_existing: bool,
+    file_name: str = "pod_singular_values.csv",
 ) -> None:
     if comm.Get_rank() != 0:
         return
 
-    path = "pod_singular_values.csv"
+    path = file_name
     if rotate_existing:
         rotated = rotate_existing_file(path)
         if rotated:
@@ -746,10 +770,6 @@ def vtk_mode_field_names(cfg: PODConfig) -> list[str]:
         )
         if cfg.include_scalar:
             names.append(f"s_mode_{mode_idx + 1}")
-        if cfg.closure_enabled and not cfg.rom_closure_enabled:
-            names.append(f"nut_mode_{mode_idx + 1}")
-        if cfg.scalar_closure_enabled and not cfg.rom_closure_enabled:
-            names.append(f"gammat_mode_{mode_idx + 1}")
     return names
 
 
@@ -850,11 +870,7 @@ def write_modes_to_disk(
             n_avail,
             fld_mode_field_names(
                 cfg.keep_modes * cfg.n_fields,
-                closure_enabled=cfg.closure_enabled and not cfg.rom_closure_enabled,
                 include_scalar=cfg.include_scalar,
-                scalar_closure_enabled=(
-                    cfg.scalar_closure_enabled and not cfg.rom_closure_enabled
-                ),
             ),
         )
 

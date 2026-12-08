@@ -761,6 +761,13 @@ contains
             DEVICE_TO_HOST, sync=.false.)
     end if
     call field_copy(this%mu_molecular, this%mu)
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       ! The pressure-splitting transpose samples the host scalar at the first
+       ! GLL point. Keep the immutable molecular reference synchronized after
+       ! copying it from the device-resident material field.
+       call device_memcpy(this%mu_molecular%x, this%mu_molecular%x_d, &
+            this%mu_molecular%size(), DEVICE_TO_HOST, sync=.true.)
+    end if
   end subroutine adjoint_fluid_scheme_set_material_properties
 
 end module adjoint_fluid_scheme_incompressible

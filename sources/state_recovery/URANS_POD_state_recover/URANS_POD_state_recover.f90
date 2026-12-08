@@ -66,7 +66,7 @@ module simulation_URANS_POD_state_recover
   use neko_ctrl_mod, only: ctrl_stream_t, &
        MODE_IDLE, MODE_FORWARD, MODE_ADJOINT, MODE_STOP, &
        PHASE_INIT, PHASE_FWD_RUNNING, PHASE_FWD_DONE, &
-       PHASE_ADJ_RUNNING, PHASE_ADJ_DONE
+       PHASE_ADJ_RUNNING, PHASE_ADJ_DONE, PHASE_ADJ_SNAPSHOT
   use, intrinsic :: iso_fortran_env, only: int32, real64, error_unit, &
        output_unit, iostat_end
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -112,6 +112,16 @@ module simulation_URANS_POD_state_recover
      logical :: include_nut = .false.
      logical :: include_gammat = .false.
      logical :: rom_closure_enabled = .false.
+     logical :: rom_basis_enabled = .false.
+     logical :: fom_closure_enabled = .false.
+     logical :: direct_closure_enabled = .false.
+     logical :: rom_mean_enabled = .false.
+     logical :: stream_adjoint = .false.
+     integer :: adjoint_i_stream = 1
+     integer :: adjoint_tstep = 0
+     real(kind=rp), allocatable :: rom_closure_times(:)
+     type(field_t), allocatable :: rom_closure_fields(:)
+     integer :: rom_closure_outer_id = -1
      character(len=16) :: dtype = "double"
      type(coef_t), pointer :: coef => null()
      type(rom_lift_t) :: rom_lift
@@ -164,6 +174,8 @@ module simulation_URANS_POD_state_recover
      procedure, public, pass(this) :: reset => URANS_POD_state_recover_reset
      procedure, public, pass(this) :: save => URANS_POD_state_recover_save
      procedure, public, pass(this) :: restore => URANS_POD_state_recover_restore
+     procedure, public, pass(this) :: save_adjoint => &
+          URANS_POD_state_recover_save_adjoint
      procedure, public, pass(this) :: receive_rom_basis_header => &
           URANS_POD_state_recover_receive_rom_basis_header
      procedure, public, pass(this) :: receive_rom_basis_field => &
@@ -205,7 +217,10 @@ contains
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
+    character(len=:), allocatable :: adjoint_basis
     real(kind=rp) :: window_duration
+    integer :: adjoint_i_stream
+    logical :: stream_adjoint
 
     call json_get(params, "n_modes", n_modes)
     call json_get(params, "window_duration", window_duration)
@@ -218,6 +233,16 @@ contains
          "flux_least_squares")
     fit_scalar_diffusivity = trim(lower_string(scalar_closure)) .ne. 'off' .and. &
          trim(lower_string(scalar_closure)) .ne. 'none'
+    stream_adjoint = params%valid_path('adjoint_stream')
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.basis.adjoint', adjoint_basis, 'forward')
+    if (trim(lower_string(adjoint_basis)) /= 'forward') stream_adjoint = .true.
+    adjoint_i_stream = 1
+    if (stream_adjoint .and. params%valid_path('adjoint_stream.i_stream')) then
+       call json_get(params, 'adjoint_stream.i_stream', adjoint_i_stream)
+       if (adjoint_i_stream < 1) call neko_error( &
+            'state_recovery.adjoint_stream.i_stream must be positive')
+    end if
     call json_get_or_default(params, "debug", debug, .false.)
     call json_get_or_default(params, "output_reconstruction", &
          output_reconstruction, .false.)
@@ -283,6 +308,8 @@ contains
          mode_output_format, mode_file_name, recon_output_precision, &
          recon_output_format, recon_file_name, fit_eddy_viscosity, &
          fit_scalar_diffusivity)
+    this%stream_adjoint = stream_adjoint
+    this%adjoint_i_stream = adjoint_i_stream
   end subroutine URANS_POD_state_recover_init_from_json
 
 
@@ -332,6 +359,7 @@ contains
     logical :: variable_timestep
     character(len=:), allocatable :: restart_file
     character(len=:), allocatable :: rom_closure_mode
+    logical :: fom_scalar_closure
 
     this%neko_case => neko_case
     this%enabled = .true.
@@ -357,7 +385,19 @@ contains
     this%coef => neko_case%fluid%c_Xh
     call json_get_or_default(neko_case%params, &
          'optimization.solver.rom.urans_closure.mode', rom_closure_mode, 'off')
-    this%rom_closure_enabled = trim(rom_closure_mode) == 'eddy'
+    this%rom_closure_enabled = trim(lower_string(rom_closure_mode)) == 'eddy'
+    this%rom_mean_enabled = .true.
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.enabled', this%rom_basis_enabled, .false.)
+    this%fom_closure_enabled = &
+         neko_case%params%valid_path('case.adjoint_fluid.nut_field')
+    call json_get_or_default(neko_case%params, &
+         'case.adjoint_scalar.variable_material_properties', &
+         fom_scalar_closure, .false.)
+    this%fom_closure_enabled = this%fom_closure_enabled .or. &
+         fom_scalar_closure
+    this%direct_closure_enabled = this%fom_closure_enabled .or. &
+         this%rom_closure_enabled
 
     if (this%window_duration .le. 0.0_rp) then
        call neko_error('URANS-POD requires a positive window_duration.')
@@ -389,22 +429,11 @@ contains
     end if
 
     this%include_scalar = allocated(neko_case%scalars)
-    if (this%rom_closure_enabled) call this%rom_lift%init(neko_case)
+    if (this%rom_mean_enabled) call this%rom_lift%init(neko_case)
+    ! Closure fields are direct time-knot data and never augment or alter the
+    ! physical POD dictionary, regardless of which consumer is enabled.
     this%include_nut = .false.
-    if (present(fit_eddy_viscosity)) this%include_nut = fit_eddy_viscosity
     this%include_gammat = .false.
-    if (present(fit_scalar_diffusivity)) then
-       ! A scalar closure is applicable only when the case has an enabled
-       ! scalar. This keeps the fit-everything default safe for velocity-only
-       ! cases.
-       this%include_gammat = fit_scalar_diffusivity .and. this%include_scalar
-    end if
-    if (this%rom_closure_enabled) then
-       ! The ROM state basis contains physical means only. Fitted closure
-       ! fields are transmitted independently as direct window knots.
-       this%include_nut = .false.
-       this%include_gammat = .false.
-    end if
     this%n_flds = 3 + merge(1, 0, this%include_scalar) + &
          merge(1, 0, this%include_nut) + merge(1, 0, this%include_gammat)
 
@@ -421,12 +450,12 @@ contains
     call this%moment_tmp%init(this%coef%dof, 'window_moment_product')
     call URANS_POD_state_recover_reset_window(this)
 
-    if (this%include_nut) then
+    if (this%direct_closure_enabled) then
        call neko_registry%add_field(this%coef%dof, 'adjoint_nut', .true.)
        this%nut => neko_registry%get_field('adjoint_nut')
        call field_rzero(this%nut)
     end if
-    if (this%include_gammat) then
+    if (this%direct_closure_enabled .and. this%include_scalar) then
        call neko_registry%add_field(this%coef%dof, 'adjoint_gammat', .true.)
        this%gammat => neko_registry%get_field('adjoint_gammat')
        call field_rzero(this%gammat)
@@ -565,7 +594,7 @@ contains
 
     ! Stream the initial condition before the forward time loop begins.
     call URANS_POD_state_recover_stream_fields(this, neko_case)
-    if (this%rom_closure_enabled) &
+    if (this%rom_mean_enabled) &
          call URANS_POD_state_recover_stream_rom_lift(this)
 
     ! Control init for root-to-root MPI coordination with Python.
@@ -636,6 +665,14 @@ contains
        end do
        deallocate(this%moments)
     end if
+    if (allocated(this%rom_closure_fields)) then
+       do i = 1, size(this%rom_closure_fields)
+          call this%rom_closure_fields(i)%free()
+       end do
+       deallocate(this%rom_closure_fields)
+    end if
+    if (allocated(this%rom_closure_times)) deallocate(this%rom_closure_times)
+    this%rom_closure_outer_id = -1
     if (allocated(this%deltas)) then
        do i = 1, size(this%deltas)
           call this%deltas(i)%free()
@@ -657,6 +694,14 @@ contains
     this%include_scalar = .false.
     this%include_nut = .false.
     this%include_gammat = .false.
+    this%rom_closure_enabled = .false.
+    this%rom_basis_enabled = .false.
+    this%fom_closure_enabled = .false.
+    this%direct_closure_enabled = .false.
+    this%rom_mean_enabled = .false.
+    this%stream_adjoint = .false.
+    this%adjoint_i_stream = 1
+    this%adjoint_tstep = 0
     this%pod_tstep = 0
     this%mode_output_precision = sp
     this%mode_output_format = 'fld'
@@ -689,9 +734,13 @@ contains
     this%adjoint_started = .false.
     this%adj_running_sent = .false.
     this%pod_tstep = 0
+    this%adjoint_tstep = 0
     this%window_count = 0
     call URANS_POD_state_recover_reset_window(this)
 
+    ! Preserve the direct closure payload across ADJ_DONE. The ROM consumes
+    ! this same frozen table after it receives the forward/test basis blocks;
+    ! the next FWD_DONE replaces it, and free() releases any unused cache.
     call this%set_n_timesteps(0)
 
     do i = 1, this%n_modes
@@ -914,6 +963,40 @@ contains
   end subroutine URANS_POD_state_recover_save
 
 
+  !> Stream the physical adjoint trajectory for an independent ROM test basis.
+  !! The control event precedes each sample; fields then follow as u,v,w and
+  !! the optional scalar in the persistent data stream.
+  subroutine URANS_POD_state_recover_save_adjoint(this, u, v, w, scalar, &
+       time_value)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    type(field_t), intent(inout), target :: u, v, w
+    type(field_t), intent(inout), optional, target :: scalar
+    real(kind=rp), intent(in) :: time_value
+    integer :: n
+
+    if (.not. this%enabled .or. .not. this%stream_adjoint) return
+    this%adjoint_tstep = this%adjoint_tstep + 1
+    if (mod(this%adjoint_tstep, this%adjoint_i_stream) /= 0) return
+
+    if (this%ctrl%inited) call this%ctrl%send(MODE_ADJOINT, &
+         PHASE_ADJ_SNAPSHOT, int(this%adjoint_tstep, int32), &
+         real(time_value, real64))
+
+    n = u%dof%size()
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       call device_memcpy(u%x, u%x_d, n, DEVICE_TO_HOST, sync = .true.)
+       call device_memcpy(v%x, v%x_d, n, DEVICE_TO_HOST, sync = .true.)
+       call device_memcpy(w%x, w%x_d, n, DEVICE_TO_HOST, sync = .true.)
+       if (present(scalar)) call device_memcpy(scalar%x, scalar%x_d, n, &
+            DEVICE_TO_HOST, sync = .true.)
+    end if
+    call this%dstream%stream(u%x)
+    call this%dstream%stream(v%x)
+    call this%dstream%stream(w%x)
+    if (present(scalar)) call this%dstream%stream(scalar%x)
+  end subroutine URANS_POD_state_recover_save_adjoint
+
+
   !> Reconstruct and restore state from POD during adjoint.
   !! @param[inout] this URANS-POD state recovery instance.
   !! @param[in] tstep Forward-state index to restore.
@@ -955,7 +1038,9 @@ contains
     t_pod = time%t - time%start_time
     call interpolate_time_coeffs_vec(this%a_interp, this%time_coefs, t_pod)
     call reconstruct_from_coeffs(this, neko_case, this%a_interp)
-    if (this%rom_closure_enabled .and. this%rom_lift%enabled) then
+    if (this%fom_closure_enabled) &
+         call URANS_POD_state_recover_apply_rom_closure(this, t_pod)
+    if (this%rom_mean_enabled .and. this%rom_lift%enabled) then
        call field_add2s2(neko_case%fluid%u, this%rom_lift%velocity(1), &
             1.0_rp, neko_case%fluid%u%dof%size())
        call field_add2s2(neko_case%fluid%v, this%rom_lift%velocity(2), &
@@ -1035,6 +1120,22 @@ contains
           call URANS_POD_state_recover_average_mode(this, this%gammat_modes(i)%x)
        end if
     end do
+
+    ! Receive direct DNS closure knots with the full-space mean basis. Keep
+    ! this allocation through the FOM adjoint and transfer it to the ROM
+    ! assembler after ADJ_DONE so both paths use one frozen payload.
+    if (this%direct_closure_enabled) then
+       if (allocated(this%rom_closure_fields)) then
+          do i = 1, size(this%rom_closure_fields)
+             call this%rom_closure_fields(i)%free()
+          end do
+          deallocate(this%rom_closure_fields)
+       end if
+       if (allocated(this%rom_closure_times)) deallocate(this%rom_closure_times)
+       this%rom_closure_outer_id = -1
+       call urans_pod_read_rom_closure(this, -1, this%rom_closure_times, &
+            this%rom_closure_fields)
+    end if
 
     ! Move modes back to GPU
     n = this%u_modes(1)%dof%size()
@@ -1412,6 +1513,23 @@ contains
           call field_add2s2(this%gammat, this%gammat_modes(j), a%x(j))
        end if
     end do
+    ! A POD reconstruction of a nonnegative transport coefficient can ring
+    ! below zero. Do not silently clamp and alter the recovered model: fail
+    ! closed before diffusion/advection consumes an invalid closure field.
+    if (this%include_nut) then
+       if (NEKO_BCKND_DEVICE .eq. 1) call device_memcpy(this%nut%x, &
+            this%nut%x_d, this%nut%size(), DEVICE_TO_HOST, sync=.true.)
+       if (any(.not. ieee_is_finite(this%nut%x)) .or. &
+            any(this%nut%x < 0.0_rp)) &
+            call neko_error('URANS POD reconstructed a negative or nonfinite nut')
+    end if
+    if (this%include_gammat) then
+       if (NEKO_BCKND_DEVICE .eq. 1) call device_memcpy(this%gammat%x, &
+            this%gammat%x_d, this%gammat%size(), DEVICE_TO_HOST, sync=.true.)
+       if (any(.not. ieee_is_finite(this%gammat%x)) .or. &
+            any(this%gammat%x < 0.0_rp)) &
+            call neko_error('URANS POD reconstructed a negative or nonfinite gammat')
+    end if
   end subroutine reconstruct_from_coeffs
 
   !> Receive direct per-window closure fields after the physical ROM basis.
@@ -1423,6 +1541,25 @@ contains
     logical, intent(in) :: expected_scalar
     real(kind=rp), allocatable, intent(out) :: times(:)
     type(field_t), allocatable, intent(out) :: fields(:)
+    if (allocated(this%rom_closure_times) .and. &
+         allocated(this%rom_closure_fields)) then
+       if (this%rom_closure_outer_id /= expected_outer) &
+            call urans_rom_protocol_abort('cached URANS closure outer design mismatch')
+       if (expected_scalar .neqv. this%include_scalar) &
+            call urans_rom_protocol_abort('cached URANS closure scalar layout mismatch')
+       call move_alloc(this%rom_closure_times, times)
+       call move_alloc(this%rom_closure_fields, fields)
+       this%rom_closure_outer_id = -1
+       return
+    end if
+    call urans_pod_read_rom_closure(this, expected_outer, times, fields)
+  end subroutine URANS_POD_state_recover_receive_rom_closure
+
+  subroutine urans_pod_read_rom_closure(this, expected_outer, times, fields)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    integer, intent(in) :: expected_outer
+    real(kind=rp), allocatable, intent(out) :: times(:)
+    type(field_t), allocatable, intent(out) :: fields(:)
     integer(int32) :: header(13), status, local_invalid, global_invalid
     integer :: n_knots, fields_per_knot, n_payload_fields, i, ierr
     integer :: expected_scalar_i, expected_bytes
@@ -1431,11 +1568,11 @@ contains
 
     call this%ctrl%receive_urans_header(header)
     n_knots = int(header(4))
-    expected_scalar_i = merge(1, 0, expected_scalar)
+    expected_scalar_i = merge(1, 0, this%include_scalar)
     status = 0_int32
     if (header(1) /= 1431454035_int32 .or. header(2) /= 1_int32) then
        status = 1_int32
-    else if (header(3) /= int(expected_outer, int32)) then
+    else if (expected_outer >= 0 .and. header(3) /= int(expected_outer, int32)) then
        status = 2_int32
     else if (n_knots < 1 .or. n_knots > 4096) then
        status = 3_int32
@@ -1460,6 +1597,7 @@ contains
        write(message, '("URANS closure header rejected; status=",I0)') status
        call urans_rom_protocol_abort(trim(message))
     end if
+    this%rom_closure_outer_id = int(header(3))
 
     allocate(times_wire(n_knots))
     call this%ctrl%receive_urans_times(times_wire)
@@ -1495,8 +1633,78 @@ contains
           write(message, '("URANS closure payload field ",I0," invalid")') i
           call urans_rom_protocol_abort(trim(message))
        end if
+       call URANS_POD_state_recover_average_mode(this, fields(i)%x)
     end do
-  end subroutine URANS_POD_state_recover_receive_rom_closure
+  end subroutine urans_pod_read_rom_closure
+
+  !> Interpolate frozen DNS coefficients into the named adjoint closure fields.
+  !! The linear interpolation of nonnegative knot fields remains nonnegative.
+  !! This recovers the direct fields; Neko's full-stress Ax lacks the ROM
+  !! deviatoric trace correction, so this field handoff alone does not make
+  !! the full-space adjoint operator identical to the ROM closure operator.
+  subroutine URANS_POD_state_recover_apply_rom_closure(this, time_rel)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: time_rel
+    real(kind=rp) :: alpha
+    integer :: n_knots, lower, upper, middle, nut_index, kappa_index, n
+
+    if (.not. allocated(this%rom_closure_times) .or. &
+         .not. allocated(this%rom_closure_fields)) &
+         call urans_rom_protocol_abort('URANS closure is unavailable during adjoint restore')
+    n_knots = size(this%rom_closure_times)
+    if (n_knots < 1 .or. size(this%rom_closure_fields) /= &
+         n_knots * (1 + merge(1, 0, this%include_scalar))) &
+         call urans_rom_protocol_abort('URANS closure cache dimensions are inconsistent')
+    if (.not. associated(this%nut)) this%nut => neko_registry%get_field('adjoint_nut')
+    nut_index = 1
+    kappa_index = 0
+    if (this%include_scalar) then
+       if (.not. associated(this%gammat)) &
+            this%gammat => neko_registry%get_field('adjoint_gammat')
+       kappa_index = 2
+    end if
+
+    if (time_rel <= this%rom_closure_times(1)) then
+       lower = 1; upper = 1; alpha = 0.0_rp
+    else if (time_rel >= this%rom_closure_times(n_knots)) then
+       lower = n_knots; upper = n_knots; alpha = 0.0_rp
+    else
+       lower = 1; upper = n_knots
+       do while (upper - lower > 1)
+          middle = (lower + upper) / 2
+          if (this%rom_closure_times(middle) <= time_rel) then
+             lower = middle
+          else
+             upper = middle
+          end if
+       end do
+       alpha = (time_rel - this%rom_closure_times(lower)) / &
+            (this%rom_closure_times(upper) - this%rom_closure_times(lower))
+    end if
+
+    call field_rzero(this%nut)
+    this%nut%x = (1.0_rp - alpha) * this%rom_closure_fields( &
+         (lower - 1) * (1 + merge(1, 0, this%include_scalar)) + nut_index)%x + &
+         alpha * this%rom_closure_fields( &
+         (upper - 1) * (1 + merge(1, 0, this%include_scalar)) + nut_index)%x
+    if (any(.not. ieee_is_finite(this%nut%x)) .or. any(this%nut%x < 0.0_rp)) &
+         call urans_rom_protocol_abort('interpolated URANS nut is invalid')
+    if (kappa_index > 0) then
+       call field_rzero(this%gammat)
+       this%gammat%x = (1.0_rp - alpha) * this%rom_closure_fields( &
+            (lower - 1) * 2 + kappa_index)%x + &
+            alpha * this%rom_closure_fields((upper - 1) * 2 + kappa_index)%x
+       if (any(.not. ieee_is_finite(this%gammat%x)) .or. &
+            any(this%gammat%x < 0.0_rp)) &
+            call urans_rom_protocol_abort('interpolated URANS gammat is invalid')
+    end if
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       n = this%coef%dof%size()
+       call device_memcpy(this%nut%x, this%nut%x_d, n, HOST_TO_DEVICE, sync=.true.)
+       if (kappa_index > 0) call device_memcpy(this%gammat%x, this%gammat%x_d, &
+            n, HOST_TO_DEVICE, sync=.true.)
+    end if
+  end subroutine URANS_POD_state_recover_apply_rom_closure
 
   subroutine URANS_POD_state_recover_receive_rom_basis_header(this, n_modes, &
        n_fields)
@@ -1504,8 +1712,8 @@ contains
     integer, intent(out) :: n_modes, n_fields
     integer :: expected_fields
 
-    if (.not. this%rom_closure_enabled) then
-       call neko_error('URANS ROM basis receive requires urans_closure.mode=eddy')
+    if (.not. this%rom_basis_enabled) then
+       call neko_error('URANS ROM basis receive requires an explicit URANS ROM configuration')
     end if
     call this%ctrl%receive_basis_header(n_modes, n_fields)
     expected_fields = 3 + merge(1, 0, this%include_scalar)
@@ -1518,8 +1726,8 @@ contains
     class(URANS_POD_state_recover_t), intent(inout) :: this
     real(kind=rp), intent(inout) :: field(:,:,:,:)
 
-    if (.not. this%rom_closure_enabled) then
-       call neko_error('URANS ROM basis receive requires urans_closure.mode=eddy')
+    if (.not. this%rom_basis_enabled) then
+       call neko_error('URANS ROM basis receive requires an explicit URANS ROM configuration')
     end if
     call this%dstream%recieve(field)
   end subroutine URANS_POD_state_recover_receive_rom_basis_field

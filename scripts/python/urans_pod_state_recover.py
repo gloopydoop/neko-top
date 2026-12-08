@@ -9,6 +9,7 @@ import numpy as np
 from mpi4py import MPI
 
 from pysemtools.datatypes.coef import Coef
+from pysemtools.datatypes.msh_connectivity import MeshConnectivity
 from pysemtools.datatypes.msh import Mesh
 from pysemtools.datatypes.utils import get_gradient
 from pysemtools.io.adios2.stream import DataStreamer
@@ -21,6 +22,7 @@ from neko_communicator import MODE_ADJOINT
 from neko_communicator import MODE_FORWARD
 from neko_communicator import MODE_STOP
 from neko_communicator import PHASE_ADJ_DONE
+from neko_communicator import PHASE_ADJ_SNAPSHOT
 from neko_communicator import PHASE_ADJ_RUNNING
 from neko_communicator import PHASE_FWD_DONE
 from neko_communicator import PHASE_FWD_RUNNING
@@ -29,6 +31,8 @@ from neko_communicator import make_local_comm
 from urans_pod_state_recover_tools import EnergyState
 from urans_pod_state_recover_tools import PODConfig
 from urans_pod_state_recover_tools import add_snapshot
+from urans_pod_state_recover_tools import as_bool
+from urans_pod_state_recover_tools import available_modes
 from urans_pod_state_recover_tools import build_time_coefficients
 from urans_pod_state_recover_tools import flush_buffer
 from urans_pod_state_recover_tools import load_pod_config
@@ -42,7 +46,12 @@ from window_statistics import build_window_metadata, unpack_window_statistics
 from urans_pod_state_recover_tools import write_modes_to_disk
 from urans_pod_state_recover_tools import write_singular_values
 from urans_pod_state_recover_tools import write_time_coefficients
-from statistical_closure import fit_boussinesq_nut, fit_scalar_gammat
+from statistical_closure import (
+    coefficient_only_diagnostics,
+    fit_boussinesq_nut,
+    fit_scalar_gammat,
+    reduce_fit_diagnostics,
+)
 
 
 def init_runtime(
@@ -70,11 +79,18 @@ def init_runtime(
     initial_fields = recv_fields(ds, cfg.n_input_fields, cfg.dtype)
     lift_fields = (
         recv_fields(ds, cfg.n_input_fields, cfg.dtype)
-        if cfg.rom_closure_enabled else []
+        if cfg.rom_mean_enabled else []
     )
 
     mesh = Mesh(comm, x=x, y=y, z=z, create_connectivity=False)
     coef = Coef(mesh, comm)
+    # Closure ratios need the raw least-squares numerator and denominator
+    # assembled over shared GLL nodes, including rank interfaces.  Reuse
+    # pySEMTools' existing mesh connectivity/G-S implementation.
+    need_closure_fit = cfg.closure_enabled or cfg.scalar_closure_enabled
+    coef.urans_mesh_connectivity = (
+        MeshConnectivity(comm, msh=mesh) if need_closure_fit else None
+    )
     pod, ioh = make_pod(comm, coef.B, cfg)
     return ds, mesh, coef, pod, ioh, initial_fields, lift_fields, transport_bytes
 
@@ -88,9 +104,9 @@ def load_runtime_config(case_path: str):
     time_origin = float(time_cfg.get("start_time", 0.0))
     time_end = float(time_cfg.get("end_time", 0.0))
     sample_count_per_window = total_steps = total_windows = 0
-    if cfg.rom_closure_enabled:
+    if cfg.rom_mean_enabled or cfg.direct_closure_enabled:
         if dt <= 0.0 or time_end <= time_origin:
-            raise ValueError("URANS ROM closure requires a positive fixed case time grid")
+            raise ValueError("URANS windowed state recovery requires a positive fixed case time grid")
         sample_count_per_window = int(round(cfg.window_duration / dt))
         total_steps = int(round((time_end - time_origin) / dt))
         total_windows = int(round((time_end - time_origin) / cfg.window_duration))
@@ -107,7 +123,16 @@ def load_runtime_config(case_path: str):
             total_windows * cfg.window_duration - (time_end - time_origin)
         ) > grid_tol:
             raise ValueError("URANS ROM horizon must contain complete statistics windows")
-        if not cfg.closure_enabled:
+        adjoint_fluid = case_cfg.get("case", {}).get("adjoint_fluid", {})
+        adjoint_scalar = case_cfg.get("case", {}).get("adjoint_scalar", {})
+        if (isinstance(adjoint_fluid, dict) and adjoint_fluid.get("nut_field") and
+                not cfg.closure_enabled):
+            raise ValueError("FOM nut_field requires state_recovery.fit_eddy_viscosity")
+        if (isinstance(adjoint_scalar, dict) and
+                as_bool(adjoint_scalar.get("variable_material_properties"), False) and
+                cfg.include_scalar and not cfg.scalar_closure_enabled):
+            raise ValueError("FOM scalar variable properties require scalar_closure")
+        if cfg.rom_closure_enabled and not cfg.closure_enabled:
             raise ValueError("URANS ROM mode=eddy requires fit_eddy_viscosity")
         if not np.isfinite(cfg.closure_regularisation) or cfg.closure_regularisation <= 0.0:
             raise ValueError("strain_regularisation must be finite and positive")
@@ -147,14 +172,12 @@ def validate_rom_window_event(
     end = time_origin + step * dt
     centre = start + 0.5 * (end - start)
     scale = max(1.0, abs(start), abs(end), abs(duration))
-    tol = min(
-        max(128.0 * np.finfo(np.float64).eps * scale,
-            8.0 * float(np.spacing(abs(end)))),
-        1.0e-3 * dt,
-    )
+    tol = 1.0e-6 * dt
     if abs((time_origin + centre_relative + 0.5 * duration) - end) > tol:
         raise ValueError(
-            "URANS ROM reported window centre does not match the fixed-step end time"
+            f"Window time mismatch: step={step}, "
+            f"reported_end={time_origin + centre_relative + 0.5 * duration:.16e}, "
+            f"expected_end={end:.16e}, tolerance={tol:.3e}"
         )
     sample_times = time_origin + dt * np.arange(
         previous_step + 1, step + 1, dtype=np.float64
@@ -178,21 +201,94 @@ def validate_rom_window_event(
 def stream_rom_reference(
     comm: MPI.Comm, world: MPI.Comm, rank: int, ds: DataStreamer,
     ctrl: CtrlClient | None, mesh: Mesh, ioh: IoHelp, pod: POD,
-    cfg: PODConfig, zero_field: np.ndarray, n_avail: int,
-    closure_knots: list[list[np.ndarray]], metadata: list[dict],
-    outer_design_id: int, transport_bytes: int,
+    cfg: PODConfig, n_avail: int,
+    adjoint_pod: POD | None = None, adjoint_n_avail: int = 0,
 ) -> None:
-    """Send the physical mean basis, then its distinct direct closure knots."""
+    """Send the forward mean basis and, for Petrov ROMs, adjoint basis."""
     field_size = int(np.asarray(mesh.x).size)
     n_fields = cfg.n_input_fields
     modes = np.asarray(getattr(pod, "u_1t", np.empty((0, 0))))
     local_error = int(modes.ndim != 2 or modes.shape[0] != n_fields * field_size)
+    if comm.allreduce(local_error, op=MPI.MAX):
+        message = "URANS ROM local basis preflight failed before stream handoff"
+        if rank == 0:
+            print(message, file=sys.stderr, flush=True)
+        world.Abort(2)
+        raise RuntimeError(message)
+
+    basis_blocks = [("forward mean", pod, n_avail)]
+    if cfg.rom_adjoint_basis != "forward":
+        if adjoint_pod is None or adjoint_n_avail < 1:
+            raise RuntimeError(
+                "Petrov URANS ROM requires a non-empty independent adjoint POD"
+            )
+        basis_blocks.append(("adjoint", adjoint_pod, adjoint_n_avail))
+
+    for label, basis_pod, n_modes in basis_blocks:
+        modes = np.asarray(getattr(basis_pod, "u_1t", np.empty((0, 0))))
+        local_error = int(
+            modes.ndim != 2 or modes.shape[0] != n_fields * field_size
+            or n_modes < 1 or modes.shape[1] < n_modes
+        )
+        if comm.allreduce(local_error, op=MPI.MAX):
+            message = f"URANS ROM {label} basis preflight failed before stream handoff"
+            if rank == 0:
+                print(message, file=sys.stderr, flush=True)
+            world.Abort(2)
+            raise RuntimeError(message)
+
+        if cfg.debug and rank == 0:
+            print(f"URANS ROM: sending ADJ_DONE {label} basis n_modes={n_modes}",
+                  flush=True)
+        comm.Barrier()
+        if rank == 0:
+            assert ctrl is not None
+            ctrl.send_basis_header(n_modes, n_fields)
+        comm.Barrier()
+        for mode_index in range(n_modes):
+            for field_index in range(n_fields):
+                first = field_index * field_size
+                last = (field_index + 1) * field_size
+                ds.stream(np.ascontiguousarray(
+                    modes[first:last, mode_index], dtype=cfg.dtype
+                ))
+        comm.Barrier()
+
+
+def write_rom_basis_shards(
+    comm: MPI.Comm, pod: POD, cfg: PODConfig, n_modes: int,
+    family: str, outer_design_id: int, field_size: int,
+) -> None:
+    """Persist the unprocessed family basis for verified offline projections."""
+    rank = comm.Get_rank()
+    modes = np.asarray(getattr(pod, "u_1t", np.empty((0, 0))))
+    expected_rows = cfg.n_input_fields * int(field_size)
+    local_error = int(
+        modes.ndim != 2 or modes.shape[0] != expected_rows
+        or n_modes < 1 or modes.shape[1] < n_modes
+    )
+    if comm.allreduce(local_error, op=MPI.MAX):
+        raise RuntimeError(f"cannot save malformed {family} POD basis shard")
+    path = f"pod_basis_{family}_outer_{outer_design_id:03d}_rank{rank:06d}.npy"
+    np.save(path, np.ascontiguousarray(modes[:, :n_modes], dtype=np.float64))
+    comm.Barrier()
+
+
+def stream_urans_closure_table(
+    comm: MPI.Comm, world: MPI.Comm, rank: int, ds: DataStreamer,
+    ctrl: CtrlClient | None, mesh: Mesh, cfg: PODConfig,
+    closure_knots: list[list[np.ndarray]], metadata: list[dict],
+    outer_design_id: int, transport_bytes: int,
+) -> None:
+    """Stream direct closure data after full-space modes at FWD_DONE."""
+    if not cfg.direct_closure_enabled:
+        raise ValueError("closure table transport requires a FOM or ROM closure")
     expected_knot_fields = 1 + int(cfg.include_scalar)
-    local_error |= int(rank == 0 and len(closure_knots) != len(metadata))
+    local_error = int(rank == 0 and len(closure_knots) != len(metadata))
     knot_count_min = comm.allreduce(len(closure_knots), op=MPI.MIN)
     knot_count_max = comm.allreduce(len(closure_knots), op=MPI.MAX)
     local_error |= int(knot_count_min != knot_count_max)
-    expected_field_size = int(getattr(ds, "py2f_field_my_count", field_size))
+    expected_field_size = int(getattr(ds, "py2f_field_my_count", np.asarray(mesh.x).size))
     for knot in closure_knots:
         local_error |= int(len(knot) != expected_knot_fields)
         for field in knot:
@@ -200,23 +296,20 @@ def stream_rom_reference(
             local_error |= int(values.size != expected_field_size)
             local_error |= int(not np.all(np.isfinite(values)) or np.any(values < 0.0))
     if comm.allreduce(local_error, op=MPI.MAX):
-        message = "URANS ROM local basis/closure preflight failed before stream handoff"
+        message = "URANS closure table preflight failed before stream handoff"
         if rank == 0:
             print(message, file=sys.stderr, flush=True)
         world.Abort(2)
         raise RuntimeError(message)
 
-    comm.Barrier()
-    if rank == 0:
-        assert ctrl is not None
-        ctrl.send_basis_header(n_avail, n_fields)
-    comm.Barrier()
-    for mode_index in range(n_avail):
-        for field in ioh.split_narray_to_1dfields(pod.u_1t[:, mode_index]):
-            ds.stream(np.asarray(field).astype(cfg.dtype, copy=False))
-    comm.Barrier()
+    if cfg.debug and rank == 0:
+        print(f"URANS ROM: sending FWD_DONE closure header knots={len(closure_knots)}",
+              flush=True)
 
-    centers = [float(item["relative_center_time"]) for item in metadata] if rank == 0 else None
+    centers = (
+        [float(item["relative_center_time"]) for item in metadata]
+        if rank == 0 else []
+    )
     centers = comm.bcast(centers, root=0)
     n_knots = len(closure_knots)
     global_elements = int(comm.allreduce(int(mesh.nelv), op=MPI.SUM))
@@ -240,25 +333,32 @@ def stream_rom_reference(
             print(message, file=sys.stderr, flush=True)
         world.Abort(2)
         raise RuntimeError(message)
+    if cfg.debug and rank == 0:
+        print("URANS ROM: closure header accepted", flush=True)
 
-    status = 0
-    if rank == 0:
-        assert ctrl is not None
-        ctrl.send_urans_times(np.asarray(centers, dtype=np.float64))
-        status = ctrl.receive_urans_ack(2)
-    status = comm.bcast(status, root=0)
-    if status != 0:
-        message = f"Neko rejected URANS closure times with status {status}"
+    if n_knots:
+        status = 0
         if rank == 0:
-            print(message, file=sys.stderr, flush=True)
-        world.Abort(2)
-        raise RuntimeError(message)
+            assert ctrl is not None
+            ctrl.send_urans_times(np.asarray(centers, dtype=np.float64))
+            status = ctrl.receive_urans_ack(2)
+        status = comm.bcast(status, root=0)
+        if status != 0:
+            message = f"Neko rejected URANS closure times with status {status}"
+            if rank == 0:
+                print(message, file=sys.stderr, flush=True)
+            world.Abort(2)
+            raise RuntimeError(message)
+        if cfg.debug and rank == 0:
+            print("URANS ROM: closure times accepted", flush=True)
 
     comm.Barrier()
     for knot in closure_knots:
         for field in knot:
             ds.stream(np.asarray(field).ravel(order="F").astype(cfg.dtype, copy=False))
     comm.Barrier()
+    if cfg.debug and rank == 0:
+        print("URANS ROM: closure fields sent", flush=True)
 
 
 def main() -> None:
@@ -286,7 +386,7 @@ def main() -> None:
         ds, mesh, coef, pod, ioh, initial_fields, lift_fields, transport_bytes = init_runtime(
             comm, cfg
         )
-        if cfg.rom_closure_enabled and np.dtype(cfg.dtype).itemsize != transport_bytes:
+        if cfg.rom_mean_enabled and np.dtype(cfg.dtype).itemsize != transport_bytes:
             raise ValueError(
                 "state_recovery.dtype must match the actual Neko ADIOS field "
                 f"precision ({transport_bytes} bytes)"
@@ -310,6 +410,11 @@ def main() -> None:
     scalar_closure_rows = []
     closure_knots = []
     previous_window_step = 0
+    adjoint_pod = None
+    adjoint_ioh = None
+    adjoint_times: list[float] = []
+    adjoint_energy = EnergyState()
+    last_adjoint_sample = 0
     outer_design_id = 0
     mode_output_index = 0
     pod_iteration = 0
@@ -338,7 +443,7 @@ def main() -> None:
 
             if mode == MODE_FORWARD and phase == PHASE_FWD_RUNNING:
                 rom_window = None
-                if cfg.rom_closure_enabled:
+                if cfg.rom_mean_enabled:
                     try:
                         rom_window = validate_rom_window_event(
                             step=int(step), centre_relative=float(tcur),
@@ -360,12 +465,15 @@ def main() -> None:
                      statistics, cfg.include_scalar
                  )
                 scalar_mean = means[3] if cfg.include_scalar else None
-                local_k = float(tke_field.sum())
+                local_volume = float(np.sum(coef.B, dtype=np.float64))
+                global_volume = comm.allreduce(local_volume, op=MPI.SUM)
+                local_k = float(np.sum(tke_field * coef.B, dtype=np.float64))
                 global_k = comm.allreduce(float(local_k), op=MPI.SUM)
+                global_mean_k = global_k / max(global_volume, np.finfo(float).tiny)
                 pod_fields = (
                     [np.asarray(mean) - np.asarray(lift)
                      for mean, lift in zip(means, lift_fields)]
-                    if cfg.rom_closure_enabled else list(means)
+                    if cfg.rom_mean_enabled else list(means)
                 )
                 nut = None
                 if cfg.closure_enabled:
@@ -377,12 +485,15 @@ def main() -> None:
                         regularisation=cfg.closure_regularisation,
                         maximum=cfg.closure_nut_max,
                         clip_negative=True,
-                        strain_convention=(
-                            "deviatoric" if cfg.rom_closure_enabled else "full"
+                        weights=coef.B,
+                        assemble_shared=(
+                            lambda values: coef.urans_mesh_connectivity.dssum(
+                                values, mesh, average=None
+                            )
                         ),
+                        strain_convention="deviatoric",
                     )
-                    if not cfg.rom_closure_enabled:
-                        pod_fields.append(nut * cfg.closure_field_scale)
+                    nut_diag = reduce_fit_diagnostics(comm, nut_diag)
                     if rank == 0:
                         closure_rows.append((float(tcur), nut_diag))
 
@@ -398,22 +509,26 @@ def main() -> None:
                             regularisation=cfg.gammat_regularisation,
                             maximum=cfg.gammat_max,
                             clip_negative=True,
+                            weights=coef.B,
+                            assemble_shared=(
+                                lambda values: coef.urans_mesh_connectivity.dssum(
+                                    values, mesh, average=None
+                                )
+                            ),
                         )
+                        gammat_diag = reduce_fit_diagnostics(comm, gammat_diag)
                     else:
                         if nut is None:
                             raise RuntimeError(
                                 "scalar_closure=schmidt requires fit_eddy_viscosity"
                             )
                         gammat = nut / cfg.turbulent_schmidt
-                        gammat_diag = {
-                            "negative_fraction_raw": 0.0,
-                            "clipped_fraction": 0.0,
-                            "valid_fraction": 1.0,
-                            "mean_fit_relative_residual": 0.0,
-                            "max_gammat": float(np.max(gammat)),
-                        }
-                    if not cfg.rom_closure_enabled:
-                        pod_fields.append(gammat * cfg.gammat_field_scale)
+                        gammat_diag = coefficient_only_diagnostics(
+                            gammat,
+                            weights=coef.B,
+                            maximum_key="local_max_gammat",
+                        )
+                        gammat_diag = reduce_fit_diagnostics(comm, gammat_diag)
                     if rank == 0:
                         scalar_closure_rows.append((float(tcur), gammat_diag))
 
@@ -429,24 +544,26 @@ def main() -> None:
                     cfg.pod_field_weights,
                 )
                 if rank == 0:
-                    if cfg.rom_closure_enabled:
+                    if cfg.rom_mean_enabled:
                         window_metadata.append(rom_window)
-                        window_metadata[-1]["turbulent_kinetic_energy_local_sum"] = float(global_k)
+                        window_metadata[-1]["turbulent_kinetic_energy_global_mean"] = float(global_mean_k)
                     else:
                         window_metadata.append({
                             "window": len(window_metadata),
                             "center": float(tcur),
                             "end": float(tcur) + 0.5 * cfg.window_duration,
-                            "turbulent_kinetic_energy_local_sum": float(global_k),
+                            "turbulent_kinetic_energy_global_mean": float(global_mean_k),
                         })
-                if cfg.rom_closure_enabled:
+                if cfg.direct_closure_enabled:
+                    if nut is None:
+                        nut = np.zeros_like(means[0])
                     if cfg.include_scalar:
                         kappa = gammat if cfg.scalar_closure_enabled else np.zeros_like(nut)
                         closure_knots.append([np.array(nut, copy=True),
                                               np.array(kappa, copy=True)])
                     else:
                         closure_knots.append([np.array(nut, copy=True)])
-                    previous_window_step = int(step)
+                previous_window_step = int(step)
                 continue
 
             if mode == MODE_FORWARD and phase == PHASE_FWD_DONE:
@@ -454,13 +571,14 @@ def main() -> None:
                     raise RuntimeError(
                         "URANS-POD produced no complete statistics windows."
                     )
-                if cfg.rom_closure_enabled and (
-                    int(step) != total_steps or len(closure_knots) != total_windows
+                expected_closure_knots = total_windows if cfg.direct_closure_enabled else 0
+                if (cfg.rom_mean_enabled or cfg.direct_closure_enabled) and (
+                    int(step) != total_steps or len(closure_knots) != expected_closure_knots
                 ):
                     message = (
-                        "URANS ROM forward lifecycle did not produce the complete "
+                        "URANS forward lifecycle did not produce the complete "
                         f"horizon: step={int(step)}/{total_steps}, "
-                        f"windows={len(closure_knots)}/{total_windows}"
+                        f"closure_knots={len(closure_knots)}/{expected_closure_knots}"
                     )
                     if rank == 0:
                         print(message, file=sys.stderr, flush=True)
@@ -470,7 +588,7 @@ def main() -> None:
                     with open("window_statistics_manifest.json", "w", encoding="utf-8") as handle:
                         json.dump(
                             {
-                                "type": ("urans_rom_reference" if cfg.rom_closure_enabled
+                                "type": ("urans_rom_reference" if cfg.rom_basis_enabled
                                          else "urans_pod"),
                                 "window_duration": cfg.window_duration,
                                 "design_id": case_cfg.get("design_id", None),
@@ -481,15 +599,10 @@ def main() -> None:
                                     "lx": int(mesh.lx), "ly": int(mesh.ly),
                                     "lz": int(mesh.lz), "nelv": int(mesh.nelv),
                                 },
-                                "field_mapping": ([
+                                "field_mapping": [
                                     "window_mean_u", "window_mean_v", "window_mean_w",
                                     "window_mean_phi" if cfg.include_scalar else None,
-                                ] if cfg.rom_closure_enabled else [
-                                    "window_mean_u", "window_mean_v", "window_mean_w",
-                                    "window_mean_phi" if cfg.include_scalar else None,
-                                    "adjoint_nut" if cfg.closure_enabled else None,
-                                    "adjoint_gammat" if cfg.scalar_closure_enabled else None,
-                                ]),
+                                ],
                                 "closure_transport": ({
                                     "representation": cfg.rom_closure_representation,
                                     "fields_per_knot": 1 + int(cfg.include_scalar),
@@ -509,7 +622,8 @@ def main() -> None:
                         with open("closure_diagnostics.csv", "w", encoding="utf-8") as handle:
                             handle.write(
                                 "center,valid_fraction,negative_fraction_raw,"
-                                "clipped_fraction,mean_fit_relative_residual,max_nut\n"
+                                "clipped_fraction,mean_fit_relative_residual,min_nut,max_nut,"
+                                "weighted_mean_nut,energy_production\n"
                             )
                             for center, diag in closure_rows:
                                 handle.write(
@@ -517,13 +631,17 @@ def main() -> None:
                                     f"{diag['negative_fraction_raw']:.16e},"
                                     f"{diag['clipped_fraction']:.16e},"
                                     f"{diag['mean_fit_relative_residual']:.16e},"
-                                    f"{diag['max_nut']:.16e}\n"
+                                    f"{diag['min_nut']:.16e},"
+                                    f"{diag['max_nut']:.16e},"
+                                    f"{diag['weighted_mean_coefficient']:.16e},"
+                                    f"{diag['weighted_mean_energy_production']:.16e}\n"
                                 )
                     if scalar_closure_rows:
                         with open("scalar_closure_diagnostics.csv", "w", encoding="utf-8") as handle:
                             handle.write(
                                 "center,valid_fraction,negative_fraction_raw,"
-                                "clipped_fraction,mean_fit_relative_residual,max_gammat\n"
+                                "clipped_fraction,mean_fit_relative_residual,min_gammat,max_gammat,"
+                                "weighted_mean_gammat\n"
                             )
                             for center, diag in scalar_closure_rows:
                                 handle.write(
@@ -531,7 +649,9 @@ def main() -> None:
                                     f"{diag['negative_fraction_raw']:.16e},"
                                     f"{diag['clipped_fraction']:.16e},"
                                     f"{diag['mean_fit_relative_residual']:.16e},"
-                                    f"{diag['max_gammat']:.16e}\n"
+                                    f"{diag['min_gammat']:.16e},"
+                                    f"{diag['max_gammat']:.16e},"
+                                    f"{diag['weighted_mean_coefficient']:.16e}\n"
                                 )
                 flush_buffer(comm, pod, ioh)
                 pod.scale_modes(comm, bm1sqrt=ioh.bm1sqrt, op="div")
@@ -540,6 +660,11 @@ def main() -> None:
                 coeffs, header, n_avail = build_time_coefficients(
                     comm, pod, cfg, times
                 )
+                if cfg.rom_basis_enabled:
+                    write_rom_basis_shards(
+                        comm, pod, cfg, n_avail, "forward", outer_design_id,
+                        int(np.asarray(mesh.x).size),
+                    )
                 write_time_coefficients(comm, coeffs, header, cfg.write_modes)
                 pod_iteration += 1
                 write_singular_values(
@@ -565,14 +690,98 @@ def main() -> None:
                     n_avail,
                     mode_output_index,
                 )
+                if cfg.direct_closure_enabled:
+                    stream_urans_closure_table(
+                        comm, world, rank, ds, ctrl, mesh, cfg,
+                        closure_knots, window_metadata, outer_design_id,
+                        transport_bytes,
+                    )
+                if cfg.rom_basis_enabled and cfg.rom_adjoint_basis != "forward":
+                    # The adjoint trajectory is a separate sample ensemble.
+                    # It must not reuse or alias the forward window-mean POD.
+                    adjoint_pod, adjoint_ioh = make_pod(comm, bm, cfg)
+                    adjoint_times = []
+                    adjoint_energy = EnergyState()
+                    last_adjoint_sample = 0
+                continue
+
+            if mode == MODE_ADJOINT and phase == PHASE_ADJ_SNAPSHOT:
+                if not cfg.rom_basis_enabled or cfg.rom_adjoint_basis == "forward":
+                    # Explicit state_recovery.adjoint_stream can request the
+                    # callback independently of ROM basis selection. Drain its
+                    # fields even when no second basis is requested.
+                    if cfg.debug and rank == 0:
+                        print("URANS ROM: draining unrequested adjoint snapshot",
+                              flush=True)
+                    recv_fields(ds, cfg.n_input_fields, cfg.dtype)
+                    continue
+                if adjoint_pod is None or adjoint_ioh is None:
+                    raise RuntimeError("adjoint snapshot arrived before adjoint POD initialization")
+                sample_index = int(step)
+                if sample_index <= last_adjoint_sample:
+                    raise RuntimeError(
+                        "adjoint snapshot indices must be strictly increasing: "
+                        f"{sample_index} after {last_adjoint_sample}"
+                    )
+                if not np.isfinite(float(tcur)):
+                    raise RuntimeError("adjoint snapshot time must be finite")
+                fields = recv_fields(ds, cfg.n_input_fields, cfg.dtype)
+                add_snapshot(
+                    comm, adjoint_pod, adjoint_ioh, bm, fields, float(tcur),
+                    adjoint_times, adjoint_energy, cfg.pod_field_weights,
+                )
+                last_adjoint_sample = sample_index
+                if cfg.debug and rank == 0:
+                    print(
+                        f"URANS ROM: received adjoint snapshot index={sample_index} "
+                        f"time={float(tcur):.16e}", flush=True
+                    )
                 continue
 
             if mode == MODE_ADJOINT and phase == PHASE_ADJ_DONE:
-                if cfg.rom_closure_enabled:
+                if cfg.rom_basis_enabled:
+                    adjoint_n_avail = 0
+                    if cfg.rom_adjoint_basis != "forward":
+                        if adjoint_pod is None or adjoint_ioh is None:
+                            raise RuntimeError("E:E adjoint POD was not initialized at FWD_DONE")
+                        if not adjoint_times:
+                            raise RuntimeError("E:E adjoint POD received no snapshots")
+                        flush_buffer(comm, adjoint_pod, adjoint_ioh)
+                        adjoint_pod.scale_modes(
+                            comm, bm1sqrt=adjoint_ioh.bm1sqrt, op="div"
+                        )
+                        adjoint_pod.rotate_local_modes_to_global(comm)
+                        adjoint_n_avail = available_modes(adjoint_pod, cfg.keep_modes)
+                        if adjoint_n_avail < 1:
+                            raise RuntimeError("E:E adjoint POD produced no available modes")
+                        write_rom_basis_shards(
+                            comm, adjoint_pod, cfg, adjoint_n_avail, "adjoint",
+                            outer_design_id, int(np.asarray(mesh.x).size),
+                        )
+                        adjoint_coeffs, adjoint_header, _ = build_time_coefficients(
+                            comm, adjoint_pod, cfg, adjoint_times
+                        )
+                        output_tag = f"outer_{outer_design_id:03d}"
+                        write_time_coefficients(
+                            comm, adjoint_coeffs, adjoint_header, False,
+                            file_name=f"adjoint_pod_time_coeffs_{output_tag}.csv",
+                        )
+                        write_singular_values(
+                            comm, adjoint_pod, cfg.keep_modes, outer_design_id,
+                            False,
+                            file_name=f"adjoint_pod_singular_values_{output_tag}.csv",
+                        )
+                        if rank == 0:
+                            print(
+                                f"URANS ROM: adjoint POD snapshots={len(adjoint_times)} "
+                                f"modes={adjoint_n_avail} "
+                                f"coefficients=adjoint_pod_time_coeffs_{output_tag}.csv "
+                                f"accumulated_samples={adjoint_energy.count}",
+                                flush=True,
+                            )
                     stream_rom_reference(
                         comm, world, rank, ds, ctrl, mesh, ioh, pod, cfg,
-                        zero_field, n_avail, closure_knots, window_metadata,
-                        outer_design_id, transport_bytes,
+                        n_avail, adjoint_pod, adjoint_n_avail,
                     )
                     outer_design_id += 1
                 pod, ioh = make_pod(comm, bm, cfg)
@@ -583,12 +792,17 @@ def main() -> None:
                 scalar_closure_rows = []
                 closure_knots = []
                 previous_window_step = 0
+                adjoint_pod = None
+                adjoint_ioh = None
+                adjoint_times = []
+                adjoint_energy = EnergyState()
+                last_adjoint_sample = 0
                 continue
 
             time.sleep(0.001)
 
     except Exception as exc:
-        if cfg.rom_closure_enabled:
+        if cfg.rom_basis_enabled or cfg.direct_closure_enabled:
             if rank == 0:
                 print(f"URANS ROM peer failed: {exc}", file=sys.stderr, flush=True)
             world.Abort(2)

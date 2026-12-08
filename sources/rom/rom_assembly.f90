@@ -47,7 +47,7 @@ module rom_assembly
   public :: rom_assemble_scalar_transport_petrov
   public :: rom_assemble_scalar_diffusion_petrov
   public :: rom_assemble_urans_closure
-  public :: rom_build_deviatoric_strains
+  public :: rom_build_symmetric_strains
   public :: rom_glsc2_local
   public :: rom_glsc3_local
   public :: rom_reduce_buffer
@@ -235,13 +235,18 @@ contains
   !> Reduce a complete local real buffer in one collective.
   !! Device callers use globally reduced vector contractions and must not
   !! call an additional MPI reduction on their host mirrors.
-  subroutine rom_reduce_buffer(values)
+  subroutine rom_reduce_buffer(values, force_host)
     real(kind=rp), intent(inout) :: values(:)
+    logical, intent(in), optional :: force_host
     real(kind=xp), allocatable :: buffer(:)
     integer :: i, ierr
     real(kind=rp) :: timer_start
+    logical :: do_reduce
 
-    if (NEKO_BCKND_DEVICE .eq. 1 .or. size(values) == 0) return
+    do_reduce = .false.
+    if (present(force_host)) do_reduce = force_host
+    if ((NEKO_BCKND_DEVICE .eq. 1 .and. .not. do_reduce) .or. &
+         size(values) == 0) return
     allocate(buffer(size(values)))
     do i = 1, size(values)
        buffer(i) = real(values(i),xp)
@@ -1116,24 +1121,23 @@ contains
     deallocate(local)
   end subroutine rom_assemble_scalar_diffusion_petrov
 
-  !> Form physical deviatoric symmetric-strain components from native SEM
-  !! velocity gradients.  Input gradients are indexed (component, mode,
-  !! derivative direction); output is (xx, yy, zz, xy, yz, xz).
-  subroutine rom_build_deviatoric_strains(velocity_gradients, lift_gradients, &
+  !> Form physical symmetric-strain components from native SEM velocity
+  !! gradients. Input gradients are indexed (component, mode, derivative
+  !! direction); output is (xx, yy, zz, xy, yz, xz).
+  subroutine rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
        strain_modes, lift_strain)
     type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
     type(vector_t), intent(inout) :: strain_modes(:, :), lift_strain(:)
-    type(vector_t), pointer :: divergence
-    integer :: n, n_modes, divergence_index, mode, component, direction
+    integer :: n, n_modes, mode, component, direction
 
     n_modes = size(velocity_gradients,2)
     if (size(velocity_gradients,1) /= 3 .or. size(velocity_gradients,3) /= 3 .or. &
          n_modes < 1 .or. size(lift_gradients,1) /= 3 .or. &
          size(lift_gradients,2) /= 3 .or. size(strain_modes,1) /= 6 .or. &
          size(strain_modes,2) /= n_modes .or. size(lift_strain) /= 6) &
-         error stop 'ROM deviatoric strain shape mismatch'
+         error stop 'ROM symmetric strain shape mismatch'
     n = velocity_gradients(1,1,1)%size()
-    if (n < 1) error stop 'ROM deviatoric strain contains empty vectors'
+    if (n < 1) error stop 'ROM symmetric strain contains empty vectors'
     do mode = 1, n_modes
        do component = 1, 3
           do direction = 1, 3
@@ -1149,21 +1153,13 @@ contains
        end do
     end do
 
-    call neko_scratch_registry%request_vector(divergence, divergence_index, n, .true.)
     do mode = 1, n_modes
-       call vector_copy(divergence, velocity_gradients(1,mode,1))
-       call vector_add2(divergence, velocity_gradients(2,mode,2))
-       call vector_add2(divergence, velocity_gradients(3,mode,3))
-       call vector_cmult(divergence, 1.0_rp/3.0_rp)
        do component = 1, 6
           if (strain_modes(component,mode)%size() /= n) call strain_modes(component,mode)%init(n)
        end do
        call vector_copy(strain_modes(1,mode), velocity_gradients(1,mode,1))
-       call vector_sub2(strain_modes(1,mode), divergence)
        call vector_copy(strain_modes(2,mode), velocity_gradients(2,mode,2))
-       call vector_sub2(strain_modes(2,mode), divergence)
        call vector_copy(strain_modes(3,mode), velocity_gradients(3,mode,3))
-       call vector_sub2(strain_modes(3,mode), divergence)
        call vector_add3(strain_modes(4,mode), velocity_gradients(1,mode,2), &
             velocity_gradients(2,mode,1))
        call vector_cmult(strain_modes(4,mode), 0.5_rp)
@@ -1175,31 +1171,22 @@ contains
        call vector_cmult(strain_modes(6,mode), 0.5_rp)
     end do
 
-    call vector_copy(divergence, lift_gradients(1,1))
-    call vector_add2(divergence, lift_gradients(2,2))
-    call vector_add2(divergence, lift_gradients(3,3))
-    call vector_cmult(divergence, 1.0_rp/3.0_rp)
     do component = 1, 6
        if (lift_strain(component)%size() /= n) call lift_strain(component)%init(n)
     end do
     call vector_copy(lift_strain(1), lift_gradients(1,1))
-    call vector_sub2(lift_strain(1), divergence)
     call vector_copy(lift_strain(2), lift_gradients(2,2))
-    call vector_sub2(lift_strain(2), divergence)
     call vector_copy(lift_strain(3), lift_gradients(3,3))
-    call vector_sub2(lift_strain(3), divergence)
     call vector_add3(lift_strain(4), lift_gradients(1,2), lift_gradients(2,1))
     call vector_cmult(lift_strain(4), 0.5_rp)
     call vector_add3(lift_strain(5), lift_gradients(2,3), lift_gradients(3,2))
     call vector_cmult(lift_strain(5), 0.5_rp)
     call vector_add3(lift_strain(6), lift_gradients(1,3), lift_gradients(3,1))
     call vector_cmult(lift_strain(6), 0.5_rp)
-    call neko_scratch_registry%relinquish_vector(divergence_index)
-    nullify(divergence)
-  end subroutine rom_build_deviatoric_strains
+  end subroutine rom_build_symmetric_strains
 
   !> Assemble one frozen URANS closure knot on the final, fixed F:F basis.
-  !! The packed strain fields are S_d components in order xx, yy, zz, xy,
+  !! The packed strain fields are S components in order xx, yy, zz, xy,
   !! yz, xz.  Thus 2*S_d(test):S_d(trial) uses factors 2 on diagonal entries
   !! and 4 on the three packed shear entries (both symmetric tensor entries).
   !! The scalar block and scalar lift receive the scalar metric exactly once.

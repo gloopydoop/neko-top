@@ -103,7 +103,6 @@ module adjoint_fluid_pnpn
 
   implicit none
   private
-
   type, public, extends(adjoint_fluid_scheme_incompressible_t) :: &
        adjoint_fluid_pnpn_t
 
@@ -321,7 +320,20 @@ contains
             this%full_stress_formulation, .false.)
     end if
 
-    if (this%full_stress_formulation .eqv. .true.) then
+    if (params%valid_path('case.adjoint_fluid.nut_field')) then
+       call json_get(params, 'case.adjoint_fluid.nut_field', this%nut_field_name)
+    else if (params%valid_path('case.fluid.nut_field')) then
+       if (.not. this%full_stress_formulation) then
+          call neko_error("You need to set full_stress_formulation to " // &
+               "true for the fluid to have a spatially varying " // &
+               "viscosity field.")
+       end if
+       call json_get(params, 'case.fluid.nut_field', this%nut_field_name)
+    else
+       this%nut_field_name = ""
+    end if
+
+    if (this%full_stress_formulation .or. len_trim(this%nut_field_name) > 0) then
        ! The coupled full-stress Ax action is symmetric in the velocity
        ! components.  The adjoint residual supplies the transpose pressure and
        ! forcing terms while this operator supplies the variable-coefficient
@@ -338,19 +350,6 @@ contains
 
        ! Setup backend dependent vel residual routines
        call adjoint_pnpn_vel_res_factory(this%vel_res)
-    end if
-
-    if (params%valid_path('case.adjoint_fluid.nut_field')) then
-       call json_get(params, 'case.adjoint_fluid.nut_field', this%nut_field_name)
-    else if (params%valid_path('case.fluid.nut_field')) then
-       if (this%full_stress_formulation .eqv. .false.) then
-          call neko_error("You need to set full_stress_formulation to " // &
-               "true for the fluid to have a spatially varying " // &
-               "viscocity field.")
-       end if
-       call json_get(params, 'case.fluid.nut_field', this%nut_field_name)
-    else
-       this%nut_field_name = ""
     end if
 
     ! Setup Ax for the pressure
@@ -629,6 +628,7 @@ contains
     call this%advz%free()
 
     if (allocated(this%Ax_vel)) then
+       call this%Ax_vel%free()
        deallocate(this%Ax_vel)
     end if
 
@@ -941,8 +941,12 @@ contains
       call neko_scratch_registry%request_field(work2, cc_indices(5), .false.)
       call neko_scratch_registry%request_field(work3, cc_indices(6), .false.)
       call neko_scratch_registry%request_field(work4, cc_indices(7), .false.)
+      ! This transpose belongs to the original molecular DNS pressure split.
+      ! Turbulent diffusion is regularized in the velocity Ax and must not
+      ! enter this constant-viscosity pressure transpose.
       call adjoint_curl_curl_load(cc_x, cc_y, cc_z, p, c_Xh, gs_Xh, &
-           mu%x(1,1,1,1), rho%x(1,1,1,1), work1, work2, work3, work4)
+           this%mu_molecular%x(1,1,1,1), rho%x(1,1,1,1), &
+           work1, work2, work3, work4)
       call field_add2(f_x, cc_x, n)
       call field_add2(f_y, cc_y, n)
       call field_add2(f_z, cc_z, n)

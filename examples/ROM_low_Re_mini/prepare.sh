@@ -16,6 +16,13 @@ for arg in "$@"; do
     esac
 done
 
+# The root launcher hard-links mesh files into the staged run directory. Keep
+# an existing mesh intact instead of regenerating through that shared inode.
+if [[ -f box.nmsh ]]; then
+    echo "Using existing mesh: $(realpath box.nmsh)"
+    exit 0
+fi
+
 if [ -z "${NEKO_DIR:-}" ]; then
     MINI_MAIN_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
     if [ -d "${MINI_MAIN_DIR}/external/neko/bin" ]; then

@@ -25,7 +25,7 @@ module rom_optimizer
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_copy, vector_sub3, vector_absval, vector_glmax, &
-       vector_glsc2, vector_glsubnorm
+       vector_glsc2, vector_glsubnorm, vector_cmult, vector_cfill
   use matrix_math, only: matrix_copy, matrix_glsc2, matrix_glsubnorm
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -159,7 +159,7 @@ contains
          this%mma_move_limit, 0.2_rp)
     call json_get_or_default(solver_parameters, 'mma.xmin', this%mma_xmin, 0.0_rp)
     call json_get_or_default(solver_parameters, 'mma.xmax', this%mma_xmax, 1.0_rp)
-    if (this%inner_iterations < 1) call neko_error('invalid rom_mma inner_iterations')
+    if (this%inner_iterations < 0) call neko_error('invalid rom_mma inner_iterations')
     this%rom_problem%enable_output = this%enable_output
 
     call this%base_x%init(design%size())
@@ -273,7 +273,8 @@ contains
     type(vector_t), intent(inout) :: x0, x1, density, gradient
     real(kind=rp), intent(in) :: f0
     type(vector_t) :: d, probe, directional_gradient, exact_density
-    real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot, exact_dot, t, value
+    real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot
+    real(kind=rp) :: exact_dot, t, value, taylor_remainder
     real(kind=rp), allocatable :: state(:)
     integer :: mode, level, sample, unit, ios
     logical :: exists, saved_frozen
@@ -336,7 +337,8 @@ contains
             'exact_algebraic_unverified_dot_step,'// &
             'total_at_0,mixing_at_0,viscous_at_0,brinkman_at_0,'// &
             'total_at_h,mixing_at_h,viscous_at_h,brinkman_at_h,'// &
-            'total_at_2h,mixing_at_2h,viscous_at_2h,brinkman_at_2h'
+            'total_at_2h,mixing_at_2h,viscous_at_2h,brinkman_at_2h,'// &
+            'taylor_remainder_at_h'
        close(unit)
     end if
     saved_frozen = this%rom_problem%adaptive_modes_frozen
@@ -365,12 +367,13 @@ contains
                   this%rom_problem%viscous_value, this%rom_problem%brinkman_value]
           end do
           deriv = (-3.0_rp*base + 4.0_rp*values(:,1) - values(:,2))/(2.0_rp*t)
+          taylor_remainder = values(1,1) - base(1) - t*true_dot
           if (pe_rank == 0) then
              open(newunit=unit, file=path, status='old', position='append', action='write', iostat=ios)
              if (ios /= 0) call neko_error('cannot append MMA directional audit')
              write(unit,'(*(G0,:,","))') outer, trim(this%rom_problem%sensitivity_source), &
                   trim(mode_name), t, deriv, dot, true_dot, this%audit_exact_algebraic, &
-                  exact_dot, base, values
+                  exact_dot, base, values, taylor_remainder
              close(unit)
           end if
        end do
@@ -389,6 +392,7 @@ contains
     class(design_t), intent(inout) :: design
     type(simulation_t), optional, intent(inout) :: simulation
     type(vector_t) :: x, xold, fval, df0dx, dx, density, old_design
+    type(vector_t) :: taylor_x, taylor_direction
     type(vector_t) :: predicted_gradient
     type(vector_t) :: exact_density, projected_density
     type(vector_t) :: exact_gradient, projected_gradient
@@ -422,6 +426,11 @@ contains
     real(kind=rp) :: selected_gradient_device_error
     real(kind=rp) :: selected_gradient_device_error_before
     real(kind=rp) :: initial_full_objective
+    real(kind=rp) :: fom_sensitivity_norm, rom_sensitivity_norm
+    real(kind=rp) :: sensitivity_difference_norm, sensitivity_cosine
+    real(kind=rp) :: sensitivity_relative_difference
+    integer :: sensitivity_unit
+    character(len=512) :: sensitivity_comparison_file
     real(kind=rp), allocatable :: initial_constraints(:)
     real(kind=rp), allocatable :: constraint_before(:)
     real(kind=rp), allocatable :: reference_log_values(:)
@@ -488,8 +497,23 @@ contains
     first_update = 0.0_rp
     call design%get_values(x)
     call vector_copy(old_design, x)
-
     audit_active = this%diagnostic_audit .and. this%rom_problem%forward_constrained_enriched
+
+    ! Preserve the FOM mean-state adjoint gradient before any ROM mapping or
+    ! Taylor probes alter design-side work vectors.  The unsteady FOM adjoint
+    ! restores the window-mean primal in problem_run_backward_unsteady, so
+    ! this sensitivity is the regularized mean-only objective derivative.
+    if (this%inner_iterations == 0 .and. .not. audit_active) then
+       call fom_initial_gradient%init(n)
+       select type (des_initial => design)
+       type is (brinkman_design_t)
+          call des_initial%get_sensitivity(fom_initial_gradient)
+          call des_initial%project_sensitivity(fom_initial_gradient)
+       class default
+          call problem%get_objective_sensitivities(fom_initial_gradient)
+       end select
+    end if
+
     exact_sensitivity_source = 'exact_galerkin'
     if (this%rom_problem%experimental_algebraic) &
          exact_sensitivity_source = 'exact_algebraic'
@@ -592,6 +616,31 @@ contains
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
     end if
+    ! A zero-inner-step URANS run is the reference ROM evaluation. Exercise
+    ! its assembled, frozen-closure design derivative before writing the
+    ! reference outputs; no MMA update or full-order probe is involved.
+    if (this%rom_problem%urans_closure_enabled .and. &
+         this%inner_iterations == 0 .and. iter == 1) then
+       call taylor_direction%init(n)
+       call vector_cfill(taylor_direction, 1.0_rp)
+       timer_start = sqrt(vector_glsc2(taylor_direction, taylor_direction))
+       if (timer_start <= 0.0_rp) call neko_error('URANS Taylor direction is empty')
+       call vector_cmult(taylor_direction, 1.0_rp/timer_start)
+       if (NEKO_BCKND_DEVICE .eq. 1) &
+            call taylor_direction%copy_from(DEVICE_TO_HOST, sync=.true.)
+       call x%copy_from(DEVICE_TO_HOST, sync=.true.)
+       call taylor_x%init(n)
+       taylor_x%x = x%x + taylor_direction%x
+       if (NEKO_BCKND_DEVICE .eq. 1) &
+            call taylor_x%copy_from(HOST_TO_DEVICE, sync=.true.)
+       call rom_optimizer_lagged_fd(this, design, max(0, iter-1), x, &
+            taylor_x, density, df0dx, rom_objective)
+       call design%update_design(x)
+       call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
+       call this%rom_problem%compute_sensitivity(density)
+       call this%rom_problem%project_density(design, density, df0dx)
+       call taylor_x%free(); call taylor_direction%free()
+    end if
     if (audit_active) then
        call this%rom_problem%compute_density(exact_density, &
             trim(exact_sensitivity_source))
@@ -649,6 +698,63 @@ contains
             real(MPI_WTIME(), rp) - timer_start
     end if
     call rom_optimizer_write_performance(this, rom_outer, 0)
+
+    ! A zero-inner run is the requested reference evaluation.  Initialization
+    ! already computed the matching FOM objective/adjoint; do not enter the
+    ! candidate-validation tail below, which would rerun the full-order solve
+    ! at the unchanged design despite there being no MMA candidate.
+    if (this%inner_iterations == 0) then
+       call vector_sub3(dx, df0dx, fom_initial_gradient)
+       fom_sensitivity_norm = sqrt(vector_glsc2(fom_initial_gradient, fom_initial_gradient))
+       rom_sensitivity_norm = sqrt(vector_glsc2(df0dx, df0dx))
+       sensitivity_difference_norm = sqrt(vector_glsc2(dx, dx))
+       sensitivity_relative_difference = sensitivity_difference_norm / &
+            max(fom_sensitivity_norm, tiny(1.0_rp))
+       sensitivity_cosine = vector_glsc2(fom_initial_gradient, df0dx) / &
+            max(fom_sensitivity_norm * rom_sensitivity_norm, tiny(1.0_rp))
+       if (pe_rank == 0 .and. allocated(this%rom_problem%rom_outer_directory)) then
+          sensitivity_comparison_file = trim(this%rom_problem%rom_outer_directory)// &
+               '/sensitivity_comparison_inner_000.csv'
+          open(newunit=sensitivity_unit, file=trim(sensitivity_comparison_file), &
+               status='replace', action='write')
+          write(sensitivity_unit, '(A)') &
+               'fom_objective_logged,rom_objective,sensitivity_interpretation,'// &
+               'design_projection,fom_l2_norm,rom_l2_norm,difference_l2_norm,'// &
+               'relative_difference_to_fom,cosine_similarity'
+          write(sensitivity_unit, '(*(G0,:,","))') &
+               'instantaneous_dns_value', 'mean_only_surrogate_value', &
+               'regularized_mean_state_adjoint_vs_mean_only_rom', &
+               'same_objective_weights_and_average_sem_design_mass', &
+               fom_sensitivity_norm, rom_sensitivity_norm, &
+               sensitivity_difference_norm, sensitivity_relative_difference, &
+               sensitivity_cosine
+          close(sensitivity_unit)
+       end if
+       converged = .true.
+       call x%free(); call xold%free(); call old_design%free(); call fval%free()
+       call df0dx%free(); call dx%free(); call density%free(); call dfdx%free()
+       call predicted_gradient%free(); call predicted_constraint_gradient%free()
+       call first_update%free()
+       if (audit_active) then
+          call exact_density%free(); call projected_density%free()
+          call exact_gradient%free(); call projected_gradient%free()
+          call exact_density_before%free(); call projected_density_before%free()
+          call exact_gradient_before%free(); call projected_gradient_before%free()
+          call exact_gradient_reference%free(); call projected_gradient_reference%free()
+          call selected_gradient_before%free(); call selected_density_before%free()
+          call fom_initial_raw%free(); call fom_initial_gradient%free()
+          call fom_candidate_raw%free(); call fom_candidate_gradient%free()
+          call fom_initial_constraints%free(); call fom_candidate_constraints%free()
+          call fom_initial_constraint_gradient%free()
+          call fom_candidate_constraint_gradient%free()
+          call fom_initial_constraint_raw%free(); call fom_candidate_constraint_raw%free()
+       end if
+       if (allocated(rom_state)) deallocate(rom_state)
+       if (.not. audit_active) call fom_initial_gradient%free()
+       if (allocated(initial_constraints)) deallocate(initial_constraints)
+       if (allocated(constraint_before)) deallocate(constraint_before)
+       return
+    end if
 
     do inner = 1, this%inner_iterations
        this%inner_counter = this%inner_counter + 1

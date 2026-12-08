@@ -263,6 +263,27 @@ done
 # Remove duplicates while preserving the original order.
 example_list=($(printf '%s\n' "${example_list[@]}" | awk '!seen[$0]++'))
 
+# `-c` is commonly used to request a fresh mini-ROM run. Keep the historical
+# clean-only behavior for other examples, while ensuring this selected case is
+# not suppressed by an earlier result directory.
+if [[ "$CLEAN" == true ]]; then
+    for selected_example in "${example_list[@]}"; do
+        if [[ "$selected_example" == "ROM_low_Re_mini/run.sh" ]]; then
+            RERUN=true
+            old_mini_results="$RPATH/ROM_low_Re_mini"
+            if [[ -d "$old_mini_results" ]]; then
+                preserved_mini_results="${old_mini_results}.preserved.$(date +%Y%m%d%H%M%S).$$"
+                while [[ -e "$preserved_mini_results" ]]; do
+                    preserved_mini_results="${old_mini_results}.preserved.$(date +%Y%m%d%H%M%S).$RANDOM"
+                done
+                mv -- "$old_mini_results" "$preserved_mini_results" || exit 1
+                printf '\t%-12s %-s\n' "Preserved:" "$preserved_mini_results"
+            fi
+            break
+        fi
+    done
+fi
+
 # If multiple examples with same name and  different file extensions are found
 # we stop the execution and print an error message.
 for example in ${example_list[@]}; do
@@ -369,16 +390,45 @@ function handler() {
 trap 'handler' SIGINT
 
 # ============================================================================ #
-# Compile the example executables
+# Compile the selected mini-ROM target in a matching CPU tree. Keep the
+# repository's existing aggregate build behavior for all other example runs.
+if [[ "$NEKO" != true && -d "$MAIN_DIR/build" ]]; then
+    first_example=${example_list[0]}
+    if [[ "$first_example" == "ROM_low_Re_mini/run.sh" ]]; then
+        build_target=ROM_low_Re_mini
+        build_dir=${NEKO_TOP_BUILD_DIR:-"$MAIN_DIR/build"}
 
-if [[ "$NEKO" != true && -d $MAIN_DIR/build ]]; then
-    printf "\n\e[4mCompiling the examples.\e[0m\n"
-    cmake --build $MAIN_DIR/build --target Examples --parallel
+        cuda_compiler=$(sed -n 's/^CMAKE_CUDA_COMPILER:\(FILEPATH\|STRING\)=//p' "$build_dir/CMakeCache.txt" 2>/dev/null | head -n 1)
+        if [[ -z "${NEKO_TOP_BUILD_DIR:-}" && -n "$cuda_compiler" && "$cuda_compiler" != *NOTFOUND* ]]; then
+            newest_cpu_cache=0
+            for candidate_cache in "$MAIN_DIR"/build_*/CMakeCache.txt; do
+                [[ -f "$candidate_cache" ]] || continue
+                candidate_cuda_compiler=$(sed -n 's/^CMAKE_CUDA_COMPILER:\(FILEPATH\|STRING\)=//p' "$candidate_cache" 2>/dev/null | head -n 1)
+                if [[ -n "$candidate_cuda_compiler" && "$candidate_cuda_compiler" != *NOTFOUND* ]]; then
+                    continue
+                fi
+                candidate_dir=${candidate_cache%/CMakeCache.txt}
+                target_makefile="$candidate_dir/examples/ROM_low_Re_mini/CMakeFiles/ROM_low_Re_mini.dir/build.make"
+                [[ -f "$target_makefile" ]] || continue
+                cache_mtime=$(stat -c %Y "$candidate_cache" 2>/dev/null || echo 0)
+                if (( cache_mtime > newest_cpu_cache )); then
+                    newest_cpu_cache=$cache_mtime
+                    build_dir=$candidate_dir
+                fi
+            done
+        fi
 
-    # Check if the compilation was successful
-    if [ $? -ne 0 ]; then
-        printf >&2 "\e[1;31mCompilation failed.\e[m\n"
-        exit 1
+        printf "\n\e[4mCompiling selected example (%s) with %s.\e[0m\n" "$build_target" "$build_dir"
+        if ! cmake --build "$build_dir" --target "$build_target" --parallel; then
+            printf >&2 "\e[1;31mCompilation failed for target %s in %s.\e[m\n" "$build_target" "$build_dir"
+            exit 1
+        fi
+    else
+        printf "\n\e[4mCompiling the examples.\e[0m\n"
+        if ! cmake --build "$MAIN_DIR/build" --target Examples --parallel; then
+            printf >&2 "\e[1;31mCompilation failed.\e[m\n"
+            exit 1
+        fi
     fi
 fi
 

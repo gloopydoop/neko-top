@@ -138,7 +138,7 @@ module adjoint_scalar_scheme
      !> Specific heat capacity.
      type(field_t) :: cp
      !> Turbulent Prandtl number.
-     real(kind=rp) :: pr_turb
+     real(kind=rp) :: pr_turb = 1.0_rp
      !> Field list with cp and lambda
      type(field_list_t) :: material_properties
      !> Is lambda varying in time? Currently only due to LES models.
@@ -343,6 +343,9 @@ contains
           call neko_error('Adjoint scalar pr_turb must be positive')
        end if
     end if
+    ! Closure activation is a case-file choice. Field registration happens
+    ! during state recovery initialization, after this scheme is constructed,
+    ! so it cannot be used to infer whether variable properties are enabled.
     this%msh => msh
 
     if (.not. neko_registry%field_exists(this%name)) then
@@ -552,28 +555,35 @@ contains
     integer :: index
     ! Factor to transform nu_t to lambda_t
     type(field_t), pointer :: lambda_factor
+    logical :: diffusivity_is_gammat
 
     call this%user_material_properties(this%name, this%material_properties, &
          time)
 
-    ! factor = rho * cp / pr_turb
     if (this%variable_material_properties) then
        if (neko_registry%field_exists(this%gammat_field_name)) then
           nut => neko_registry%get_field(this%gammat_field_name)
+          diffusivity_is_gammat = .true.
        else if (neko_registry%field_exists(this%nut_field_name)) then
           nut => neko_registry%get_field(this%nut_field_name)
+          diffusivity_is_gammat = .false.
        else
           call neko_error('Configured turbulent scalar diffusivity field is missing')
+       end if
+       if (.not. diffusivity_is_gammat .and. this%pr_turb <= 0.0_rp) then
+          call neko_error('Adjoint scalar pr_turb must be positive for nut fallback')
        end if
 
        call field_copy(this%lambda, this%lambda_molecular)
 
-       ! lambda = lambda + rho * cp * nut / pr_turb
+       ! Recovered gammat is already the scalar diffusivity kappa_t. A
+       ! recovered velocity nut remains kinematic viscosity and needs Pr_t.
        call neko_scratch_registry%request_field(lambda_factor, index, .false.)
 
        call field_col3(lambda_factor, this%cp, this%rho)
        call field_col2(lambda_factor, nut)
-       call field_cmult(lambda_factor, 1.0_rp / this%pr_turb)
+       if (.not. diffusivity_is_gammat) &
+            call field_cmult(lambda_factor, 1.0_rp / this%pr_turb)
        call field_add2(this%lambda, lambda_factor)
        call neko_scratch_registry%relinquish_field(index)
     end if

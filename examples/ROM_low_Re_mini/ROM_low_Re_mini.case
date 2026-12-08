@@ -6,55 +6,72 @@
         "output_at_end": false,
         "output_boundary": false,
         "time": {
-            "end_time": 13.0,
-            "timestep": 4.0e-3
+            "end_time": 15.0,
+            "timestep": 0.005
         },
         "numerics": {
             "time_order": 1,
             "polynomial_order": 5,
-            "dealias": false
+            "dealias": true
         },
         "fluid": {
             "scheme": "pnpn",
             "Re": 300.0,
             "initial_condition": {
-                "type": "user",
+                "type": "user"
             },
             "velocity_solver": {
                 "type": "cg",
                 "preconditioner": {
                     "type": "jacobi"
                 },
-                "absolute_tolerance": 1e-3,
+                "absolute_tolerance": 0.001,
                 "max_iterations": 50
             },
             "pressure_solver": {
                 "type": "gmres",
                 "preconditioner": {
                     "type": "phmg",
-                    "pcoarsening_schedule": [3, 1],
-                    "coarse_grid":{"solver": "tamg"}
+                    "pcoarsening_schedule": [
+                        3,
+                        1
+                    ],
+                    "coarse_grid": {
+                        "solver": "tamg"
+                    }
                 },
-                "absolute_tolerance": 1e-3,
+                "absolute_tolerance": 0.001,
                 "max_iterations": 50
             },
             "boundary_conditions": [
                 {
-                    "type": "user_velocity",
-                    "zone_indices": [ 1 ]
+                    "type": "expression_velocity",
+                    "value": [
+                        "1 - 0.5*(y-1)*(y-1) - 0.5*(z-1)*(z-1)",
+                        "0",
+                        "0"
+                    ],
+                    "zone_indices": [
+                        1
+                    ]
                 },
                 {
                     "type": "no_slip",
-                    "zone_indices": [ 3, 4, 5, 6 ]
+                    "zone_indices": [
+                        3,
+                        4,
+                        5,
+                        6
+                    ]
                 },
                 {
                     "type": "outflow+dong",
-                    "zone_indices": [ 2 ]
+                    "zone_indices": [
+                        2
+                    ]
                 }
             ],
             "output_control": "never"
-            //"output_control": "simulationtime",
-            //"output_value": 0.5
         },
         "scalar": {
             "enabled": true,
@@ -64,7 +81,7 @@
                 "preconditioner": {
                     "type": "jacobi"
                 },
-                "absolute_tolerance": 1e-3,
+                "absolute_tolerance": 0.001,
                 "max_iterations": 50
             },
             "initial_condition": {
@@ -72,13 +89,22 @@
             },
             "boundary_conditions": [
                 {
-                    "type": "user_dirichlet",
-                    "zone_indices": [ 1 ]
+                    "type": "expression_dirichlet",
+                    "value": "1/(1+exp(-20*(z-1)))",
+                    "zone_indices": [
+                        1
+                    ]
                 },
                 {
                     "type": "neumann",
                     "flux": 0.0,
-                    "zone_indices": [ 2, 3, 4, 5, 6 ]
+                    "zone_indices": [
+                        2,
+                        3,
+                        4,
+                        5,
+                        6
+                    ]
                 }
             ]
         },
@@ -88,12 +114,20 @@
                 {
                     "type": "dirichlet",
                     "value": 0.0,
-                    "zone_indices": [ 1 ]
+                    "zone_indices": [
+                        1
+                    ]
                 },
                 {
                     "type": "neumann",
                     "flux": 0.0,
-                    "zone_indices": [ 2, 3, 4, 5, 6 ]
+                    "zone_indices": [
+                        2,
+                        3,
+                        4,
+                        5,
+                        6
+                    ]
                 }
             ],
             "initial_condition": {
@@ -104,16 +138,28 @@
         "adjoint_fluid": {
             "initial_condition": {
                 "type": "uniform",
-                "value": [ 0.0, 0.0, 0.0 ]
+                "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                ]
             },
             "boundary_conditions": [
                 {
                     "type": "no_slip",
-                    "zone_indices": [ 1, 3, 4, 5, 6 ]
+                    "zone_indices": [
+                        1,
+                        3,
+                        4,
+                        5,
+                        6
+                    ]
                 },
                 {
                     "type": "outflow",
-                    "zone_indices": [ 2 ]
+                    "zone_indices": [
+                        2
+                    ]
                 }
             ],
             "norm_output_control": "tsteps",
@@ -124,66 +170,124 @@
             {
                 "name": "optimization_domain",
                 "geometry": "box",
-                "x_bounds": [ 0.5, 3.5 ],
-                "y_bounds": [ -1.0, 3.0 ],
-                "z_bounds": [ -1.0, 3.0 ]
+                "x_bounds": [
+                    0.5,
+                    3.5
+                ],
+                "y_bounds": [
+                    -1.0,
+                    3.0
+                ],
+                "z_bounds": [
+                    -1.0,
+                    3.0
+                ]
             },
             {
                 "name": "objective_domain",
                 "geometry": "box",
-                "x_bounds": [ 5.0, 6.5 ],
-                "y_bounds": [ -1.0, 3.0 ],
-                "z_bounds": [ -1.0, 3.0 ]
+                "x_bounds": [
+                    5.0,
+                    6.5
+                ],
+                "y_bounds": [
+                    -1.0,
+                    3.0
+                ],
+                "z_bounds": [
+                    -1.0,
+                    3.0
+                ]
             },
             {
                 "name": "asym_IC",
                 "geometry": "box",
-                "x_bounds": [ 1.0, 2.0 ],
-                "y_bounds": [ -1.0, 1.0 ],
-                "z_bounds": [ -1.0, 1.0 ]
+                "x_bounds": [
+                    1.0,
+                    2.0
+                ],
+                "y_bounds": [
+                    -1.0,
+                    1.0
+                ],
+                "z_bounds": [
+                    -1.0,
+                    1.0
+                ]
             },
             {
                 "name": "bars",
                 "geometry": "combine",
                 "operator": "OR",
-                "subsets":[
-            {
-                "name": "thin_cylinder1",
-                "geometry": "cylinder",
-                "start": [ 0.5, 0.0, 0.0 ],
-                "end": [ 1.0, 2.0, 2.0 ],
-                "radius": 0.2
-            },
-            {
-                "name": "thin_cylinder2",
-                "geometry": "cylinder",
-                "start": [ 2.0, 1.0, -1.0 ],
-                "end": [ 2.0, 1.25, 2.5 ],
-                "radius": 0.15
-            },
-            {
-                "name": "thick_cylinder",
-                "geometry": "cylinder",
-                "start": [ 2.5, 2.5, 0.5 ],
-                "end": [ 2.5, -0.5, 0.5 ],
-                "radius": 0.2
-            },
-                ],
-            },
+                "subsets": [
+                    {
+                        "name": "thin_cylinder1",
+                        "geometry": "cylinder",
+                        "start": [
+                            0.5,
+                            0.0,
+                            0.0
+                        ],
+                        "end": [
+                            1.0,
+                            2.0,
+                            2.0
+                        ],
+                        "radius": 0.2
+                    },
+                    {
+                        "name": "thin_cylinder2",
+                        "geometry": "cylinder",
+                        "start": [
+                            2.0,
+                            1.0,
+                            -1.0
+                        ],
+                        "end": [
+                            2.0,
+                            1.25,
+                            2.5
+                        ],
+                        "radius": 0.15
+                    },
+                    {
+                        "name": "thick_cylinder",
+                        "geometry": "cylinder",
+                        "start": [
+                            2.5,
+                            2.5,
+                            0.5
+                        ],
+                        "end": [
+                            2.5,
+                            -0.5,
+                            0.5
+                        ],
+                        "radius": 0.2
+                    }
+                ]
+            }
         ]
     },
     "unsteady": true,
     "state_recovery": {
-        "type": "rom",
-        "forward_stream": {
-            "batch_size": 10,
-            "n_modes": 8,
-            "i_stream": 20,
-            "dtype": "double",
-            "write_modes": false,
-            "output_reconstruction": false
+        "type": "urans_pod",
+        "batch_size": 10,
+        "n_modes": 8,
+        "dtype": "double",
+        "window_duration": 0.05,
+        "adjoint_stream": {
+            "i_stream": 80
         },
-        "adjoint_stream": {}
+        "fit_eddy_viscosity": true,
+        "scalar_closure": "flux_least_squares",
+        "strain_regularisation": 1e-08,
+        "gammat_regularisation": 1e-08,
+        "nut_max": 1.0,
+        "gammat_max": 1.0,
+        "write_modes": false,
+        "output_reconstruction": false,
+        "debug": true
     },
     "optimization": {
         "design": {
@@ -233,7 +337,7 @@
                     "forgetting_factor": 0.7
                 },
                 "substeps": 1,
-                "history_outer_iterations": 3,
+                "history_outer_iterations": 1,
                 "scalar_metric_weight": 1.0,
                 "validate_full_order": true,
                 "admissibility_projection": "direct_pod",
@@ -244,7 +348,17 @@
                 "reduced_system_export_directory": "rom_reduced_system",
                 "write_trajectory_fields": false,
                 "trajectory_output_interval": 0.02,
-                "lift": {"source": "initial_velocity"}
+                "lift": {
+                    "source": "initial_velocity"
+                },
+                "eddy_viscosity": {
+                    "ratio": 0.0
+                },
+                "urans_closure": {
+                    "mode": "eddy",
+                    "representation": "direct",
+                    "objective_statistics": "mean_only"
+                }
             },
             "mma": {
                 "scale": 1.0,
@@ -255,29 +369,27 @@
                 "xmax": 1.0
             },
             "checkpoint": {
-                "interval": 1,
-                // To see the transient behavior I was copying and pasting
-                // the neko executable, mesh and case file into a new folder
-                // and restarting from a desired iteration.
-                // "file": "checkpoints/optimizer_checkpoint_00001.h5"
+                "interval": 1
             }
         },
         "objectives": [
             {
                 "type": "scalar_mixing",
                 "mask_name": "objective_domain",
-                "start_time": 10.0,
-                "weight": 120.0,
+                "start_time": 0.0,
+                "weight": 120.0
             },
             {
                 "type": "viscous_dissipation",
-                "start_time": 10.0,
+                "start_time": 0.0,
                 "weight": 150.0
             },
             {
                 "type": "brinkman_dissipation",
-                "start_time": 10.0,
+                "start_time": 0.0,
                 "weight": 150.0,
+                "dealias_sensitivity": false,
+                "dealias_forcing": false
             }
         ]
     }

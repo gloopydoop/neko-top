@@ -8,11 +8,11 @@ fi
 source "${MAIN_DIR}/scripts/mpmd_run_helpers.sh"
 
 CASE_DIR=$(pwd)
-CASE_FILE=${1:-"${CASE_DIR}/$(basename "${CASE_DIR}").case"}
-PY_SCRIPT=${2:-"${MAIN_DIR}/scripts/python/rom_state_recover.py"}
+CASE_FILE=${1:-"${CASE_DIR}/ROM_low_Re_mini.case"}
+PY_SCRIPT=${2:-"${MAIN_DIR}/scripts/python/urans_pod_state_recover.py"}
 
-NEKO_RANKS=${NEKO_RANKS:-9}
-PY_RANKS=${PY_RANKS:-4}
+NEKO_RANKS=${NEKO_RANKS:-2}
+PY_RANKS=${PY_RANKS:-2}
 
 if [ ! -f "${CASE_FILE}" ]; then
     echo "Error: case file not found: ${CASE_FILE}" >&2
@@ -27,6 +27,8 @@ fi
 
 if [ -n "${NEKO_BIN:-}" ]; then
     NEKO_EXE="${NEKO_BIN}"
+elif [ -x "${MAIN_DIR}/examples/ROM_low_Re_mini/neko" ]; then
+    NEKO_EXE="${MAIN_DIR}/examples/ROM_low_Re_mini/neko"
 elif [ -x "./neko" ]; then
     NEKO_EXE="./neko"
 elif [ -x "../neko" ]; then

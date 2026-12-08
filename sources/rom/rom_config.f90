@@ -170,19 +170,17 @@ contains
     if (this%urans_closure_enabled) then
        if (trim(state_recovery_type) /= 'urans_pod') call neko_error( &
             'URANS ROM closure requires state_recovery.type=urans_pod')
-       if (this%basis_forward /= 'forward' .or. &
-            this%basis_adjoint /= 'forward') call neko_error( &
-            'URANS ROM closure currently requires basis.forward=forward and basis.adjoint=forward')
+       if (.not. ((this%basis_forward == 'forward' .and. &
+            this%basis_adjoint == 'forward') .or. &
+            (this%basis_forward == 'enriched' .and. &
+            this%basis_adjoint == 'enriched'))) call neko_error( &
+            'URANS ROM closure currently supports only equal-space F:F or E:E bases')
        if (this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
             'URANS ROM closure cannot be combined with legacy eddy_viscosity.ratio')
        if (this%urans_objective_statistics == 'reference') call neko_error( &
             'URANS ROM reference objective requires trace_R and scalar variance '// &
             'payload support; select mean_only explicitly')
     end if
-    if (trim(state_recovery_type) == 'urans_pod' .and. &
-         .not. this%urans_closure_enabled) call neko_error( &
-         'ROM with state_recovery.type=urans_pod requires explicit urans_closure.mode=eddy')
-
     call json_get_or_default(rom_parameters, 'inner_iterations', &
          this%inner_iterations, 3)
     call json_get_or_default(rom_parameters, 'history_outer_iterations', &
@@ -203,8 +201,6 @@ contains
          this%trajectory_output_interval, 0.5_rp)
     call json_get_or_default(rom_parameters, 'export_reduced_system', &
          this%export_reduced_system, .false.)
-    if (this%urans_closure_enabled .and. this%export_reduced_system) &
-         call neko_error('URANS ROM reduced-system export is unsupported until closure operators are exported')
     call json_get_or_default(rom_parameters, 'reduced_system_export_directory', &
          reduced_directory, 'rom_reduced_system')
     this%reduced_system_export_directory = trim(reduced_directory)
@@ -275,9 +271,9 @@ contains
     call json_get_or_default(rom_parameters, 'basis_transform_tau', &
          this%basis_transform_tau, 1.0_rp)
 
-    if (this%inner_iterations < 1 .or. this%history_outer_iterations < 1 .or. &
+    if (this%inner_iterations < 0 .or. this%history_outer_iterations < 1 .or. &
          this%substeps < 1) call neko_error( &
-         'ROM inner_iterations, history_outer_iterations and substeps must be positive')
+         'ROM inner_iterations must be non-negative; history_outer_iterations and substeps must be positive')
     if (this%scalar_metric_weight <= 0.0_rp .or. &
          this%admissibility_tolerance <= 0.0_rp) call neko_error( &
          'ROM scalar_metric_weight and admissibility_tolerance must be positive')
