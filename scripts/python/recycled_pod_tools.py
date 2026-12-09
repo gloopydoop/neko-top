@@ -46,6 +46,8 @@ def factors_from_pod(
     n_fields: int,
     iteration: int,
     scalar_metric_weight: float = 1.0,
+    *,
+    mode_limit: int | None = None,
 ):
     local_modes = np.asarray(getattr(pod, "u_1t", np.empty((0, 0))))
     singular = np.asarray(getattr(pod, "d_1t", np.empty(0)), dtype=np.float64)
@@ -60,6 +62,10 @@ def factors_from_pod(
                  for i in range(n_fields)], axis=0
             )
     n_modes = min(local_modes.shape[1] if local_modes.ndim == 2 else 0, singular.size)
+    if mode_limit is not None:
+        if mode_limit < 1:
+            raise ValueError("POD factor mode_limit must be positive")
+        n_modes = min(n_modes, mode_limit)
     if n_modes == 0:
         return DistributedPODFactors(
             np.empty((0, 0), dtype=np.float64), np.empty(0), iteration
@@ -71,7 +77,10 @@ def factors_from_pod(
         raise ValueError("scalar_metric_weight must be positive")
     local_modes = local_modes[:, :n_modes]
     return DistributedPODFactors(
-        np.asarray(local_modes, dtype=np.float64),
+        # Copy a restricted view so history cannot keep the full working
+        # basis allocation alive after the current POD is released.
+        np.array(local_modes, dtype=np.float64, copy=True) if mode_limit is not None
+        else np.asarray(local_modes, dtype=np.float64),
         singular[:n_modes].copy(),
         iteration,
     )

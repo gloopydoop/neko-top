@@ -1240,6 +1240,8 @@ def _stream_policy(stream):
     return {
         "batch_size": int(stream.batch_size),
         "n_modes": int(stream.n_modes),
+        **({"internal_pod_rank": int(stream.internal_pod_rank)}
+           if stream.internal_pod_rank is not None and stream.internal_pod_rank != stream.n_modes else {}),
         "i_stream": int(stream.i_stream),
         "dtype": np.dtype(stream.dtype).name,
         "write_modes": bool(stream.write_modes),
@@ -1675,6 +1677,8 @@ class PODConfig:
     # forward/adjoint POD policies remain inspectable and reproducible.
     forward_stream: "PODStreamConfig | None" = None
     adjoint_stream_config: "PODStreamConfig | None" = None
+    # Working rank of the incremental SVD, never the communicated rank.
+    internal_pod_rank: int | None = None
 
     @property
     def n_fields(self) -> int:
@@ -1721,6 +1725,7 @@ class PODStreamConfig:
     reconstruction_output_precision: str | None = None
     reconstruction_output_format: str | None = None
     reconstruction_output_file_name: str = "pod_reconstruction"
+    internal_pod_rank: int | None = None
 
 
 @dataclass
@@ -1772,7 +1777,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     legacy_stream_keys = {
         "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
         "output_reconstruction", "stream_adjoint", "adjoint_i_stream",
-        "adjoint_pod_normalization_exponent", "output_precision",
+        "adjoint_pod_normalization_exponent", "internal_pod_rank", "output_precision",
         "output_format", "output_file_name", "reconstruction_output_precision",
         "reconstruction_output_format", "reconstruction_output_file_name",
     }
@@ -1790,7 +1795,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     def resolve_stream(raw: dict, base: dict, *, adjoint: bool = False):
         allowed = {
             "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
-            "output_reconstruction", "output_precision", "output_format",
+            "internal_pod_rank", "output_reconstruction", "output_precision", "output_format",
             "output_file_name", "reconstruction_output_precision",
             "reconstruction_output_format", "reconstruction_output_file_name",
         }
@@ -1813,8 +1818,11 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         if missing:
             name = "adjoint_stream" if adjoint else "forward_stream"
             raise ValueError(f"state_recovery.{name} missing required fields: {missing}")
+        # Resolve independently for each stream. If omitted, use that stream's
+        # output rank (not the other stream's internal rank).
+        values.setdefault("internal_pod_rank", values["n_modes"])
         integer_values = {}
-        for key in ("batch_size", "n_modes", "i_stream"):
+        for key in ("batch_size", "n_modes", "i_stream", "internal_pod_rank"):
             value = values[key]
             if isinstance(value, bool):
                 raise ValueError(f"stream {key} must be a positive integer")
@@ -1825,6 +1833,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             if integer != value or integer < 1:
                 raise ValueError(f"stream {key} must be a positive integer")
             integer_values[key] = integer
+        if integer_values["internal_pod_rank"] < integer_values["n_modes"]:
+            raise ValueError("stream internal_pod_rank must be at least n_modes")
         dtype_name = str(values["dtype"]).strip().lower()
         if dtype_name == "single":
             stream_dtype = np.float32
@@ -2002,6 +2012,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     cfg = PODConfig(
         batch_size=forward_stream.batch_size,
         keep_modes=forward_stream.n_modes,
+        internal_pod_rank=forward_stream.internal_pod_rank,
         i_stream=i_stream,
         dtype=dtype,
         write_modes=forward_stream.write_modes,
@@ -2221,9 +2232,12 @@ def make_pod(
     bm: np.ndarray,
     cfg: PODConfig,
 ) -> tuple[POD, IoHelp]:
+    internal_rank = cfg.internal_pod_rank if cfg.internal_pod_rank is not None else cfg.keep_modes
+    if comm.Get_rank() == 0:
+        print(f"POD working rank: {internal_rank}; retained rank: {cfg.keep_modes}", flush=True)
     pod = POD(
         comm,
-        number_of_modes_to_update=cfg.keep_modes,
+        number_of_modes_to_update=internal_rank,
         global_updates=True,
         auto_expand=False,
         bckend="numpy",

@@ -92,6 +92,11 @@ module rom_problem
      character(len=32) :: basis_adjoint = 'forward'
      integer :: basis_forward_modes = 0
      integer :: basis_adjoint_modes = 0
+     logical :: memory_closure_enabled = .false.
+     real(kind=rp) :: memory_closure_tau = 0.1_rp
+     real(kind=rp) :: memory_closure_relative_ridge = 0.01_rp
+     ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
+     real(kind=rp), allocatable :: memory_A(:,:), memory_D(:,:)
      logical :: spatial_closure_enabled = .false.
      logical :: spatial_closure_fd_check = .false.
      real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
@@ -437,6 +442,9 @@ contains
     this%basis_adjoint = trim(config%basis_adjoint)
     this%basis_forward_modes = config%basis_forward_modes
     this%basis_adjoint_modes = config%basis_adjoint_modes
+    this%memory_closure_enabled = config%memory_closure_enabled
+    this%memory_closure_tau = config%memory_closure_tau
+    this%memory_closure_relative_ridge = config%memory_closure_relative_ridge
     this%spatial_closure_enabled = config%spatial_closure_enabled
     this%spatial_closure_fd_check = config%spatial_closure_fd_check
     this%spatial_closure_relative_cutoff = config%spatial_closure_relative_cutoff
@@ -945,6 +953,11 @@ contains
     end if
     if (this%eddy_viscosity_ratio > 0.0_rp) candidate_implicit%x = &
          candidate_implicit%x + this%eddy_viscosity_ratio * this%fixed_implicit%x
+    if (this%memory_closure_enabled) then
+       if (.not. allocated(this%memory_A)) call rom_problem_fit_memory(this, &
+            candidate_constant, candidate_linear, candidate_implicit)
+       candidate_linear%x = candidate_linear%x + this%memory_A
+    end if
     if (this%export_reduced_system .and. .not. this%reduced_system_exported) then
        call rom_problem_export_reduced_system(this, candidate_constant, &
             candidate_linear, candidate_implicit)
@@ -952,6 +965,8 @@ contains
     end if
     call this%rom%init(this%mass, candidate_constant, candidate_linear, &
          this%quadratic, candidate_implicit)
+    if (this%memory_closure_enabled) call this%rom%set_memory( &
+         this%forward_family_indices, this%memory_D, this%memory_closure_tau)
     if (this%forward_constrained_enriched) then
        call enriched_implicit%init(e,e)
        enriched_implicit%x = this%enriched_fixed_implicit%x - &
@@ -1540,6 +1555,217 @@ contains
     end select
   end subroutine rom_problem_fit_spatial_closure
 
+  !> Fit the ordinary POD trajectory defect, once per frozen ROM basis/design.
+  !! Uses the existing retained forward recovery modes and their time coefficients.
+  !! This does not evaluate missing spatial interactions or use a high-rank POD.
+  subroutine rom_problem_fit_memory(this, constant, linear, implicit_linear)
+    class(rom_problem_t), intent(inout) :: this
+    type(vector_t), intent(in) :: constant
+    type(matrix_t), intent(in) :: linear, implicit_linear
+    real(kind=rp), allocatable :: times(:), reference(:,:), system(:,:), singular(:)
+    real(kind=rp), allocatable :: fit_times(:), fit_reference(:,:), target(:,:), predicted(:,:)
+    integer, allocatable :: pivots(:), indices(:)
+    integer :: r, rf, nt, info, i, j, unit, ios, retained
+    real(kind=rp) :: rel_error, timer
+    character(len=256) :: message, filename
+
+    timer = real(MPI_WTIME(),rp)
+    r = this%mass%get_nrows()
+    if (.not. allocated(this%forward_family_indices)) &
+         call neko_error('memory closure requires forward-family indices')
+    indices = this%forward_family_indices
+    rf = size(indices)
+    if (.not. allocated(this%simulation%state_recover)) &
+         call neko_error('memory closure requires ordinary POD state recovery')
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
+    select type (recovery => this%simulation%state_recover)
+    type is (POD_state_recover_t)
+       ! The mode count in the received reference must equal the forward ROM
+       ! family rank. There is no reason to retain or stream extra modes here.
+       call recovery%project_rom_reference(this%basis%modes%x, this%weights%x, &
+            this%scalar_metric_weight, this%lift, times, reference, expected_rank=rf)
+    class default
+       call neko_error('memory closure requires ordinary streamed POD state recovery')
+    end select
+    nt = size(times)
+    allocate(system(r,r), pivots(r))
+    system = this%trial_mass%x
+    call dgesv(r, nt, system, r, pivots, reference, r, info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(reference)) .or. &
+         any(.not. ieee_is_finite(times))) call neko_error('invalid memory closure reference projection')
+    call rom_problem_fit_memory_dense(this%mass%x, constant%x, linear%x, &
+         implicit_linear%x, this%quadratic, this%initial_state%x, &
+         this%dt, this%n_steps, times, reference, indices, this%memory_closure_tau, &
+         this%memory_closure_relative_ridge, this%memory_A, this%memory_D, &
+         singular, retained, rel_error, fit_times, fit_reference, target, predicted)
+    write(message,'(A,I0,A,I0,A,ES12.4,A,ES12.4,A,F10.3)') &
+         'Memory closure: samples=',size(fit_times)-1,', feature rank=',retained, &
+         ', tau=',this%memory_closure_tau,', relative fit residual=',rel_error, &
+         ', setup seconds=',real(MPI_WTIME(),rp)-timer
+    call neko_log%message(trim(message))
+    if (pe_rank /= 0) return
+    write(filename,'("rom_memory_fit_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+    if (ios /= 0) call neko_error('could not write memory fit diagnostics')
+    write(unit,'(A)') 'record,index,value'
+    write(unit,'(A,I0)') 'sample_count,0,',size(fit_times)-1
+    write(unit,'(A,I0)') 'feature_rank,0,',retained
+    write(unit,'(A,ES27.16E3)') 'tau,0,',this%memory_closure_tau
+    write(unit,'(A,ES27.16E3)') 'relative_ridge,0,',this%memory_closure_relative_ridge
+    write(unit,'(A,ES27.16E3)') 'relative_residual,0,',rel_error
+    do i=1,size(singular)
+       write(unit,'(A,I0,A,ES27.16E3)') 'singular,',i,',',singular(i)
+    end do
+    close(unit)
+    write(filename,'("rom_memory_A_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+    if (ios /= 0) call neko_error('could not write memory A')
+    do i=1,r
+       write(unit,'(*(ES27.16E3,:,","))') this%memory_A(i,:)
+    end do
+    close(unit)
+    write(filename,'("rom_memory_D_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+    if (ios /= 0) call neko_error('could not write memory D')
+    do i=1,r
+       write(unit,'(*(ES27.16E3,:,","))') this%memory_D(i,:)
+    end do
+    close(unit)
+    if (this%export_reduced_system) then
+       write(filename,'("rom_memory_reference_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('could not write memory reference')
+       write(unit,'(A)',advance='no') 't'
+       do i=1,r
+          write(unit,'(A,I0)',advance='no') ',a',i
+       end do
+       write(unit,'(A)') ''
+       do j=1,size(fit_times)
+          write(unit,'(*(ES27.16E3,:,","))') fit_times(j)+this%time_start,fit_reference(:,j)
+       end do
+       close(unit)
+       write(filename,'("rom_memory_samples_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('could not write memory residual samples')
+       write(unit,'(A)',advance='no') 't'
+       do i=1,rf
+          write(unit,'(A,I0)',advance='no') ',target_',indices(i)
+       end do
+       do i=1,rf
+          write(unit,'(A,I0)',advance='no') ',fit_',indices(i)
+       end do
+       write(unit,'(A)') ''
+       do j=1,size(target,2)
+          write(unit,'(*(ES27.16E3,:,","))') fit_times(j)+this%time_start,target(:,j),predicted(:,j)
+       end do
+       close(unit)
+    end if
+  end subroutine rom_problem_fit_memory
+
+  !> Dense, mesh-independent regression for the exact existing IMEX BDF1 map.
+  !! Interpolate sampled POD coefficients to ROM steps, without extrapolating.
+  !! K*a_next-M*a = dt*(b+L*a+Q(a,a)+A*a+D*(z-S*a)).
+  !! In E:E only the forward residual rows and forward state columns are fitted.
+  !! Unresolved adjoint-family dynamics must not be inferred from forward data.
+  subroutine rom_problem_fit_memory_dense(mass, constant, linear, implicit_linear, &
+       quadratic, initial, dt, n_steps, times, reference, indices, tau, ridge, &
+       a_fit, d_fit, singular, retained, rel_error, fit_times, fit_reference, target, predicted)
+    real(kind=rp), intent(in) :: mass(:,:), constant(:), linear(:,:), implicit_linear(:,:)
+    type(matrix_t), intent(in) :: quadratic(:)
+    real(kind=rp), intent(in) :: initial(:), dt, times(:), reference(:,:), tau, ridge
+    integer, intent(in) :: n_steps, indices(:)
+    real(kind=rp), allocatable, intent(out) :: a_fit(:,:), d_fit(:,:), singular(:)
+    real(kind=rp), allocatable, intent(out) :: fit_times(:), fit_reference(:,:), target(:,:), predicted(:,:)
+    integer, intent(out) :: retained
+    real(kind=rp), intent(out) :: rel_error
+    real(kind=rp), allocatable :: x(:,:), x_svd(:,:), u(:,:), vt(:,:), work(:)
+    real(kind=rp), allocatable :: z(:), residual(:), defect(:), step_matrix(:,:), fitted(:,:), coeff(:)
+    real(kind=rp) :: alpha, beta, t, frac, tol, sigma, factor, denominator
+    integer :: r, rf, nf, nt, ns, k, i, j, q, info, lwork
+
+    r=size(constant); rf=size(indices); nf=2*rf; nt=size(times)
+    if (r<1 .or. rf<1 .or. nt<2 .or. n_steps<1 .or. dt<=0.0_rp .or. &
+         tau<=0.0_rp .or. ridge<0.0_rp .or. any(indices<1) .or. any(indices>r) .or. &
+         any(shape(reference)/=[r,nt])) call neko_error('invalid memory regression dimensions')
+    do i=1,rf
+       if (count(indices==indices(i))/=1) call neko_error('duplicate memory regression index')
+    end do
+    if (any(times(2:nt)<=times(1:nt-1))) call neko_error('memory reference times must increase')
+    ! Recovery times are elapsed physical times; the initial snapshot is sent at t=0.
+    tol=max(100.0_rp*epsilon(1.0_rp)*max(1.0_rp,abs(times(nt))),1.0e-6_rp*dt)
+    if (abs(times(1))>tol) call neko_error('memory fit requires an initial POD snapshot at t=0')
+    ns=min(n_steps,int((times(nt)+tol)/dt))
+    if (ns<nf .or. nt<nf+1) call neko_error('insufficient POD samples for memory regression')
+    allocate(fit_times(ns+1),fit_reference(r,ns+1),target(rf,ns),predicted(rf,ns))
+    allocate(x(nf,ns),x_svd(nf,ns),u(nf,nf),vt(nf,ns),singular(nf),work(1))
+    allocate(z(rf),residual(r),defect(r),step_matrix(r,r),fitted(rf,nf),coeff(rf))
+    alpha=tau/(tau+dt); beta=dt/(tau+dt)
+    ! Reproduce runtime initialisation even if projection introduces tiny roundoff.
+    fit_times(1)=0.0_rp; fit_reference(:,1)=initial
+    j=1
+    do k=2,ns+1
+       t=real(k-1,rp)*dt
+       do while (j<nt-1)
+          if (times(j+1)>=t) exit
+          j=j+1
+       end do
+       frac=max(0.0_rp,min(1.0_rp,(t-times(j))/(times(j+1)-times(j))))
+       fit_times(k)=t
+       fit_reference(:,k)=(1.0_rp-frac)*reference(:,j)+frac*reference(:,j+1)
+    end do
+    z=initial(indices)
+    step_matrix=mass-dt*implicit_linear
+    do k=1,ns
+       x(1:rf,k)=fit_reference(indices,k)
+       x(rf+1:nf,k)=z-fit_reference(indices,k)
+       residual=constant+matmul(linear,fit_reference(:,k))
+       do i=1,r
+          residual(i)=residual(i)+dot_product(fit_reference(:,k), &
+               matmul(quadratic(i)%x,fit_reference(:,k)))
+       end do
+       defect=(matmul(step_matrix,fit_reference(:,k+1))- &
+            matmul(mass,fit_reference(:,k)))/dt-residual
+       target(:,k)=defect(indices)
+       z=alpha*z+beta*fit_reference(indices,k+1)
+    end do
+    if (any(.not. ieee_is_finite(x)) .or. any(.not. ieee_is_finite(target))) &
+         call neko_error('non-finite memory training data')
+    x_svd=x
+    lwork=-1
+    call dgesvd('A','S',nf,ns,x_svd,nf,singular,u,nf,vt,nf,work,lwork,info)
+    if (info/=0 .or. .not. ieee_is_finite(work(1))) call neko_error('memory SVD query failed')
+    lwork=max(1,ceiling(work(1)))
+    deallocate(work); allocate(work(lwork))
+    x_svd=x
+    call dgesvd('A','S',nf,ns,x_svd,nf,singular,u,nf,vt,nf,work,lwork,info)
+    if (info/=0 .or. any(.not. ieee_is_finite(singular))) call neko_error('memory SVD failed')
+    sigma=singular(1)
+    if (sigma<=tiny(1.0_rp)) call neko_error('zero memory feature rank')
+    tol=epsilon(1.0_rp)*real(max(nf,ns),rp)*sigma
+    retained=count(singular>tol)
+    fitted=0.0_rp
+    do q=1,retained
+       ! Tikhonov filter: sigma_i/(sigma_i^2+(ridge*sigma_max)^2).
+       factor=(singular(q)/sigma)/((singular(q)/sigma)**2+ridge**2)/sigma
+       coeff=factor*matmul(target,vt(q,:))
+       do j=1,nf
+          fitted(:,j)=fitted(:,j)+coeff*u(j,q)
+       end do
+    end do
+    allocate(a_fit(r,r),d_fit(r,rf)); a_fit=0.0_rp; d_fit=0.0_rp
+    do j=1,rf
+       a_fit(indices,indices(j))=fitted(:,j)
+       d_fit(indices,j)=fitted(:,rf+j)
+    end do
+    predicted=matmul(fitted,x)
+    denominator=sqrt(sum(target**2))
+    rel_error=sqrt(sum((target-predicted)**2))
+    if (denominator>0.0_rp) rel_error=rel_error/denominator
+    if (any(.not. ieee_is_finite(a_fit)) .or. any(.not. ieee_is_finite(d_fit))) &
+         call neko_error('non-finite fitted memory closure')
+  end subroutine rom_problem_fit_memory_dense
+
   !> Calibrate a single nonnegative molecular-diffusion multiplier against
   !! the current FOM POD reconstruction, in the final Galerkin coordinates.
   !! A small coarse search plus bounded golden-section refinement avoids
@@ -1910,6 +2136,12 @@ contains
     call rom_problem_write_quadratic_csv(trim(filename), this%quadratic)
     filename = trim(this%reduced_system_export_directory)//'/a0.csv'
     call rom_problem_write_vector_csv(trim(filename), this%initial_state%x)
+    if (this%memory_closure_enabled) then
+       call rom_problem_write_matrix_csv(trim(this%reduced_system_export_directory)//'/memory_D.csv', &
+            this%memory_D)
+       call rom_problem_write_vector_csv(trim(this%reduced_system_export_directory)//'/memory_indices.csv', &
+            real(this%forward_family_indices,rp))
+    end if
 
     if (allocated(this%forward_family_indices) .and. &
          allocated(this%adjoint_family_indices)) then
@@ -2116,7 +2348,16 @@ contains
     write(unit, '(A)') '  "basis_layout": "field-major, column-major float64 binary",'
     write(unit, '(A)') '  "q_indexing": "Q[i,j,k] = sum_jk coefficient for residual i",'
     write(unit, '(A)') '  "b_definition": "fixed_constant - candidate_brinkman_lift",'
-    write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
+    if (this%memory_closure_enabled) then
+       write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear + memory_A",'
+       write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', this%memory_closure_tau, ','
+       write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
+       write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
+       write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
+       write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
+    else
+       write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
+    end if
     write(unit, '(A,ES24.16,A)') '  "eddy_viscosity_ratio": ', this%eddy_viscosity_ratio, ','
     write(unit, '(A)') '  "linear_implicit_definition": '// &
          '"(1 + eddy_viscosity_ratio) * fixed_implicit - candidate_brinkman",'
@@ -2527,12 +2768,12 @@ contains
     ! Jacobian. Avoid producing projected-adjoint outputs for closure-enabled
     ! runs unless explicitly selected, in which case fail closed above.
     need_projected_adjoint = .not. this%urans_closure_enabled .and. &
-         .not. this%spatial_closure_enabled .and. &
+         .not. this%spatial_closure_enabled .and. .not. this%memory_closure_enabled .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint' .or. &
          this%write_trajectory_fields .or. this%enable_output)
     need_projected_correlations = .not. this%urans_closure_enabled .and. &
-         .not. this%spatial_closure_enabled .and. &
+         .not. this%spatial_closure_enabled .and. .not. this%memory_closure_enabled .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint')
     this%exact_adjoint_seconds = 0.0_rp
@@ -6967,6 +7208,8 @@ contains
     logical :: preserve_indices
 
     call this%convection_gl%free()
+    if (allocated(this%memory_A)) deallocate(this%memory_A)
+    if (allocated(this%memory_D)) deallocate(this%memory_D)
     this%eddy_viscosity_calibrated = .false.
     this%eddy_viscosity_ratio = 0.0_rp
     this%eddy_viscosity_fit_error = -1.0_rp

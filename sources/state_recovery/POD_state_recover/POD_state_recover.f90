@@ -222,6 +222,7 @@ contains
     integer :: adjoint_i_stream
     real(kind=rp) :: rom_eddy_ratio
     logical :: stream_adjoint, has_adjoint_stream, spatial_closure_enabled
+    logical :: memory_closure_enabled
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
@@ -357,7 +358,9 @@ contains
     this%adaptive_design_pending = this%adaptive_basis_transform
     call json_get_or_default(neko_case%params, &
          'optimization.solver.rom.eddy_viscosity.ratio', rom_eddy_ratio, 0.0_rp)
-    this%retain_rom_reference = rom_eddy_ratio == -1.0_rp
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.memory_closure.enabled', memory_closure_enabled, .false.)
+    this%retain_rom_reference = rom_eddy_ratio == -1.0_rp .or. memory_closure_enabled
     call json_get_or_default(neko_case%params, &
          'optimization.solver.rom.spatial_closure.enabled', &
          spatial_closure_enabled, .false.)
@@ -996,20 +999,25 @@ contains
   !! dictionary.  The ROM caller solves its Gram system.  No ADIOS changes,
   !! spatial snapshot replay or assumptions about signs/rotations/recycling.
   subroutine POD_state_recover_project_rom_reference(this, basis, weights, &
-       scalar_weight, lift, times, rhs)
+       scalar_weight, lift, times, rhs, expected_rank)
     class(POD_state_recover_t), intent(inout) :: this
     real(kind=rp), intent(in) :: basis(:,:), weights(:), scalar_weight
     type(rom_lift_t), intent(inout) :: lift
     real(kind=rp), allocatable, intent(out) :: times(:), rhs(:,:)
+    integer, intent(in), optional :: expected_rank
     real(kind=rp), allocatable :: overlap(:,:), weighted(:)
     integer :: n, r, m, i, j, c, nf, nt, ierr
     real(kind=rp) :: w
 
     if (.not. this%rom_reference_ready) call neko_error( &
-         'ROM eddy viscosity fit requires the current streamed forward POD')
+         'ROM temporal closure fit requires the current streamed forward POD')
     if (.not. this%rom_lift%enabled .or. .not. lift%enabled) call neko_error( &
          'ROM eddy viscosity fit requires both affine lifts')
     n = size(weights); r = size(basis,2); m = this%n_modes
+    if (present(expected_rank)) then
+       if (m /= expected_rank) call neko_error( &
+            'memory closure requires recovery rank equal to the ROM forward rank')
+    end if
     nf = 3
     if (this%include_scalar) nf = 4
     if (size(basis,1) /= n*nf .or. r < 1 .or. m < 1) &

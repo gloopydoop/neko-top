@@ -177,6 +177,8 @@ def write_basis_metadata(
         return {
             "batch_size": int(stream.batch_size),
             "n_modes": int(stream.n_modes),
+            **({"internal_pod_rank": int(stream.internal_pod_rank)}
+               if stream.internal_pod_rank is not None and stream.internal_pod_rank != stream.n_modes else {}),
             "i_stream": int(stream.i_stream),
             "dtype": np.dtype(stream.dtype).name,
             "write_modes": bool(stream.write_modes),
@@ -418,6 +420,7 @@ def build_forward_only_basis(
     current_factor = factors_from_pod(
             pod, ioh, bm, cfg.n_input_fields, pod_iteration,
             cfg.scalar_metric_weight,
+            mode_limit=cfg.keep_modes,
         )
     local_field_weights = cfg.field_metric_weights[:cfg.n_input_fields]
     local_mass = np.concatenate([
@@ -627,6 +630,8 @@ def main() -> None:
                     if cfg.adjoint_stream_config is not None else cfg.batch_size),
         keep_modes=(cfg.adjoint_stream_config.n_modes
                     if cfg.adjoint_stream_config is not None else cfg.keep_modes),
+        internal_pod_rank=(cfg.adjoint_stream_config.internal_pod_rank
+                           if cfg.adjoint_stream_config is not None else cfg.internal_pod_rank),
         i_stream=(cfg.adjoint_stream_config.i_stream
                   if cfg.adjoint_stream_config is not None else cfg.i_stream),
         dtype=(cfg.adjoint_stream_config.dtype
@@ -1104,11 +1109,13 @@ def main() -> None:
                             cfg.n_input_fields,
                             pod_iteration,
                             cfg.scalar_metric_weight,
+                            mode_limit=cfg.keep_modes,
                         )
                     current_adjoint = factors_from_pod(
                             adjoint_pod, adjoint_ioh, bm,
                             adjoint_cfg.n_fields, pod_iteration,
                             cfg.scalar_metric_weight,
+                            mode_limit=adjoint_cfg.keep_modes,
                         )
                     history_length = min(len(forward_history), len(adjoint_history))
                     forward_candidate_modes = int(sum(

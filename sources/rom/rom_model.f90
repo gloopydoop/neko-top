@@ -48,6 +48,11 @@ module rom_model
 
   type, public :: rom_model_t
      integer :: n_state = 0
+     ! Memory has no spatial basis. The explicit residual receives D*(z-S*a),
+     ! where S selects the forward-family coordinates; z has only size(S,1) entries.
+     integer, allocatable :: memory_indices(:)
+     real(kind=rp), allocatable :: memory_operator(:,:)
+     real(kind=rp) :: memory_tau = 0.0_rp
      type(matrix_t) :: mass
      type(vector_t) :: constant
      type(matrix_t) :: linear
@@ -59,6 +64,7 @@ module rom_model
      ! The third-order tensor is represented as one matrix per residual row.
      type(matrix_t), allocatable :: quadratic(:)
    contains
+     procedure, public :: set_memory => rom_model_set_memory
      procedure, public :: init => rom_model_init
      procedure, public :: free => rom_model_free
      procedure, public :: rhs => rom_model_rhs
@@ -159,10 +165,31 @@ contains
     deallocate(zero_quadratic)
   end subroutine rom_model_init_linearized_adjoint
 
+  !> Set frozen memory data after model init. A is already in linear.
+  subroutine rom_model_set_memory(this, indices, operator, tau)
+    class(rom_model_t), intent(inout) :: this
+    integer, intent(in) :: indices(:)
+    real(kind=rp), intent(in) :: operator(:,:), tau
+    integer :: i
+    if (size(indices) < 1 .or. any(indices < 1) .or. any(indices > this%n_state) .or. &
+         size(operator,1) /= this%n_state .or. size(operator,2) /= size(indices) .or. &
+         .not. ieee_is_finite(tau) .or. tau <= 0.0_rp .or. &
+         any(.not. ieee_is_finite(operator))) error stop 'invalid ROM memory closure'
+    do i = 1, size(indices)
+       if (count(indices == indices(i)) /= 1) error stop 'duplicate memory index'
+    end do
+    this%memory_indices = indices
+    this%memory_operator = operator
+    this%memory_tau = tau
+  end subroutine rom_model_set_memory
+
   !> Release all reduced operators owned by the model.
   subroutine rom_model_free(this)
     class(rom_model_t), intent(inout) :: this
     integer :: i
+    if (allocated(this%memory_indices)) deallocate(this%memory_indices)
+    if (allocated(this%memory_operator)) deallocate(this%memory_operator)
+    this%memory_tau = 0.0_rp
     call this%mass%free()
     call this%constant%free()
     call this%linear%free()
@@ -398,9 +425,12 @@ contains
     type(vector_t), pointer :: state, residual, rhs
     integer :: state_index, residual_index, rhs_index
     integer :: n_steps, step
+    real(kind=rp), allocatable :: z(:)
+    real(kind=rp) :: alpha, beta
 
     if (present(success)) success = .false.
     if (present(closure)) then
+       if (allocated(this%memory_indices)) error stop 'memory and time-varying closure are exclusive'
        if (present(export_context)) call rom_model_export_bdf1_system( &
             this, initial_state, dt, states%get_ncols() - 1, export_context, closure)
        call rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, closure, &
@@ -420,6 +450,11 @@ contains
     call neko_scratch_registry%request_vector(rhs, rhs_index, this%n_state, .true.)
     call rom_model_prepare_bdf1_factor(this, dt)
     states%x(:,1) = initial_state%x
+    if (allocated(this%memory_indices)) then
+       alpha = this%memory_tau / (this%memory_tau + dt)
+       beta = dt / (this%memory_tau + dt)
+       z = initial_state%x(this%memory_indices)
+    end if
     if (any(.not. ieee_is_finite(states%x(:,1)))) then
        if (present(success)) then
           call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
@@ -431,6 +466,8 @@ contains
     do step = 1, n_steps
        state%x = states%x(:,step)
        call rom_model_explicit_residual(this, state, residual)
+       if (allocated(z)) residual%x = residual%x + &
+            matmul(this%memory_operator, z - state%x(this%memory_indices))
        if (any(.not. ieee_is_finite(residual%x))) then
           if (present(success)) exit
           write(*,'(A,I0,A,ES14.6)') 'ROM BDF1 failure: non-finite residual at step ', &
@@ -456,6 +493,7 @@ contains
           end if
        end if
        states%x(:,step+1) = state%x
+       if (allocated(z)) z = alpha*z + beta*state%x(this%memory_indices)
     end do
     if (present(success)) success = step > n_steps
     call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
@@ -605,6 +643,12 @@ contains
        close(unit)
     end if
 
+    if (allocated(this%memory_indices)) then
+       call rom_model_write_matrix_csv(trim(context%directory)//'/memory_D.csv', &
+            this%memory_operator)
+       call rom_model_write_vector_csv(trim(context%directory)//'/memory_indices.csv', &
+            real(this%memory_indices,rp))
+    end if
     filename = trim(context%directory)//'/Q.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM BDF1 quadratic export')
@@ -649,6 +693,13 @@ contains
     write(unit, '(A)') '  "linear_implicit_definition": "implicit BDF1 residual matrix",'
     write(unit, '(A)') '  "time_varying_closure": '// &
          trim(rom_model_json_logical(present(closure)))//','
+    if (allocated(this%memory_indices)) then
+       write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', this%memory_tau, ','
+       write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
+       write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
+       write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
+       write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
+    end if
     write(unit, '(A)') '  "files": {'
     write(unit, '(A)') '    "H": "H.csv", "b": "b.csv",'
     write(unit, '(A)') '    "linear_explicit": "linear_explicit.csv",'
@@ -781,8 +832,11 @@ contains
     integer :: state_index, running_index, terminal_index, next_index, current_index
     integer :: lambda_index, mass_adjoint_index, jacobian_index
     integer :: n_steps, step
+    real(kind=rp), allocatable :: pz(:), memory_pullback(:)
+    real(kind=rp) :: alpha, beta
 
     if (present(closure)) then
+       if (allocated(this%memory_indices)) error stop 'memory and time-varying closure are exclusive'
        call rom_model_discrete_adjoint_bdf1_timevarying_closure(this, states, dt, &
             running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
        return
@@ -809,6 +863,14 @@ contains
     call neko_scratch_registry%request_vector(lambda, lambda_index, this%n_state, .true.)
     call neko_scratch_registry%request_vector(mass_adjoint, mass_adjoint_index, &
          this%n_state, .true.)
+    ! Reverse the actual split update: a_new=K^{-1}(M*a+dt*(F+D*(z-S*a))),
+    ! z_new=alpha*z+beta*S*a_new. No objective depends directly on z.
+    if (allocated(this%memory_indices)) then
+       alpha = this%memory_tau / (this%memory_tau + dt)
+       beta = dt / (this%memory_tau + dt)
+       allocate(pz(size(this%memory_indices)), memory_pullback(size(this%memory_indices)))
+       pz = 0.0_rp
+    end if
     terminal%x = terminal_state_gradient%x
     adjoint%x(:,n_steps+1) = terminal%x
     if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) then
@@ -821,11 +883,23 @@ contains
        next_adjoint%x = adjoint%x(:,step+1)
        running%x = running_state_gradient%x(:,step)
        call this%jacobian_residual_state(state, residual_jacobian)
+       if (allocated(pz)) next_adjoint%x(this%memory_indices) = &
+            next_adjoint%x(this%memory_indices) + beta*pz
        call this%solve_step_transpose(dt, next_adjoint, lambda)
        if (present(lambda_history)) lambda_history%x(:,step) = lambda%x
        mass_adjoint%x = matmul(transpose(this%mass%x), lambda%x)
        current_adjoint%x = mass_adjoint%x + dt * &
             matmul(transpose(residual_jacobian%x), lambda%x) + dt * running%x
+       if (allocated(pz)) then
+          memory_pullback = dt*matmul(transpose(this%memory_operator), lambda%x)
+          current_adjoint%x(this%memory_indices) = &
+               current_adjoint%x(this%memory_indices) - memory_pullback
+          pz = alpha*pz + memory_pullback
+          ! z0=S*a0 is part of the forward map, not an independent initial state.
+          if (step == 1) current_adjoint%x(this%memory_indices) = &
+               current_adjoint%x(this%memory_indices) + pz
+          if (any(.not. ieee_is_finite(pz))) error stop 'non-finite ROM memory adjoint'
+       end if
        if (any(.not. ieee_is_finite(current_adjoint%x))) then
           error stop 'non-finite ROM BDF1 adjoint state'
        end if

@@ -5,6 +5,7 @@ module rom_config
   use json_utils, only: json_get, json_get_or_default
   use num_types, only: rp
   use utils, only: neko_error
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
 
@@ -30,6 +31,10 @@ module rom_config
      ! retained the full POD stream. Zero preserves the streamed rank.
      integer :: basis_forward_modes = 0
      integer :: basis_adjoint_modes = 0
+     ! Temporal defect closure uses only the ordinary forward POD history.
+     logical :: memory_closure_enabled = .false.
+     real(kind=rp) :: memory_closure_tau = 0.1_rp
+     real(kind=rp) :: memory_closure_relative_ridge = 0.01_rp
      logical :: spatial_closure_enabled = .false.
      logical :: spatial_closure_fd_check = .false.
      real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
@@ -99,6 +104,7 @@ contains
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
     logical :: found, has_basis_forward, has_basis_adjoint, dealias_fallback
+    integer :: memory_stream_rank
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, admissibility_projection
@@ -198,6 +204,12 @@ contains
          this%inner_iterations, 3)
     call json_get_or_default(rom_parameters, 'history_outer_iterations', &
          this%history_outer_iterations, 3)
+    call json_get_or_default(rom_parameters, 'memory_closure.enabled', &
+         this%memory_closure_enabled, .false.)
+    call json_get_or_default(rom_parameters, 'memory_closure.tau', &
+         this%memory_closure_tau, 0.1_rp)
+    call json_get_or_default(rom_parameters, 'memory_closure.relative_ridge', &
+         this%memory_closure_relative_ridge, 0.01_rp)
     call json_get_or_default(rom_parameters, 'spatial_closure.enabled', &
          this%spatial_closure_enabled, .false.)
     call json_get_or_default(rom_parameters, &
@@ -264,6 +276,33 @@ contains
          'legacy basis transformation settings were removed; use '// &
          'basis_transform and differentiate_basis')
     this%experimental_algebraic = trim(this%basis_transform) == 'algebraic'
+    if (this%memory_closure_enabled) then
+       if (this%spatial_closure_enabled .or. this%urans_closure_enabled .or. &
+            this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+            'memory_closure is independent of spatial/URANS/eddy viscosity closures')
+       if (trim(state_recovery_type) /= 'pod' .and. &
+            trim(state_recovery_type) /= 'rom') call neko_error( &
+            'memory_closure requires ordinary streamed POD recovery')
+       call json_get(parameters, 'state_recovery.forward_stream.n_modes', memory_stream_rank)
+       if (this%basis_forward_modes > 0 .and. &
+            memory_stream_rank /= this%basis_forward_modes) call neko_error( &
+            'memory_closure requires matching forward recovery and ROM ranks')
+       if (.not. ((this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') .or. &
+            (this%basis_forward == 'enriched' .and. this%basis_adjoint == 'enriched'))) &
+            call neko_error('memory_closure supports only F:F and E:E')
+       if (this%formulation /= 'forward_galerkin' .and. &
+            this%formulation /= 'enriched_galerkin') call neko_error( &
+            'memory_closure requires a square matching Galerkin basis')
+       if (this%basis_transform /= 'none' .or. this%differentiate_basis .or. &
+            this%history_outer_iterations /= 1 .or. this%diagnostic_audit .or. &
+            this%sensitivity_source /= 'exact_galerkin' .or. this%time_scheme /= 'bdf1') &
+            call neko_error('memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
+       if (.not. ieee_is_finite(this%memory_closure_tau) .or. &
+            this%memory_closure_tau <= 0.0_rp .or. &
+            .not. ieee_is_finite(this%memory_closure_relative_ridge) .or. &
+            this%memory_closure_relative_ridge < 0.0_rp) &
+            call neko_error('memory_closure requires positive tau and nonnegative ridge')
+    end if
     if (this%spatial_closure_enabled) then
        if (.not. ((this%basis_forward == 'forward' .and. &
             this%basis_adjoint == 'forward') .or. &
