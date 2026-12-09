@@ -21,6 +21,7 @@ from neko_communicator import CtrlClient
 from neko_communicator import MODE_ADJOINT
 from neko_communicator import MODE_FORWARD
 from neko_communicator import MODE_STOP
+from neko_communicator import PHASE_FWD_INITIAL
 from neko_communicator import PHASE_ADJ_DONE
 from neko_communicator import PHASE_ADJ_SNAPSHOT
 from neko_communicator import PHASE_ADJ_RUNNING
@@ -42,10 +43,15 @@ from urans_pod_state_recover_tools import recv_fields
 from urans_pod_state_recover_tools import report_energy_capture
 from urans_pod_state_recover_tools import set_debug
 from urans_pod_state_recover_tools import stream_mode_fields
-from window_statistics import build_window_metadata, unpack_window_statistics
+from window_statistics import (
+    build_window_metadata,
+    unpack_window_statistics,
+    piecewise_linear_residual_covariance,
+)
 from urans_pod_state_recover_tools import write_modes_to_disk
 from urans_pod_state_recover_tools import write_singular_values
 from urans_pod_state_recover_tools import write_time_coefficients
+from urans_window_rolling import PiecewiseWindowRoller
 from statistical_closure import (
     coefficient_only_diagnostics,
     fit_boussinesq_nut,
@@ -104,7 +110,8 @@ def load_runtime_config(case_path: str):
     time_origin = float(time_cfg.get("start_time", 0.0))
     time_end = float(time_cfg.get("end_time", 0.0))
     sample_count_per_window = total_steps = total_windows = 0
-    if cfg.rom_mean_enabled or cfg.direct_closure_enabled:
+    if (cfg.rom_mean_enabled or cfg.direct_closure_enabled or
+            cfg.averaging_method == "piecewise_linear"):
         if dt <= 0.0 or time_end <= time_origin:
             raise ValueError("URANS windowed state recovery requires a positive fixed case time grid")
         sample_count_per_window = int(round(cfg.window_duration / dt))
@@ -196,6 +203,112 @@ def validate_rom_window_event(
     )
     metadata["reported_relative_center_time"] = float(centre_relative)
     return metadata
+
+
+def _full_covariance(
+    reynolds: np.ndarray,
+    scalar_flux: np.ndarray | None,
+    scalar_variance: np.ndarray | None,
+) -> np.ndarray:
+    """Pack streamed central moments into a symmetric component matrix."""
+    n_fields = 4 if scalar_flux is not None else 3
+    shape = reynolds.shape[2:]
+    covariance = np.zeros((n_fields, n_fields) + shape, dtype=reynolds.dtype)
+    covariance[:3, :3] = reynolds
+    if n_fields == 4:
+        covariance[:3, 3] = scalar_flux
+        covariance[3, :3] = scalar_flux
+        covariance[3, 3] = scalar_variance
+    return covariance
+
+
+def _alpha_moments(sample_count: int) -> tuple[float, float]:
+    """Moments for the production right-endpoint temporal quadrature."""
+    if sample_count < 1:
+        raise ValueError("a statistics window must contain at least one sample")
+    alpha = np.arange(1, sample_count + 1, dtype=np.float64) / sample_count
+    mean_alpha = float(np.mean(alpha))
+    variance_alpha = float(np.mean((alpha - mean_alpha) ** 2))
+    return mean_alpha, variance_alpha
+
+
+def _weighted_moments(
+    comm: MPI.Comm, field: np.ndarray, bm: np.ndarray
+) -> tuple[float, float]:
+    local_volume = float(np.sum(bm, dtype=np.float64))
+    global_volume = comm.allreduce(local_volume, op=MPI.SUM)
+    local_value = float(np.sum(field * bm, dtype=np.float64))
+    global_value = comm.allreduce(local_value, op=MPI.SUM)
+    mean_value = global_value / max(global_volume, np.finfo(float).tiny)
+    local_max = float(np.max(np.asarray(field)))
+    global_max = comm.allreduce(local_max, op=MPI.MAX)
+    return mean_value, global_max
+
+
+def _fit_window_closures(
+    comm: MPI.Comm,
+    mesh: Mesh,
+    coef: Coef,
+    cfg: PODConfig,
+    covariance: np.ndarray,
+    velocity_mean: list[np.ndarray],
+    scalar_mean: np.ndarray | None,
+) -> tuple[np.ndarray | None, np.ndarray | None, dict | None, dict | None]:
+    """Apply the existing spatial least-squares closures to one mean/covariance."""
+    nut = None
+    nut_diag = None
+    scalar_flux = covariance[:3, 3] if covariance.shape[0] == 4 else None
+    gammat = None
+    gammat_diag = None
+    if cfg.closure_enabled:
+        gradients = get_gradient(mesh, coef, velocity_mean)
+        gradients = np.moveaxis(gradients, (-2, -1), (0, 1))
+        nut, nut_diag = fit_boussinesq_nut(
+            covariance[:3, :3],
+            gradients + np.swapaxes(gradients, 0, 1),
+            regularisation=cfg.closure_regularisation,
+            maximum=cfg.closure_nut_max,
+            clip_negative=True,
+            weights=coef.B,
+            assemble_shared=(
+                lambda values: coef.urans_mesh_connectivity.dssum(
+                    values, mesh, average=None
+                )
+            ),
+            strain_convention="deviatoric",
+        )
+        nut_diag = reduce_fit_diagnostics(comm, nut_diag)
+    if cfg.scalar_closure_enabled:
+        if scalar_mean is None:
+            raise RuntimeError("scalar closure requires a scalar mean")
+        scalar_gradient = get_gradient(mesh, coef, [scalar_mean])
+        scalar_gradient = np.moveaxis(scalar_gradient, (-2, -1), (0, 1))[0]
+        if cfg.scalar_closure == "flux_least_squares":
+            gammat, gammat_diag = fit_scalar_gammat(
+                scalar_flux,
+                scalar_gradient,
+                regularisation=cfg.gammat_regularisation,
+                maximum=cfg.gammat_max,
+                clip_negative=True,
+                weights=coef.B,
+                assemble_shared=(
+                    lambda values: coef.urans_mesh_connectivity.dssum(
+                        values, mesh, average=None
+                    )
+                ),
+            )
+            gammat_diag = reduce_fit_diagnostics(comm, gammat_diag)
+        else:
+            if nut is None:
+                raise RuntimeError(
+                    "scalar_closure=schmidt requires fit_eddy_viscosity"
+                )
+            gammat = nut / cfg.turbulent_schmidt
+            gammat_diag = coefficient_only_diagnostics(
+                gammat, weights=coef.B, maximum_key="local_max_gammat"
+            )
+            gammat_diag = reduce_fit_diagnostics(comm, gammat_diag)
+    return nut, gammat, nut_diag, gammat_diag
 
 
 def stream_rom_reference(
@@ -386,7 +499,8 @@ def main() -> None:
         ds, mesh, coef, pod, ioh, initial_fields, lift_fields, transport_bytes = init_runtime(
             comm, cfg
         )
-        if cfg.rom_mean_enabled and np.dtype(cfg.dtype).itemsize != transport_bytes:
+        if (cfg.rom_mean_enabled or cfg.averaging_method == "piecewise_linear") and \
+                np.dtype(cfg.dtype).itemsize != transport_bytes:
             raise ValueError(
                 "state_recovery.dtype must match the actual Neko ADIOS field "
                 f"precision ({transport_bytes} bytes)"
@@ -408,8 +522,11 @@ def main() -> None:
     window_metadata = []
     closure_rows = []
     scalar_closure_rows = []
+    averaging_diagnostic_rows = []
     closure_knots = []
     previous_window_step = 0
+    current_initial_fields = None
+    piecewise_roller = None
     adjoint_pod = None
     adjoint_ioh = None
     adjoint_times: list[float] = []
@@ -429,6 +546,110 @@ def main() -> None:
         my_count = initial_fields[0].size
     zero_field = np.zeros(my_count, dtype=cfg.dtype)
 
+    def add_mean_knot(knot: np.ndarray, relative_time: float) -> None:
+        fields = [np.asarray(knot[index]) for index in range(cfg.n_input_fields)]
+        if cfg.rom_mean_enabled:
+            fields = [
+                np.asarray(field) - np.asarray(lift_fields[index])
+                for index, field in enumerate(fields)
+            ]
+        add_snapshot(
+            comm, pod, ioh, bm, fields, relative_time, times, energy,
+            cfg.pod_field_weights,
+        )
+
+    def finish_piecewise_window(
+        record: dict, left_knot: np.ndarray, right_knot: np.ndarray
+    ) -> None:
+        covariance_residual = piecewise_linear_residual_covariance(
+            record["mean"], record["covariance"], record["alpha_cross"],
+            record["mean_alpha"], record["variance_alpha"],
+            left_knot, right_knot,
+        )
+        center_mean = left_knot + 0.5 * (right_knot - left_knot)
+        means = record["mean"]
+        orig_tke_field = 0.5 * np.trace(record["covariance"][:3, :3], axis1=0, axis2=1)
+        resid_tke_field = 0.5 * np.trace(covariance_residual[:3, :3], axis1=0, axis2=1)
+        trend_tke_field = 0.0
+        if record["variance_alpha"] > 0.0:
+            drift = record["alpha_cross"][:3]
+            trend_tke_field = 0.5 * np.sum(
+                drift * drift, axis=0
+            ) / record["variance_alpha"]
+        orig_tke, _ = _weighted_moments(comm, orig_tke_field, coef.B)
+        resid_tke, _ = _weighted_moments(comm, resid_tke_field, coef.B)
+        trend_tke, _ = _weighted_moments(comm, trend_tke_field, coef.B)
+        variance_fraction = trend_tke / orig_tke if orig_tke > 0.0 else 0.0
+
+        scalar_orig = scalar_resid = None
+        if cfg.include_scalar:
+            scalar_orig, _ = _weighted_moments(
+                comm, record["covariance"][3, 3], coef.B
+            )
+            scalar_resid, _ = _weighted_moments(
+                comm, covariance_residual[3, 3], coef.B
+            )
+
+        orig_nut = orig_gammat = corrected_nut = corrected_gammat = None
+        orig_nut_diag = orig_gammat_diag = None
+        corrected_nut_diag = corrected_gammat_diag = None
+        orig_closures = (None, None)
+        if cfg.closure_enabled or cfg.scalar_closure_enabled:
+            orig_closures = _fit_window_closures(
+                comm, mesh, coef, cfg, record["covariance"],
+                [means[0], means[1], means[2]],
+                means[3] if cfg.include_scalar else None,
+            )
+            orig_nut, orig_gammat, orig_nut_diag, orig_gammat_diag = orig_closures
+            corrected_closures = _fit_window_closures(
+                comm, mesh, coef, cfg, covariance_residual,
+                [center_mean[0], center_mean[1], center_mean[2]],
+                center_mean[3] if cfg.include_scalar else None,
+            )
+            corrected_nut, corrected_gammat, corrected_nut_diag, corrected_gammat_diag = corrected_closures
+
+        center = float(record["metadata"]["relative_center_time"])
+        if rank == 0:
+            if orig_nut_diag is not None:
+                closure_rows.append((center, corrected_nut_diag))
+            if orig_gammat_diag is not None:
+                scalar_closure_rows.append((center, corrected_gammat_diag))
+            item = dict(record["metadata"])
+            item["turbulent_kinetic_energy_global_mean"] = float(orig_tke)
+            item["residual_turbulent_kinetic_energy_global_mean"] = float(resid_tke)
+            window_metadata.append(item)
+            averaging_diagnostic_rows.append({
+                "center": center,
+                "samples": record["metadata"]["sample_count"],
+                "weight": record["weight"],
+                "original_tke": orig_tke,
+                "residual_tke": resid_tke,
+                "trend_tke": trend_tke,
+                "trend_fraction": variance_fraction,
+                "original_scalar_variance": scalar_orig,
+                "corrected_scalar_variance": scalar_resid,
+                "original_nut_mean": (orig_nut_diag or {}).get("weighted_mean_coefficient"),
+                "corrected_nut_mean": (corrected_nut_diag or {}).get("weighted_mean_coefficient"),
+                "original_nut_max": (orig_nut_diag or {}).get("max_nut"),
+                "corrected_nut_max": (corrected_nut_diag or {}).get("max_nut"),
+                "original_nut_residual": (orig_nut_diag or {}).get("mean_fit_relative_residual"),
+                "corrected_nut_residual": (corrected_nut_diag or {}).get("mean_fit_relative_residual"),
+                "original_gammat_mean": (orig_gammat_diag or {}).get("weighted_mean_coefficient"),
+                "corrected_gammat_mean": (corrected_gammat_diag or {}).get("weighted_mean_coefficient"),
+                "original_gammat_max": (orig_gammat_diag or {}).get("max_gammat"),
+                "corrected_gammat_max": (corrected_gammat_diag or {}).get("max_gammat"),
+                "original_gammat_residual": (orig_gammat_diag or {}).get("mean_fit_relative_residual"),
+                "corrected_gammat_residual": (corrected_gammat_diag or {}).get("mean_fit_relative_residual"),
+            })
+
+        if cfg.direct_closure_enabled:
+            nut = corrected_nut if corrected_nut is not None else np.zeros_like(means[0])
+            if cfg.include_scalar:
+                kappa = corrected_gammat if corrected_gammat is not None else np.zeros_like(nut)
+                closure_knots.append([np.array(nut, copy=True), np.array(kappa, copy=True)])
+            else:
+                closure_knots.append([np.array(nut, copy=True)])
+
     try:
         while True:
             if rank == 0:
@@ -441,9 +662,32 @@ def main() -> None:
             if mode is None or mode == MODE_STOP:
                 break
 
+            if mode == MODE_FORWARD and phase == PHASE_FWD_INITIAL:
+                if cfg.averaging_method != "piecewise_linear":
+                    raise RuntimeError(
+                        "unexpected per-forward initial-state event for constant averaging"
+                    )
+                if int(step) != 0 or abs(float(tcur)) > 1.0e-12:
+                    raise RuntimeError(
+                        "piecewise-linear initial-state event must identify t=0"
+                    )
+                current_initial_fields = recv_fields(
+                    ds, cfg.n_input_fields, cfg.dtype
+                )
+                if piecewise_roller is not None or times:
+                    raise RuntimeError(
+                        "new forward initial state arrived before the previous POD run reset"
+                    )
+                piecewise_roller = PiecewiseWindowRoller(
+                    np.stack(current_initial_fields), 0.0
+                )
+                initial_knot, initial_time = piecewise_roller.initial_snapshot()
+                add_mean_knot(initial_knot, initial_time)
+                continue
+
             if mode == MODE_FORWARD and phase == PHASE_FWD_RUNNING:
                 rom_window = None
-                if cfg.rom_mean_enabled:
+                if cfg.rom_mean_enabled or cfg.averaging_method == "piecewise_linear":
                     try:
                         rom_window = validate_rom_window_event(
                             step=int(step), centre_relative=float(tcur),
@@ -460,10 +704,51 @@ def main() -> None:
                         world.Abort(2)
                         raise
                 statistics = recv_fields(ds, cfg.n_statistics_fields, cfg.dtype)
+                legacy_field_count = (
+                    cfg.n_input_fields + 6 + (4 if cfg.include_scalar else 0)
+                )
                 (means, reynolds, scalar_flux, scalar_variance,
                  tke_field) = unpack_window_statistics(
-                     statistics, cfg.include_scalar
+                     statistics[:legacy_field_count], cfg.include_scalar
                  )
+                if cfg.averaging_method == "piecewise_linear":
+                    alpha_fields = statistics[legacy_field_count:]
+                    if len(alpha_fields) != cfg.n_input_fields:
+                        raise RuntimeError(
+                            "piecewise-linear statistics record has the wrong "
+                            f"alpha cross-covariance count: {len(alpha_fields)}"
+                        )
+                    alpha_cross = np.asarray(alpha_fields)
+                    mean_stack = np.stack(means)
+                    covariance = _full_covariance(
+                        reynolds, scalar_flux, scalar_variance
+                    )
+                    mean_alpha, variance_alpha = _alpha_moments(
+                        rom_window["sample_count"]
+                    )
+                    record = {
+                        "mean": mean_stack,
+                        "covariance": covariance,
+                        "alpha_cross": alpha_cross,
+                        "mean_alpha": mean_alpha,
+                        "variance_alpha": variance_alpha,
+                        "weight": cfg.window_duration,
+                        "metadata": rom_window,
+                        "start_time": float(rom_window["relative_start_time"]),
+                        "end_time": float(rom_window["relative_end_time"]),
+                    }
+                    if piecewise_roller is None:
+                        raise RuntimeError(
+                            "piecewise-linear statistics arrived before the "
+                            "post-initialization initial-state event"
+                        )
+                    rolled = piecewise_roller.push(record)
+                    if rolled is not None:
+                        add_mean_knot(rolled["knot"], rolled["time"])
+                        finish_piecewise_window(*rolled["completed"])
+                    previous_window_step = int(step)
+                    continue
+
                 scalar_mean = means[3] if cfg.include_scalar else None
                 local_volume = float(np.sum(coef.B, dtype=np.float64))
                 global_volume = comm.allreduce(local_volume, op=MPI.SUM)
@@ -567,23 +852,42 @@ def main() -> None:
                 continue
 
             if mode == MODE_FORWARD and phase == PHASE_FWD_DONE:
+                if cfg.averaging_method == "piecewise_linear" and current_initial_fields is None:
+                    raise RuntimeError(
+                        "piecewise-linear forward run ended without an initial-state event"
+                    )
+                if cfg.averaging_method == "piecewise_linear":
+                    if piecewise_roller is None:
+                        raise RuntimeError(
+                            "piecewise-linear forward run ended without a rolling state"
+                        )
+                    rolled = piecewise_roller.finish()
+                    if rolled is not None:
+                        add_mean_knot(rolled["knot"], rolled["time"])
+                        finish_piecewise_window(*rolled["completed"])
                 if not times:
                     raise RuntimeError(
                         "URANS-POD produced no complete statistics windows."
                     )
                 expected_closure_knots = total_windows if cfg.direct_closure_enabled else 0
                 if (cfg.rom_mean_enabled or cfg.direct_closure_enabled) and (
-                    int(step) != total_steps or len(closure_knots) != expected_closure_knots
+                    int(step) != total_steps or previous_window_step != total_steps or
+                    len(closure_knots) != expected_closure_knots
                 ):
                     message = (
                         "URANS forward lifecycle did not produce the complete "
                         f"horizon: step={int(step)}/{total_steps}, "
+                        f"statistics_step={previous_window_step}/{total_steps}, "
                         f"closure_knots={len(closure_knots)}/{expected_closure_knots}"
                     )
                     if rank == 0:
                         print(message, file=sys.stderr, flush=True)
                     world.Abort(2)
                     raise RuntimeError(message)
+                diagnostics_file = (
+                    f"temporal_averaging_diagnostics_outer_{outer_design_id:03d}.csv"
+                    if cfg.averaging_method == "piecewise_linear" else None
+                )
                 if rank == 0:
                     with open("window_statistics_manifest.json", "w", encoding="utf-8") as handle:
                         json.dump(
@@ -591,6 +895,20 @@ def main() -> None:
                                 "type": ("urans_rom_reference" if cfg.rom_basis_enabled
                                          else "urans_pod"),
                                 "window_duration": cfg.window_duration,
+                                "averaging_method": cfg.averaging_method,
+                                "mean_snapshot_location": (
+                                    "temporal_knots"
+                                    if cfg.averaging_method == "piecewise_linear"
+                                    else "window_centres"
+                                ),
+                                "mean_snapshot_times_relative": times,
+                                "closure_times_relative": [
+                                    item.get(
+                                        "relative_center_time", item.get("center")
+                                    )
+                                    for item in window_metadata
+                                ],
+                                "temporal_averaging_diagnostics": diagnostics_file,
                                 "design_id": case_cfg.get("design_id", None),
                                 "outer_design_id": outer_design_id,
                                 "objective_statistics": cfg.rom_objective_statistics,
@@ -600,8 +918,11 @@ def main() -> None:
                                     "lz": int(mesh.lz), "nelv": int(mesh.nelv),
                                 },
                                 "field_mapping": [
-                                    "window_mean_u", "window_mean_v", "window_mean_w",
-                                    "window_mean_phi" if cfg.include_scalar else None,
+                                    ("temporal_knot_mean_u" if cfg.averaging_method == "piecewise_linear" else "window_mean_u"),
+                                    ("temporal_knot_mean_v" if cfg.averaging_method == "piecewise_linear" else "window_mean_v"),
+                                    ("temporal_knot_mean_w" if cfg.averaging_method == "piecewise_linear" else "window_mean_w"),
+                                    (("temporal_knot_mean_phi" if cfg.averaging_method == "piecewise_linear" else "window_mean_phi")
+                                     if cfg.include_scalar else None),
                                 ],
                                 "closure_transport": ({
                                     "representation": cfg.rom_closure_representation,
@@ -618,6 +939,28 @@ def main() -> None:
                             handle,
                             indent=2,
                         )
+                    if cfg.averaging_method == "piecewise_linear":
+                        diagnostic_columns = [
+                            "center", "samples", "weight", "original_tke",
+                            "residual_tke", "trend_tke", "trend_fraction",
+                            "original_scalar_variance", "corrected_scalar_variance",
+                            "original_nut_mean", "corrected_nut_mean",
+                            "original_nut_max", "corrected_nut_max",
+                            "original_nut_residual", "corrected_nut_residual",
+                            "original_gammat_mean", "corrected_gammat_mean",
+                            "original_gammat_max", "corrected_gammat_max",
+                            "original_gammat_residual", "corrected_gammat_residual",
+                        ]
+                        with open(
+                            diagnostics_file, "w", encoding="utf-8"
+                        ) as handle:
+                            handle.write(",".join(diagnostic_columns) + "\n")
+                            for item in averaging_diagnostic_rows:
+                                handle.write(",".join(
+                                    "" if item.get(column) is None else
+                                    f"{item[column]:.16e}"
+                                    for column in diagnostic_columns
+                                ) + "\n")
                     if closure_rows:
                         with open("closure_diagnostics.csv", "w", encoding="utf-8") as handle:
                             handle.write(
@@ -790,8 +1133,11 @@ def main() -> None:
                 window_metadata = []
                 closure_rows = []
                 scalar_closure_rows = []
+                averaging_diagnostic_rows = []
                 closure_knots = []
                 previous_window_step = 0
+                current_initial_fields = None
+                piecewise_roller = None
                 adjoint_pod = None
                 adjoint_ioh = None
                 adjoint_times = []

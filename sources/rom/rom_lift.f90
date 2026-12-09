@@ -315,7 +315,7 @@ contains
     type(field_t), intent(inout) :: u, v, w
     type(field_t), intent(inout), optional :: scalar
     type(field_t), pointer :: work_u, work_v, work_w, work_s
-    integer :: indices(4), n
+    integer :: indices(4), n, n_indices
 
     if (.not. this%enabled) then
        ! This is an explicit output boundary. The streamer consumes host
@@ -334,11 +334,13 @@ contains
        return
     end if
     n = u%dof%size()
+    n_indices = 3
     call neko_scratch_registry%request_field(work_u, indices(1), u%dof, .true.)
     call neko_scratch_registry%request_field(work_v, indices(2), u%dof, .true.)
     call neko_scratch_registry%request_field(work_w, indices(3), u%dof, .true.)
     if (present(scalar) .and. this%scalar_enabled) then
        call neko_scratch_registry%request_field(work_s, indices(4), scalar%dof, .true.)
+       n_indices = 4
     end if
     call field_copy(work_u, u)
     call field_copy(work_v, v)
@@ -361,7 +363,7 @@ contains
     call dstream%stream(work_v%x)
     call dstream%stream(work_w%x)
     if (present(scalar) .and. this%scalar_enabled) call dstream%stream(work_s%x)
-    call neko_scratch_registry%relinquish_field(indices)
+    call neko_scratch_registry%relinquish_field(indices(1:n_indices))
     nullify(work_u); nullify(work_v); nullify(work_w); nullify(work_s)
   end subroutine rom_lift_stream_homogeneous
 

@@ -67,6 +67,9 @@ module state_recover
      procedure(state_recover_reset), pass(this), public, deferred :: reset
      procedure(state_recover_save), pass(this), public, deferred :: save
      procedure(state_recover_restore), pass(this), public, deferred :: restore
+     ! Optional hook after the solver's user initialization and before step 1.
+     procedure, pass(this), public :: capture_initial => &
+          state_recover_capture_initial
      ! Optional hook for bounded streaming of the physical adjoint.  The
      ! default is a no-op so checkpoint, DMD, and legacy POD recovery retain
      ! their existing behavior.
@@ -139,6 +142,11 @@ module state_recover
   public :: state_recover_factory
 
 contains
+
+  subroutine state_recover_capture_initial(this)
+    class(state_recover_t), intent(inout) :: this
+    ! Deliberately unused in the default recovery implementation.
+  end subroutine state_recover_capture_initial
 
   subroutine state_recover_save_adjoint(this, u, v, w, scalar, time_value)
     class(state_recover_t), intent(inout) :: this

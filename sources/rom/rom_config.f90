@@ -26,6 +26,13 @@ module rom_config
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
+     ! Optional ROM-family truncation after state recovery has received and
+     ! retained the full POD stream. Zero preserves the streamed rank.
+     integer :: basis_forward_modes = 0
+     integer :: basis_adjoint_modes = 0
+     logical :: spatial_closure_enabled = .false.
+     logical :: spatial_closure_fd_check = .false.
+     real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      integer :: inner_iterations = 3
@@ -164,6 +171,12 @@ contains
     call json_get(rom_parameters, 'basis.adjoint', basis_adjoint)
     this%basis_forward = trim(basis_forward)
     this%basis_adjoint = trim(basis_adjoint)
+    call json_get_or_default(rom_parameters, 'basis.forward_modes', &
+         this%basis_forward_modes, 0)
+    call json_get_or_default(rom_parameters, 'basis.adjoint_modes', &
+         this%basis_adjoint_modes, 0)
+    if (this%basis_forward_modes < 0 .or. this%basis_adjoint_modes < 0) &
+         call neko_error('ROM basis.forward_modes and basis.adjoint_modes must be nonnegative')
     call rom_config_derive_formulation(this)
     call json_get_or_default(parameters, 'state_recovery.type', &
          state_recovery_type, 'pod')
@@ -185,6 +198,15 @@ contains
          this%inner_iterations, 3)
     call json_get_or_default(rom_parameters, 'history_outer_iterations', &
          this%history_outer_iterations, 3)
+    call json_get_or_default(rom_parameters, 'spatial_closure.enabled', &
+         this%spatial_closure_enabled, .false.)
+    call json_get_or_default(rom_parameters, &
+         'spatial_closure.frozen_directional_fd_check', &
+         this%spatial_closure_fd_check, .false.)
+    call json_get_or_default(rom_parameters, 'spatial_closure.relative_cutoff', &
+         this%spatial_closure_relative_cutoff, 0.0_rp)
+    if (this%spatial_closure_relative_cutoff < 0.0_rp) call neko_error( &
+         'ROM spatial_closure.relative_cutoff must be nonnegative')
     if (this%urans_closure_enabled .and. this%history_outer_iterations /= 1) &
          call neko_error('URANS ROM currently requires history_outer_iterations=1')
     call json_get_or_default(rom_parameters, 'substeps', this%substeps, 1)
@@ -242,6 +264,38 @@ contains
          'legacy basis transformation settings were removed; use '// &
          'basis_transform and differentiate_basis')
     this%experimental_algebraic = trim(this%basis_transform) == 'algebraic'
+    if (this%spatial_closure_enabled) then
+       if (.not. ((this%basis_forward == 'forward' .and. &
+            this%basis_adjoint == 'forward') .or. &
+            (this%basis_forward == 'enriched' .and. &
+            this%basis_adjoint == 'enriched'))) call neko_error( &
+            'spatial POD closure currently supports only F:F or E:E bases')
+       if (this%formulation /= 'forward_galerkin' .and. &
+            this%formulation /= 'enriched_galerkin') call neko_error( &
+            'spatial POD closure requires a square Galerkin trial/test family')
+       if (this%history_outer_iterations /= 1) call neko_error( &
+            'spatial POD closure requires history_outer_iterations=1')
+       if (this%basis_transform /= 'none' .or. this%differentiate_basis) &
+            call neko_error('spatial POD closure requires basis_transform=none and '// &
+            'differentiate_basis=false')
+       if (this%sensitivity_source /= 'exact_galerkin') call neko_error( &
+            'spatial POD closure requires sensitivity_source=exact_galerkin')
+       if (this%diagnostic_audit) call neko_error( &
+            'spatial POD closure does not support diagnostic_audit; use exact_galerkin sensitivity')
+       if (this%time_scheme /= 'bdf1') call neko_error( &
+            'spatial POD closure currently requires time_scheme=bdf1')
+       if (this%spatial_closure_fd_check .and. this%inner_iterations < 1) &
+            call neko_error('spatial closure frozen directional FD check requires '// &
+            'at least one MMA inner iteration')
+       if (trim(state_recovery_type) /= 'pod' .and. &
+            trim(state_recovery_type) /= 'rom') call neko_error( &
+            'spatial POD closure requires ordinary POD/ROM state recovery')
+       if (this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+            'spatial POD closure cannot be combined with molecular eddy_viscosity')
+    else if (this%spatial_closure_fd_check) then
+       call neko_error('spatial closure frozen directional FD check requires '// &
+            'spatial_closure.enabled=true')
+    end if
     if (this%experimental_algebraic) then
        if (this%differentiate_basis) then
           this%sensitivity_source = 'exact_algebraic'

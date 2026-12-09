@@ -59,14 +59,18 @@ case["state_recovery"] = {
 }
 shutil.copy2(mesh_template, os.path.join(root, "box.nmsh"))
 
-for name, scalar in (("fluid", False), ("scalar", True)):
-    config = json.loads(json.dumps(case))
-    if not scalar:
-        config["case"].pop("scalar", None)
-        config["case"].pop("adjoint_scalar", None)
-    config_path = os.path.join(root, f"{name}.case")
-    with open(config_path, "w", encoding="utf-8") as handle:
-        json.dump(config, handle)
+for averaging, method in (("constant", "constant"),
+                          ("piecewise", "piecewise_linear")):
+    for kind, scalar in (("fluid", False), ("scalar", True)):
+        config = json.loads(json.dumps(case))
+        if not scalar:
+            config["case"].pop("scalar", None)
+            config["case"].pop("adjoint_scalar", None)
+        if averaging == "piecewise":
+            config["state_recovery"]["averaging_method"] = method
+        config_path = os.path.join(root, f"{averaging}_{kind}.case")
+        with open(config_path, "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
 
 invalid_dt = json.loads(json.dumps(case))
 invalid_dt["state_recovery"]["window_duration"] = 0.006
@@ -84,7 +88,7 @@ mpmd_ensure_runtime "${REPO_ROOT}"
 export NEKO_STARTUP_DELAY=1
 for ranks in "1 1" "2 2"; do
     read -r py_ranks neko_ranks <<<"${ranks}"
-    for kind in fluid scalar; do
+    for kind in constant_fluid constant_scalar piecewise_fluid piecewise_scalar; do
         timeout 120s bash -c '
             source "$1/scripts/mpmd_run_helpers.sh"
             mpmd_launch_shared "$2" "$3" "$4" "$5" "$6" "$7"

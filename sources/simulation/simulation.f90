@@ -347,6 +347,7 @@ contains
 
     call this%neko_case%time%reset()
     call simulation_init(this%neko_case, dt_controller)
+    if (this%unsteady) call this%state_recover%capture_initial()
 
     call profiler_start_region("Forward simulation")
     loop_start = MPI_WTIME()

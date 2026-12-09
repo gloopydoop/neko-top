@@ -1099,9 +1099,18 @@ def write_pod_reference_factors(
     """Persist compact physical POD modes and coefficient time labels.
 
     A rank-local shard is written for each Python peer rank. The row order is
-    field-major, then local elements, then GLL points.
+    field-major, then local elements, then GLL points. The optional
+    NEKO_ROM_POD_REFERENCE_OUTPUT environment setting selects compressed
+    (default), uncompressed, or none. It does not affect online POD or
+    the separately saved bounded restart history.
     """
 
+    output = os.environ.get("NEKO_ROM_POD_REFERENCE_OUTPUT", "compressed").strip().lower()
+    if output not in ("compressed", "uncompressed", "none"):
+        raise ValueError("NEKO_ROM_POD_REFERENCE_OUTPUT must be compressed, uncompressed or none")
+    if output == "none":
+        return
+    save_reference = np.savez_compressed if output == "compressed" else np.savez
     modes = np.asarray(getattr(pod, "u_1t", np.empty((0, 0))), dtype=np.float64)
     singular = np.asarray(getattr(pod, "d_1t", np.empty(0)), dtype=np.float64)
     # factors_from_pod consumes every paired POD mode/singular value, without
@@ -1111,16 +1120,14 @@ def write_pod_reference_factors(
     if (field_size < 1 or modes.shape[0] % field_size != 0
             or n_fields > modes.shape[0] // field_size or usable < 1):
         raise ValueError(f"cannot persist empty or malformed {family} POD factors")
-    raw_physical_modes = np.concatenate([
-        modes[field * field_size:(field + 1) * field_size, :usable]
-        for field in range(n_fields)
-    ], axis=0)
     projection_count = min(usable, int(mode_limit))
-    physical_modes = raw_physical_modes[:, :projection_count]
+    # The physical components are already the leading field-major rows.
+    # Avoid constructing a second complete mode matrix just to write a shard.
+    physical_modes = modes[:n_fields * field_size, :projection_count]
     path = os.path.join(
         outer_dir, f"{family}_pod_reference_rank{comm.Get_rank():03d}.npz"
     )
-    np.savez_compressed(
+    save_reference(
         path,
         modes=physical_modes,
         singular_values=singular[:projection_count],

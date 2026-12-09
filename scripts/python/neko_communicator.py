@@ -12,6 +12,8 @@ from mpi4py import MPI
 #   synchronization point inside that stage.
 # - MODE_IDLE + PHASE_INIT is a one-off startup tick used to prove that the
 #   control channel is alive. The Python driver may ignore it.
+# - MODE_FORWARD + PHASE_FWD_INITIAL marks the post-initialization, pre-step
+#   state and is followed by its fields when piecewise-linear means are active.
 # - MODE_FORWARD + PHASE_FWD_RUNNING means Neko is in the forward solve and is
 #   currently streaming snapshots to Python.
 # - MODE_FORWARD + PHASE_FWD_DONE means the forward window is complete. Neko is
@@ -31,6 +33,7 @@ MODE_ADJOINT = 2
 MODE_STOP = 9
 
 PHASE_INIT = 0
+PHASE_FWD_INITIAL = 12
 PHASE_FWD_RUNNING = 10
 PHASE_FWD_DONE = 11
 PHASE_ADJ_RUNNING = 20

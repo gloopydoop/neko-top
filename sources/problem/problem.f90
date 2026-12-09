@@ -537,6 +537,8 @@ contains
        call neko_error("State recovery not initialized.")
     end if
 
+    call simulation%state_recover%capture_initial()
+
     call profiler_start_region("Forward simulation")
     loop_start = MPI_WTIME()
     simulation%n_timesteps = 0

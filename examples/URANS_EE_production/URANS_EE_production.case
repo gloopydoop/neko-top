@@ -291,6 +291,7 @@
         "adjoint_stream": {
             "i_stream": 80
         },
+        "averaging_method": "piecewise_linear",
         "fit_eddy_viscosity": true,
         "scalar_closure": "flux_least_squares",
         "strain_regularisation": 1e-08,

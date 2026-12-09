@@ -68,6 +68,8 @@ module neko_ctrl_mod
   integer(int32), public, parameter :: PHASE_INIT = 0_int32
   integer(int32), public, parameter :: PHASE_FWD_RUNNING = 10_int32
   integer(int32), public, parameter :: PHASE_FWD_DONE = 11_int32
+  ! Piecewise-linear URANS initial state, emitted after solver initialization.
+  integer(int32), public, parameter :: PHASE_FWD_INITIAL = 12_int32
   integer(int32), public, parameter :: PHASE_ADJ_RUNNING = 20_int32
   integer(int32), public, parameter :: PHASE_ADJ_DONE = 21_int32
   ! Optional physical-adjoint snapshot streamed after each backward step.
@@ -145,6 +147,8 @@ contains
        nm = 'FWD_RUNNING'
     case (PHASE_FWD_DONE)
        nm = 'FWD_DONE'
+    case (PHASE_FWD_INITIAL)
+       nm = 'FWD_INITIAL'
     case (PHASE_ADJ_RUNNING)
        nm = 'ADJ_RUNNING'
     case (PHASE_ADJ_DONE)

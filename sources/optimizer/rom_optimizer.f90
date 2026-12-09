@@ -276,7 +276,7 @@ contains
     real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot
     real(kind=rp) :: exact_dot, t, value, taylor_remainder
     real(kind=rp), allocatable :: state(:)
-    integer :: mode, level, sample, unit, ios
+    integer :: mode, mode_count, level, sample, unit, ios
     logical :: exists, saved_frozen
     character(len=:), allocatable :: path, directory
     character(len=16) :: mode_name
@@ -342,8 +342,13 @@ contains
        close(unit)
     end if
     saved_frozen = this%rom_problem%adaptive_modes_frozen
-    do mode = 1, 2
-       if (mode == 1) then
+    mode_count = 2
+    if (this%rom_problem%spatial_closure_enabled) mode_count = 1
+    do mode = 1, mode_count
+       if (this%rom_problem%spatial_closure_enabled) then
+          mode_name = 'closure_frozen'
+          this%rom_problem%adaptive_modes_frozen = saved_frozen
+       else if (mode == 1) then
           mode_name = 'frozen'
           this%rom_problem%adaptive_modes_frozen = .true.
        else
@@ -780,6 +785,9 @@ contains
        call this%mma%update(this%inner_counter, x, df0dx, fval, dfdx)
        this%mma_seconds = real(MPI_WTIME(), rp) - timer_start
        call rom_optimizer_check_finite_vector('MMA design candidate', x%x)
+       if (this%rom_problem%spatial_closure_fd_check .and. inner == 1) &
+            call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, &
+            density, df0dx, rom_objective)
        if (this%diagnostic_audit .and. this%rom_problem%experimental_algebraic .and. inner == 1) &
             call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, density, df0dx, rom_objective)
        this%design_mapping_seconds = 0.0_rp

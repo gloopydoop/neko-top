@@ -65,7 +65,7 @@ module simulation_URANS_POD_state_recover
 
   use neko_ctrl_mod, only: ctrl_stream_t, &
        MODE_IDLE, MODE_FORWARD, MODE_ADJOINT, MODE_STOP, &
-       PHASE_INIT, PHASE_FWD_RUNNING, PHASE_FWD_DONE, &
+       PHASE_INIT, PHASE_FWD_INITIAL, PHASE_FWD_RUNNING, PHASE_FWD_DONE, &
        PHASE_ADJ_RUNNING, PHASE_ADJ_DONE, PHASE_ADJ_SNAPSHOT
   use, intrinsic :: iso_fortran_env, only: int32, real64, error_unit, &
        output_unit, iostat_end
@@ -105,9 +105,12 @@ module simulation_URANS_POD_state_recover
      integer :: window_step = 0
      integer :: window_count = 0
      real(kind=rp) :: window_duration = 0.0_rp
+     character(len=16) :: averaging_method = 'constant'
      type(field_t), allocatable :: moments(:)
+     type(field_t), allocatable :: alpha_cov(:)
      type(field_t), allocatable :: deltas(:)
      type(field_t) :: moment_tmp
+     real(kind=rp) :: alpha_mean = 0.0_rp
      logical :: include_scalar = .false.
      logical :: include_nut = .false.
      logical :: include_gammat = .false.
@@ -173,6 +176,8 @@ module simulation_URANS_POD_state_recover
      procedure, public, pass(this) :: free => URANS_POD_state_recover_free
      procedure, public, pass(this) :: reset => URANS_POD_state_recover_reset
      procedure, public, pass(this) :: save => URANS_POD_state_recover_save
+     procedure, public, pass(this) :: capture_initial => &
+          URANS_POD_state_recover_capture_initial
      procedure, public, pass(this) :: restore => URANS_POD_state_recover_restore
      procedure, public, pass(this) :: save_adjoint => &
           URANS_POD_state_recover_save_adjoint
@@ -221,9 +226,17 @@ contains
     real(kind=rp) :: window_duration
     integer :: adjoint_i_stream
     logical :: stream_adjoint
+    character(len=:), allocatable :: averaging_method
 
     call json_get(params, "n_modes", n_modes)
     call json_get(params, "window_duration", window_duration)
+    call json_get_or_default(params, "averaging_method", averaging_method, &
+         "constant")
+    averaging_method = trim(lower_string(averaging_method))
+    if (averaging_method /= 'constant' .and. &
+         averaging_method /= 'piecewise_linear') then
+       call neko_error('state_recovery.averaging_method must be constant or piecewise_linear')
+    end if
     call json_get_or_default(params, "dtype", dtype, "double")
     call json_get_or_default(params, "write_modes", write_modes, .false.)
     ! URANS-POD snapshots contain all applicable closure fields by default.
@@ -307,7 +320,7 @@ contains
          debug, mode_output_precision, &
          mode_output_format, mode_file_name, recon_output_precision, &
          recon_output_format, recon_file_name, fit_eddy_viscosity, &
-         fit_scalar_diffusivity)
+         fit_scalar_diffusivity, averaging_method)
     this%stream_adjoint = stream_adjoint
     this%adjoint_i_stream = adjoint_i_stream
   end subroutine URANS_POD_state_recover_init_from_json
@@ -335,7 +348,7 @@ contains
        output_control, output_value, debug, &
        mode_output_precision, mode_output_format, mode_file_name, &
        recon_output_precision, recon_output_format, recon_file_name, &
-       fit_eddy_viscosity, fit_scalar_diffusivity)
+       fit_eddy_viscosity, fit_scalar_diffusivity, averaging_method)
     class(URANS_POD_state_recover_t), intent(inout), target :: this
     class(case_t), target, intent(inout) :: neko_case
     real(kind=rp), intent(in) :: window_duration
@@ -354,6 +367,7 @@ contains
     character(len=*), intent(in), optional :: recon_file_name
     logical, intent(in), optional :: fit_eddy_viscosity
     logical, intent(in), optional :: fit_scalar_diffusivity
+    character(len=*), intent(in), optional :: averaging_method
     integer :: i
     character(len=80) :: str
     logical :: variable_timestep
@@ -365,6 +379,13 @@ contains
     this%enabled = .true.
     this%n_modes = n_modes
     this%window_duration = window_duration
+    this%averaging_method = 'constant'
+    if (present(averaging_method)) &
+         this%averaging_method = trim(lower_string(averaging_method))
+    if (this%averaging_method /= 'constant' .and. &
+         this%averaging_method /= 'piecewise_linear') then
+       call neko_error('URANS-POD averaging_method must be constant or piecewise_linear')
+    end if
     this%dtype = adjustl(dtype)
     this%write_modes = write_modes
     this%output_reconstruction = output_reconstruction
@@ -442,6 +463,13 @@ contains
        write(str, '(A,I0)') 'window_moment_', i
        call this%moments(i)%init(this%coef%dof, trim(str))
     end do
+    if (this%averaging_method == 'piecewise_linear') then
+       allocate(this%alpha_cov(3 + merge(1, 0, this%include_scalar)))
+       do i = 1, size(this%alpha_cov)
+          write(str, '(A,I0)') 'window_alpha_cov_', i
+          call this%alpha_cov(i)%init(this%coef%dof, trim(str))
+       end do
+    end if
     allocate(this%deltas(4))
     do i = 1, size(this%deltas)
        write(str, '(A,I0)') 'window_delta_', i
@@ -615,9 +643,15 @@ contains
     integer :: i
 
     this%window_step = 0
+    this%alpha_mean = 0.0_rp
     do i = 1, N_WINDOW_MOMENTS
        call field_rzero(this%moments(i))
     end do
+    if (allocated(this%alpha_cov)) then
+       do i = 1, size(this%alpha_cov)
+          call field_rzero(this%alpha_cov(i))
+       end do
+    end if
     do i = 1, size(this%deltas)
        call field_rzero(this%deltas(i))
     end do
@@ -664,6 +698,12 @@ contains
           call this%moments(i)%free()
        end do
        deallocate(this%moments)
+    end if
+    if (allocated(this%alpha_cov)) then
+       do i = 1, size(this%alpha_cov)
+          call this%alpha_cov(i)%free()
+       end do
+       deallocate(this%alpha_cov)
     end if
     if (allocated(this%rom_closure_fields)) then
        do i = 1, size(this%rom_closure_fields)
@@ -815,7 +855,8 @@ contains
   subroutine URANS_POD_state_recover_accumulate_window(this, neko_case)
     class(URANS_POD_state_recover_t), intent(inout) :: this
     class(case_t), intent(inout) :: neko_case
-    integer :: n
+    integer :: n, i
+    real(kind=rp) :: alpha, alpha_delta, alpha_factor
     type(field_t), pointer :: u, v, w, s
 
     u => neko_case%fluid%u
@@ -830,6 +871,17 @@ contains
     call update_centered_mean(this%deltas(3), this%moments(MOM_W), w, n)
     if (this%include_scalar) call update_centered_mean(this%deltas(4), &
          this%moments(MOM_S), s, n)
+    if (allocated(this%alpha_cov)) then
+       ! The save callbacks are the fixed-step samples at each temporal
+       ! cell's right endpoint within this statistics window.
+       alpha = real(n, rp) / real(this%window_steps, rp)
+       alpha_delta = alpha - this%alpha_mean
+       alpha_factor = alpha_delta * real(n - 1, rp) / real(n, rp)
+       do i = 1, size(this%alpha_cov)
+          call field_add2s2(this%alpha_cov(i), this%deltas(i), alpha_factor)
+       end do
+       this%alpha_mean = this%alpha_mean + alpha_delta / real(n, rp)
+    end if
     if (n > 1) then
        call field_col3(this%moment_tmp, this%deltas(1), this%deltas(1))
        call field_add2s2(this%moments(MOM_UU), this%moment_tmp, real(n - 1, rp) / real(n, rp))
@@ -891,6 +943,11 @@ contains
        call field_cmult(this%moments(MOM_WS), scale)
        call field_cmult(this%moments(MOM_SS), scale)
     end if
+    if (allocated(this%alpha_cov)) then
+       do i = 1, size(this%alpha_cov)
+          call field_cmult(this%alpha_cov(i), scale)
+       end do
+    end if
 
     this%window_count = this%window_count + 1
     if (this%ctrl%inited) then
@@ -916,6 +973,12 @@ contains
           call device_memcpy(this%moments(i)%x, this%moments(i)%x_d, &
                this%moments(i)%size(), DEVICE_TO_HOST, sync = .true.)
        end do
+       if (allocated(this%alpha_cov)) then
+          do i = 1, size(this%alpha_cov)
+             call device_memcpy(this%alpha_cov(i)%x, this%alpha_cov(i)%x_d, &
+                  this%alpha_cov(i)%size(), DEVICE_TO_HOST, sync = .true.)
+          end do
+       end if
     end if
     do i = 1, 3
        call this%dstream%stream(this%moments(i)%x)
@@ -929,7 +992,28 @@ contains
           call this%dstream%stream(this%moments(i)%x)
        end do
     end if
+    if (allocated(this%alpha_cov)) then
+       do i = 1, size(this%alpha_cov)
+          call this%dstream%stream(this%alpha_cov(i)%x)
+       end do
+    end if
   end subroutine URANS_POD_state_recover_stream_window
+
+
+  !> Emit the prescribed initial knot after Neko's user initialization.
+  !! Piecewise mode repeats this at the start of each forward run so Python
+  !! can seed the rolling nodal-mean reconstruction from the current state.
+  subroutine URANS_POD_state_recover_capture_initial(this)
+    class(URANS_POD_state_recover_t), intent(inout) :: this
+
+    if (.not. this%enabled .or. &
+         this%averaging_method /= 'piecewise_linear') return
+    if (this%ctrl%inited) then
+       call this%ctrl%send(MODE_FORWARD, PHASE_FWD_INITIAL, &
+            0_int32, 0.0_real64)
+    end if
+    call URANS_POD_state_recover_stream_fields(this, this%neko_case)
+  end subroutine URANS_POD_state_recover_capture_initial
 
 
   !> Stream forward state for POD updates.

@@ -151,6 +151,7 @@ class PODConfig:
     include_scalar: bool
     debug: bool
     window_duration: float
+    averaging_method: str = "constant"
     closure_enabled: bool = True
     closure_regularisation: float = 1.0e-12
     closure_nut_max: float | None = None
@@ -188,8 +189,12 @@ class PODConfig:
     @property
     def n_statistics_fields(self) -> int:
         # Means, six unique symmetric Reynolds stresses, three scalar fluxes,
-        # and the scalar variance (the final field) when a scalar is enabled.
-        return self.n_input_fields + 6 + (4 if self.include_scalar else 0)
+        # and scalar variance when enabled. Piecewise-linear mode appends the
+        # centered alpha cross-covariance for each input field.
+        n_base = self.n_input_fields + 6 + (4 if self.include_scalar else 0)
+        if self.averaging_method == "piecewise_linear":
+            n_base += self.n_input_fields
+        return n_base
 
     @property
     def pod_field_weights(self) -> list[float]:
@@ -332,6 +337,9 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         include_scalar=include_scalar,
         debug=as_bool(state_recovery.get("debug")),
         window_duration=float(state_recovery["window_duration"]),
+        averaging_method=str(
+            state_recovery.get("averaging_method", "constant")
+        ).strip().lower(),
         closure_enabled=as_bool(
             state_recovery.get("fit_eddy_viscosity"), True
         ),
@@ -387,6 +395,10 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise ValueError("turbulent_schmidt must be positive")
     if cfg.window_duration <= 0.0:
         raise ValueError("window_duration must be positive")
+    if cfg.averaging_method not in ("constant", "piecewise_linear"):
+        raise ValueError(
+            "state_recovery.averaging_method must be constant or piecewise_linear"
+        )
     if cfg.closure_inner_product_weight < 0.0:
         raise ValueError("closure_inner_product_weight must be non-negative")
     if cfg.closure_inner_product_epsilon <= 0.0:

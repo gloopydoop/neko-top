@@ -56,6 +56,8 @@ module simulation_POD_state_recover
   use device, only: DEVICE_TO_HOST, device_memcpy, HOST_TO_DEVICE
   use utils, only: neko_error
   use vector, only: vector_t
+  use vector_math, only: vector_rzero
+  use device_math, only: device_add2s2
   use field_math, only: field_add2s2, field_rzero, field_cfill, field_copy
   use rom_lift, only: rom_lift_t
 
@@ -89,6 +91,7 @@ module simulation_POD_state_recover
 
      integer :: i_stream
      integer :: n_modes
+     integer :: reconstruction_n_modes
      integer :: n_flds = 3
      integer :: pod_tstep = 0
      integer :: adjoint_tstep = 0
@@ -145,6 +148,7 @@ module simulation_POD_state_recover
 
      logical :: have_received_modes = .false.
      logical :: retain_rom_reference = .false.
+     logical :: retain_spatial_reference = .false.
      logical :: rom_reference_ready = .false.
      logical :: adjoint_started = .false.
      logical :: adj_running_sent = .false.
@@ -161,6 +165,10 @@ module simulation_POD_state_recover
      procedure, public, pass(this) :: save_adjoint => POD_state_recover_save_adjoint
      procedure, public, pass(this) :: project_rom_reference => &
           POD_state_recover_project_rom_reference
+     procedure, public, pass(this) :: get_spatial_pod_reference => &
+          POD_state_recover_get_spatial_pod_reference
+     procedure, public, pass(this) :: combine_spatial_pod_modes => &
+          POD_state_recover_combine_spatial_pod_modes
      procedure, public, pass(this) :: receive_rom_basis_header => &
           POD_state_recover_receive_rom_basis_header
      procedure, public, pass(this) :: receive_rom_basis_field => &
@@ -196,7 +204,7 @@ contains
     class(POD_state_recover_t), intent(inout) :: this
     class(case_t), target, intent(inout) :: neko_case
     type(json_file), intent(inout) :: params
-    integer :: i_stream, n_modes, batch_size
+    integer :: i_stream, n_modes, batch_size, reconstruction_n_modes
     logical :: write_modes
     logical :: debug
     logical :: output_reconstruction
@@ -213,7 +221,7 @@ contains
     integer :: recon_output_precision
     integer :: adjoint_i_stream
     real(kind=rp) :: rom_eddy_ratio
-    logical :: stream_adjoint, has_adjoint_stream
+    logical :: stream_adjoint, has_adjoint_stream, spatial_closure_enabled
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
@@ -229,6 +237,10 @@ contains
          'state_recovery.forward_stream is required for POD/ROM recovery')
     call json_get(params, 'forward_stream.i_stream', i_stream)
     call json_get(params, 'forward_stream.n_modes', n_modes)
+    call json_get_or_default(params, 'reconstruction_n_modes', &
+         reconstruction_n_modes, n_modes)
+    if (reconstruction_n_modes < 1 .or. reconstruction_n_modes > n_modes) &
+         call neko_error('state_recovery.reconstruction_n_modes must be between 1 and forward_stream.n_modes')
     call json_get_or_default(params, 'forward_stream.batch_size', batch_size, 1)
     if (i_stream .le. 0) call neko_error( &
          'state_recovery.forward_stream.i_stream must be positive')
@@ -336,6 +348,7 @@ contains
          mode_output_format, mode_file_name, recon_output_precision, &
          recon_output_format, recon_file_name, fit_eddy_viscosity, &
          fit_scalar_diffusivity)
+    this%reconstruction_n_modes = reconstruction_n_modes
     ! init_from_components resets optional runtime state; restore the ROM-only
     ! capability parsed from the complete case JSON.
     this%adaptive_basis_transform = trim(lower_string(basis_transform)) /= "none"
@@ -345,6 +358,10 @@ contains
     call json_get_or_default(neko_case%params, &
          'optimization.solver.rom.eddy_viscosity.ratio', rom_eddy_ratio, 0.0_rp)
     this%retain_rom_reference = rom_eddy_ratio == -1.0_rp
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.spatial_closure.enabled', &
+         spatial_closure_enabled, .false.)
+    this%retain_spatial_reference = spatial_closure_enabled
     this%rom_reference_ready = .false.
   end subroutine POD_state_recover_init_from_json
 
@@ -400,6 +417,7 @@ contains
          'POD state recovery n_modes must be positive')
     this%i_stream = i_stream
     this%n_modes = n_modes
+    this%reconstruction_n_modes = n_modes
     this%dtype = adjustl(dtype)
     this%write_modes = write_modes
     this%output_reconstruction = output_reconstruction
@@ -675,7 +693,6 @@ contains
             0.0_real64)
     end if
 
-    this%have_received_modes = .false.
     this%adjoint_started = .false.
     this%adj_running_sent = .false.
     this%pod_tstep = 0
@@ -690,7 +707,12 @@ contains
     ! The ROM refresh happens after reset. Retain the already received modes
     ! and coefficient table for that refresh only; restore() still receives
     ! fresh modes before reconstructing the next full-order adjoint.
-    if (this%retain_rom_reference .and. this%rom_reference_ready) return
+    if ((this%retain_rom_reference .or. this%retain_spatial_reference) .and. &
+         this%rom_reference_ready) then
+       this%have_received_modes = .true.
+       return
+    end if
+    this%have_received_modes = .false.
     do i = 1, this%n_modes
        call field_rzero(this%u_modes(i))
        call field_rzero(this%v_modes(i))
@@ -965,7 +987,8 @@ contains
          neko_comm, ierr)
 
     this%have_received_modes = .true.
-    this%rom_reference_ready = this%retain_rom_reference
+    this%rom_reference_ready = this%retain_rom_reference .or. &
+         this%retain_spatial_reference
     call profiler_end_region("POD receive modes")
   end subroutine POD_state_recover_receive_modes
 
@@ -1036,7 +1059,91 @@ contains
        rhs(:,j) = rhs(:,j) + overlap(:,m+1)
     end do
     this%rom_reference_ready = .false.
+    this%rom_reference_ready = .false.
   end subroutine POD_state_recover_project_rom_reference
+
+  !> Copy the ordinary instantaneous POD representation retained by recovery.
+  !! The returned modes are the homogeneous velocity/scalar modes exactly as
+  !! received from the Python POD peer; columns of coefficients correspond to
+  !! those modes and `times` comes from the same streamed coefficient table.
+  !! This accessor deliberately does not form time derivatives or a closure.
+  subroutine POD_state_recover_get_spatial_pod_reference(this, modes, times, &
+       coefficients, has_scalar)
+    class(POD_state_recover_t), intent(inout) :: this
+    real(kind=rp), allocatable, optional, intent(out) :: modes(:,:)
+    real(kind=rp), allocatable, intent(out) :: times(:), coefficients(:,:)
+    logical, intent(out) :: has_scalar
+    integer :: n, nf, nt, m, i
+
+    if (.not. this%have_received_modes) call neko_error( &
+         'spatial POD reference requested before ordinary POD modes were received')
+    if (this%n_modes < 1 .or. this%time_coefs%get_nrows() < 1 .or. &
+         this%time_coefs%get_ncols() /= this%n_modes + 1) call neko_error( &
+         'ordinary POD modes and coefficient table have inconsistent dimensions')
+    n = size(this%u_modes(1)%x)
+    nf = 3
+    if (this%include_scalar) nf = 4
+    nt = this%time_coefs%get_nrows()
+    m = this%n_modes
+    allocate(times(nt), coefficients(nt,m))
+    ! The direct-snapshot closure needs only the small time table.  Keep
+    ! the old optional packed host output for callers that explicitly need it.
+    if (present(modes)) then
+       allocate(modes(n*nf,m))
+       do i = 1, m
+          modes(1:n,i) = reshape(this%u_modes(i)%x, [n])
+          modes(n+1:2*n,i) = reshape(this%v_modes(i)%x, [n])
+          modes(2*n+1:3*n,i) = reshape(this%w_modes(i)%x, [n])
+          if (this%include_scalar) &
+               modes(3*n+1:4*n,i) = reshape(this%s_modes(i)%x, [n])
+       end do
+    end if
+    times = this%time_coefs%x(:,1)
+    coefficients = this%time_coefs%x(:,2:m+1)
+    has_scalar = this%include_scalar
+    this%rom_reference_ready = .false.
+  end subroutine POD_state_recover_get_spatial_pod_reference
+
+  !> Form a homogeneous state from the already resident recovery modes.
+  !! This uses the complete recovery rank, independent of the truncated
+  !! reconstruction used in the full spatial adjoint. No solver fields,
+  !! lift, or POD lifecycle state are changed.
+  subroutine POD_state_recover_combine_spatial_pod_modes(this, coefficients, velocity, scalar)
+    class(POD_state_recover_t), intent(in) :: this
+    real(kind=rp), intent(in) :: coefficients(:)
+    type(vector_t), intent(inout) :: velocity(3)
+    type(vector_t), optional, intent(inout) :: scalar
+    integer :: j, c, n
+
+    if (.not. this%have_received_modes .or. size(coefficients) /= this%n_modes) &
+         call neko_error('spatial POD combination requires the current recovery modes')
+    if (present(scalar) .neqv. this%include_scalar) &
+         call neko_error('spatial POD combination scalar mismatch')
+    n = this%u_modes(1)%dof%size()
+    do c = 1, 3
+       if (velocity(c)%size() /= n) call neko_error('spatial POD combination size mismatch')
+       call vector_rzero(velocity(c))
+    end do
+    if (present(scalar)) then
+       if (scalar%size() /= n) call neko_error('spatial POD combination scalar size mismatch')
+       call vector_rzero(scalar)
+    end if
+    do j = 1, this%n_modes
+       if (coefficients(j) == 0.0_rp) cycle
+       if (NEKO_BCKND_DEVICE .eq. 1) then
+          call device_add2s2(velocity(1)%x_d,this%u_modes(j)%x_d,coefficients(j),n)
+          call device_add2s2(velocity(2)%x_d,this%v_modes(j)%x_d,coefficients(j),n)
+          call device_add2s2(velocity(3)%x_d,this%w_modes(j)%x_d,coefficients(j),n)
+          if (present(scalar)) &
+               call device_add2s2(scalar%x_d,this%s_modes(j)%x_d,coefficients(j),n)
+       else
+          velocity(1)%x = velocity(1)%x + coefficients(j)*reshape(this%u_modes(j)%x,[n])
+          velocity(2)%x = velocity(2)%x + coefficients(j)*reshape(this%v_modes(j)%x,[n])
+          velocity(3)%x = velocity(3)%x + coefficients(j)*reshape(this%w_modes(j)%x,[n])
+          if (present(scalar)) scalar%x = scalar%x + coefficients(j)*reshape(this%s_modes(j)%x,[n])
+       end if
+    end do
+  end subroutine POD_state_recover_combine_spatial_pod_modes
 
   logical function recon_should_output(this, time, time_out)
     class(POD_state_recover_t), intent(in) :: this
@@ -1364,7 +1471,9 @@ contains
     if (this%include_nut) call field_rzero(this%nut)
     if (this%include_gammat) call field_rzero(this%gammat)
 
-    do j = 1, this%n_modes
+    ! Retain all streamed modes for closure assembly, but reconstruct only
+    ! the leading modes for the regularised full spatial adjoint.
+    do j = 1, this%reconstruction_n_modes
        call field_add2s2(u, this%u_modes(j), a%x(j))
        call field_add2s2(v, this%v_modes(j), a%x(j))
        call field_add2s2(w, this%w_modes(j), a%x(j))

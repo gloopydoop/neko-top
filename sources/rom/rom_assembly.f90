@@ -5,7 +5,7 @@
 !! pointwise products and weighted contractions, so the same host/device path
 !! is used as in the rest of Neko-TOP.
 module rom_assembly
-  use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_int
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_int, c_associated
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use num_types, only: rp, xp
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -40,11 +40,13 @@ module rom_assembly
   public :: rom_assemble_diffusion_petrov
   public :: rom_assemble_convection
   public :: rom_assemble_convection_petrov
+  public :: rom_assemble_convection_cross_petrov
   public :: rom_add_linearized_convection
   public :: rom_add_linearized_scalar_advection
   public :: rom_assemble_linearized_convection_tensor
   public :: rom_assemble_scalar_transport
   public :: rom_assemble_scalar_transport_petrov
+  public :: rom_assemble_scalar_transport_cross_petrov
   public :: rom_assemble_scalar_diffusion_petrov
   public :: rom_assemble_urans_closure
   public :: rom_build_symmetric_strains
@@ -53,8 +55,125 @@ module rom_assembly
   public :: rom_reduce_buffer
   public :: rom_reset_collective_counters
   public :: rom_get_collective_counters
+  public :: rom_snapshot_projector_t
+
+  ! Device test-vector address tables live for one spatial closure fit.
+  ! They never own the basis vectors and are freed before the ROM basis.
+  type :: rom_snapshot_projector_t
+     private
+     type(c_ptr) :: pointers_d(4) = c_null_ptr
+     integer :: n_tests = 0
+   contains
+     procedure :: init => rom_snapshot_projector_init
+     procedure :: evaluate => rom_snapshot_projector_evaluate
+     procedure :: free => rom_snapshot_projector_free
+  end type rom_snapshot_projector_t
 
 contains
+
+  !> Cache the device test-vector address lists for repeated snapshot projection.
+  subroutine rom_snapshot_projector_init(this, test_velocity, test_scalar)
+    class(rom_snapshot_projector_t), intent(inout) :: this
+    type(vector_t), intent(in) :: test_velocity(:,:)
+    type(vector_t), optional, intent(in) :: test_scalar(:)
+    type(c_ptr), allocatable, target :: pointers(:)
+    type(c_ptr) :: pointers_h
+    integer(c_size_t) :: bytes
+    integer :: c, j, nf
+
+    call this%free()
+    this%n_tests = size(test_velocity,2)
+    if (this%n_tests < 1 .or. size(test_velocity,1) /= 3) &
+         error stop 'ROM snapshot projector test basis mismatch'
+    nf = 3
+    if (present(test_scalar)) then
+       if (size(test_scalar) /= this%n_tests) error stop 'ROM snapshot projector scalar basis mismatch'
+       nf = 4
+    end if
+    if (NEKO_BCKND_DEVICE /= 1 .or. this%n_tests <= 1 .or. this%n_tests > 1024) return
+    allocate(pointers(this%n_tests))
+    bytes = int(this%n_tests,c_size_t)*c_sizeof(pointers(1))
+    do c = 1, nf
+       do j = 1, this%n_tests
+          if (c <= 3) then
+             pointers(j) = test_velocity(c,j)%x_d
+          else
+             pointers(j) = test_scalar(j)%x_d
+          end if
+       end do
+       call device_alloc(this%pointers_d(c),bytes)
+       pointers_h = c_loc(pointers(1))
+       call device_memcpy(pointers_h,this%pointers_d(c),bytes,HOST_TO_DEVICE,sync=.true.)
+    end do
+  end subroutine rom_snapshot_projector_init
+
+  subroutine rom_snapshot_projector_free(this)
+    class(rom_snapshot_projector_t), intent(inout) :: this
+    integer :: c
+    do c = 1, 4
+       if (c_associated(this%pointers_d(c))) call device_free(this%pointers_d(c))
+       this%pointers_d(c) = c_null_ptr
+    end do
+    this%n_tests = 0
+  end subroutine rom_snapshot_projector_free
+
+  !> Evaluate -<test,u.grad(q)> for one complete physical snapshot. GL
+  !! gradients already contain quadrature weights, exactly as in the
+  !! existing overintegrated tensor contractions. On GLL use ordinary
+  !! physical gradients and the existing GLL weights.
+  subroutine rom_snapshot_projector_evaluate(this, weights, velocity, gradients, &
+       test_velocity, values, scalar_weight, scalar_gradients, test_scalar)
+    class(rom_snapshot_projector_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights, velocity(3), gradients(3,3), test_velocity(:,:)
+    real(kind=rp), intent(out) :: values(:)
+    real(kind=rp), optional, intent(in) :: scalar_weight
+    type(vector_t), optional, intent(in) :: scalar_gradients(3), test_scalar(:)
+    type(vector_t), pointer :: pointwise, product
+    integer :: n, nf, c, d, j, pointwise_index, product_index
+    real(kind=rp) :: contracted(size(values)), factor, timer_start
+
+    n = weights%size(); nf = 3
+    if (size(values) /= this%n_tests .or. size(test_velocity,2) /= this%n_tests) &
+         error stop 'ROM snapshot projector output size mismatch'
+    if (present(test_scalar)) then
+       if (.not. present(scalar_gradients) .or. .not. present(scalar_weight)) &
+            error stop 'ROM snapshot projector missing scalar inputs'
+       if (size(test_scalar) /= this%n_tests) error stop 'ROM snapshot projector scalar size mismatch'
+       nf = 4
+    end if
+    call neko_scratch_registry%request_vector(pointwise,pointwise_index,n,.true.)
+    call neko_scratch_registry%request_vector(product,product_index,n,.true.)
+    values = 0.0_rp
+    do c = 1, nf
+       pointwise = 0.0_rp
+       do d = 1, 3
+          if (c <= 3) then
+             call vector_col3(product,velocity(d),gradients(c,d))
+          else
+             call vector_col3(product,velocity(d),scalar_gradients(d))
+          end if
+          call vector_add2(pointwise,product)
+       end do
+       if (c_associated(this%pointers_d(c))) then
+          timer_start = real(MPI_Wtime(),rp)
+          call device_glsc3_many(contracted,pointwise%x_d,this%pointers_d(c),weights%x_d, &
+               int(this%n_tests,c_int),int(n,c_int))
+          rom_device_collective_seconds = rom_device_collective_seconds + real(MPI_Wtime(),rp)-timer_start
+          rom_device_collective_calls = rom_device_collective_calls + 1_8
+          rom_device_collective_elements = rom_device_collective_elements + int(this%n_tests,8)
+       else if (c <= 3) then
+          call rom_glsc3_many_modes(weights,test_velocity,c,pointwise,contracted)
+       else
+          call rom_glsc3_many_scalar_modes(pointwise,test_scalar,weights,contracted)
+       end if
+       factor = 1.0_rp
+       if (c == 4) factor = scalar_weight
+       values = values-factor*contracted
+    end do
+    call rom_reduce_buffer(values)
+    call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
+    nullify(pointwise,product)
+  end subroutine rom_snapshot_projector_evaluate
 
   !> Evaluate a batch of weighted contractions against one vector mode family.
   !! The mode vectors remain on the accelerator. Only the short array of their
@@ -408,7 +527,7 @@ contains
     real(kind=rp), allocatable :: values(:)
 
     n = weights%size(); r_trial = size(trial_modes, 2); r_test = size(test_modes, 2)
-    if (r_trial < 1 .or. r_trial /= r_test .or. size(trial_modes, 1) /= size(test_modes, 1)) &
+    if (r_trial < 1 .or. r_test < 1 .or. size(trial_modes, 1) /= size(test_modes, 1)) &
          error stop 'ROM cross mass basis shape mismatch'
     do field = 1, size(trial_modes, 1)
        if (trial_modes(field,1)%size() /= n .or. test_modes(field,1)%size() /= n) &
@@ -589,22 +708,23 @@ contains
     type(vector_t), intent(inout) :: constant
     type(vector_t), pointer :: pointwise, product
     integer :: pointwise_index, product_index
-    integer :: n, r, j, component, direction
+    integer :: n, r, e, j, component, direction
     real(kind=rp), allocatable :: values(:)
 
     n = weights%size(); r = size(trial_velocity_modes, 2)
+    e = size(test_velocity_modes, 2)
     if (size(trial_velocity_modes,1) /= 3 .or. size(test_velocity_modes,1) /= 3 .or. &
-         size(test_velocity_modes,2) /= r .or. size(trial_gradients,1) /= 3 .or. &
+         e < 1 .or. size(trial_gradients,1) /= 3 .or. &
          size(trial_gradients,2) /= r .or. size(trial_gradients,3) /= 3 .or. &
          size(lift_velocity) /= 3 .or. size(lift_gradients,1) /= 3 .or. &
          size(lift_gradients,2) /= 3) error stop 'ROM lift convection shape mismatch'
-    call linear%init(r, r)
-    call constant%init(r)
+    call linear%init(e, r)
+    call constant%init(e)
     linear%x = 0.0_rp
     constant%x = 0.0_rp
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
-    allocate(values(r))
+    allocate(values(e))
     do j = 1, r
        do component = 1, 3
           pointwise = 0.0_rp
@@ -665,11 +785,11 @@ contains
     type(vector_t), intent(in), optional :: lift_gradients(:, :)
     type(vector_t), intent(inout), optional :: lift_constant
     real(kind=rp), allocatable :: lift_delta(:)
-    integer :: n, r, i, j, component, direction
+    integer :: n, r, e, i, j, component, direction
     real(kind=rp), allocatable :: values(:)
 
-    n = weights%size(); r = size(trial_gradients,2)
-    if (size(test_gradients,1) /= 3 .or. size(test_gradients,2) /= r .or. &
+    n = weights%size(); r = size(trial_gradients,2); e = size(test_gradients,2)
+    if (size(test_gradients,1) /= 3 .or. e < 1 .or. &
          size(test_gradients,3) /= 3 .or. size(trial_gradients,1) /= 3 .or. &
          size(trial_gradients,3) /= 3) &
          error stop 'ROM diffusion assembly shape mismatch'
@@ -679,13 +799,13 @@ contains
        if (size(lift_gradients,1) /= 3 .or. size(lift_gradients,2) /= 3) &
             error stop 'ROM diffusion lift shape mismatch'
     end if
-    call implicit_linear%init(r, r)
+    call implicit_linear%init(e, r)
     implicit_linear%x = 0.0_rp
     if (present(lift_gradients)) then
-       allocate(lift_delta(r))
+       allocate(lift_delta(e))
        lift_delta = 0.0_rp
     end if
-    allocate(values(r))
+    allocate(values(e))
     if (present(lift_gradients)) then
        do component = 1, 3
           do direction = 1, 3
@@ -734,21 +854,21 @@ contains
     type(matrix_t), intent(inout) :: quadratic(:)
     type(vector_t), pointer :: pointwise, product
     integer :: pointwise_index, product_index
-    integer :: n, r, test_mode, advect_mode, state_mode, field, component
+    integer :: n, r, e, test_mode, advect_mode, state_mode, field, component
     real(kind=rp), allocatable :: values(:)
 
-    n = weights%size(); r = size(trial_modes,2)
-    if (size(test_modes,1) < 3 .or. size(test_modes,2) /= r .or. &
+    n = weights%size(); r = size(trial_modes,2); e = size(test_modes,2)
+    if (size(test_modes,1) < 3 .or. e < 1 .or. &
          size(trial_modes,1) < 3 .or. size(trial_gradients,1) < 3 .or. &
          size(trial_gradients,2) /= r .or. size(trial_gradients,3) /= 3 .or. &
-         size(quadratic) /= r) error stop 'ROM convection assembly shape mismatch'
-    do field = 1, r
+         size(quadratic) /= e) error stop 'ROM convection assembly shape mismatch'
+    do field = 1, e
        call quadratic(field)%init(r, r)
        quadratic(field)%x = 0.0_rp
     end do
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
-    allocate(values(r))
+    allocate(values(e))
     ! The velocity-only ROM has three transported fields.  Additional scalar
     ! fields are intentionally unsupported by rom_problem's configuration gate.
     do advect_mode = 1, r
@@ -761,7 +881,7 @@ contains
                 call vector_add2(pointwise, product)
              end do
              call rom_glsc3_many_modes(weights, test_modes, field, pointwise, values)
-             do test_mode = 1, r
+             do test_mode = 1, e
                 quadratic(test_mode)%x(advect_mode,state_mode) = &
                      quadratic(test_mode)%x(advect_mode,state_mode) + values(test_mode)
              end do
@@ -773,6 +893,57 @@ contains
     call neko_scratch_registry%relinquish_vector([pointwise_index, product_index])
     nullify(pointwise); nullify(product)
   end subroutine rom_assemble_convection_petrov
+
+  !> Assemble a rectangular block of the velocity-convection tensor.
+  !! The advecting and transported modes are independent so the full tensor
+  !! can be accumulated in bounded mode blocks without retaining all enriched
+  !! gradients on the device at once.
+  subroutine rom_assemble_convection_cross_petrov(weights, test_modes, &
+       advect_modes, state_modes, state_gradients, quadratic)
+    type(vector_t), intent(in) :: weights, test_modes(:, :), advect_modes(:, :)
+    type(vector_t), intent(in) :: state_modes(:, :), state_gradients(:, :, :)
+    type(matrix_t), intent(inout) :: quadratic(:)
+    type(vector_t), pointer :: pointwise, product
+    integer :: pointwise_index, product_index
+    integer :: n, na, ns, e, a, s, field, component
+    real(kind=rp), allocatable :: values(:)
+
+    n = weights%size(); na = size(advect_modes,2); ns = size(state_modes,2)
+    e = size(test_modes,2)
+    if (na < 1 .or. ns < 1 .or. e < 1 .or. size(advect_modes,1) < 3 .or. &
+         size(state_modes,1) < 3 .or. size(test_modes,1) < 3 .or. &
+         size(state_gradients,1) < 3 .or. size(state_gradients,2) /= ns .or. &
+         size(state_gradients,3) /= 3 .or. size(quadratic) /= e) &
+         error stop 'ROM cross convection assembly shape mismatch'
+    do field = 1, e
+       if (allocated(quadratic(field)%x)) call quadratic(field)%free()
+       call quadratic(field)%init(na,ns)
+       quadratic(field)%x = 0.0_rp
+    end do
+    call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
+    call neko_scratch_registry%request_vector(product, product_index, n, .true.)
+    allocate(values(e))
+    do a = 1, na
+       do s = 1, ns
+          do field = 1, 3
+             pointwise = 0.0_rp
+             do component = 1, 3
+                call vector_col3(product, advect_modes(component,a), &
+                     state_gradients(field,s,component))
+                call vector_add2(pointwise, product)
+             end do
+             call rom_glsc3_many_modes(weights, test_modes, field, pointwise, values)
+             do component = 1, e
+                quadratic(component)%x(a,s) = quadratic(component)%x(a,s) + values(component)
+             end do
+          end do
+       end do
+    end do
+    call rom_reduce_matrix_tensor(quadratic)
+    deallocate(values)
+    call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
+    nullify(pointwise,product)
+  end subroutine rom_assemble_convection_cross_petrov
 
   !> Add the velocity-convection Jacobian about a forward reduced state.
   !!
@@ -1071,9 +1242,9 @@ contains
     type(matrix_t), intent(inout) :: implicit_linear
     type(vector_t), intent(inout) :: lift_constant
     type(vector_t), pointer :: effective
-    real(kind=rp), allocatable :: local(:)
+    real(kind=rp), allocatable :: local(:), values(:)
     integer :: effective_index
-    integer :: n, nt, nr, i, j, d, matrix_size
+    integer :: n, nt, nr, i, j, d, matrix_size, offset
 
     n = weights%size(); nt = size(test_gradients,1); nr = size(trial_gradients,1)
     if (n < 1 .or. diffusivity%size() /= n .or. nt < 1 .or. nr < 1 .or. &
@@ -1086,23 +1257,20 @@ contains
          error stop 'ROM scalar diffusion vector size mismatch'
 
     matrix_size = nt*nr
-    allocate(local(matrix_size+nt)); local = 0.0_rp
+    allocate(local(matrix_size+nt),values(nt)); local = 0.0_rp
     call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
     call vector_col3(effective, weights, diffusivity)
     call vector_cmult(effective, scalar_weight)
     do j = 1, nr
-       do i = 1, nt
-          do d = 1, 3
-             local((j-1)*nt+i) = local((j-1)*nt+i) - &
-                  rom_glsc3_local(test_gradients(i,d), effective, trial_gradients(j,d))
-          end do
+       offset = (j-1)*nt
+       do d = 1, 3
+          call rom_glsc3_many_scalar_modes(trial_gradients(j,d),test_gradients(:,d),effective,values)
+          local(offset+1:offset+nt) = local(offset+1:offset+nt)-values
        end do
     end do
-    do i = 1, nt
-       do d = 1, 3
-          local(matrix_size+i) = local(matrix_size+i) - &
-               rom_glsc3_local(test_gradients(i,d), effective, lift_gradient(d))
-       end do
+    do d = 1, 3
+       call rom_glsc3_many_scalar_modes(lift_gradient(d),test_gradients(:,d),effective,values)
+       local(matrix_size+1:matrix_size+nt) = local(matrix_size+1:matrix_size+nt)-values
     end do
     call rom_reduce_buffer(local)
 
@@ -1118,7 +1286,7 @@ contains
     end do
     call neko_scratch_registry%relinquish_vector(effective_index)
     nullify(effective)
-    deallocate(local)
+    deallocate(local,values)
   end subroutine rom_assemble_scalar_diffusion_petrov
 
   !> Form physical symmetric-strain components from native SEM velocity
@@ -1333,29 +1501,29 @@ contains
     type(vector_t), pointer :: effective, pointwise, product
     real(kind=rp), allocatable :: local_operators(:)
     integer :: effective_index, pointwise_index, product_index
-    integer :: n, r, i, j, k, direction, q_count
+    integer :: n, r, e, i, j, k, direction, q_count
     integer :: linear_offset, q_offset, implicit_offset
     logical :: add_diffusion
 
-    n = weights%size(); r = size(trial_scalar_modes)
+    n = weights%size(); r = size(trial_scalar_modes); e = size(test_scalar_modes)
     if (size(trial_velocity_modes,1) /= 3 .or. size(trial_velocity_modes,2) /= r .or. &
-         size(test_scalar_modes) /= r .or. size(trial_velocity_gradients,1) /= 3 .or. &
+         e < 1 .or. size(trial_velocity_gradients,1) /= 3 .or. &
          size(trial_velocity_gradients,2) /= r .or. size(trial_velocity_gradients,3) /= 3 .or. &
          size(trial_scalar_gradients,1) /= r .or. size(trial_scalar_gradients,2) /= 3 .or. &
-         size(test_scalar_gradients,1) /= r .or. size(test_scalar_gradients,2) /= 3 .or. &
+         size(test_scalar_gradients,1) /= e .or. size(test_scalar_gradients,2) /= 3 .or. &
          size(lift_velocity) /= 3 .or. &
          scalar_lift%size() /= n .or. &
          size(lift_scalar_gradient) /= 3 .or. diffusivity%size() /= n) then
        error stop 'ROM scalar transport shape mismatch'
     end if
-    if (linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
-         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r) then
+    if (linear%get_nrows() /= e .or. linear%get_ncols() /= r .or. &
+         implicit_linear%get_nrows() /= e .or. implicit_linear%get_ncols() /= r) then
        error stop 'ROM scalar transport operator shape mismatch'
     end if
     if (present(quadratic)) then
-       if (size(quadratic) /= r) error stop 'ROM scalar transport quadratic shape mismatch'
-       if (any([(quadratic(i)%get_nrows(), i=1,r)] /= r) .or. &
-            any([(quadratic(i)%get_ncols(), i=1,r)] /= r)) &
+       if (size(quadratic) /= e) error stop 'ROM scalar transport quadratic shape mismatch'
+       if (any([(quadratic(i)%get_nrows(), i=1,e)] /= r) .or. &
+            any([(quadratic(i)%get_ncols(), i=1,e)] /= r)) &
             error stop 'ROM scalar transport quadratic shape mismatch'
     end if
     add_diffusion = .true.
@@ -1367,11 +1535,11 @@ contains
     call vector_cmult(effective, scalar_weight)
 
     q_count = 0
-    if (present(quadratic)) q_count = r*r*r
-    linear_offset = r
-    q_offset = linear_offset + r*r
+    if (present(quadratic)) q_count = e*r*r
+    linear_offset = e
+    q_offset = linear_offset + e*r
     implicit_offset = q_offset + q_count
-    allocate(local_operators(implicit_offset + r*r))
+    allocate(local_operators(implicit_offset + e*r))
     local_operators = 0.0_rp
 
     ! The outputs are small host-owned reduced coefficients.  This routine
@@ -1388,7 +1556,7 @@ contains
             lift_scalar_gradient(direction))
        call vector_add2(pointwise, product)
     end do
-    do i = 1, r
+    do i = 1, e
        local_operators(i) = -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
     end do
     do j = 1, r
@@ -1401,8 +1569,8 @@ contains
                trial_scalar_gradients(j,direction))
           call vector_add2(pointwise, product)
        end do
-       do i = 1, r
-          local_operators(linear_offset + (j-1)*r + i) = &
+       do i = 1, e
+          local_operators(linear_offset + (j-1)*e + i) = &
                -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
        end do
     end do
@@ -1417,8 +1585,8 @@ contains
                      trial_scalar_gradients(k,direction))
                 call vector_add2(pointwise, product)
              end do
-             do i = 1, r
-                local_operators(q_offset + (k-1)*r*r + (j-1)*r + i) = &
+             do i = 1, e
+                local_operators(q_offset + (k-1)*r*e + (j-1)*e + i) = &
                      -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
              end do
           end do
@@ -1431,16 +1599,16 @@ contains
        call vector_col3(effective, weights, diffusivity)
        call vector_cmult(effective, scalar_weight)
        do j = 1, r
-          do i = 1, r
+          do i = 1, e
              do direction = 1, 3
-                local_operators(implicit_offset + (j-1)*r + i) = &
-                     local_operators(implicit_offset + (j-1)*r + i) - &
+                local_operators(implicit_offset + (j-1)*e + i) = &
+                     local_operators(implicit_offset + (j-1)*e + i) - &
                      rom_glsc3_local(test_scalar_gradients(i,direction), effective, &
                      trial_scalar_gradients(j,direction))
              end do
           end do
        end do
-       do i = 1, r
+       do i = 1, e
           do direction = 1, 3
              ! The lift diffusion is a state-independent residual term.  It
              ! belongs in the explicit constant vector; fixed_implicit is
@@ -1452,23 +1620,23 @@ contains
        end do
     end if
     call rom_reduce_buffer(local_operators)
-    do i = 1, r
+    do i = 1, e
        constant%x(i) = constant%x(i) + local_operators(i)
     end do
     do j = 1, r
-       do i = 1, r
+       do i = 1, e
           linear%x(i,j) = linear%x(i,j) + &
-               local_operators(linear_offset + (j-1)*r + i)
+               local_operators(linear_offset + (j-1)*e + i)
           implicit_linear%x(i,j) = implicit_linear%x(i,j) + &
-               local_operators(implicit_offset + (j-1)*r + i)
+               local_operators(implicit_offset + (j-1)*e + i)
        end do
     end do
     if (present(quadratic)) then
        do k = 1, r
           do j = 1, r
-             do i = 1, r
+             do i = 1, e
                 quadratic(i)%x(j,k) = quadratic(i)%x(j,k) + &
-                     local_operators(q_offset + (k-1)*r*r + (j-1)*r + i)
+                     local_operators(q_offset + (k-1)*r*e + (j-1)*e + i)
              end do
           end do
        end do
@@ -1478,5 +1646,53 @@ contains
     nullify(effective); nullify(pointwise); nullify(product)
     deallocate(local_operators)
   end subroutine rom_assemble_scalar_transport_petrov
+
+  !> Assemble a rectangular block of nonlinear scalar transport.
+  !! Sign convention matches the explicit negative weak residual used by the
+  !! ordinary ROM scalar transport operator.
+  subroutine rom_assemble_scalar_transport_cross_petrov(weights, scalar_weight, &
+       advect_velocity_modes, state_scalar_gradients, test_scalar_modes, quadratic)
+    type(vector_t), intent(in) :: weights, advect_velocity_modes(:, :)
+    type(vector_t), intent(in) :: state_scalar_gradients(:, :), test_scalar_modes(:)
+    real(kind=rp), intent(in) :: scalar_weight
+    type(matrix_t), intent(inout) :: quadratic(:)
+    type(vector_t), pointer :: pointwise, product
+    integer :: pointwise_index, product_index
+    integer :: n, na, ns, e, a, s, direction, test
+    real(kind=rp), allocatable :: values(:)
+
+    n = weights%size(); na = size(advect_velocity_modes,2)
+    ns = size(state_scalar_gradients,1); e = size(test_scalar_modes)
+    if (na < 1 .or. ns < 1 .or. e < 1 .or. scalar_weight <= 0.0_rp .or. &
+         size(advect_velocity_modes,1) /= 3 .or. &
+         size(state_scalar_gradients,2) /= 3 .or. size(quadratic) /= e) &
+         error stop 'ROM cross scalar transport shape mismatch'
+    do test = 1, e
+       if (allocated(quadratic(test)%x)) call quadratic(test)%free()
+       call quadratic(test)%init(na,ns)
+       quadratic(test)%x = 0.0_rp
+    end do
+    call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
+    call neko_scratch_registry%request_vector(product, product_index, n, .true.)
+    allocate(values(e))
+    do a = 1, na
+       do s = 1, ns
+          pointwise = 0.0_rp
+          do direction = 1, 3
+             call vector_col3(product, advect_velocity_modes(direction,a), &
+                  state_scalar_gradients(s,direction))
+             call vector_add2(pointwise,product)
+          end do
+          call rom_glsc3_many_scalar_modes(pointwise,test_scalar_modes,weights,values)
+          do test = 1, e
+             quadratic(test)%x(a,s) = -scalar_weight * values(test)
+          end do
+       end do
+    end do
+    call rom_reduce_matrix_tensor(quadratic)
+    deallocate(values)
+    call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
+    nullify(pointwise,product)
+  end subroutine rom_assemble_scalar_transport_cross_petrov
 
 end module rom_assembly
