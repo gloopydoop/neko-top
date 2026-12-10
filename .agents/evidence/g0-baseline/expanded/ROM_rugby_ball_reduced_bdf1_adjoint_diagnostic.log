@@ -1,0 +1,10 @@
+
+    _  __  ____  __ __  ____  
+   / |/ / / __/ / //_/ / __ \ 
+  /    / / _/  / ,<   / /_/ / 
+ /_/|_/ /___/ /_/|_|  \____/  
+
+ (version: 1.99.9)
+ (build: 2026-12-10 on x86_64-pc-linux-gnu using gnu)
+
+Reduced BDF1 adjoint FD/predicted/relative error =   2.92025357E-03 /   2.92025357E-03 /   1.9272E-12

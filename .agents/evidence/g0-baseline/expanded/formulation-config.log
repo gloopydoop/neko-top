@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/tests/rom_rugby_ball/formulation_configuration_diagnostic.py", line 152, in <module>
+    main()
+  File "/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/tests/rom_rugby_ball/formulation_configuration_diagnostic.py", line 66, in main
+    cases = {name: load_case(path) for name, path in case_paths.items()}
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/tests/rom_rugby_ball/formulation_configuration_diagnostic.py", line 66, in <dictcomp>
+    cases = {name: load_case(path) for name, path in case_paths.items()}
+                   ^^^^^^^^^^^^^^^
+  File "/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/tests/rom_rugby_ball/formulation_configuration_diagnostic.py", line 35, in load_case
+    text = path.read_text(encoding="utf-8")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/scratch/nobis/miniconda3/lib/python3.11/pathlib.py", line 1058, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/scratch/nobis/miniconda3/lib/python3.11/pathlib.py", line 1044, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/examples/ROM_low_Re_mini_forward_enriched_adjoint/ROM_low_Re_mini_forward_enriched_adjoint.case'

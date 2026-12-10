@@ -1,0 +1,14 @@
+
+    _  __  ____  __ __  ____  
+   / |/ / / __/ / //_/ / __ \ 
+  /    / / _/  / ,<   / /_/ / 
+ /_/|_/ /___/ /_/|_|  \____/  
+
+ (version: 1.99.9)
+ (build: 2026-12-10 on x86_64-pc-linux-gnu using gnu)
+
+nonorthogonal physical trajectory relative error =   5.5511E-17
+nonorthogonal objective relative error =   8.6736E-19
+nonorthogonal exact sensitivity relative error =   1.0842E-19
+max coordinate BDF1 sensitivity FD relative error =   5.2254E-13
+Q sensitivity / FD / E sensitivity =   7.36178708E-04   7.36178708E-04   7.36178708E-04

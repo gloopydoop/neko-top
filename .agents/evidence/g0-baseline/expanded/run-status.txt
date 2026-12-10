@@ -1,0 +1,8 @@
+ROM_rugby_ball_objective_diagnostic exit=0
+ROM_rugby_ball_objective_weight_diagnostic exit=0
+ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic exit=0
+ROM_rugby_ball_nonorthogonal_dictionary_diagnostic exit=0
+ROM_rugby_ball_scalar_transport_diagnostic exit=0
+timevarying_build exit=2
+formulation_configuration exit=1
+rom_model_smoke_mpi2 exit=0

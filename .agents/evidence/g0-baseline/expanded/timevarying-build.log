@@ -1,0 +1,12 @@
+[ 97%] Built target neko-top
+[ 97%] Built target ROM_rugby_ball_test_helpers
+[100%] Building Fortran object tests/rom_rugby_ball/CMakeFiles/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic.dir/timevarying_closure_bdf1_diagnostic.f90.o
+/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/tests/rom_rugby_ball/timevarying_closure_bdf1_diagnostic.f90:10:25:
+
+   10 |   use rom_assembly, only: rom_build_deviatoric_strains
+      |                         1
+Error: Symbol ‘rom_build_deviatoric_strains’ referenced at (1) not found in module ‘rom_assembly’
+gmake[3]: *** [tests/rom_rugby_ball/CMakeFiles/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic.dir/build.make:75: tests/rom_rugby_ball/CMakeFiles/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic.dir/timevarying_closure_bdf1_diagnostic.f90.o] Error 1
+gmake[2]: *** [CMakeFiles/Makefile2:1876: tests/rom_rugby_ball/CMakeFiles/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic.dir/all] Error 2
+gmake[1]: *** [CMakeFiles/Makefile2:1883: tests/rom_rugby_ball/CMakeFiles/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic.dir/rule] Error 2
+gmake: *** [Makefile:663: ROM_rugby_ball_timevarying_closure_bdf1_diagnostic] Error 2

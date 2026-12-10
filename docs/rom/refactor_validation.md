@@ -1,0 +1,51 @@
+# ROM refactor validation record
+
+## Baseline identity
+
+- Neko-TOP source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` on
+  `ROM_REFACTOR_LUNA`.
+- Linked Neko: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
+  precision `dp`, CPU backend. Preserve its pre-existing local
+  `src/io/data_streamer.F90` edit and untracked build logs.
+- Configure/build details, fixture search, source checksums, parser-derived
+  compatibility matrix, frozen dense references, and raw logs are recorded
+  in the [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
+
+## Verified CPU baseline
+
+| Check | Command / result | Status |
+|---|---|---|
+| Library + dense smoke, serial HDF5 | `cmake --build /tmp/neko-top-g0-baseline --target rom_model_smoke -j4`, exit 0 | PASS |
+| Library + dense smoke, parallel HDF5 | Fresh configure using `-DHDF5_ROOT=/scratch/nobis/POSTDOC/NEKO_TOP/neko-top/external/hdf5`; `cmake --build /tmp/neko-top-g0-parallel-hdf5 --target rom_model_smoke -j4`, exit 0 | PASS |
+| Dense smoke repeatability | Two runs; identical stdout SHA-256 `0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d` | PASS |
+| Two-rank dense smoke | `OMP_NUM_THREADS=1 mpiexec -n 2 /tmp/neko-top-g0-parallel-hdf5/tests/rom_model_smoke`, exit 0; non-fatal Open MPI interface warnings | PASS for dense replicated model only |
+| Objective algebra | `ROM_rugby_ball_objective_diagnostic`, exit 0 | PASS |
+| Objective weighting | `ROM_rugby_ball_objective_weight_diagnostic`, exit 0 | PASS |
+| Reduced BDF1 adjoint | `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic`, relative error `1.9272e-12`, exit 0 | PASS |
+| Nonorthogonal dictionary | Trajectory `5.5511e-17`, objective `8.6736e-19`, sensitivity `1.0842e-19`, coordinate FD `5.2254e-13`, exit 0 | PASS |
+| Scalar transport | Relative error `6.9389e-18`, exit 0 | PASS |
+
+The dense smoke reference errors are `2.79803264e-12` for the initial-state
+adjoint, `1.23873134e-12` for the design adjoint, and exactly zero for the
+time-varying enriched BDF1 check. Its existing assertions are `2e-7` and
+`3e-7` for the first two checks. These characterize this dense test only; they
+are not spatial ROM tolerances.
+
+## Known baseline failures and unavailable checks
+
+- `ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` does not compile:
+  `rom_build_deviatoric_strains` is absent from the live `rom_assembly` module.
+  This is present before any refactor change. The dense smoke's time-varying
+  BDF1 check passes.
+- `formulation_configuration_diagnostic.py` fails because the three sibling
+  basis-pair example case files it opens are absent from this checkout.
+- No current-source streamed F/A modes or production spatial-ROM reference is
+  available here. The historical sibling output records source
+  `0abcb621…`, and that revision's `rom_problem.f90` checksum differs from
+  this baseline; its case also differs. It is not accepted as a numerical
+  reference.
+- CPU basis projection/assembly on a nontrivial mesh, ROM optimization and
+  output/replay, spatial two-rank checks, GPU/HIP, and CUDA are unverified.
+
+No refactor comparisons have been made. Numerical changes must be compared
+against valid frozen baseline data; no tolerance has been widened.
