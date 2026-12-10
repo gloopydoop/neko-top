@@ -114,6 +114,23 @@ if(TARGET neko_cxx_support)
 endif()
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_projection_cotangent_pairing_diagnostic
+    projection_cotangent_pairing_diagnostic.f90
+    PkgConfig::json-fortran
+    $<$<BOOL:${BLAS_FOUND}>:BLAS::BLAS>
+    $<$<BOOL:${LAPACK_FOUND}>:LAPACK::LAPACK>
+    $<$<BOOL:${CUDAToolkit_FOUND}>:CUDA::cusolver>
+    $<$<BOOL:${CUDAToolkit_FOUND}>:CUDA::cudart>
+    $<$<BOOL:${hipblas_FOUND}>:roc::hipblas>
+    $<$<BOOL:${hipsolver_FOUND}>:roc::hipsolver>)
+target_sources(ROM_rugby_ball_projection_cotangent_pairing_diagnostic PRIVATE
+    ${PROJECT_SOURCE_DIR}/examples/ROM_low_Re_mini/user.f90)
+if(TARGET neko_cxx_support)
+    target_link_libraries(ROM_rugby_ball_projection_cotangent_pairing_diagnostic PRIVATE
+        neko_cxx_support)
+endif()
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_projection_pairing_diagnostic
     projection_pairing_diagnostic.f90
     PkgConfig::json-fortran
@@ -315,6 +332,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_curl_div_compatibility_diagnostic
         ROM_rugby_ball_projection_algebra_diagnostic
         ROM_rugby_ball_projection_transpose_diagnostic
+        ROM_rugby_ball_projection_cotangent_pairing_diagnostic
         ROM_rugby_ball_projection_pairing_diagnostic
         ROM_rugby_ball_projection_preconditioner_diagnostic
         ROM_rugby_ball_objective_diagnostic

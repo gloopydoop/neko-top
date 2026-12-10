@@ -7,8 +7,8 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P2C lift/quadrature/revision ownership** (P2B implementation slices integrated through `587c751`; P2B/G2 acceptance remains open due the baseline transpose diagnostic failure and remaining review/checks)
-- Evidence checkpoint commit: `030c040`; latest integrated implementation `adba3b9` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
+- First unfinished package: **P2C lift/quadrature/revision ownership** (P2B/P2C G2 acceptance remains open: direct refresh/reordering, repeated lifecycle and coverage remain; baseline projection/cotangent diagnostics have unresolved mathematical interpretation)
+- Evidence checkpoint commit: `030c040`; latest production implementation `adba3b9` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
   case. GPU/HIP and unexecuted compatibility-matrix entries remain
@@ -32,9 +32,9 @@
 | P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
 | G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
 | P2A | PASS (staged storage owner only) | `827ab5975ab9e862663ef3199b9def344b0d49a0` → `99897a1bbc665670b5e34940d1d4944eed643711` | Added `rom_basis_t` and moved current basis matrices, active/reference Neko vectors, ranks, family maps, scalar metric and provenance under its ownership. Role-specific materializations and all numerical loops remain unchanged. Root checked teardown order. Integrated CPU build and affected diagnostics compile; `rom_model_smoke` and objective-weight diagnostic pass. On the integrated SHA, the 100-step E:E/URANS run matches the frozen baseline's non-timing outputs and HDF5 logical state; BDF1 export replay trajectory is byte-identical. No E deduplication or G2 claim. |
-| P2B | ACTIVE (implementation slices verified; full package/G2 acceptance open) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` → `28b571a` → `f7b97f9` → `1753db8` → `d74381e` → `62c3f42` → `587c751` | CPU build/smoke and 2+2-rank mini differential pass at `587c751`; output/HDF5/reduced replay checks match baseline. Pairing diagnostic passes with baseline/candidate CSV byte-identical. Mini transpose diagnostic fails the `1e-6` gate identically on frozen baseline and candidate (relative error `3.2554e-2`; see D022); preserve as a baseline failure, no math change. P2B/G2 remain open pending required checks and independent review. |
+| P2B | ACTIVE (implementation slices verified; full package/G2 acceptance open) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` → `28b571a` → `f7b97f9` → `1753db8` → `d74381e` → `62c3f42` → `587c751` → diagnostic at `adba3b9` | CPU build/smoke and 2+2-rank mini differential pass at `587c751`; output/HDF5/reduced replay checks match baseline. The no-KSP pairing and new tight-solver primal mass pairing pass with byte-identical baseline/candidate CSV. The transpose diagnostic fails the `1e-6` gate identically on frozen baseline and candidate (relative error `3.2554e-2`); the local `B*y` cotangent probe has a `9.9903e-2` error on both, while a diagnostic `GS_ADD(B*y)` probe matches at `3.3639e-15`. These are baseline observations, not accepted caller semantics; preserve production math. P2B/G2 remain open pending required checks and independent review. |
 | P2C | ACTIVE (lift staging and projected-cache revision slices verified; direct same-rank refresh/GL lifecycle checks remain) | `587c751` → `793daaa` → `adba3b9` | GLL lift vector staging and gradients now belong to `rom_lift_t`; GL representations remain in `rom_overintegration_t`. Active basis value/storage revisions now key projected convection cache reuse, retaining rank/shape guards and existing invalidations. Fresh isolated build/smoke and exact `adba3b9` 2+2 mini differential pass. Non-timing outputs and HDF5 logical state match the preceding candidate; reduced-system files and 101-row replay match bytewise. Same-rank refresh behavior lacks a direct lightweight test. See D023–D024 and validation ledger. |
-| G2 | UNVERIFIED | `adba3b9` | Independent review finds no candidate regression in the tested slices, but direct same-rank refresh/reordering, A→B→A, repeated lifecycle, memory/device lifetime, broad configuration/GPU coverage remain open. The projection-transpose diagnostic fails identically on baseline and candidate; see D022 and the review report. |
+| G2 | UNVERIFIED | `adba3b9` | Independent review finds no candidate regression in the tested slices, but direct same-rank refresh/reordering, A→B→A, repeated lifecycle, memory/device lifetime, broad configuration/GPU coverage remain open. Projection-transpose and cotangent representation probes expose baseline behavior with unresolved scientific interpretation; see D022/D026 and the review report. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
 | P4A–P4C / G4 | NOT_STARTED | — | Depends on G3. |
 | P5A–P5B / G5 | NOT_STARTED | — | Depends on G4. |
@@ -87,7 +87,10 @@ the cloned JSON Fortran package and temporary Neko metadata shim; the exact-SHA
 2+2-rank mini differential passes. The 106-file scientific tree matches the
 baseline; non-timing CSV columns and logical HDF5 state match, all 53 reduced
 system files and 101-row BDF1 replay are byte-identical. The larger projection
-transpose diagnostic remains UNVERIFIED; check feasibility at mini dimensions.
+transpose diagnostic has now been run at mini dimensions and reproduces its
+failure on frozen baseline and candidate. The new cotangent probe also shows
+baseline/candidate-identical local-vs-gathered representation behavior; neither
+diagnostic authorizes a production math change.
 A pressure-solve-only helper extraction stopped before edits because it
 required broad parameters and obscured field lifetime (D019). Neither P2B nor
 G2 is complete.
@@ -95,6 +98,6 @@ G2 is complete.
 P2A verification at `99897a1`: integrated CPU build, dense smoke,
 objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS
 differential/replay passed. Role-specific spatial representations remain
-materialized; P2B should establish safe owner/selection-aware projection data
-flow without changing pressure/velocity projection or orthogonalization math.
+materialized; P2B has established staged ownership and projection boundaries,
+while safe selection-aware data flow and all G2 lifecycle checks remain open.
 Keep non-E:E configurations and GPU/HIP evidence visible as unverified.
