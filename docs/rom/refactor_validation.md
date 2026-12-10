@@ -308,3 +308,66 @@ This verifies the ownership-only P2A stage for the available CPU E:E case.
 G2 remains open: P2B/P2C must establish safe selections, projection/metric,
 lift/quadrature/revision ownership and lifecycle evidence, followed by
 independent review. Other basis pairs and GPU/HIP are still unverified.
+
+## P2B stream reader slice
+
+The first P2B slice is integrated at `dbadc84` (implementer commit
+`2737c58df76de62c4d108ac0151826a12691c2c4`, based on `5ac51eb`). It moves the
+existing `rom_receive_basis` and `rom_receive_petrov_bases` routines unchanged
+into `rom_basis_reader`. `rom_basis_handoff` no longer imports
+`state_recover`; `rom_problem` imports the reader. Header order, field payload
+order, rank participation, reshape/layout, and all projection and
+orthogonalization routines are unchanged. Root inspected the complete diff.
+
+The integrated source worktree is `/tmp/neko-top-p2b-integrated-src` at
+`dbadc84`. A Release CPU configure used GNU 14.2 and Open MPI 5.0.9:
+
+```sh
+cmake -S /tmp/neko-top-p2b-integrated-src \
+  -B /tmp/neko-top-p2b-integrated-build \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DCMAKE_C_COMPILER=/scratch/nobis/opt/openmpi-5.0.9/bin/mpicc \
+  -DCMAKE_CXX_COMPILER=/scratch/nobis/opt/openmpi-5.0.9/bin/mpicxx \
+  -DCMAKE_Fortran_COMPILER=/scratch/nobis/opt/openmpi-5.0.9/bin/mpifort \
+  -DNEKO_DIR=/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/external/neko \
+  -DJSON_FORTRAN_DIR=/tmp/neko-top-pod-restack-test/external/json-fortran \
+  -DADIOS2_DIR=/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/neko-top/external/adios2 \
+  -DHDF5_ROOT=/scratch/nobis/POSTDOC/NEKO_TOP/neko-top/external/hdf5
+cmake --build /tmp/neko-top-p2b-integrated-build \
+  --target neko-top rom_model_smoke ROM_low_Re_mini -j2
+/tmp/neko-top-p2b-integrated-build/tests/rom_model_smoke
+```
+
+Configure, build, and smoke exited 0. The smoke passed the initial-state,
+design, and time-varying enriched BDF1 adjoint checks. `ROM_low_Re_mini` was
+run from the rebuilt executable using the clean dependency clone at
+`/tmp/neko-top-pod-restack-test` for the case runner, Python driver, and JSON
+Fortran dependency. Its mesh hash is the clone's original
+`e9ca2c0f104fa2a9ac85261fcb84a38a6a612a7da64a08de1f68dd21d91baef7`; the
+scratch-only 100-step case file is copied from the preceding frozen-baseline
+comparison. The MPMD job used 2 Neko ranks and 2 Python ranks under Open MPI
+5.0.9 and exited 0 with optimizer status `validated`.
+
+Compared with the frozen baseline, the run produced 106 files versus 107;
+the baseline's captured console log has no file counterpart in this run.
+Among matching outputs, only five files differ bytewise: the HDF5 checkpoint
+container, `optimization_data.csv`, two objective diagnostic CSVs, and
+`rom_performance.csv`. Differences in the CSV files are timing columns;
+objective, constraint, coefficient, design, closure, sensitivity, and status
+values match. Every nested HDF5 dataset and attribute matches exactly. All 53
+files in `rom_output/outer_000/reduced_system` have the same paths and bytes.
+The baseline and candidate BDF1 replay trajectories (101 finite rows) are
+byte-identical. The replay was performed directly with the diagnostic's
+`read_export`, `replay`, and `write_trajectory` functions. A separate attempt
+to run the diagnostic CLI completed the replay but then errored in its
+eigenvalue serialization (`complex(value)` receives a matrix row); this does
+not affect the direct replay comparison and is retained as a diagnostic-tool
+limitation. Initial MPMD harness attempts stopped before launch due to
+runtime-path configuration; the successful command used the shim at
+`/tmp/neko-top-g2-adios-python` to join the existing ADIOS2 Python package and
+its installed bindings without modifying dependencies.
+
+This verifies the stream-reader move for the available CPU E:E/URANS path. It
+does not complete P2B: pressure/velocity projection ownership and decomposition
+remain to be done. P2C and the G2 independent review also remain open. Other
+basis pairs, transforms, closure paths, and GPU/HIP remain unverified.
