@@ -73,9 +73,11 @@
 P2A storage ownership is integrated at `99897a1`; root reviewed the mechanical
 member migration and teardown order. P2B reader (`dbadc84`) and projection
 metrics (`28b571a`) slices are both integrated and verified on the isolated CPU
-mini case. The next P2B work is the main pressure/velocity projection
-decomposition and ownership. Neither P2B nor G2 is complete. P2C lift,
-quadrature and revision work plus independent G2 review remain.
+mini case. The next P2B slice establishes a `rom_basis_projection` module
+behind the existing `rom_basis_handoff` API. After that, split the main
+pressure/velocity projection into setup/lifetime, per-column action, checks and
+reporting. Neither P2B nor G2 is complete. P2C lift, quadrature and revision
+work plus independent G2 review remain.
 
 P2A verification at `99897a1`: integrated CPU build, dense smoke,
 objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS
