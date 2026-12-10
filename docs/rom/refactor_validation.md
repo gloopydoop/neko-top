@@ -519,8 +519,14 @@ The worker's normalized caller/acquire sequence matched the prior sequence;
 its isolated `neko-top`, `rom_model_smoke`, and `ROM_low_Re_mini` build passed,
 and the smoke checks passed. The exact-SHA integrated build/smoke also passed
 in `/tmp/neko-top-p2b-integrated-build`. The exact-SHA 2+2-rank mini
-differential is running in `/tmp/neko-top-g2-p2b-scratch-62c3f42`; do not
-mark this micro-slice fully verified until its run and comparisons complete.
+differential completed in `/tmp/neko-top-g2-p2b-scratch-62c3f42/` with
+`run.exit=0` and outer status `validated`. It produced the same 106 scientific
+file paths as baseline. All non-timing CSV columns match; all 11 checkpoint
+datasets/attributes match logically; all 53 reduced-system export files match
+bytewise; and the 101-row, finite rank-9 BDF1 replay trajectory matches
+bytewise. Byte-level differences are confined to the HDF5 container and four
+CSV files; the CSV differences are timing columns. This verifies the scratch
+ownership change at the integrated SHA.
 
 The candidate test worktree, build and case outputs are isolated under `/tmp`;
 the previous `/scratch/.../neko-top-pod-restack` checkout was not modified or
