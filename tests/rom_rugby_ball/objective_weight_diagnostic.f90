@@ -48,14 +48,14 @@ program rom_objective_weight_diagnostic
   call problem%brinkman_mask%init(2); problem%brinkman_mask%x = 1.0_rp
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
-  allocate(problem%velocity_modes(3,2), problem%test_velocity_modes(3,2))
+  allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
   do i = 1, 3
      call problem%lift_velocity(i)%init(2); problem%lift_velocity(i)%x = 0.0_rp
      do j = 1, 2
-        call problem%velocity_modes(i,j)%init(2)
-        call problem%test_velocity_modes(i,j)%init(2)
-        problem%velocity_modes(i,j)%x = 0.1_rp * real(i+j, rp)
-        problem%test_velocity_modes(i,j)%x = problem%velocity_modes(i,j)%x
+        call problem%basis%velocity_modes(i,j)%init(2)
+        call problem%basis%test_velocity_modes(i,j)%init(2)
+        problem%basis%velocity_modes(i,j)%x = 0.1_rp * real(i+j, rp)
+        problem%basis%test_velocity_modes(i,j)%x = problem%basis%velocity_modes(i,j)%x
      end do
   end do
 

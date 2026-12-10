@@ -148,8 +148,8 @@ program vector_potential_rom_directional_diagnostic
   if (optimizer%rom_problem%basis_transform /= 'vector_potential' .or. &
        .not. optimizer%rom_problem%differentiate_basis .or. &
        optimizer%rom_problem%sensitivity_source /= 'exact_galerkin' .or. &
-       optimizer%rom_problem%basis_forward /= 'forward' .or. &
-       optimizer%rom_problem%basis_adjoint /= 'forward' .or. &
+       optimizer%rom_problem%basis%basis_forward /= 'forward' .or. &
+       optimizer%rom_problem%basis%basis_adjoint /= 'forward' .or. &
        abs(optimizer%rom_problem%basis_transform_tau-1.0_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('Vector-potential diagnostic did not select exact differentiation')
@@ -233,7 +233,7 @@ program vector_potential_rom_directional_diagnostic
   if (.not. all(ieee_is_finite(objective_gradient%x))) &
        call neko_error('Nonfinite ROM objective gradient at interior design')
   reference_divergence_ratio = mode_divergence_ratio( &
-       optimizer%rom_problem%reference_velocity_modes(:,1))
+       optimizer%rom_problem%basis%reference_velocity_modes(:,1))
   poisson_true_residual = maxval( &
        optimizer%rom_problem%reference_forward_potential%solve_true_residual)
   if (.not. ieee_is_finite(poisson_true_residual) .or. &
@@ -271,10 +271,10 @@ program vector_potential_rom_directional_diagnostic
      deallocate(final_state)
      call get_mapped_design(design, mapped_plus)
      do c = 1, 3
-        mode_plus(:,c) = optimizer%rom_problem%velocity_modes(c,1)%x
+        mode_plus(:,c) = optimizer%rom_problem%basis%velocity_modes(c,1)%x
      end do
      plus_divergence_ratio = mode_divergence_ratio( &
-          optimizer%rom_problem%velocity_modes(:,1))
+          optimizer%rom_problem%basis%velocity_modes(:,1))
 
      call design%update_design(xminus)
      call optimizer%evaluate_fixed_basis(design, objective_minus, &
@@ -285,11 +285,11 @@ program vector_potential_rom_directional_diagnostic
      deallocate(final_state)
      call get_mapped_design(design, mapped_minus)
      do c = 1, 3
-        mode_minus(:,c) = optimizer%rom_problem%velocity_modes(c,1)%x
+        mode_minus(:,c) = optimizer%rom_problem%basis%velocity_modes(c,1)%x
         mode_fd(c)%x = (mode_plus(:,c)-mode_minus(:,c))/(2.0_rp*epsilons(k))
      end do
      minus_divergence_ratio = mode_divergence_ratio( &
-          optimizer%rom_problem%velocity_modes(:,1))
+          optimizer%rom_problem%basis%velocity_modes(:,1))
      fd = (objective_plus-objective_minus)/(2.0_rp*epsilons(k))
 
      ! Local B check: d(R A)/d(direction) is obtained by applying the stored
@@ -301,7 +301,7 @@ program vector_potential_rom_directional_diagnostic
              (1.0_rp + tau*mapped0%x(i))**2 * &
              (mapped_plus%x(i)-mapped_minus%x(i))/(2.0_rp*epsilons(k))
      end do
-     mode_map = optimizer%rom_problem%reference_potential_forward_map(1)
+     mode_map = optimizer%rom_problem%basis%reference_potential_forward_map(1)
      call optimizer%rom_problem%reference_forward_potential%apply( &
           mode_map, ratio_direction, mode_tangent)
      call mode_error_from_fd(mode_fd, mode_tangent, mode_error, mode_scale)
@@ -374,9 +374,9 @@ contains
     do mode_index = 1, n_modes
        do comp = 1, 3
           local_err = local_err + sum(( &
-               opt%rom_problem%velocity_modes(comp,mode_index)%x - &
-               opt%rom_problem%reference_velocity_modes(comp,mode_index)%x)**2)
-          local_ref = local_ref + sum(opt%rom_problem%reference_velocity_modes( &
+               opt%rom_problem%basis%velocity_modes(comp,mode_index)%x - &
+               opt%rom_problem%basis%reference_velocity_modes(comp,mode_index)%x)**2)
+          local_ref = local_ref + sum(opt%rom_problem%basis%reference_velocity_modes( &
                comp,mode_index)%x**2)
        end do
     end do
@@ -399,7 +399,7 @@ contains
                cos(0.237_rp*real(point+17*comp,rp))
        end do
     end do
-    potential_index = opt%rom_problem%reference_potential_forward_map(1)
+    potential_index = opt%rom_problem%basis%reference_potential_forward_map(1)
     call opt%rom_problem%reference_forward_potential%apply( &
          potential_index, factor, correction)
     call opt%rom_problem%reference_forward_potential%pullback( &

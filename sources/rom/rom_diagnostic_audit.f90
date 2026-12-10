@@ -98,8 +98,8 @@ contains
     this%n_constraints = 1
     this%rank_count = pe_size
     this%trial_rank = rom%basis%n_modes
-    this%test_rank = rom%test_basis%n_modes
-    this%enriched_rank = rom%enriched_adjoint_rank
+    this%test_rank = rom%basis%test_basis%n_modes
+    this%enriched_rank = rom%basis%enriched_adjoint_rank
     this%n_steps = rom%n_steps
     this%dt = rom%dt
     this%formulation = trim(rom%formulation)
@@ -141,16 +141,16 @@ contains
        write(unit, '(A,A,A)') '  "sensitivity_source": "', &
             trim(rom%sensitivity_source), '",'
        write(unit, '(A,I0,A)') '  "trial_basis_rank": ', rom%basis%n_modes, ','
-       write(unit, '(A,I0,A)') '  "test_basis_rank": ', rom%test_basis%n_modes, ','
+       write(unit, '(A,I0,A)') '  "test_basis_rank": ', rom%basis%test_basis%n_modes, ','
        write(unit, '(A,I0,A)') '  "enriched_adjoint_rank": ', &
-            rom%enriched_adjoint_rank, ','
+            rom%basis%enriched_adjoint_rank, ','
        write(unit, '(A,ES24.16,A)') '  "time_start": ', rom%time_start, ','
        write(unit, '(A,ES24.16,A)') '  "time_end": ', rom%time_end, ','
        write(unit, '(A,ES24.16,A)') '  "dt": ', rom%dt, ','
        write(unit, '(A,I0,A)') '  "n_steps": ', rom%n_steps, ','
        write(unit, '(A,I0,A)') '  "substeps": ', rom%substeps, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
-            rom%scalar_metric_weight, ','
+            rom%basis%scalar_metric_weight, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_mixing_weight": ', &
             rom%scalar_mixing_weight, ','
        write(unit, '(A,ES24.16,A)') '  "viscous_weight": ', rom%viscous_weight, ','

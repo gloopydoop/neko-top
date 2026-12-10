@@ -23,6 +23,7 @@ module rom_problem
        rom_problem_json_logical
   use rom_output, only: rom_output_t, rom_output_metadata_t, &
        rom_output_diagnostics_t
+  use rom_basis, only: rom_basis_t
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
@@ -143,22 +144,9 @@ module rom_problem
      real(kind=rp) :: potential_transpose_seconds = 0.0_rp
   end type rom_performance_metrics_t
 
-  type :: rom_basis_storage_t
-     integer :: n_rows = 0
-     integer :: n_modes = 0
-     integer :: n_fields = 0
-     type(matrix_t) :: modes
-  end type rom_basis_storage_t
-
   type :: rom_problem_t
      type(rom_model_t) :: rom
-     type(rom_basis_storage_t) :: basis
-     type(rom_basis_storage_t) :: test_basis
-
-     character(len=32) :: basis_forward = 'forward'
-     character(len=32) :: basis_adjoint = 'forward'
-     integer :: basis_forward_modes = 0
-     integer :: basis_adjoint_modes = 0
+     type(rom_basis_t) :: basis
      logical :: memory_closure_enabled = .false.
      logical :: memory_closure_use_history = .true.
      real(kind=rp) :: memory_closure_tau = 0.1_rp
@@ -199,39 +187,16 @@ module rom_problem
      logical :: adaptive_modes_frozen = .false.
      logical :: diagnostic_audit = .false.
      real(kind=rp) :: basis_transform_tau = 1.0_rp
-     type(vector_t), allocatable :: reference_velocity_modes(:, :)
-     type(vector_t), allocatable :: reference_test_velocity_modes(:, :)
-     type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
      ! Reference vector potentials are constructed once at the outer basis
      ! handoff and reused for every candidate in that inner cycle.
      type(rom_vector_potential_t) :: reference_forward_potential
-     integer, allocatable :: reference_potential_forward_map(:)
-     integer, allocatable :: reference_potential_test_map(:)
      type(vector_t) :: reference_chi, reference_D
-     logical :: reference_modes_saved = .false.
      type(simulation_t), pointer :: simulation => null()
 
      integer :: inner_iterations = 1
      ! Actual ranks after the received POD blocks have been projected and
      ! orthonormalised.
-     integer :: rank_forward = 0
-     integer :: rank_adjoint = 0
-     integer :: rank_enriched = 0
-     ! Column maps into the append-only family dictionary E=[V,A].  For
-     ! non-enriched selections these still identify the corresponding family
-     ! positions in the conceptual common dictionary.
-     integer, allocatable :: forward_family_indices(:), adjoint_family_indices(:)
-     integer :: dictionary_n_forward = 0
-     integer :: dictionary_n_adjoint = 0
-     integer :: dictionary_numerical_rank = 0
-     real(kind=rp) :: dictionary_mass_condition = huge(0.0_rp)
-     real(kind=rp) :: dictionary_cross_mass_condition = huge(0.0_rp)
-     integer :: active_trial_mass_rank = 0
-     integer :: active_test_mass_rank = 0
-     real(kind=rp) :: active_trial_mass_condition = huge(0.0_rp)
-     real(kind=rp) :: active_test_mass_condition = huge(0.0_rp)
      integer :: history_outer_iterations = 3
-     real(kind=rp) :: scalar_metric_weight = 1.0_rp
      logical :: urans_closure_enabled = .false.
      logical :: urans_full_stress_molecular = .false.
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
@@ -281,14 +246,6 @@ module rom_problem
 
      type(rom_overintegration_t) :: convection_gl
      type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
-     type(vector_t), allocatable :: velocity_modes(:, :)
-     type(vector_t), allocatable :: velocity_gradients(:, :, :)
-     type(vector_t), allocatable :: test_velocity_modes(:, :)
-     type(vector_t), allocatable :: test_velocity_gradients(:, :, :)
-     type(vector_t), allocatable :: scalar_modes(:)
-     type(vector_t), allocatable :: scalar_gradients(:, :)
-     type(vector_t), allocatable :: test_scalar_modes(:)
-     type(vector_t), allocatable :: test_scalar_gradients(:, :)
      type(vector_t) :: scalar_diffusivity
      type(vector_t) :: scalar_lift, scalar_reference
      type(vector_t) :: scalar_lift_gradients(3)
@@ -301,16 +258,9 @@ module rom_problem
      ! Global overlap contractions from the processed E basis to the original
      ! streamed POD families.  These compact matrices preserve coefficient
      ! provenance without reconstructing Neko's distributed spatial layout.
-     real(kind=rp), allocatable :: pod_overlap_forward(:, :), pod_overlap_adjoint(:, :)
      type(matrix_t) :: candidate_enriched_brinkman
      type(rom_model_t) :: enriched_adjoint_model
-     integer :: enriched_adjoint_rank = 0
-     real(kind=rp) :: cross_mass_sigma_min = 0.0_rp
-     real(kind=rp) :: cross_mass_sigma_max = 0.0_rp
-     real(kind=rp) :: cross_mass_condition = huge(0.0_rp)
      real(kind=rp) :: petrov_svd_relative_tolerance = 1.0e-8_rp
-     integer :: cross_mass_retained_rank = 0
-     real(kind=rp), allocatable :: cross_mass_singular_values(:)
      type(vector_t) :: fixed_constant
      type(matrix_t), allocatable :: quadratic(:)
      type(vector_t) :: enriched_viscous_linear
@@ -504,10 +454,10 @@ contains
 
     call this%free()
     call config%init(parameters)
-    this%basis_forward = trim(config%basis_forward)
-    this%basis_adjoint = trim(config%basis_adjoint)
-    this%basis_forward_modes = config%basis_forward_modes
-    this%basis_adjoint_modes = config%basis_adjoint_modes
+    this%basis%basis_forward = trim(config%basis_forward)
+    this%basis%basis_adjoint = trim(config%basis_adjoint)
+    this%basis%basis_forward_modes = config%basis_forward_modes
+    this%basis%basis_adjoint_modes = config%basis_adjoint_modes
     this%memory_closure_enabled = config%memory_closure_enabled
     this%memory_closure_use_history = config%memory_closure_use_history
     this%memory_closure_tau = config%memory_closure_tau
@@ -530,11 +480,11 @@ contains
     end if
     if (parameters%valid_path('case.adjoint_fluid.nut_field')) &
          this%urans_full_stress_molecular = .true.
-    this%rank_forward = 0
-    this%rank_adjoint = 0
-    this%rank_enriched = 0
+    this%basis%rank_forward = 0
+    this%basis%rank_adjoint = 0
+    this%basis%rank_enriched = 0
     this%substeps = config%substeps
-    this%scalar_metric_weight = config%scalar_metric_weight
+    this%basis%scalar_metric_weight = config%scalar_metric_weight
     this%admissibility_tolerance = config%admissibility_tolerance
     this%petrov_svd_relative_tolerance = config%petrov_svd_relative_tolerance
     this%enable_output = config%enable_output
@@ -649,8 +599,7 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
-    call this%basis%modes%free()
-    call this%test_basis%modes%free()
+    call this%basis%free()
     call rom_problem_free_urans_closure(this)
     call rom_problem_free_reference_basis(this)
     call rom_problem_free_arrays(this)
@@ -748,20 +697,20 @@ contains
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%modes%free()
-    call this%test_basis%modes%free()
+    call this%basis%test_basis%modes%free()
     this%basis%n_rows = size(basis, 1)
     this%basis%n_modes = n_modes
     this%basis%n_fields = n_fields
-    this%rank_forward = n_modes
-    this%rank_adjoint = n_modes
-    this%rank_enriched = n_modes
-    this%dictionary_n_forward = n_modes
-    this%dictionary_n_adjoint = 0
-    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
-    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
-    allocate(this%forward_family_indices(n_modes), this%adjoint_family_indices(n_modes))
-    this%forward_family_indices = [(i, i=1,n_modes)]
-    this%adjoint_family_indices = this%forward_family_indices
+    this%basis%rank_forward = n_modes
+    this%basis%rank_adjoint = n_modes
+    this%basis%rank_enriched = n_modes
+    this%basis%dictionary_n_forward = n_modes
+    this%basis%dictionary_n_adjoint = 0
+    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
+    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
+    allocate(this%basis%forward_family_indices(n_modes), this%basis%adjoint_family_indices(n_modes))
+    this%basis%forward_family_indices = [(i, i=1,n_modes)]
+    this%basis%adjoint_family_indices = this%basis%forward_family_indices
     call this%basis%modes%init(size(basis,1), size(basis,2))
     this%basis%modes%x = basis
     call rom_problem_restrict_scalar_basis(this, simulation)
@@ -1054,7 +1003,7 @@ contains
     call rom_problem_free_trajectories(this)
     r = this%mass%get_nrows()
     e = r
-    if (this%forward_constrained_enriched) e = this%enriched_adjoint_rank
+    if (this%forward_constrained_enriched) e = this%basis%enriched_adjoint_rank
     call this%candidate_brinkman%init(r,r)
     call this%candidate_brinkman_lift%init(r)
     call this%candidate_objective_brinkman%init(r,r)
@@ -1115,14 +1064,14 @@ contains
        call rom_problem_bind_export_view(this, export_view)
        call rom_problem_export_reduced_system(export_view, candidate_constant, &
             candidate_linear, candidate_implicit, export_cross_mass_condition)
-       this%dictionary_cross_mass_condition = export_cross_mass_condition
+       this%basis%dictionary_cross_mass_condition = export_cross_mass_condition
        this%reduced_system_exported = .true.
     end if
     call this%rom%init(this%mass, candidate_constant, candidate_linear, &
          this%quadratic, candidate_implicit)
     if (this%memory_closure_enabled .and. this%memory_closure_use_history) &
          call this%rom%set_memory( &
-         this%forward_family_indices, this%memory_D, this%memory_closure_tau)
+         this%basis%forward_family_indices, this%memory_D, this%memory_closure_tau)
     if (this%forward_constrained_enriched) then
        call enriched_implicit%init(e,e)
        enriched_implicit%x = this%enriched_fixed_implicit%x - &
@@ -1146,15 +1095,15 @@ contains
     if (this%export_reduced_system) then
        export_context%directory = trim(this%reduced_system_export_directory)
        export_context%outer_iteration = this%output%get_outer_iteration()
-       export_context%basis_forward = trim(this%basis_forward)
-       export_context%basis_adjoint = trim(this%basis_adjoint)
+       export_context%basis_forward = trim(this%basis%basis_forward)
+       export_context%basis_adjoint = trim(this%basis%basis_adjoint)
        export_context%trial_basis_rank = r
        export_context%test_basis_rank = r
        if (this%uses_dual_basis) &
-            export_context%test_basis_rank = this%test_basis%n_modes
+            export_context%test_basis_rank = this%basis%test_basis%n_modes
        export_context%forward_basis_rank = this%basis%n_modes
-       export_context%adjoint_basis_rank = this%test_basis%n_modes
-       export_context%enriched_basis_rank = this%enriched_adjoint_rank
+       export_context%adjoint_basis_rank = this%basis%test_basis%n_modes
+       export_context%enriched_basis_rank = this%basis%enriched_adjoint_rank
        export_context%time_start = this%time_start
        export_context%evaluation_index = this%reduced_system_export_count
        if (this%output%is_initialized() .and. this%output%get_inner_iteration() < 0) then
@@ -1230,7 +1179,7 @@ contains
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
     view%basis_modes => this%basis%modes
-    view%test_basis_modes => this%test_basis%modes
+    view%test_basis_modes => this%basis%test_basis%modes
     view%mass => this%mass
     view%trial_mass => this%trial_mass
     view%enriched_mass => this%enriched_mass
@@ -1247,22 +1196,22 @@ contains
     view%scalar_lift => this%scalar_lift
     view%lift_velocity => this%lift_velocity
     if (allocated(this%memory_D)) view%memory_D => this%memory_D
-    if (allocated(this%pod_overlap_forward)) &
-         view%pod_overlap_forward => this%pod_overlap_forward
-    if (allocated(this%pod_overlap_adjoint)) &
-         view%pod_overlap_adjoint => this%pod_overlap_adjoint
-    if (allocated(this%cross_mass_singular_values)) &
-         view%cross_mass_singular_values => this%cross_mass_singular_values
-    if (allocated(this%forward_family_indices)) &
-         view%forward_family_indices => this%forward_family_indices
-    if (allocated(this%adjoint_family_indices)) &
-         view%adjoint_family_indices => this%adjoint_family_indices
+    if (allocated(this%basis%pod_overlap_forward)) &
+         view%pod_overlap_forward => this%basis%pod_overlap_forward
+    if (allocated(this%basis%pod_overlap_adjoint)) &
+         view%pod_overlap_adjoint => this%basis%pod_overlap_adjoint
+    if (allocated(this%basis%cross_mass_singular_values)) &
+         view%cross_mass_singular_values => this%basis%cross_mass_singular_values
+    if (allocated(this%basis%forward_family_indices)) &
+         view%forward_family_indices => this%basis%forward_family_indices
+    if (allocated(this%basis%adjoint_family_indices)) &
+         view%adjoint_family_indices => this%basis%adjoint_family_indices
 
     view%basis_n_rows = this%basis%n_rows
     view%basis_n_modes = this%basis%n_modes
     view%basis_n_fields = this%basis%n_fields
-    view%test_basis_n_rows = this%test_basis%n_rows
-    view%test_basis_n_modes = this%test_basis%n_modes
+    view%test_basis_n_rows = this%basis%test_basis%n_rows
+    view%test_basis_n_modes = this%basis%test_basis%n_modes
     view%uses_dual_basis = this%uses_dual_basis
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
@@ -1276,26 +1225,26 @@ contains
     view%differentiate_basis = this%differentiate_basis
     view%petrov_galerkin = this%petrov_galerkin
     view%dealias_gl_order = this%dealias_gl_order
-    view%enriched_adjoint_rank = this%enriched_adjoint_rank
-    view%rank_forward = this%rank_forward
-    view%rank_adjoint = this%rank_adjoint
-    view%rank_enriched = this%rank_enriched
-    view%dictionary_n_forward = this%dictionary_n_forward
-    view%dictionary_n_adjoint = this%dictionary_n_adjoint
-    view%dictionary_numerical_rank = this%dictionary_numerical_rank
-    view%active_trial_mass_rank = this%active_trial_mass_rank
-    view%active_test_mass_rank = this%active_test_mass_rank
-    view%cross_mass_retained_rank = this%cross_mass_retained_rank
+    view%enriched_adjoint_rank = this%basis%enriched_adjoint_rank
+    view%rank_forward = this%basis%rank_forward
+    view%rank_adjoint = this%basis%rank_adjoint
+    view%rank_enriched = this%basis%rank_enriched
+    view%dictionary_n_forward = this%basis%dictionary_n_forward
+    view%dictionary_n_adjoint = this%basis%dictionary_n_adjoint
+    view%dictionary_numerical_rank = this%basis%dictionary_numerical_rank
+    view%active_trial_mass_rank = this%basis%active_trial_mass_rank
+    view%active_test_mass_rank = this%basis%active_test_mass_rank
+    view%cross_mass_retained_rank = this%basis%cross_mass_retained_rank
     view%n_steps = this%n_steps
     view%substeps = this%substeps
-    view%dictionary_mass_condition = this%dictionary_mass_condition
-    view%dictionary_cross_mass_condition = this%dictionary_cross_mass_condition
-    view%active_trial_mass_condition = this%active_trial_mass_condition
-    view%active_test_mass_condition = this%active_test_mass_condition
-    view%cross_mass_sigma_min = this%cross_mass_sigma_min
-    view%cross_mass_sigma_max = this%cross_mass_sigma_max
-    view%cross_mass_condition = this%cross_mass_condition
-    view%scalar_metric_weight = this%scalar_metric_weight
+    view%dictionary_mass_condition = this%basis%dictionary_mass_condition
+    view%dictionary_cross_mass_condition = this%basis%dictionary_cross_mass_condition
+    view%active_trial_mass_condition = this%basis%active_trial_mass_condition
+    view%active_test_mass_condition = this%basis%active_test_mass_condition
+    view%cross_mass_sigma_min = this%basis%cross_mass_sigma_min
+    view%cross_mass_sigma_max = this%basis%cross_mass_sigma_max
+    view%cross_mass_condition = this%basis%cross_mass_condition
+    view%scalar_metric_weight = this%basis%scalar_metric_weight
     view%time_start = this%time_start
     view%time_end = this%time_end
     view%dt = this%dt
@@ -1305,8 +1254,8 @@ contains
     view%eddy_viscosity_ratio = this%eddy_viscosity_ratio
     view%memory_closure_tau = this%memory_closure_tau
     view%admissibility_tolerance = this%admissibility_tolerance
-    view%basis_forward = this%basis_forward
-    view%basis_adjoint = this%basis_adjoint
+    view%basis_forward = this%basis%basis_forward
+    view%basis_adjoint = this%basis%basis_adjoint
     view%basis_transform = this%basis_transform
     view%formulation = this%formulation
     view%sensitivity_source = this%sensitivity_source
@@ -1347,9 +1296,9 @@ contains
     ! Fit only the forward-family block. The adjoint-family directions of
     ! an enriched dictionary are not reliably excited by forward POD data.
     ! Keep the full Galerkin operator, with all other closure blocks zero.
-    if (.not. allocated(this%forward_family_indices)) call neko_error( &
+    if (.not. allocated(this%basis%forward_family_indices)) call neko_error( &
          'spatial POD closure requires forward-family indices')
-    f_indices = this%forward_family_indices
+    f_indices = this%basis%forward_family_indices
     rf = size(f_indices)
     if (rf < 1 .or. rf > r .or. any(f_indices < 1) .or. any(f_indices > r)) &
          call neko_error('spatial POD closure has invalid forward-family indices')
@@ -1577,10 +1526,10 @@ contains
     n = simulation%fluid%u%dof%size()
     m = size(high_coefficients,2); nt = size(times); r = this%basis%n_modes
     if (size(high_coefficients,1) /= nt .or. m < 1 .or. nt < r .or. &
-         size(this%test_velocity_modes,2) /= r .or. size(low_q) /= r) &
+         size(this%basis%test_velocity_modes,2) /= r .or. size(low_q) /= r) &
          call neko_error('spatial POD closure reference and retained basis dimensions are inconsistent')
     if (has_scalar) then
-       if (size(this%test_scalar_modes) /= r) call neko_error('spatial POD closure scalar test rank mismatch')
+       if (size(this%basis%test_scalar_modes) /= r) call neko_error('spatial POD closure scalar test rank mismatch')
     end if
     if (any(.not. ieee_is_finite(times)) .or. any(times(2:nt) <= times(1:nt-1))) &
          call neko_error('spatial POD closure reference times must increase strictly')
@@ -1634,19 +1583,19 @@ contains
                high_scalar_gradients(mode,2),high_scalar_gradients(mode,3))
        end do
        if (has_scalar) then
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%test_velocity_modes, &
+          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%basis%test_velocity_modes, &
                block_overlap,scalar_trial_modes=high_scalar(1:b), &
-               scalar_test_modes=this%test_scalar_modes,scalar_weight=this%scalar_metric_weight)
+               scalar_test_modes=this%basis%test_scalar_modes,scalar_weight=this%basis%scalar_metric_weight)
        else
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%test_velocity_modes,block_overlap)
+          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%basis%test_velocity_modes,block_overlap)
        end if
        overlap(:,base:base+b-1) = block_overlap%x
        call rom_assemble_diffusion_petrov(this%weights,this%viscosity/this%density, &
-            this%test_velocity_gradients,high_gradients(:,1:b,:),block_diffusion)
+            this%basis%test_velocity_gradients,high_gradients(:,1:b,:),block_diffusion)
        high_diffusion(:,base:base+b-1) = block_diffusion%x
        if (has_scalar) then
-          call rom_assemble_scalar_diffusion_petrov(this%weights,this%scalar_metric_weight, &
-               this%scalar_diffusivity,this%test_scalar_gradients,high_scalar_gradients(1:b,:), &
+          call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
+               this%scalar_diffusivity,this%basis%test_scalar_gradients,high_scalar_gradients(1:b,:), &
                this%scalar_lift_gradients,block_scalar_diffusion,block_scalar_lift)
           high_scalar_diffusion(:,base:base+b-1) = block_scalar_diffusion%x
           call block_scalar_diffusion%free(); call block_scalar_lift%free()
@@ -1680,8 +1629,8 @@ contains
          matmul(diffusion%x,reduced_coefficients)
     other_scalar_diffusion = 0.0_rp
     if (has_scalar) then
-       call rom_assemble_scalar_diffusion_petrov(this%weights,this%scalar_metric_weight, &
-            this%scalar_diffusivity,this%test_scalar_gradients,this%scalar_gradients, &
+       call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
+            this%scalar_diffusivity,this%basis%test_scalar_gradients,this%basis%scalar_gradients, &
             this%scalar_lift_gradients,low_scalar_diffusion,low_scalar_lift)
        other_scalar_diffusion = matmul(high_scalar_diffusion,transpose(high_coefficients))- &
             matmul(low_scalar_diffusion%x,reduced_coefficients)
@@ -1704,8 +1653,8 @@ contains
        if (has_scalar) state_scalar => gl_scalar
     else
        state_weights => this%weights
-       test_velocity => this%test_velocity_modes
-       if (has_scalar) test_scalar => this%test_scalar_modes
+       test_velocity => this%basis%test_velocity_modes
+       if (has_scalar) test_scalar => this%basis%test_scalar_modes
        state_velocity => snapshot_velocity
        if (has_scalar) state_scalar => snapshot_scalar
     end if
@@ -1735,7 +1684,7 @@ contains
        if (has_scalar) then
           call projector%evaluate(state_weights,this%convection_gl%lift_velocity, &
                this%convection_gl%lift_gradients,test_velocity,lift_convection, &
-               this%scalar_metric_weight,this%convection_gl%scalar_lift_gradients,test_scalar)
+               this%basis%scalar_metric_weight,this%convection_gl%scalar_lift_gradients,test_scalar)
        else
           call projector%evaluate(state_weights,this%convection_gl%lift_velocity, &
                this%convection_gl%lift_gradients,test_velocity,lift_convection)
@@ -1743,7 +1692,7 @@ contains
     else
        if (has_scalar) then
           call projector%evaluate(state_weights,this%lift_velocity,this%lift_gradients, &
-               test_velocity,lift_convection,this%scalar_metric_weight,this%scalar_lift_gradients,test_scalar)
+               test_velocity,lift_convection,this%basis%scalar_metric_weight,this%scalar_lift_gradients,test_scalar)
        else
           call projector%evaluate(state_weights,this%lift_velocity,this%lift_gradients,test_velocity,lift_convection)
        end if
@@ -1777,7 +1726,7 @@ contains
                   snapshot_scalar_gradients(1),snapshot_scalar_gradients(2),snapshot_scalar_gradients(3))
           end if
           call projector%evaluate(state_weights,state_velocity,snapshot_gradients,test_velocity,high_convection, &
-               this%scalar_metric_weight,snapshot_scalar_gradients,test_scalar)
+               this%basis%scalar_metric_weight,snapshot_scalar_gradients,test_scalar)
        else
           call projector%evaluate(state_weights,state_velocity,snapshot_gradients,test_velocity,high_convection)
        end if
@@ -1835,9 +1784,9 @@ contains
 
     timer = real(MPI_WTIME(),rp)
     r = this%mass%get_nrows()
-    if (.not. allocated(this%forward_family_indices)) &
+    if (.not. allocated(this%basis%forward_family_indices)) &
          call neko_error('memory closure requires forward-family indices')
-    indices = this%forward_family_indices
+    indices = this%basis%forward_family_indices
     rf = size(indices)
     if (.not. allocated(this%simulation%state_recover)) &
          call neko_error('memory closure requires ordinary POD state recovery')
@@ -1848,7 +1797,7 @@ contains
        ! The mode count in the received reference must equal the forward ROM
        ! family rank. There is no reason to retain or stream extra modes here.
        call recovery%project_rom_reference(this%basis%modes%x, this%weights%x, &
-            this%scalar_metric_weight, this%lift, times, reference, expected_rank=rf)
+            this%basis%scalar_metric_weight, this%lift, times, reference, expected_rank=rf)
     class default
        call neko_error('memory closure requires ordinary streamed POD state recovery')
     end select
@@ -2092,7 +2041,7 @@ contains
     select type (recovery => this%simulation%state_recover)
     type is (POD_state_recover_t)
        call recovery%project_rom_reference(this%basis%modes%x, this%weights%x, &
-            this%scalar_metric_weight, this%lift, times, reference)
+            this%basis%scalar_metric_weight, this%lift, times, reference)
     class default
        call neko_error('ROM eddy viscosity fit requires streamed POD state recovery')
     end select
@@ -2289,7 +2238,7 @@ contains
          this%states%get_nrows(), .true.)
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_vector(enriched_state_gradient, &
-            enriched_state_gradient_index, this%enriched_adjoint_rank, .true.)
+            enriched_state_gradient_index, this%basis%enriched_adjoint_rank, .true.)
     end if
     do step = 1, this%n_steps
        state%x = this%states%x(:,step+1)
@@ -2496,7 +2445,7 @@ contains
     logical :: can_reuse_tensor
     real(kind=rp) :: timer_start
 
-    e = this%enriched_adjoint_rank
+    e = this%basis%enriched_adjoint_rank
     r = this%states%get_nrows()
     if (this%urans_closure_enabled .and. &
          (this%sensitivity_source == 'projected_adjoint' .or. &
@@ -2587,7 +2536,7 @@ contains
                      this%convection_gl%velocity_gradients, this%convection_gl%scalar_modes, &
                      this%convection_gl%scalar_gradients, this%convection_gl%test_velocity_modes, &
                      this%convection_gl%test_velocity_gradients, this%convection_gl%test_scalar_modes, &
-                     this%convection_gl%test_scalar_gradients, this%scalar_metric_weight, &
+                     this%convection_gl%test_scalar_gradients, this%basis%scalar_metric_weight, &
                      convection_jacobian)
              else
                 call rom_assemble_linearized_convection_tensor( &
@@ -2595,22 +2544,22 @@ contains
                      this%convection_gl%velocity_gradients, &
                      adjoint_velocity_modes=this%convection_gl%test_velocity_modes, &
                      adjoint_velocity_gradients=this%convection_gl%test_velocity_gradients, &
-                     scalar_weight=this%scalar_metric_weight, tensor=convection_jacobian)
+                     scalar_weight=this%basis%scalar_metric_weight, tensor=convection_jacobian)
              end if
           else
              if (this%has_scalar) then
                 call rom_assemble_linearized_convection_tensor( &
-                     this%weights, this%velocity_modes, this%velocity_gradients, &
-                     this%scalar_modes, this%scalar_gradients, this%test_velocity_modes, &
-                     this%test_velocity_gradients, this%test_scalar_modes, &
-                     this%test_scalar_gradients, this%scalar_metric_weight, &
+                     this%weights, this%basis%velocity_modes, this%basis%velocity_gradients, &
+                     this%basis%scalar_modes, this%basis%scalar_gradients, this%basis%test_velocity_modes, &
+                     this%basis%test_velocity_gradients, this%basis%test_scalar_modes, &
+                     this%basis%test_scalar_gradients, this%basis%scalar_metric_weight, &
                      convection_jacobian)
              else
                 call rom_assemble_linearized_convection_tensor( &
-                     this%weights, this%velocity_modes, this%velocity_gradients, &
-                     adjoint_velocity_modes=this%test_velocity_modes, &
-                     adjoint_velocity_gradients=this%test_velocity_gradients, &
-                     scalar_weight=this%scalar_metric_weight, tensor=convection_jacobian)
+                     this%weights, this%basis%velocity_modes, this%basis%velocity_gradients, &
+                     adjoint_velocity_modes=this%basis%test_velocity_modes, &
+                     adjoint_velocity_gradients=this%basis%test_velocity_gradients, &
+                     scalar_weight=this%basis%scalar_metric_weight, tensor=convection_jacobian)
              end if
           end if
           this%projected_tensor_assembly_seconds = real(MPI_WTIME(),rp) - timer_start
@@ -2730,7 +2679,7 @@ contains
     if (this%experimental_algebraic .and. source_name == 'exact_galerkin') &
          call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
     r = this%mass%get_nrows(); n = this%weights%size()
-    e = this%enriched_adjoint_rank
+    e = this%basis%enriched_adjoint_rank
     if (use_projected) then
        if (this%enriched_lambda_sum%size() /= e .or. &
             this%enriched_correlation%get_nrows() /= e .or. &
@@ -2756,7 +2705,7 @@ contains
                n, .true.)
           mode_sum(c)%ptr = 0.0_rp
           do j = 1, r
-             call vector_add2s2(mode_sum(c)%ptr, this%velocity_modes(c,j), &
+             call vector_add2s2(mode_sum(c)%ptr, this%basis%velocity_modes(c,j), &
                   this%cost_sum_a%x(j))
           end do
           call vector_col3(component_sum, this%lift_velocity(c), mode_sum(c)%ptr)
@@ -2765,11 +2714,11 @@ contains
        do j = 1, r
           do c = 1, r
              component_sum = 0.0_rp
-             call vector_col3(component_sum, this%velocity_modes(1,j), &
-                  this%velocity_modes(1,c))
-             call vector_col3(product, this%velocity_modes(2,j), this%velocity_modes(2,c))
+             call vector_col3(component_sum, this%basis%velocity_modes(1,j), &
+                  this%basis%velocity_modes(1,c))
+             call vector_col3(product, this%basis%velocity_modes(2,j), this%basis%velocity_modes(2,c))
              call vector_add2(component_sum, product)
-             call vector_col3(product, this%velocity_modes(3,j), this%velocity_modes(3,c))
+             call vector_col3(product, this%basis%velocity_modes(3,j), this%basis%velocity_modes(3,c))
              call vector_add2(component_sum, product)
              call vector_add2s2(direct, component_sum, this%cost_sum_aa%x(j,c))
           end do
@@ -2787,7 +2736,7 @@ contains
        do i = 1, e
           component_sum = 0.0_rp
           do c = 1, 3
-             call vector_col3(product, this%test_velocity_modes(c,i), &
+             call vector_col3(product, this%basis%test_velocity_modes(c,i), &
                   this%lift_velocity(c))
              call vector_add2(component_sum, product)
           end do
@@ -2796,8 +2745,8 @@ contains
           do j = 1, r
              component_sum = 0.0_rp
              do c = 1, 3
-                call vector_col3(product, this%test_velocity_modes(c,i), &
-                     this%velocity_modes(c,j))
+                call vector_col3(product, this%basis%test_velocity_modes(c,i), &
+                     this%basis%velocity_modes(c,j))
                 call vector_add2(component_sum, product)
              end do
              call vector_add2s2(density, component_sum, -this%dt * &
@@ -2809,10 +2758,10 @@ contains
           component_sum = 0.0_rp
           do c = 1, 3
              if (this%forward_constrained_enriched) then
-                call vector_col3(product, this%velocity_modes(c,j), &
+                call vector_col3(product, this%basis%velocity_modes(c,j), &
                      this%lift_velocity(c))
              else
-                call vector_col3(product, this%test_velocity_modes(c,j), &
+                call vector_col3(product, this%basis%test_velocity_modes(c,j), &
                      this%lift_velocity(c))
              end if
              call vector_add2(component_sum, product)
@@ -2822,11 +2771,11 @@ contains
              component_sum = 0.0_rp
              do n = 1, 3
                 if (this%forward_constrained_enriched) then
-                   call vector_col3(product, this%velocity_modes(n,j), &
-                        this%velocity_modes(n,c))
+                   call vector_col3(product, this%basis%velocity_modes(n,j), &
+                        this%basis%velocity_modes(n,c))
                 else
-                   call vector_col3(product, this%test_velocity_modes(n,j), &
-                        this%velocity_modes(n,c))
+                   call vector_col3(product, this%basis%test_velocity_modes(n,j), &
+                        this%basis%velocity_modes(n,c))
                 end if
                 call vector_add2(component_sum, product)
              end do
@@ -2907,7 +2856,7 @@ contains
     if (.not. this%basis_transform_adaptive) return
     if (this%petrov_galerkin) &
          call neko_error('exact adaptive pullback requires an equal-space Galerkin forward model')
-    if (.not. this%reference_modes_saved) call neko_error( &
+    if (.not. this%basis%reference_modes_saved) call neko_error( &
          'adaptive mode pullback has no immutable reference modes')
     if (.not. associated(this%simulation)) call neko_error( &
          'adaptive mode pullback has no bound simulation')
@@ -2925,9 +2874,9 @@ contains
     ! the native vector path below remains the safe fallback otherwise.
     cpu_contractions = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          (NEKO_BCKND_XSMM .eq. 0) .and. (rp == sp .or. rp == dp)
-    if (size(this%velocity_modes, 2) /= r .or. &
-         size(this%reference_velocity_modes, 2) /= r .or. &
-         (size(this%test_velocity_modes,2) /= r .and. &
+    if (size(this%basis%velocity_modes, 2) /= r .or. &
+         size(this%basis%reference_velocity_modes, 2) /= r .or. &
+         (size(this%basis%test_velocity_modes,2) /= r .and. &
          .not. this%forward_constrained_enriched)) &
          call neko_error('adaptive mode pullback rank mismatch')
 
@@ -3026,9 +2975,9 @@ contains
        do c = 1, 3
           call vector_add2s2(mode_value(c,i), initial_hom(c), initial_cotangent%x(i))
           do j = 1, r
-             call vector_add2s2(mode_value(c,i), this%velocity_modes(c,j), &
+             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), &
                   -initial_cotangent%x(i) * this%initial_state%x(j))
-             call vector_add2s2(mode_value(c,i), this%velocity_modes(c,j), &
+             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), &
                   -this%initial_state%x(i) * initial_cotangent%x(j))
           end do
        end do
@@ -3093,8 +3042,8 @@ contains
     do i = 1, r
        do j = 1, r
           do c = 1, 3
-             call vector_add2s2(mode_value(c,i), this%velocity_modes(c,j), -mass_moment(i,j))
-             call vector_add2s2(mode_value(c,j), this%velocity_modes(c,i), -mass_moment(i,j))
+             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), -mass_moment(i,j))
+             call vector_add2s2(mode_value(c,j), this%basis%velocity_modes(c,i), -mass_moment(i,j))
           end do
        end do
     end do
@@ -3115,12 +3064,12 @@ contains
           do c = 1, 3
              do d = 1, 3
                 call rom_problem_add_product(mode_value(c,i), this%lift_velocity(d), &
-                     this%velocity_gradients(c,j,d), -this%dt * old_moment(i,j), product)
-                call rom_problem_add_product(mode_value(c,i), this%velocity_modes(d,j), &
+                     this%basis%velocity_gradients(c,j,d), -this%dt * old_moment(i,j), product)
+                call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
                      this%lift_gradients(c,d), -this%dt * old_moment(i,j), product)
-                call rom_problem_add_product(mode_value(d,j), this%velocity_modes(c,i), &
+                call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
                      this%lift_gradients(c,d), -this%dt * old_moment(i,j), product)
-                call rom_problem_add_product(mode_gradient(c,j,d), this%velocity_modes(c,i), &
+                call rom_problem_add_product(mode_gradient(c,j,d), this%basis%velocity_modes(c,i), &
                      this%lift_velocity(d), -this%dt * old_moment(i,j), product)
              end do
           end do
@@ -3143,7 +3092,7 @@ contains
              do j = 1, r
                 do pp = 1, nb
                    p = panel_start + pp - 1
-                   velocity_panel(j,pp,d) = this%velocity_modes(d,j)%x(p)
+                   velocity_panel(j,pp,d) = this%basis%velocity_modes(d,j)%x(p)
                 end do
              end do
           end do
@@ -3164,11 +3113,11 @@ contains
                       p = panel_start + pp - 1
                       do i = 1, r
                          mode_value(c,i)%x(p) = mode_value(c,i)%x(p) - this%dt * &
-                              this%velocity_gradients(c,k,d)%x(p) * test_panel(i,pp,d)
+                              this%basis%velocity_gradients(c,k,d)%x(p) * test_panel(i,pp,d)
                       end do
                       do j = 1, r
                          mode_value(d,j)%x(p) = mode_value(d,j)%x(p) - this%dt * &
-                              this%velocity_gradients(c,k,d)%x(p) * advect_panel(j,pp,c)
+                              this%basis%velocity_gradients(c,k,d)%x(p) * advect_panel(j,pp,c)
                       end do
                       scalar_contract = 0.0_rp
                       do j = 1, r
@@ -3189,12 +3138,12 @@ contains
              do k = 1, r
                 do c = 1, 3
                    do d = 1, 3
-                      call rom_problem_add_product(mode_value(c,i), this%velocity_modes(d,j), &
-                           this%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
-                      call rom_problem_add_product(mode_value(d,j), this%velocity_modes(c,i), &
-                           this%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
-                      call rom_problem_add_product(mode_gradient(c,k,d), this%velocity_modes(c,i), &
-                           this%velocity_modes(d,j), -this%dt * quadratic_moment(i,j,k), product)
+                      call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
+                           this%basis%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
+                      call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
+                           this%basis%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
+                      call rom_problem_add_product(mode_gradient(c,k,d), this%basis%velocity_modes(c,i), &
+                           this%basis%velocity_modes(d,j), -this%dt * quadratic_moment(i,j,k), product)
                    end do
                 end do
              end do
@@ -3209,14 +3158,14 @@ contains
        do j = 1, r
           do c = 1, 3
              do d = 1, 3
-                call vector_add2s2(mode_gradient(c,i,d), this%velocity_gradients(c,j,d), &
+                call vector_add2s2(mode_gradient(c,i,d), this%basis%velocity_gradients(c,j,d), &
                      -this%dt * nu * new_moment(i,j))
-                call vector_add2s2(mode_gradient(c,j,d), this%velocity_gradients(c,i,d), &
+                call vector_add2s2(mode_gradient(c,j,d), this%basis%velocity_gradients(c,i,d), &
                      -this%dt * nu * new_moment(i,j))
              end do
-             call vector_col3(product, current_chi, this%velocity_modes(c,j))
+             call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
              call vector_add2s2(mode_value(c,i), product, -this%dt * new_moment(i,j))
-             call vector_col3(product, current_chi, this%velocity_modes(c,i))
+             call vector_col3(product, current_chi, this%basis%velocity_modes(c,i))
              call vector_add2s2(mode_value(c,j), product, -this%dt * new_moment(i,j))
           end do
        end do
@@ -3235,7 +3184,7 @@ contains
              call vector_col3(product, this%viscous_mask, this%lift_gradients(c,d))
              call vector_add2s2(mode_gradient(c,i,d), product, viscous_first(i))
              do j = 1, r
-                call vector_col3(product, this%viscous_mask, this%velocity_gradients(c,j,d))
+                call vector_col3(product, this%viscous_mask, this%basis%velocity_gradients(c,j,d))
                 call vector_add2s2(mode_gradient(c,i,d), product, viscous_second(i,j))
              end do
           end do
@@ -3243,7 +3192,7 @@ contains
           call vector_col3(product_two, this%brinkman_mask, product)
           call vector_add2s2(mode_value(c,i), product_two, brinkman_first(i))
           do j = 1, r
-             call vector_col3(product, current_chi, this%velocity_modes(c,j))
+             call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
              call vector_col3(product_two, this%brinkman_mask, product)
              call vector_add2s2(mode_value(c,i), product_two, brinkman_second(i,j))
           end do
@@ -3256,8 +3205,8 @@ contains
        do i = 1, r
           do j = 1, r
              do d = 1, 3
-                call rom_problem_add_product(mode_value(d,j), this%scalar_modes(i), &
-                     this%scalar_lift_gradients(d), -this%dt * this%scalar_metric_weight * &
+                call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
+                     this%scalar_lift_gradients(d), -this%dt * this%basis%scalar_metric_weight * &
                      old_moment(i,j), product)
              end do
           end do
@@ -3269,7 +3218,7 @@ contains
              nb = min(contraction_block, n-panel_start+1)
              do i = 1, r
                 do pp = 1, nb
-                   scalar_panel(i,pp) = this%scalar_modes(i)%x(panel_start+pp-1)
+                   scalar_panel(i,pp) = this%basis%scalar_modes(i)%x(panel_start+pp-1)
                 end do
              end do
              do j = 1, r
@@ -3286,10 +3235,10 @@ contains
                       scalar_contract = 0.0_rp
                       do k = 1, r
                          scalar_contract = scalar_contract + scalar_contract_panel(k,pp) * &
-                              this%scalar_gradients(k,d)%x(p)
+                              this%basis%scalar_gradients(k,d)%x(p)
                       end do
                       mode_value(d,j)%x(p) = mode_value(d,j)%x(p) - this%dt * &
-                           this%scalar_metric_weight * scalar_contract
+                           this%basis%scalar_metric_weight * scalar_contract
                    end do
                 end do
              end do
@@ -3300,8 +3249,8 @@ contains
              do j = 1, r
                 do d = 1, 3
                    do k = 1, r
-                      call rom_problem_add_product(mode_value(d,j), this%scalar_modes(i), &
-                           this%scalar_gradients(k,d), -this%dt * this%scalar_metric_weight * &
+                      call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
+                           this%basis%scalar_gradients(k,d), -this%dt * this%basis%scalar_metric_weight * &
                            quadratic_moment(i,j,k), product)
                    end do
                 end do
@@ -3360,7 +3309,7 @@ contains
           call field_to_vector(correction_cotangent(3), cot_z)
           factor_cotangent = 0.0_rp
           call this%reference_forward_potential%pullback( &
-               this%reference_potential_forward_map(i), transform_factor, &
+               this%basis%reference_potential_forward_map(i), transform_factor, &
                correction_cotangent, factor_cotangent)
           call vector_col3(total, factor_cotangent, inv_D2)
           call vector_col3(total, total, this%reference_D)
@@ -3374,7 +3323,7 @@ contains
              case (2); call field_to_vector(projected_cotangent, cot_y)
              case (3); call field_to_vector(projected_cotangent, cot_z)
              end select
-             call vector_col3(product, transform_factor, this%reference_velocity_modes(c,i))
+             call vector_col3(product, transform_factor, this%basis%reference_velocity_modes(c,i))
              call vector_col3(product_two, product, inv_D2)
              call vector_col3(total, product_two, projected_cotangent)
              if (this%experimental_algebraic) then
@@ -3611,21 +3560,21 @@ contains
        call neko_error('ROM basis fields do not match the configured simulation')
     end if
     call rom_project_basis(simulation, local_basis, n_modes, n_fields)
-    if (this%basis_forward_modes > 0) then
-       if (this%basis_forward_modes > n_modes) call neko_error( &
+    if (this%basis%basis_forward_modes > 0) then
+       if (this%basis%basis_forward_modes > n_modes) call neko_error( &
             'basis.forward_modes exceeds the recovered POD rank')
-       local_basis = local_basis(:,1:this%basis_forward_modes)
-       n_modes = this%basis_forward_modes
+       local_basis = local_basis(:,1:this%basis%basis_forward_modes)
+       n_modes = this%basis%basis_forward_modes
     end if
     this%basis%n_fields = n_fields
     if (n_modes < 1) call neko_error('Python ROM peer returned an empty basis')
     this%basis%n_rows = size(local_basis, 1)
     this%basis%n_modes = n_modes
-    this%rank_forward = n_modes
-    this%rank_adjoint = n_modes
-    this%rank_enriched = n_modes
+    this%basis%rank_forward = n_modes
+    this%basis%rank_adjoint = n_modes
+    this%basis%rank_enriched = n_modes
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained forward rank=",I0)') &
-         trim(this%basis_forward), trim(this%basis_adjoint), this%rank_forward
+         trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward
     call neko_log%message(trim(log_message))
     if (this%basis%n_rows /= n_fields * simulation%fluid%u%dof%size()) then
        call neko_error('ROM basis rows do not match local velocity fields')
@@ -3824,17 +3773,17 @@ contains
     if (size(trial_basis, 1) /= fields*n .or. size(adjoint_basis, 1) /= fields*n .or. &
          size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
          call neko_error('forward_constrained_enriched received inconsistent basis shapes')
-    if (this%basis_forward_modes > 0) then
-       if (this%basis_forward_modes > trial_modes) call neko_error( &
+    if (this%basis%basis_forward_modes > 0) then
+       if (this%basis%basis_forward_modes > trial_modes) call neko_error( &
             'basis.forward_modes exceeds the recovered forward POD rank')
-       trial_basis = trial_basis(:,1:this%basis_forward_modes)
-       trial_modes = this%basis_forward_modes
+       trial_basis = trial_basis(:,1:this%basis%basis_forward_modes)
+       trial_modes = this%basis%basis_forward_modes
     end if
-    if (this%basis_adjoint_modes > 0) then
-       if (this%basis_adjoint_modes > adjoint_modes) call neko_error( &
+    if (this%basis%basis_adjoint_modes > 0) then
+       if (this%basis%basis_adjoint_modes > adjoint_modes) call neko_error( &
             'basis.adjoint_modes exceeds the recovered adjoint POD rank')
-       adjoint_basis = adjoint_basis(:,1:this%basis_adjoint_modes)
-       adjoint_modes = this%basis_adjoint_modes
+       adjoint_basis = adjoint_basis(:,1:this%basis%basis_adjoint_modes)
+       adjoint_modes = this%basis%basis_adjoint_modes
     end if
     call rom_project_basis(simulation, trial_basis, trial_modes, trial_fields)
     call rom_project_test_basis(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
@@ -3844,7 +3793,7 @@ contains
          size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
          call neko_error('forward_constrained_enriched projection changed basis shapes')
 
-    scalar_weight = this%scalar_metric_weight
+    scalar_weight = this%basis%scalar_metric_weight
     tolerance = this%admissibility_tolerance
     if (scalar_weight <= 0.0_rp) call neko_error( &
          'ROM scalar_metric_weight must be positive')
@@ -3955,70 +3904,70 @@ contains
        enriched_use = 0
     end if
 
-    call this%basis%modes%free(); call this%test_basis%modes%free()
+    call this%basis%modes%free(); call this%basis%test_basis%modes%free()
     if (this%enriched_galerkin) then
        this%basis%n_rows = fields*n; this%basis%n_modes = enriched_use
-       this%test_basis%n_rows = fields*n; this%test_basis%n_modes = enriched_use
+       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = enriched_use
     else if (this%forward_enriched_adjoint) then
        this%basis%n_rows = fields*n; this%basis%n_modes = trial_modes
-       this%test_basis%n_rows = fields*n; this%test_basis%n_modes = enriched_use
+       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = enriched_use
     else
        this%basis%n_rows = fields*n; this%basis%n_modes = trial_modes
-       this%test_basis%n_rows = fields*n; this%test_basis%n_modes = adjoint_modes
+       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = adjoint_modes
     end if
     this%basis%n_fields = fields
-    this%test_basis%n_fields = fields
+    this%basis%test_basis%n_fields = fields
     call this%basis%modes%init(fields*n, this%basis%n_modes)
-    call this%test_basis%modes%init(fields*n, this%test_basis%n_modes)
+    call this%basis%test_basis%modes%init(fields*n, this%basis%test_basis%n_modes)
     if (size(this%basis%modes%x,1) /= fields*n .or. &
-         size(this%test_basis%modes%x,1) /= fields*n) call neko_error( &
+         size(this%basis%test_basis%modes%x,1) /= fields*n) call neko_error( &
          'forward_constrained_enriched output basis shape mismatch')
     if (this%enriched_galerkin) then
        this%basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       this%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
+       this%basis%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
        if (fields == 4) then
           this%basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
-          this%test_basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
+          this%basis%test_basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
        end if
     else if (this%forward_enriched_adjoint) then
        this%basis%modes%x = trial_basis
-       this%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       if (fields == 4) this%test_basis%modes%x(3*n+1:4*n,:) = &
+       this%basis%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
+       if (fields == 4) this%basis%test_basis%modes%x(3*n+1:4*n,:) = &
             enriched_scalar(:,1:enriched_use)
     else
        this%basis%modes%x = trial_basis
-       this%test_basis%modes%x = adjoint_basis
+       this%basis%test_basis%modes%x = adjoint_basis
     end if
     this%has_scalar = fields == 4
-    if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
-    if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
+    if (allocated(this%basis%pod_overlap_forward)) deallocate(this%basis%pod_overlap_forward)
+    if (allocated(this%basis%pod_overlap_adjoint)) deallocate(this%basis%pod_overlap_adjoint)
     if (this%enriched_galerkin) then
        call rom_problem_pod_overlaps(this%basis%modes%x, raw_trial_basis, &
             raw_adjoint_basis, n, fields, mass, scalar_weight, &
-            this%pod_overlap_forward, this%pod_overlap_adjoint)
+            this%basis%pod_overlap_forward, this%basis%pod_overlap_adjoint)
     end if
-    this%rank_forward = trial_modes
-    this%rank_adjoint = adjoint_modes
-    this%rank_enriched = enriched_use
-    this%dictionary_n_forward = trial_modes
-    this%dictionary_n_adjoint = adjoint_modes
-    if (this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') &
-         this%dictionary_n_adjoint = 0
-    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
-    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
-    allocate(this%forward_family_indices(trial_modes), &
-         this%adjoint_family_indices(adjoint_modes))
-    this%forward_family_indices = [(i, i=1, trial_modes)]
-    if (this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') then
-       this%adjoint_family_indices = this%forward_family_indices
+    this%basis%rank_forward = trial_modes
+    this%basis%rank_adjoint = adjoint_modes
+    this%basis%rank_enriched = enriched_use
+    this%basis%dictionary_n_forward = trial_modes
+    this%basis%dictionary_n_adjoint = adjoint_modes
+    if (this%basis%basis_forward == 'forward' .and. this%basis%basis_adjoint == 'forward') &
+         this%basis%dictionary_n_adjoint = 0
+    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
+    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
+    allocate(this%basis%forward_family_indices(trial_modes), &
+         this%basis%adjoint_family_indices(adjoint_modes))
+    this%basis%forward_family_indices = [(i, i=1, trial_modes)]
+    if (this%basis%basis_forward == 'forward' .and. this%basis%basis_adjoint == 'forward') then
+       this%basis%adjoint_family_indices = this%basis%forward_family_indices
     else
-       this%adjoint_family_indices = [(i, i=trial_modes+1, &
+       this%basis%adjoint_family_indices = [(i, i=trial_modes+1, &
             trial_modes+adjoint_modes)]
     end if
-    this%enriched_adjoint_rank = this%test_basis%n_modes
+    this%basis%enriched_adjoint_rank = this%basis%test_basis%n_modes
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
-         trim(this%basis_forward), trim(this%basis_adjoint), this%rank_forward, &
-         this%rank_adjoint, this%rank_enriched
+         trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward, &
+         this%basis%rank_adjoint, this%basis%rank_enriched
     call neko_log%message(trim(log_message))
 
     deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, &
@@ -4043,8 +3992,8 @@ contains
     this%scalar_transport_cache_valid = .false.
     ! Petrov bases carry independent trial/test coordinates, not the shared
     ! forward/adjoint dictionary maps used by enriched Galerkin selections.
-    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
-    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
+    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
+    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
 
     call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
          trial_basis, trial_modes, trial_fields, test_basis, test_modes, test_fields)
@@ -4055,17 +4004,17 @@ contains
     if (trial_fields == 4 .and. .not. associated(simulation%scalars)) then
        call neko_error('Petrov scalar basis supplied to a scalar-free simulation')
     end if
-    if (this%basis_forward_modes > 0) then
-       if (this%basis_forward_modes > trial_modes) call neko_error( &
+    if (this%basis%basis_forward_modes > 0) then
+       if (this%basis%basis_forward_modes > trial_modes) call neko_error( &
             'basis.forward_modes exceeds the recovered trial POD rank')
-       trial_basis = trial_basis(:,1:this%basis_forward_modes)
-       trial_modes = this%basis_forward_modes
+       trial_basis = trial_basis(:,1:this%basis%basis_forward_modes)
+       trial_modes = this%basis%basis_forward_modes
     end if
-    if (this%basis_adjoint_modes > 0) then
-       if (this%basis_adjoint_modes > test_modes) call neko_error( &
+    if (this%basis%basis_adjoint_modes > 0) then
+       if (this%basis%basis_adjoint_modes > test_modes) call neko_error( &
             'basis.adjoint_modes exceeds the recovered test POD rank')
-       test_basis = test_basis(:,1:this%basis_adjoint_modes)
-       test_modes = this%basis_adjoint_modes
+       test_basis = test_basis(:,1:this%basis%basis_adjoint_modes)
+       test_modes = this%basis%basis_adjoint_modes
     end if
     call rom_project_basis(simulation, trial_basis, trial_modes, trial_fields)
     call rom_project_test_basis(simulation, test_basis, test_modes, test_fields)
@@ -4090,20 +4039,20 @@ contains
     n = simulation%fluid%u%dof%size()
     if (size(trial_basis,1) /= trial_fields*n .or. size(test_basis,1) /= test_fields*n) &
          call neko_error('Petrov basis rows do not match local velocity fields')
-    call this%basis%modes%free(); call this%test_basis%modes%free()
+    call this%basis%modes%free(); call this%basis%test_basis%modes%free()
     this%basis%n_rows = size(trial_basis,1)
     this%basis%n_modes = trial_modes
     this%basis%n_fields = trial_fields
-    this%test_basis%n_rows = size(test_basis,1)
-    this%test_basis%n_modes = test_modes
-    this%test_basis%n_fields = test_fields
-    this%rank_forward = trial_modes
-    this%rank_adjoint = test_modes
-    this%rank_enriched = max(trial_modes, test_modes)
+    this%basis%test_basis%n_rows = size(test_basis,1)
+    this%basis%test_basis%n_modes = test_modes
+    this%basis%test_basis%n_fields = test_fields
+    this%basis%rank_forward = trial_modes
+    this%basis%rank_adjoint = test_modes
+    this%basis%rank_enriched = max(trial_modes, test_modes)
     call this%basis%modes%init(size(trial_basis,1), trial_modes)
-    call this%test_basis%modes%init(size(test_basis,1), test_modes)
+    call this%basis%test_basis%modes%init(size(test_basis,1), test_modes)
     this%basis%modes%x = trial_basis
-    this%test_basis%modes%x = test_basis
+    this%basis%test_basis%modes%x = test_basis
     this%has_scalar = trial_fields == 4
     deallocate(trial_basis, test_basis)
   end subroutine rom_problem_load_local_petrov_basis
@@ -4216,9 +4165,9 @@ contains
        r = this%basis%n_modes
     end if
     e = r
-    if (this%separate_pod) e = this%test_basis%n_modes
+    if (this%separate_pod) e = this%basis%test_basis%n_modes
     if (this%forward_enriched_adjoint .or. this%enriched_galerkin) then
-       e = this%test_basis%n_modes
+       e = this%basis%test_basis%n_modes
     end if
     if (r < 1) call neko_error('ROM basis contains no retained trial/test modes')
     ! In the equal-space Galerkin paths, test modes are explicitly copied from
@@ -4234,33 +4183,33 @@ contains
     else
        this%weights%x = reshape(simulation%fluid%c_Xh%B, [n])
     end if
-    allocate(this%velocity_modes(3,r))
-    allocate(this%test_velocity_modes(3,e))
+    allocate(this%basis%velocity_modes(3,r))
+    allocate(this%basis%test_velocity_modes(3,e))
     do i = 1, r
        do c = 1, 3
-          call this%velocity_modes(c,i)%init(n)
+          call this%basis%velocity_modes(c,i)%init(n)
           if (.not. this%forward_constrained_enriched) then
-             call this%test_velocity_modes(c,i)%init(n)
+             call this%basis%test_velocity_modes(c,i)%init(n)
           end if
        end do
     end do
     if (this%forward_constrained_enriched) then
        do i = 1, e
           do c = 1, 3
-             call this%test_velocity_modes(c,i)%init(n)
+             call this%basis%test_velocity_modes(c,i)%init(n)
           end do
        end do
     end if
     if (this%has_scalar) then
-       allocate(this%scalar_modes(r))
-       allocate(this%test_scalar_modes(e))
+       allocate(this%basis%scalar_modes(r))
+       allocate(this%basis%test_scalar_modes(e))
        do i = 1, r
-          call this%scalar_modes(i)%init(n)
-          if (.not. this%forward_constrained_enriched) call this%test_scalar_modes(i)%init(n)
+          call this%basis%scalar_modes(i)%init(n)
+          if (.not. this%forward_constrained_enriched) call this%basis%test_scalar_modes(i)%init(n)
        end do
        if (this%forward_constrained_enriched) then
           do i = 1, e
-             call this%test_scalar_modes(i)%init(n)
+             call this%basis%test_scalar_modes(i)%init(n)
           end do
        end if
        call this%scalar_lift%free(); call this%scalar_reference%free()
@@ -4288,20 +4237,20 @@ contains
     do i = 1, r
        do c = 1, 3
           offset = (c - 1) * n
-          this%velocity_modes(c, i)%x = &
+          this%basis%velocity_modes(c, i)%x = &
                this%basis%modes%x(offset + 1:offset + n, i)
           if (.not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
-                this%test_velocity_modes(c, i)%x = &
-                     this%test_basis%modes%x(offset + 1:offset + n, i)
+                this%basis%test_velocity_modes(c, i)%x = &
+                     this%basis%test_basis%modes%x(offset + 1:offset + n, i)
              else
-                this%test_velocity_modes(c, i)%x = this%velocity_modes(c, i)%x
+                this%basis%test_velocity_modes(c, i)%x = this%basis%velocity_modes(c, i)%x
              end if
           end if
           if (NEKO_BCKND_DEVICE .eq. 1) then
-             call this%velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
+             call this%basis%velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
              if (.not. this%forward_constrained_enriched) then
-                call this%test_velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
+                call this%basis%test_velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
              end if
           end if
        end do
@@ -4310,33 +4259,33 @@ contains
        do i = 1, e
           do c = 1, 3
              offset = (c - 1) * n
-             this%test_velocity_modes(c,i)%x = this%test_basis%modes%x( &
+             this%basis%test_velocity_modes(c,i)%x = this%basis%test_basis%modes%x( &
                   offset + 1:offset + n, i)
-             if (NEKO_BCKND_DEVICE .eq. 1) call this%test_velocity_modes(c,i)%copy_from( &
+             if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_velocity_modes(c,i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end do
        end do
     end if
     if (this%has_scalar) then
        do i = 1, r
-          this%scalar_modes(i)%x = this%basis%modes%x(3*n+1:4*n, i)
+          this%basis%scalar_modes(i)%x = this%basis%modes%x(3*n+1:4*n, i)
           if (.not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
-                this%test_scalar_modes(i)%x = this%test_basis%modes%x(3*n+1:4*n, i)
+                this%basis%test_scalar_modes(i)%x = this%basis%test_basis%modes%x(3*n+1:4*n, i)
              else
-                this%test_scalar_modes(i)%x = this%scalar_modes(i)%x
+                this%basis%test_scalar_modes(i)%x = this%basis%scalar_modes(i)%x
              end if
           end if
           if (NEKO_BCKND_DEVICE .eq. 1) then
-             call this%scalar_modes(i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             if (.not. this%forward_constrained_enriched) call this%test_scalar_modes(i)%copy_from( &
+             call this%basis%scalar_modes(i)%copy_from(HOST_TO_DEVICE, sync = .true.)
+             if (.not. this%forward_constrained_enriched) call this%basis%test_scalar_modes(i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end if
        end do
        if (this%forward_constrained_enriched) then
           do i = 1, e
-             this%test_scalar_modes(i)%x = this%test_basis%modes%x(3*n+1:4*n, i)
-             if (NEKO_BCKND_DEVICE .eq. 1) call this%test_scalar_modes(i)%copy_from( &
+             this%basis%test_scalar_modes(i)%x = this%basis%test_basis%modes%x(3*n+1:4*n, i)
+             if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_scalar_modes(i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end do
        end if
@@ -4345,37 +4294,37 @@ contains
     ! Diagnose the active cross mass before any gradients or reduced operators
     ! are formed.  The diagnostic preserves the original family coordinates.
     if (this%petrov_galerkin) call rom_problem_check_cross_mass(this)
-    if (allocated(this%forward_family_indices) .and. &
-         allocated(this%adjoint_family_indices)) &
+    if (allocated(this%basis%forward_family_indices) .and. &
+         allocated(this%basis%adjoint_family_indices)) &
          call rom_problem_assemble_family_cross_mass(this)
-    r = size(this%velocity_modes, 2)
-    allocate(this%velocity_gradients(3,r,3))
-    allocate(this%test_velocity_gradients(3,e,3))
+    r = size(this%basis%velocity_modes, 2)
+    allocate(this%basis%velocity_gradients(3,r,3))
+    allocate(this%basis%test_velocity_gradients(3,e,3))
     do i = 1, r
        do c = 1, 3
           do d = 1, 3
-             call this%velocity_gradients(c,i,d)%init(n)
+             call this%basis%velocity_gradients(c,i,d)%init(n)
           end do
        end do
     end do
     do i = 1, e
        do c = 1, 3
           do d = 1, 3
-             call this%test_velocity_gradients(c,i,d)%init(n)
+             call this%basis%test_velocity_gradients(c,i,d)%init(n)
           end do
        end do
     end do
     if (this%has_scalar) then
-       allocate(this%scalar_gradients(r,3))
-       allocate(this%test_scalar_gradients(e,3))
+       allocate(this%basis%scalar_gradients(r,3))
+       allocate(this%basis%test_scalar_gradients(e,3))
        do i = 1, r
           do d = 1, 3
-             call this%scalar_gradients(i,d)%init(n)
+             call this%basis%scalar_gradients(i,d)%init(n)
           end do
        end do
        do i = 1, e
           do d = 1, 3
-             call this%test_scalar_gradients(i,d)%init(n)
+             call this%basis%test_scalar_gradients(i,d)%init(n)
           end do
        end do
     end if
@@ -4397,42 +4346,42 @@ contains
     end if
     do i = 1, r
        do c = 1, 3
-          call vector_to_field(field, this%velocity_modes(c,i))
+          call vector_to_field(field, this%basis%velocity_modes(c,i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, simulation%fluid%c_Xh)
           else
              call grad(gx%x, gy%x, gz%x, field%x, simulation%fluid%c_Xh)
           end if
-          call field_to_vector(this%velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%velocity_gradients(c,i,3), gz)
+          call field_to_vector(this%basis%velocity_gradients(c,i,1), gx)
+          call field_to_vector(this%basis%velocity_gradients(c,i,2), gy)
+          call field_to_vector(this%basis%velocity_gradients(c,i,3), gz)
       end do
    end do
     do i = 1, e
        if (shared_trial_test_modes .and. i <= r) then
           do c = 1, 3
              do d = 1, 3
-                call vector_copy(this%test_velocity_gradients(c,i,d), &
-                     this%velocity_gradients(c,i,d))
+                call vector_copy(this%basis%test_velocity_gradients(c,i,d), &
+                     this%basis%velocity_gradients(c,i,d))
              end do
           end do
           cycle
        end if
        do c = 1, 3
-          call vector_to_field(field, this%test_velocity_modes(c,i))
+          call vector_to_field(field, this%basis%test_velocity_modes(c,i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, simulation%fluid%c_Xh)
           else
              call grad(gx%x, gy%x, gz%x, field%x, simulation%fluid%c_Xh)
           end if
-          call field_to_vector(this%test_velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%test_velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%test_velocity_gradients(c,i,3), gz)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,1), gx)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,2), gy)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,3), gz)
        end do
     end do
     if (this%has_scalar) then
        do i = 1, r
-          call vector_to_field(scalar_field, this%scalar_modes(i))
+          call vector_to_field(scalar_field, this%basis%scalar_modes(i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(scalar_gx%x_d, scalar_gy%x_d, scalar_gz%x_d, &
                   scalar_field%x_d, simulation%scalars%scalar_fields(1)%scalar%c_Xh)
@@ -4440,19 +4389,19 @@ contains
              call grad(scalar_gx%x, scalar_gy%x, scalar_gz%x, scalar_field%x, &
                   simulation%scalars%scalar_fields(1)%scalar%c_Xh)
           end if
-          call field_to_vector(this%scalar_gradients(i,1), scalar_gx)
-          call field_to_vector(this%scalar_gradients(i,2), scalar_gy)
-          call field_to_vector(this%scalar_gradients(i,3), scalar_gz)
+          call field_to_vector(this%basis%scalar_gradients(i,1), scalar_gx)
+          call field_to_vector(this%basis%scalar_gradients(i,2), scalar_gy)
+          call field_to_vector(this%basis%scalar_gradients(i,3), scalar_gz)
        end do
        do i = 1, e
           if (shared_trial_test_modes .and. i <= r) then
              do d = 1, 3
-                call vector_copy(this%test_scalar_gradients(i,d), &
-                     this%scalar_gradients(i,d))
+                call vector_copy(this%basis%test_scalar_gradients(i,d), &
+                     this%basis%scalar_gradients(i,d))
              end do
              cycle
           end if
-          call vector_to_field(scalar_field, this%test_scalar_modes(i))
+          call vector_to_field(scalar_field, this%basis%test_scalar_modes(i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(scalar_gx%x_d, scalar_gy%x_d, scalar_gz%x_d, &
                   scalar_field%x_d, simulation%scalars%scalar_fields(1)%scalar%c_Xh)
@@ -4460,9 +4409,9 @@ contains
              call grad(scalar_gx%x, scalar_gy%x, scalar_gz%x, scalar_field%x, &
                   simulation%scalars%scalar_fields(1)%scalar%c_Xh)
           end if
-          call field_to_vector(this%test_scalar_gradients(i,1), scalar_gx)
-          call field_to_vector(this%test_scalar_gradients(i,2), scalar_gy)
-          call field_to_vector(this%test_scalar_gradients(i,3), scalar_gz)
+          call field_to_vector(this%basis%test_scalar_gradients(i,1), scalar_gx)
+          call field_to_vector(this%basis%test_scalar_gradients(i,2), scalar_gy)
+          call field_to_vector(this%basis%test_scalar_gradients(i,3), scalar_gz)
        end do
     end if
 
@@ -4485,20 +4434,20 @@ contains
             enriched_constant_local_index, e, .true.)
     end if
     if (this%has_scalar) then
-       call rom_assemble_mass_coupled(this%weights, this%velocity_modes, &
-            this%scalar_modes, this%scalar_metric_weight, trial_mass_local)
+       call rom_assemble_mass_coupled(this%weights, this%basis%velocity_modes, &
+            this%basis%scalar_modes, this%basis%scalar_metric_weight, trial_mass_local)
        if (this%petrov_galerkin) then
-          call rom_assemble_cross_mass(this%weights, this%velocity_modes, &
-               this%test_velocity_modes, mass_local, this%scalar_modes, &
-               this%test_scalar_modes, this%scalar_metric_weight)
+          call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
+               this%basis%test_velocity_modes, mass_local, this%basis%scalar_modes, &
+               this%basis%test_scalar_modes, this%basis%scalar_metric_weight)
        else
           mass_local%x = trial_mass_local%x
        end if
     else
-       call rom_assemble_mass(this%weights, this%velocity_modes, trial_mass_local)
+       call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
        if (this%petrov_galerkin) then
-          call rom_assemble_cross_mass(this%weights, this%velocity_modes, &
-               this%test_velocity_modes, mass_local)
+          call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
+               this%basis%test_velocity_modes, mass_local)
        else
           mass_local%x = trial_mass_local%x
        end if
@@ -4506,12 +4455,12 @@ contains
     if (this%dealias) then
        if (this%has_scalar) then
           call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%velocity_modes, this%test_velocity_modes, this%lift_velocity, &
-               scalar_modes=this%scalar_modes, test_scalar_modes=this%test_scalar_modes, &
+               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity, &
+               scalar_modes=this%basis%scalar_modes, test_scalar_modes=this%basis%test_scalar_modes, &
                scalar_lift=this%scalar_lift)
        else
           call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%velocity_modes, this%test_velocity_modes, this%lift_velocity)
+               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity)
        end if
     end if
     call rom_problem_check_active_dictionary_mass(this, trial_mass_local, 'trial')
@@ -4526,30 +4475,30 @@ contains
             this%convection_gl%velocity_modes, this%convection_gl%lift_velocity, &
             this%convection_gl%lift_gradients, linear_local, constant_local)
        if (.not. this%urans_full_stress_molecular) &
-            call rom_assemble_diffusion(this%weights, nu, this%velocity_gradients, &
+            call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
             implicit_local, this%lift_gradients, constant_local)
        call rom_assemble_convection_petrov(this%convection_gl%weights, &
             this%convection_gl%velocity_modes, this%convection_gl%velocity_modes, &
             this%convection_gl%velocity_gradients, quad_local)
     else
        if (this%petrov_galerkin) then
-          call rom_assemble_lift_convection_petrov(this%weights, this%velocity_modes, &
-               this%velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
+          call rom_assemble_lift_convection_petrov(this%weights, this%basis%velocity_modes, &
+               this%basis%velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
                this%lift_gradients, linear_local, constant_local)
           if (.not. this%urans_full_stress_molecular) &
-               call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
-               this%velocity_gradients, implicit_local, this%lift_gradients, constant_local)
-          call rom_assemble_convection_petrov(this%weights, this%test_velocity_modes, &
-               this%velocity_modes, this%velocity_gradients, quad_local)
+               call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
+               this%basis%velocity_gradients, implicit_local, this%lift_gradients, constant_local)
+          call rom_assemble_convection_petrov(this%weights, this%basis%test_velocity_modes, &
+               this%basis%velocity_modes, this%basis%velocity_gradients, quad_local)
        else
-          call rom_assemble_lift_convection(this%weights, this%velocity_modes, &
-               this%velocity_gradients, this%lift_velocity, this%lift_gradients, &
+          call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
+               this%basis%velocity_gradients, this%lift_velocity, this%lift_gradients, &
                linear_local, constant_local)
           if (.not. this%urans_full_stress_molecular) &
-               call rom_assemble_diffusion(this%weights, nu, this%velocity_gradients, &
+               call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
                implicit_local, this%lift_gradients, constant_local)
-          call rom_assemble_convection(this%weights, this%velocity_modes, &
-               this%velocity_gradients, quad_local)
+          call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
+               this%basis%velocity_gradients, quad_local)
        end if
     end if
     if (this%urans_full_stress_molecular) &
@@ -4557,10 +4506,10 @@ contains
          constant_local)
     if (this%forward_constrained_enriched) then
        if (this%has_scalar) then
-          call rom_assemble_mass_coupled(this%weights, this%test_velocity_modes, &
-               this%test_scalar_modes, this%scalar_metric_weight, enriched_mass_local)
+          call rom_assemble_mass_coupled(this%weights, this%basis%test_velocity_modes, &
+               this%basis%test_scalar_modes, this%basis%scalar_metric_weight, enriched_mass_local)
        else
-          call rom_assemble_mass(this%weights, this%test_velocity_modes, enriched_mass_local)
+          call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, enriched_mass_local)
        end if
        call rom_problem_check_active_dictionary_mass(this, enriched_mass_local, 'test')
        if (this%dealias) then
@@ -4569,12 +4518,12 @@ contains
                this%convection_gl%test_velocity_modes, this%convection_gl%lift_velocity, &
                this%convection_gl%lift_gradients, enriched_linear_local, enriched_constant_local)
        else
-          call rom_assemble_lift_convection_petrov(this%weights, this%test_velocity_modes, &
-               this%test_velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
+          call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
+               this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
                this%lift_gradients, enriched_linear_local, enriched_constant_local)
        end if
-       call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
-            this%test_velocity_gradients, enriched_implicit_local, this%lift_gradients, &
+       call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
+            this%basis%test_velocity_gradients, enriched_implicit_local, this%lift_gradients, &
             enriched_constant_local)
     end if
     do i = 1, r
@@ -4596,14 +4545,14 @@ contains
        call rom_problem_build_scalar_transport_cache(this)
        if (this%dealias) then
           ! Scalar diffusion retains the native GLL rule; only advection uses GL.
-          call rom_assemble_scalar_diffusion_petrov(this%weights, this%scalar_metric_weight, &
-               this%scalar_diffusivity, this%scalar_gradients, this%scalar_gradients, &
+          call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
+               this%scalar_diffusivity, this%basis%scalar_gradients, this%basis%scalar_gradients, &
                this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
           implicit_local%x = implicit_local%x + gl_scalar_diffusion%x
           constant_local%x = constant_local%x + gl_scalar_diffusion_lift%x
           call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
           call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
-               this%scalar_metric_weight, this%convection_gl%velocity_modes, &
+               this%basis%scalar_metric_weight, this%convection_gl%velocity_modes, &
                this%convection_gl%scalar_modes, this%convection_gl%velocity_gradients, &
                this%convection_gl%scalar_gradients, this%convection_gl%scalar_modes, &
                this%convection_gl%scalar_gradients, this%convection_gl%lift_velocity, &
@@ -4611,14 +4560,14 @@ contains
                this%convection_gl%weights, linear_local, constant_local, quad_local, &
                implicit_local, include_diffusion=.false.)
           if (this%forward_constrained_enriched) then
-             call rom_assemble_scalar_diffusion_petrov(this%weights, this%scalar_metric_weight, &
-                  this%scalar_diffusivity, this%test_scalar_gradients, this%test_scalar_gradients, &
+             call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
+                  this%scalar_diffusivity, this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
                   this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
              enriched_implicit_local%x = enriched_implicit_local%x + gl_scalar_diffusion%x
              enriched_constant_local%x = enriched_constant_local%x + gl_scalar_diffusion_lift%x
              call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
              call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
-                  this%scalar_metric_weight, this%convection_gl%test_velocity_modes, &
+                  this%basis%scalar_metric_weight, this%convection_gl%test_velocity_modes, &
                   this%convection_gl%test_scalar_modes, this%convection_gl%test_velocity_gradients, &
                   this%convection_gl%test_scalar_gradients, this%convection_gl%test_scalar_modes, &
                   this%convection_gl%test_scalar_gradients, this%convection_gl%lift_velocity, &
@@ -4628,22 +4577,22 @@ contains
           end if
        else
           if (this%petrov_galerkin) then
-             call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
-                  this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
-                  this%scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
+             call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
+                  this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
+                  this%basis%scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
                   this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
                   this%scalar_diffusivity, linear_local, constant_local, quad_local, implicit_local)
           else
-             call rom_assemble_scalar_transport(this%weights, this%scalar_metric_weight, &
-                  this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
-                  this%scalar_gradients, this%lift_velocity, &
+             call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
+                  this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
+                  this%basis%scalar_gradients, this%lift_velocity, &
                   this%scalar_lift, this%scalar_lift_gradients, this%scalar_diffusivity, &
                   linear_local, constant_local, quad_local, implicit_local)
           end if
           if (this%forward_constrained_enriched) then
-             call rom_assemble_scalar_transport_petrov(this%weights, this%scalar_metric_weight, &
-                  this%test_velocity_modes, this%test_scalar_modes, this%test_velocity_gradients, &
-                  this%test_scalar_gradients, this%test_scalar_modes, this%test_scalar_gradients, &
+             call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
+                  this%basis%test_velocity_modes, this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
+                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
                   this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
                   this%scalar_diffusivity, enriched_linear_local, enriched_constant_local, &
                   implicit_linear=enriched_implicit_local)
@@ -4669,7 +4618,7 @@ contains
        this%enriched_mass%x = enriched_mass_local%x
        this%enriched_fixed_linear%x = enriched_linear_local%x
        this%enriched_fixed_implicit%x = enriched_implicit_local%x
-       this%enriched_adjoint_rank = e
+       this%basis%enriched_adjoint_rank = e
     end if
     allocate(this%quadratic(r))
     do i = 1, r
@@ -4701,7 +4650,7 @@ contains
        call field_to_vector(initial_difference, field)
        do i = 1, r
           rhs_local%x(i) = rhs_local%x(i) + rom_glsc3_local( &
-               this%velocity_modes(c,i), this%weights, initial_difference)
+               this%basis%velocity_modes(c,i), this%weights, initial_difference)
        end do
     end do
     if (this%has_scalar) then
@@ -4709,8 +4658,8 @@ contains
        call field_add2s2(scalar_field, this%lift%scalar, -1.0_rp, n)
        call field_to_vector(initial_difference, scalar_field)
        do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + this%scalar_metric_weight * &
-               rom_glsc3_local(this%scalar_modes(i), this%weights, initial_difference)
+          rhs_local%x(i) = rhs_local%x(i) + this%basis%scalar_metric_weight * &
+               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, initial_difference)
        end do
     end if
     call rom_reduce_buffer(rhs_local%x)
@@ -4792,7 +4741,7 @@ contains
           call strain_modes(c,i)%init(n)
        end do
     end do
-    call rom_build_symmetric_strains(this%velocity_gradients, &
+    call rom_build_symmetric_strains(this%basis%velocity_gradients, &
          this%lift_gradients, strain_modes, lift_strain)
     call nu_field%init(n)
     call vector_cfill(nu_field, nu)
@@ -4841,7 +4790,7 @@ contains
           call strain_modes(c,i)%init(n)
        end do
     end do
-    call rom_build_symmetric_strains(this%velocity_gradients, &
+    call rom_build_symmetric_strains(this%basis%velocity_gradients, &
          this%lift_gradients, strain_modes, lift_strain)
 
     allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))
@@ -4862,8 +4811,8 @@ contains
           call field_to_vector(kappa, this%urans_closure_fields(field_index + 1))
           call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
                lift_strain, closure_operator, closure_lift, kappa, &
-               this%scalar_gradients, this%scalar_lift_gradients, &
-               this%scalar_metric_weight)
+               this%basis%scalar_gradients, this%scalar_lift_gradients, &
+               this%basis%scalar_metric_weight)
        else
           call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
                lift_strain, closure_operator, closure_lift)
@@ -4950,25 +4899,25 @@ contains
          NEKO_BCKND_DEVICE /= 0) return
 
     timer_start = real(MPI_WTIME(), rp)
-    call rom_assemble_scalar_mass(this%weights, this%scalar_metric_weight, &
-         this%scalar_modes, this%scalar_modes, this%scalar_mass_cache)
+    call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
+         this%basis%scalar_modes, this%basis%scalar_modes, this%scalar_mass_cache)
     call rom_assemble_scalar_diffusion_petrov(this%weights, &
-         this%scalar_metric_weight, this%scalar_diffusivity, &
-         this%scalar_gradients, this%scalar_gradients, &
+         this%basis%scalar_metric_weight, this%scalar_diffusivity, &
+         this%basis%scalar_gradients, this%basis%scalar_gradients, &
          this%scalar_lift_gradients, this%scalar_diffusion_cache, &
          this%scalar_diffusion_lift_cache)
     if (this%forward_constrained_enriched) then
-       call rom_assemble_scalar_mass(this%weights, this%scalar_metric_weight, &
-            this%test_scalar_modes, this%test_scalar_modes, &
+       call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
+            this%basis%test_scalar_modes, this%basis%test_scalar_modes, &
             this%scalar_adjoint_mass_cache)
        call rom_assemble_scalar_diffusion_petrov(this%weights, &
-            this%scalar_metric_weight, this%scalar_diffusivity, &
-            this%test_scalar_gradients, this%test_scalar_gradients, &
+            this%basis%scalar_metric_weight, this%scalar_diffusivity, &
+            this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
             this%scalar_lift_gradients, this%scalar_adjoint_diffusion_cache, &
             this%scalar_adjoint_diffusion_lift_cache)
-       this%scalar_transport_cache_adjoint_rank = size(this%test_scalar_modes)
+       this%scalar_transport_cache_adjoint_rank = size(this%basis%test_scalar_modes)
     end if
-    this%scalar_transport_cache_forward_rank = size(this%scalar_modes)
+    this%scalar_transport_cache_forward_rank = size(this%basis%scalar_modes)
     this%scalar_transport_cache_valid = .true.
     this%scalar_transport_cache_build_seconds = &
          real(MPI_WTIME(), rp) - timer_start
@@ -5003,7 +4952,7 @@ contains
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          this%scalar_mixing_cache_valid .and. &
          this%scalar_mixing_cache_forward_rank == r .and. &
-         this%scalar_mixing_cache_adjoint_rank == merge(this%test_basis%n_modes, 0, &
+         this%scalar_mixing_cache_adjoint_rank == merge(this%basis%test_basis%n_modes, 0, &
          this%forward_constrained_enriched)
     this%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
     call this%viscous_constant%init(1)
@@ -5025,31 +4974,31 @@ contains
     end if
     if (this%has_viscous) then
        call rom_assemble_viscous_terms(this%weights, this%viscous_mask, &
-            this%viscosity, this%velocity_gradients, this%lift_gradients, &
+            this%viscosity, this%basis%velocity_gradients, this%lift_gradients, &
             this%viscous_constant, this%viscous_linear, this%viscous_quadratic)
     end if
     if (this%has_scalar_mixing .and. .not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(this%weights, this%scalar_mixing_mask, &
-            this%scalar_lift, this%scalar_modes, this%scalar_reference_value, &
+            this%scalar_lift, this%basis%scalar_modes, this%scalar_reference_value, &
             this%scalar_mixing_constant, this%scalar_mixing_linear, &
             this%scalar_mixing_quadratic)
     end if
     if (this%forward_constrained_enriched) then
        call this%enriched_viscous_linear%free()
        call this%enriched_viscous_cross%free()
-       call this%enriched_viscous_linear%init(this%test_basis%n_modes)
-       call this%enriched_viscous_cross%init(this%test_basis%n_modes, &
+       call this%enriched_viscous_linear%init(this%basis%test_basis%n_modes)
+       call this%enriched_viscous_cross%init(this%basis%test_basis%n_modes, &
             this%mass%get_nrows())
        if (.not. reuse_scalar) then
           call this%enriched_scalar_mixing_linear%free()
           call this%enriched_scalar_mixing_cross%free()
-          call this%enriched_scalar_mixing_linear%init(this%test_basis%n_modes)
-          call this%enriched_scalar_mixing_cross%init(this%test_basis%n_modes, &
+          call this%enriched_scalar_mixing_linear%init(this%basis%test_basis%n_modes)
+          call this%enriched_scalar_mixing_cross%init(this%basis%test_basis%n_modes, &
                this%mass%get_nrows())
        end if
        if (this%has_viscous) then
           call rom_assemble_viscous_cross_terms(this%weights, this%viscous_mask, &
-               this%viscosity, this%test_velocity_gradients, this%velocity_gradients, &
+               this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
                this%lift_gradients, this%enriched_viscous_linear, &
                this%enriched_viscous_cross)
        else
@@ -5058,8 +5007,8 @@ contains
        end if
        if (this%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(this%weights, &
-               this%scalar_mixing_mask, this%scalar_lift, this%scalar_modes, &
-               this%test_scalar_modes, this%scalar_reference_value, &
+               this%scalar_mixing_mask, this%scalar_lift, this%basis%scalar_modes, &
+               this%basis%test_scalar_modes, this%scalar_reference_value, &
                this%enriched_scalar_mixing_linear, this%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
           this%enriched_scalar_mixing_linear%x = 0.0_rp
@@ -5068,7 +5017,7 @@ contains
     end if
     this%scalar_mixing_cache_valid = NEKO_BCKND_DEVICE .eq. 0
     this%scalar_mixing_cache_forward_rank = r
-    this%scalar_mixing_cache_adjoint_rank = merge(this%test_basis%n_modes, 0, &
+    this%scalar_mixing_cache_adjoint_rank = merge(this%basis%test_basis%n_modes, 0, &
          this%forward_constrained_enriched)
     ! rom_assemble_viscous_terms is globally assembled through vector_glsc3.
     this%objective_operator_assembly_seconds = &
@@ -5086,20 +5035,20 @@ contains
     integer :: r, k, i, info, lwork
     real(kind=rp) :: threshold
 
-    if (.not. allocated(this%velocity_modes) .or. &
-         .not. allocated(this%test_velocity_modes)) call neko_error( &
+    if (.not. allocated(this%basis%velocity_modes) .or. &
+         .not. allocated(this%basis%test_velocity_modes)) call neko_error( &
          'Petrov cross mass requested before trial/test modes were loaded')
-    r = size(this%velocity_modes, 2)
-    if (r < 1 .or. size(this%test_velocity_modes, 2) /= r) call neko_error( &
+    r = size(this%basis%velocity_modes, 2)
+    if (r < 1 .or. size(this%basis%test_velocity_modes, 2) /= r) call neko_error( &
          'Petrov cross mass requires equal trial/test ranks')
     allocate(h(r,r), singular(r), u(1,1), vt(1,1))
     if (this%has_scalar) then
-       call rom_assemble_cross_mass(this%weights, this%velocity_modes, &
-            this%test_velocity_modes, cross_mass, this%scalar_modes, &
-            this%test_scalar_modes, this%scalar_metric_weight)
+       call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
+            this%basis%test_velocity_modes, cross_mass, this%basis%scalar_modes, &
+            this%basis%test_scalar_modes, this%basis%scalar_metric_weight)
     else
-       call rom_assemble_cross_mass(this%weights, this%velocity_modes, &
-            this%test_velocity_modes, cross_mass)
+       call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
+            this%basis%test_velocity_modes, cross_mass)
     end if
     h = cross_mass%x
     call cross_mass%free()
@@ -5114,18 +5063,18 @@ contains
     if (k < 1) call neko_error( &
          'Petrov cross mass has no singular direction above its relative threshold')
 
-    if (allocated(this%cross_mass_singular_values)) &
-         deallocate(this%cross_mass_singular_values)
-    allocate(this%cross_mass_singular_values(r))
-    this%cross_mass_singular_values = singular
-    this%cross_mass_retained_rank = k
-    this%cross_mass_sigma_max = singular(1)
-    this%cross_mass_sigma_min = singular(k)
-    this%cross_mass_condition = singular(1) / max(singular(k), tiny(1.0_rp))
+    if (allocated(this%basis%cross_mass_singular_values)) &
+         deallocate(this%basis%cross_mass_singular_values)
+    allocate(this%basis%cross_mass_singular_values(r))
+    this%basis%cross_mass_singular_values = singular
+    this%basis%cross_mass_retained_rank = k
+    this%basis%cross_mass_sigma_max = singular(1)
+    this%basis%cross_mass_sigma_min = singular(k)
+    this%basis%cross_mass_condition = singular(1) / max(singular(k), tiny(1.0_rp))
     call neko_log%message('ROM Petrov cross-mass SVD: relative threshold='// &
          trim(real_to_string(threshold))//', retained rank='// &
          trim(int_to_string(k))//'/'//trim(int_to_string(r))//', condition='// &
-         trim(real_to_string(this%cross_mass_condition)))
+         trim(real_to_string(this%basis%cross_mass_condition)))
     do i = 1, r
        call neko_log%message('ROM Petrov cross-mass singular value '// &
             trim(int_to_string(i))//'='//trim(real_to_string(singular(i))))
@@ -5145,19 +5094,19 @@ contains
     real(kind=rp), allocatable :: local(:)
     real(kind=rp) :: value
 
-    nf = this%dictionary_n_forward
-    na = this%dictionary_n_adjoint
+    nf = this%basis%dictionary_n_forward
+    na = this%basis%dictionary_n_adjoint
     if (nf < 1) return
     ! A forward-only selection shares V on both sides; it has no independent
     ! adjoint family and therefore no V^T M A diagnostic block to export.
-    if (this%basis_adjoint == 'forward' .or. na < 1) return
-    if (this%basis_adjoint == 'adjoint' .and. &
+    if (this%basis%basis_adjoint == 'forward' .or. na < 1) return
+    if (this%basis%basis_adjoint == 'adjoint' .and. &
          .not. this%forward_enriched_adjoint .and. .not. this%enriched_galerkin) then
        offset_a = 0
     else
        offset_a = nf
     end if
-    if (offset_a + na > size(this%test_velocity_modes,2)) call neko_error( &
+    if (offset_a + na > size(this%basis%test_velocity_modes,2)) call neko_error( &
          'ROM family cross-mass indices exceed the active test dictionary')
     call this%family_cross_mass%free()
     call this%family_cross_mass%init(nf,na)
@@ -5166,12 +5115,12 @@ contains
        do i = 1, nf
           value = 0.0_rp
           do c = 1, 3
-             value = value + rom_glsc3_local(this%velocity_modes(c,i), &
-                  this%weights, this%test_velocity_modes(c,offset_a+j))
+             value = value + rom_glsc3_local(this%basis%velocity_modes(c,i), &
+                  this%weights, this%basis%test_velocity_modes(c,offset_a+j))
           end do
-          if (this%has_scalar) value = value + this%scalar_metric_weight * &
-               rom_glsc3_local(this%scalar_modes(i), this%weights, &
-               this%test_scalar_modes(offset_a+j))
+          if (this%has_scalar) value = value + this%basis%scalar_metric_weight * &
+               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, &
+               this%basis%test_scalar_modes(offset_a+j))
           index = i + (j-1)*nf
           local(index) = value
        end do
@@ -5207,24 +5156,24 @@ contains
     numerical_rank = count(singular > threshold)
     condition = singular(1) / max(singular(n), tiny(1.0_rp))
     if (trim(role) == 'trial') then
-       this%active_trial_mass_rank = numerical_rank
-       this%active_trial_mass_condition = condition
+       this%basis%active_trial_mass_rank = numerical_rank
+       this%basis%active_trial_mass_condition = condition
        if (.not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched) then
           ! Standard Galerkin uses the same active space on both sides, so H
           ! is also the test-space Gram matrix.
-          this%active_test_mass_rank = numerical_rank
-          this%active_test_mass_condition = condition
+          this%basis%active_test_mass_rank = numerical_rank
+          this%basis%active_test_mass_condition = condition
        end if
-       if (this%basis_forward == 'enriched') then
-          this%dictionary_numerical_rank = numerical_rank
-          this%dictionary_mass_condition = condition
+       if (this%basis%basis_forward == 'enriched') then
+          this%basis%dictionary_numerical_rank = numerical_rank
+          this%basis%dictionary_mass_condition = condition
        end if
     else
-       this%active_test_mass_rank = numerical_rank
-       this%active_test_mass_condition = condition
-       if (this%basis_adjoint == 'enriched') then
-          this%dictionary_numerical_rank = numerical_rank
-          this%dictionary_mass_condition = condition
+       this%basis%active_test_mass_rank = numerical_rank
+       this%basis%active_test_mass_condition = condition
+       if (this%basis%basis_adjoint == 'enriched') then
+          this%basis%dictionary_numerical_rank = numerical_rank
+          this%basis%dictionary_mass_condition = condition
        end if
     end if
     call neko_log%message('ROM selected '//trim(role)//' mass: numerical rank='// &
@@ -5301,11 +5250,11 @@ contains
     call field_copy(candidate_v, this%lift%velocity(2))
     call field_copy(candidate_w, this%lift%velocity(3))
        do i = 1, size(coefficients)
-          call vector_to_field(mode_field, this%velocity_modes(1,i))
+          call vector_to_field(mode_field, this%basis%velocity_modes(1,i))
           call field_add2s2(candidate_u, mode_field, coefficients(i), n)
-          call vector_to_field(mode_field, this%velocity_modes(2,i))
+          call vector_to_field(mode_field, this%basis%velocity_modes(2,i))
           call field_add2s2(candidate_v, mode_field, coefficients(i), n)
-          call vector_to_field(mode_field, this%velocity_modes(3,i))
+          call vector_to_field(mode_field, this%basis%velocity_modes(3,i))
           call field_add2s2(candidate_w, mode_field, coefficients(i), n)
     end do
     call field_copy(corrected_u, candidate_u)
@@ -5370,10 +5319,10 @@ contains
     call neko_scratch_registry%request_vector(local_lift, local_lift_index, r, .true.)
     timer_start = real(MPI_WTIME(),rp)
     if (this%petrov_galerkin) then
-       call rom_assemble_brinkman_petrov(this%weights, mapped, this%velocity_modes, &
-            this%test_velocity_modes, this%lift_velocity, local, local_lift)
+       call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%velocity_modes, &
+            this%basis%test_velocity_modes, this%lift_velocity, local, local_lift)
     else
-       call rom_assemble_brinkman(this%weights, mapped, this%velocity_modes, &
+       call rom_assemble_brinkman(this%weights, mapped, this%basis%velocity_modes, &
             this%lift_velocity, local, local_lift)
     end if
     this%forward_local_operator_assembly_seconds = &
@@ -5383,7 +5332,7 @@ contains
     brinkman_lift%x = local_lift%x
     timer_start = real(MPI_WTIME(),rp)
     call rom_assemble_brinkman_objective(this%weights, this%brinkman_mask, mapped, &
-         this%velocity_modes, this%lift_velocity, local, local_lift, objective_constant)
+         this%basis%velocity_modes, this%lift_velocity, local, local_lift, objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
     call objective_brinkman%init(r,r); call objective_lift%init(r)
@@ -5391,15 +5340,15 @@ contains
     objective_lift%x = local_lift%x
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
-       call rom_assemble_brinkman_petrov(this%weights, mapped, this%test_velocity_modes, &
-            this%test_velocity_modes, this%lift_velocity, enriched_brinkman, &
+       call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_modes, this%lift_velocity, enriched_brinkman, &
             enriched_objective_lift)
        this%adjoint_local_operator_assembly_seconds = &
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
        timer_start = real(MPI_WTIME(),rp)
        call rom_assemble_brinkman_objective_cross(this%weights, this%brinkman_mask, &
-            mapped, this%velocity_modes, this%test_velocity_modes, this%lift_velocity, &
+            mapped, this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity, &
             enriched_objective_cross, enriched_objective_lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
@@ -5456,21 +5405,21 @@ contains
     ! All candidate velocity modes and their gradients may have changed.
     this%projected_tensor_cache_valid = .false.
     n = this%weights%size()
-    r = size(this%velocity_modes, 2)
-    e = size(this%test_velocity_modes, 2)
+    r = size(this%basis%velocity_modes, 2)
+    e = size(this%basis%test_velocity_modes, 2)
     nu = this%viscosity / this%density
     use_scalar_cache = .false.
     use_scalar_adjoint_cache = .false.
     if (this%has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
          this%scalar_transport_cache_valid) then
-       if (allocated(this%scalar_modes)) then
-          if (this%scalar_transport_cache_forward_rank == size(this%scalar_modes)) &
+       if (allocated(this%basis%scalar_modes)) then
+          if (this%scalar_transport_cache_forward_rank == size(this%basis%scalar_modes)) &
                use_scalar_cache = .true.
        end if
     end if
     if (use_scalar_cache .and. this%forward_constrained_enriched) then
-       if (allocated(this%test_scalar_modes)) then
-          if (this%scalar_transport_cache_adjoint_rank == size(this%test_scalar_modes)) &
+       if (allocated(this%basis%test_scalar_modes)) then
+          if (this%scalar_transport_cache_adjoint_rank == size(this%basis%test_scalar_modes)) &
                use_scalar_adjoint_cache = .true.
        end if
     end if
@@ -5492,14 +5441,14 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     if (this%has_scalar) then
        if (use_scalar_cache) then
-          call rom_assemble_mass(this%weights, this%velocity_modes, trial_mass_local)
+          call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
           trial_mass_local%x = trial_mass_local%x + this%scalar_mass_cache%x
        else
-          call rom_assemble_mass_coupled(this%weights, this%velocity_modes, &
-               this%scalar_modes, this%scalar_metric_weight, trial_mass_local)
+          call rom_assemble_mass_coupled(this%weights, this%basis%velocity_modes, &
+               this%basis%scalar_modes, this%basis%scalar_metric_weight, trial_mass_local)
        end if
     else
-       call rom_assemble_mass(this%weights, this%velocity_modes, trial_mass_local)
+       call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
     end if
     mass_local%x = trial_mass_local%x
     ! Retain an explicit condition estimate for each adapted candidate.  This
@@ -5516,30 +5465,30 @@ contains
          'adaptive ROM candidate mass matrix is singular')
     this%adaptive_mass_condition = mass_singular(1) / mass_singular(r)
     deallocate(mass_svd, mass_singular, mass_u, mass_vt, mass_work)
-    call rom_assemble_lift_convection(this%weights, this%velocity_modes, &
-         this%velocity_gradients, this%lift_velocity, this%lift_gradients, &
+    call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
+         this%basis%velocity_gradients, this%lift_velocity, this%lift_gradients, &
          linear_local, constant_local)
-    call rom_assemble_diffusion(this%weights, nu, this%velocity_gradients, &
+    call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
          implicit_local, this%lift_gradients, constant_local)
-    call rom_assemble_convection(this%weights, this%velocity_modes, &
-         this%velocity_gradients, quad_local)
+    call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
+         this%basis%velocity_gradients, quad_local)
     do i = 1, r; quad_local(i)%x = -quad_local(i)%x; end do
 
     if (this%has_scalar) then
        if (use_scalar_cache) then
           call rom_assemble_scalar_transport_petrov(this%weights, &
-               this%scalar_metric_weight, this%velocity_modes, this%scalar_modes, &
-               this%velocity_gradients, this%scalar_gradients, this%scalar_modes, &
-               this%scalar_gradients, this%lift_velocity, this%scalar_lift, &
+               this%basis%scalar_metric_weight, this%basis%velocity_modes, this%basis%scalar_modes, &
+               this%basis%velocity_gradients, this%basis%scalar_gradients, this%basis%scalar_modes, &
+               this%basis%scalar_gradients, this%lift_velocity, this%scalar_lift, &
                this%scalar_lift_gradients, this%scalar_diffusivity, linear_local, &
                constant_local, quad_local, implicit_local, include_diffusion=.false.)
           implicit_local%x = implicit_local%x + this%scalar_diffusion_cache%x
           constant_local%x = constant_local%x + this%scalar_diffusion_lift_cache%x
           this%scalar_transport_cache_hit = 1.0_rp
        else
-          call rom_assemble_scalar_transport(this%weights, this%scalar_metric_weight, &
-               this%velocity_modes, this%scalar_modes, this%velocity_gradients, &
-               this%scalar_gradients, this%lift_velocity, this%scalar_lift, &
+          call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
+               this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
+               this%basis%scalar_gradients, this%lift_velocity, this%scalar_lift, &
                this%scalar_lift_gradients, this%scalar_diffusivity, linear_local, &
                constant_local, quad_local, implicit_local)
        end if
@@ -5556,28 +5505,28 @@ contains
        timer_start = real(MPI_WTIME(),rp)
        if (this%has_scalar) then
           if (use_scalar_adjoint_cache) then
-             call rom_assemble_mass(this%weights, this%test_velocity_modes, e_mass_local)
+             call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
              e_mass_local%x = e_mass_local%x + this%scalar_adjoint_mass_cache%x
           else
-             call rom_assemble_mass_coupled(this%weights, this%test_velocity_modes, &
-                  this%test_scalar_modes, this%scalar_metric_weight, e_mass_local)
+             call rom_assemble_mass_coupled(this%weights, this%basis%test_velocity_modes, &
+                  this%basis%test_scalar_modes, this%basis%scalar_metric_weight, e_mass_local)
           end if
        else
-          call rom_assemble_mass(this%weights, this%test_velocity_modes, e_mass_local)
+          call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
        end if
-       call rom_assemble_lift_convection_petrov(this%weights, this%test_velocity_modes, &
-            this%test_velocity_gradients, this%test_velocity_modes, this%lift_velocity, &
+       call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
             this%lift_gradients, e_linear_local, e_constant_local)
-       call rom_assemble_diffusion_petrov(this%weights, nu, this%test_velocity_gradients, &
-            this%test_velocity_gradients, e_implicit_local, this%lift_gradients, &
+       call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
+            this%basis%test_velocity_gradients, e_implicit_local, this%lift_gradients, &
             e_constant_local)
        if (this%has_scalar) then
           if (use_scalar_adjoint_cache) then
              call rom_assemble_scalar_transport_petrov(this%weights, &
-                  this%scalar_metric_weight, this%test_velocity_modes, &
-                  this%test_scalar_modes, this%test_velocity_gradients, &
-                  this%test_scalar_gradients, this%test_scalar_modes, &
-                  this%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
+                  this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
+                  this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
+                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
+                  this%basis%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
                   this%scalar_lift_gradients, this%scalar_diffusivity, e_linear_local, &
                   e_constant_local, implicit_linear=e_implicit_local, &
                   include_diffusion=.false.)
@@ -5588,10 +5537,10 @@ contains
              this%scalar_transport_cache_hit = 1.0_rp
           else
              call rom_assemble_scalar_transport_petrov(this%weights, &
-                  this%scalar_metric_weight, this%test_velocity_modes, &
-                  this%test_scalar_modes, this%test_velocity_gradients, &
-                  this%test_scalar_gradients, this%test_scalar_modes, &
-                  this%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
+                  this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
+                  this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
+                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
+                  this%basis%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
                   this%scalar_lift_gradients, this%scalar_diffusivity, &
                   e_linear_local, e_constant_local, implicit_linear=e_implicit_local)
           end if
@@ -5608,7 +5557,7 @@ contains
        this%enriched_mass%x = e_mass_local%x
        this%enriched_fixed_linear%x = e_linear_local%x
        this%enriched_fixed_implicit%x = e_implicit_local%x
-       this%enriched_adjoint_rank = e
+       this%basis%enriched_adjoint_rank = e
     end if
 
     call this%mass%init(r,r); call this%trial_mass%init(r,r)
@@ -5644,7 +5593,7 @@ contains
        call field_to_vector(initial_difference, field)
        do i = 1, r
           rhs_local%x(i) = rhs_local%x(i) + rom_glsc3_local( &
-               this%velocity_modes(c,i), this%weights, initial_difference)
+               this%basis%velocity_modes(c,i), this%weights, initial_difference)
        end do
     end do
     if (this%has_scalar) then
@@ -5654,8 +5603,8 @@ contains
        call field_add2s2(scalar_field, this%lift%scalar, -1.0_rp, n)
        call field_to_vector(initial_difference, scalar_field)
        do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + this%scalar_metric_weight * &
-               rom_glsc3_local(this%scalar_modes(i), this%weights, initial_difference)
+          rhs_local%x(i) = rhs_local%x(i) + this%basis%scalar_metric_weight * &
+               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, initial_difference)
        end do
     end if
     call rom_reduce_buffer(rhs_local%x)
@@ -5719,13 +5668,13 @@ contains
     logical :: projection_converged
     logical :: shared_trial_test_modes
 
-    if (.not. this%reference_modes_saved) call neko_error( &
+    if (.not. this%basis%reference_modes_saved) call neko_error( &
          'design-dependent ROM reference modes are not available')
     if (.not. associated(this%simulation)) call neko_error( &
          'design-dependent ROM has no bound simulation mesh')
     n = mapped%size()
-    r = size(this%velocity_modes, 2)
-    e = size(this%test_velocity_modes, 2)
+    r = size(this%basis%velocity_modes, 2)
+    e = size(this%basis%test_velocity_modes, 2)
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
          .not. this%forward_constrained_enriched
@@ -5764,39 +5713,39 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     do i = 1, r
        do c = 1, 3
-          call vector_copy(this%velocity_modes(c,i), &
-               this%reference_velocity_modes(c,i))
+          call vector_copy(this%basis%velocity_modes(c,i), &
+               this%basis%reference_velocity_modes(c,i))
        end do
        if (this%basis_transform == 'vector_potential') then
           call this%reference_forward_potential%apply( &
-               this%reference_potential_forward_map(i), transform_factor, &
+               this%basis%reference_potential_forward_map(i), transform_factor, &
                potential_correction)
           do c = 1, 3
-             call vector_add2(this%velocity_modes(c,i), potential_correction(c))
+             call vector_add2(this%basis%velocity_modes(c,i), potential_correction(c))
           end do
        else
           do c = 1, 3
-             call vector_col2(this%velocity_modes(c,i), ratio)
+             call vector_col2(this%basis%velocity_modes(c,i), ratio)
           end do
        end if
     end do
     if (this%forward_constrained_enriched) then
        do i = 1, e
           do c = 1, 3
-             call vector_copy(this%test_velocity_modes(c,i), &
-                  this%reference_test_velocity_modes(c,i))
+             call vector_copy(this%basis%test_velocity_modes(c,i), &
+                  this%basis%reference_test_velocity_modes(c,i))
           end do
           if (this%basis_transform == 'vector_potential') then
              call this%reference_forward_potential%apply( &
-                  this%reference_potential_test_map(i), transform_factor, &
+                  this%basis%reference_potential_test_map(i), transform_factor, &
                   potential_correction)
              do c = 1, 3
-                call vector_add2(this%test_velocity_modes(c,i), &
+                call vector_add2(this%basis%test_velocity_modes(c,i), &
                      potential_correction(c))
              end do
           else
              do c = 1, 3
-                call vector_col2(this%test_velocity_modes(c,i), ratio)
+                call vector_col2(this%basis%test_velocity_modes(c,i), ratio)
              end do
           end if
        end do
@@ -5805,7 +5754,7 @@ contains
             'adaptive Galerkin basis requires identical forward and adjoint ranks')
        do i = 1, r
           do c = 1, 3
-             call vector_copy(this%test_velocity_modes(c,i), this%velocity_modes(c,i))
+             call vector_copy(this%basis%test_velocity_modes(c,i), this%basis%velocity_modes(c,i))
           end do
        end do
     end if
@@ -5830,19 +5779,19 @@ contains
        select type (fluid => this%simulation%fluid)
        type is (fluid_pnpn_t)
           do i = 1, r
-             call vector_to_field(field, this%velocity_modes(1,i))
-             call vector_to_field(gx, this%velocity_modes(2,i))
-             call vector_to_field(gy, this%velocity_modes(3,i))
+             call vector_to_field(field, this%basis%velocity_modes(1,i))
+             call vector_to_field(gx, this%basis%velocity_modes(2,i))
+             call vector_to_field(gy, this%basis%velocity_modes(3,i))
              call rom_project_velocity_column(fluid, field, gx, gy, &
                   projection_residual, linear_residual = projection_linear_residual, &
                   iterations = projection_iterations, converged = projection_converged)
-             call field_to_vector(this%velocity_modes(1,i), field)
-             call field_to_vector(this%velocity_modes(2,i), gx)
-             call field_to_vector(this%velocity_modes(3,i), gy)
+             call field_to_vector(this%basis%velocity_modes(1,i), field)
+             call field_to_vector(this%basis%velocity_modes(2,i), gx)
+             call field_to_vector(this%basis%velocity_modes(3,i), gy)
              if (.not. this%forward_constrained_enriched) then
-                call vector_copy(this%test_velocity_modes(1,i), this%velocity_modes(1,i))
-                call vector_copy(this%test_velocity_modes(2,i), this%velocity_modes(2,i))
-                call vector_copy(this%test_velocity_modes(3,i), this%velocity_modes(3,i))
+                call vector_copy(this%basis%test_velocity_modes(1,i), this%basis%velocity_modes(1,i))
+                call vector_copy(this%basis%test_velocity_modes(2,i), this%basis%velocity_modes(2,i))
+                call vector_copy(this%basis%test_velocity_modes(3,i), this%basis%velocity_modes(3,i))
              end if
              if (projection_residual > this%admissibility_tolerance .or. &
                   .not. projection_converged) call neko_error( &
@@ -5857,39 +5806,39 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     do i = 1, r
        do c = 1, 3
-          call vector_to_field(field, this%velocity_modes(c,i))
+          call vector_to_field(field, this%basis%velocity_modes(c,i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, &
                   this%simulation%fluid%c_Xh)
           else
              call grad(gx%x, gy%x, gz%x, field%x, this%simulation%fluid%c_Xh)
           end if
-          call field_to_vector(this%velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%velocity_gradients(c,i,3), gz)
+          call field_to_vector(this%basis%velocity_gradients(c,i,1), gx)
+          call field_to_vector(this%basis%velocity_gradients(c,i,2), gy)
+          call field_to_vector(this%basis%velocity_gradients(c,i,3), gz)
        end do
     end do
     do i = 1, e
        if (shared_trial_test_modes .and. i <= r) then
           do c = 1, 3
              do d = 1, 3
-                call vector_copy(this%test_velocity_gradients(c,i,d), &
-                     this%velocity_gradients(c,i,d))
+                call vector_copy(this%basis%test_velocity_gradients(c,i,d), &
+                     this%basis%velocity_gradients(c,i,d))
              end do
           end do
           cycle
        end if
        do c = 1, 3
-          call vector_to_field(field, this%test_velocity_modes(c,i))
+          call vector_to_field(field, this%basis%test_velocity_modes(c,i))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, &
                   this%simulation%fluid%c_Xh)
           else
              call grad(gx%x, gy%x, gz%x, field%x, this%simulation%fluid%c_Xh)
           end if
-          call field_to_vector(this%test_velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%test_velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%test_velocity_gradients(c,i,3), gz)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,1), gx)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,2), gy)
+          call field_to_vector(this%basis%test_velocity_gradients(c,i,3), gz)
        end do
     end do
     this%spatial_mode_derivatives_seconds = &
@@ -5923,17 +5872,17 @@ contains
        select type (fluid => this%simulation%fluid)
        type is (fluid_pnpn_t)
           do i = 1, r
-             call vector_to_field(field, this%velocity_modes(1,i))
-             call vector_to_field(gx, this%velocity_modes(2,i))
-             call vector_to_field(gy, this%velocity_modes(3,i))
+             call vector_to_field(field, this%basis%velocity_modes(1,i))
+             call vector_to_field(gx, this%basis%velocity_modes(2,i))
+             call vector_to_field(gy, this%basis%velocity_modes(3,i))
              call rom_divergence_norm(fluid, field, gx, gy, gz, n, divergence_norm)
              velocity_norm = sqrt(max(0.0_rp, &
-                  vector_glsc3(this%velocity_modes(1,i), this%weights, &
-                  this%velocity_modes(1,i)) + &
-                  vector_glsc3(this%velocity_modes(2,i), this%weights, &
-                  this%velocity_modes(2,i)) + &
-                  vector_glsc3(this%velocity_modes(3,i), this%weights, &
-                  this%velocity_modes(3,i))))
+                  vector_glsc3(this%basis%velocity_modes(1,i), this%weights, &
+                  this%basis%velocity_modes(1,i)) + &
+                  vector_glsc3(this%basis%velocity_modes(2,i), this%weights, &
+                  this%basis%velocity_modes(2,i)) + &
+                  vector_glsc3(this%basis%velocity_modes(3,i), this%weights, &
+                  this%basis%velocity_modes(3,i))))
              this%adaptive_strong_divergence = max( &
                   this%adaptive_strong_divergence, &
                   divergence_norm / max(velocity_norm, tiny(1.0_rp)))
@@ -6034,15 +5983,15 @@ contains
     this%reference_trajectory_exported = .false.
     metadata%dealias = this%dealias
     metadata%dealias_gl_order = this%dealias_gl_order
-    metadata%basis_forward = this%basis_forward
-    metadata%basis_adjoint = this%basis_adjoint
+    metadata%basis_forward = this%basis%basis_forward
+    metadata%basis_adjoint = this%basis%basis_adjoint
     metadata%formulation = this%formulation
     metadata%sensitivity_source = this%sensitivity_source
     metadata%basis_transform = this%basis_transform
     metadata%differentiate_basis = this%differentiate_basis
-    metadata%rank_forward = this%rank_forward
-    metadata%rank_adjoint = this%rank_adjoint
-    metadata%rank_enriched = this%rank_enriched
+    metadata%rank_forward = this%basis%rank_forward
+    metadata%rank_adjoint = this%basis%rank_adjoint
+    metadata%rank_enriched = this%basis%rank_enriched
     metadata%history_outer_iterations = this%history_outer_iterations
     metadata%time_start = this%time_start
     metadata%time_end = this%time_end
@@ -6107,14 +6056,14 @@ contains
     do c = 1, 3
        reconstruction = this%lift_velocity(c)
        do i = 1, r
-          call vector_add2s2(reconstruction, this%velocity_modes(c,i), state_vector%x(i))
+          call vector_add2s2(reconstruction, this%basis%velocity_modes(c,i), state_vector%x(i))
        end do
        call vector_to_field(this%output%velocity(c)%field, reconstruction)
     end do
     if (this%has_scalar) then
        reconstruction = this%scalar_lift
        do i = 1, r
-          call vector_add2s2(reconstruction, this%scalar_modes(i), &
+          call vector_add2s2(reconstruction, this%basis%scalar_modes(i), &
                state_vector%x(i))
        end do
        call vector_to_field(this%output%scalar%field, reconstruction)
@@ -6246,7 +6195,7 @@ contains
     r = size(coefficients)
     n = this%weights%size()
     if (use_test) then
-       if (r > this%test_basis%n_modes) call neko_error( &
+       if (r > this%basis%test_basis%n_modes) call neko_error( &
             'ROM adjoint coefficient count exceeds the enriched basis')
     else if (r /= this%mass%get_nrows()) then
        call neko_error('ROM trajectory coefficient count does not match the retained basis')
@@ -6261,10 +6210,10 @@ contains
        end if
        do i = 1, r
           if (use_test) then
-             call vector_add2s2(reconstruction, this%test_velocity_modes(c,i), &
+             call vector_add2s2(reconstruction, this%basis%test_velocity_modes(c,i), &
                   coefficients(i))
           else
-             call vector_add2s2(reconstruction, this%velocity_modes(c,i), &
+             call vector_add2s2(reconstruction, this%basis%velocity_modes(c,i), &
                   coefficients(i))
           end if
        end do
@@ -6292,7 +6241,7 @@ contains
     if (.not. this%has_scalar) return
     r = size(coefficients); n = this%weights%size()
     if (use_test) then
-       if (r > this%test_basis%n_modes) call neko_error( &
+       if (r > this%basis%test_basis%n_modes) call neko_error( &
             'ROM adjoint scalar coefficient count exceeds the enriched basis')
     else if (r /= this%mass%get_nrows()) then
        call neko_error('ROM scalar coefficient count does not match the retained basis')
@@ -6306,9 +6255,9 @@ contains
     end if
     do i = 1, r
        if (use_test) then
-          call vector_add2s2(reconstruction, this%test_scalar_modes(i), coefficients(i))
+          call vector_add2s2(reconstruction, this%basis%test_scalar_modes(i), coefficients(i))
        else
-          call vector_add2s2(reconstruction, this%scalar_modes(i), coefficients(i))
+          call vector_add2s2(reconstruction, this%basis%scalar_modes(i), coefficients(i))
        end if
     end do
     call vector_to_field(field%field, reconstruction)
@@ -6406,22 +6355,22 @@ contains
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
     n = this%weights%size()
-    r = size(this%velocity_modes, 2)
-    e = size(this%test_velocity_modes, 2)
-    allocate(this%reference_velocity_modes(3, r))
-    allocate(this%reference_test_velocity_modes(3, e))
+    r = size(this%basis%velocity_modes, 2)
+    e = size(this%basis%test_velocity_modes, 2)
+    allocate(this%basis%reference_velocity_modes(3, r))
+    allocate(this%basis%reference_test_velocity_modes(3, e))
     do i = 1, r
        do c = 1, 3
-          call this%reference_velocity_modes(c, i)%init(n)
-          call vector_copy(this%reference_velocity_modes(c, i), &
-               this%velocity_modes(c, i))
+          call this%basis%reference_velocity_modes(c, i)%init(n)
+          call vector_copy(this%basis%reference_velocity_modes(c, i), &
+               this%basis%velocity_modes(c, i))
        end do
     end do
     do i = 1, e
        do c = 1, 3
-          call this%reference_test_velocity_modes(c, i)%init(n)
-          call vector_copy(this%reference_test_velocity_modes(c, i), &
-               this%test_velocity_modes(c, i))
+          call this%basis%reference_test_velocity_modes(c, i)%init(n)
+          call vector_copy(this%basis%reference_test_velocity_modes(c, i), &
+               this%basis%test_velocity_modes(c, i))
        end do
     end do
     call this%reference_chi%init(n)
@@ -6437,15 +6386,15 @@ contains
        ! directions. Exact duplicates (including an enriched prefix) share the
        ! same stored potential and index.
        allocate(unique_modes(3, r + e))
-       allocate(this%reference_potential_forward_map(r), &
-            this%reference_potential_test_map(e))
+       allocate(this%basis%reference_potential_forward_map(r), &
+            this%basis%reference_potential_test_map(e))
        n_unique = 0
        do i = 1, r
           found = .false.
           do j = 1, n_unique
              if (rom_problem_velocity_modes_equal( &
-                  this%reference_velocity_modes(:,i), unique_modes(:,j))) then
-                this%reference_potential_forward_map(i) = j
+                  this%basis%reference_velocity_modes(:,i), unique_modes(:,j))) then
+                this%basis%reference_potential_forward_map(i) = j
                 found = .true.
                 exit
              end if
@@ -6455,17 +6404,17 @@ contains
              do c = 1, 3
                 call unique_modes(c,n_unique)%init(n)
                 call vector_copy(unique_modes(c,n_unique), &
-                     this%reference_velocity_modes(c,i))
+                     this%basis%reference_velocity_modes(c,i))
              end do
-             this%reference_potential_forward_map(i) = n_unique
+             this%basis%reference_potential_forward_map(i) = n_unique
           end if
        end do
        do i = 1, e
           found = .false.
           do j = 1, n_unique
              if (rom_problem_velocity_modes_equal( &
-                  this%reference_test_velocity_modes(:,i), unique_modes(:,j))) then
-                this%reference_potential_test_map(i) = j
+                  this%basis%reference_test_velocity_modes(:,i), unique_modes(:,j))) then
+                this%basis%reference_potential_test_map(i) = j
                 found = .true.
                 exit
              end if
@@ -6475,9 +6424,9 @@ contains
              do c = 1, 3
                 call unique_modes(c,n_unique)%init(n)
                 call vector_copy(unique_modes(c,n_unique), &
-                     this%reference_test_velocity_modes(c,i))
+                     this%basis%reference_test_velocity_modes(c,i))
              end do
-             this%reference_potential_test_map(i) = n_unique
+             this%basis%reference_potential_test_map(i) = n_unique
           end if
        end do
        timer_start = real(MPI_WTIME(),rp)
@@ -6510,7 +6459,7 @@ contains
           source_family = 0
           source_mode = 0
           do i = 1, r
-             if (this%reference_potential_forward_map(i) == j) then
+             if (this%basis%reference_potential_forward_map(i) == j) then
                 source_family = 1
                 source_mode = i
                 exit
@@ -6518,7 +6467,7 @@ contains
           end do
           if (source_family == 0) then
              do i = 1, e
-                if (this%reference_potential_test_map(i) == j) then
+                if (this%basis%reference_potential_test_map(i) == j) then
                    source_family = 2
                    source_mode = i
                    exit
@@ -6534,17 +6483,17 @@ contains
              if (source_family == 1) then
                 call vector_copy(diagnostic_difference, diagnostic_correction(c))
                 call vector_add2s2(diagnostic_difference, &
-                     this%reference_velocity_modes(c,source_mode), -1.0_rp)
+                     this%basis%reference_velocity_modes(c,source_mode), -1.0_rp)
                 reference_norm = reference_norm + vector_glsc3( &
-                     this%reference_velocity_modes(c,source_mode), this%weights, &
-                     this%reference_velocity_modes(c,source_mode))
+                     this%basis%reference_velocity_modes(c,source_mode), this%weights, &
+                     this%basis%reference_velocity_modes(c,source_mode))
              else
                 call vector_copy(diagnostic_difference, diagnostic_correction(c))
                 call vector_add2s2(diagnostic_difference, &
-                     this%reference_test_velocity_modes(c,source_mode), -1.0_rp)
+                     this%basis%reference_test_velocity_modes(c,source_mode), -1.0_rp)
                 reference_norm = reference_norm + vector_glsc3( &
-                     this%reference_test_velocity_modes(c,source_mode), this%weights, &
-                     this%reference_test_velocity_modes(c,source_mode))
+                     this%basis%reference_test_velocity_modes(c,source_mode), this%weights, &
+                     this%basis%reference_test_velocity_modes(c,source_mode))
              end if
              if (c == 1) then
                 call vector_to_field(potential_field, &
@@ -6590,10 +6539,10 @@ contains
              call vector_copy(diagnostic_difference, diagnostic_correction(c))
              if (source_family == 1) then
                 call vector_add2s2(diagnostic_difference, &
-                     this%reference_velocity_modes(c,source_mode), -1.0_rp)
+                     this%basis%reference_velocity_modes(c,source_mode), -1.0_rp)
              else
                 call vector_add2s2(diagnostic_difference, &
-                     this%reference_test_velocity_modes(c,source_mode), -1.0_rp)
+                     this%basis%reference_test_velocity_modes(c,source_mode), -1.0_rp)
              end if
              reconstruction_error = reconstruction_error + vector_glsc3( &
                   diagnostic_difference, this%weights, diagnostic_difference)
@@ -6622,7 +6571,7 @@ contains
        end do
        deallocate(unique_modes)
     end if
-    this%reference_modes_saved = .true.
+    this%basis%reference_modes_saved = .true.
   end subroutine rom_problem_save_reference_basis
 
   !> Exact equality is used only to identify vectors that can share a linear
@@ -6651,31 +6600,11 @@ contains
   !> Release the immutable adaptive reference basis and its design field.
   subroutine rom_problem_free_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: i, c
     call this%reference_forward_potential%free()
-    if (allocated(this%reference_potential_forward_map)) &
-         deallocate(this%reference_potential_forward_map)
-    if (allocated(this%reference_potential_test_map)) &
-         deallocate(this%reference_potential_test_map)
-    if (allocated(this%reference_velocity_modes)) then
-       do i = 1, size(this%reference_velocity_modes, 2)
-          do c = 1, size(this%reference_velocity_modes, 1)
-             call this%reference_velocity_modes(c, i)%free()
-          end do
-       end do
-       deallocate(this%reference_velocity_modes)
-    end if
-    if (allocated(this%reference_test_velocity_modes)) then
-       do i = 1, size(this%reference_test_velocity_modes, 2)
-          do c = 1, size(this%reference_test_velocity_modes, 1)
-             call this%reference_test_velocity_modes(c, i)%free()
-          end do
-       end do
-       deallocate(this%reference_test_velocity_modes)
-    end if
+    call this%basis%free_reference()
     call this%reference_chi%free()
     call this%reference_D%free()
-    this%reference_modes_saved = .false.
+    this%basis%reference_modes_saved = .false.
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
   end subroutine rom_problem_free_reference_basis
@@ -6695,6 +6624,7 @@ contains
     this%eddy_viscosity_fit_error = -1.0_rp
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
+    call this%basis%free_working(preserve_family_indices=preserve_indices)
     if (allocated(this%projected_convection_cache)) then
        do i = 1, size(this%projected_convection_cache)
           call this%projected_convection_cache(i)%free()
@@ -6713,66 +6643,12 @@ contains
     call this%weights%free(); call this%viscous_mask%free()
     call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
     call this%volume_mask%free()
-    if (allocated(this%velocity_modes)) then
-       do i = 1, size(this%velocity_modes,1)
-          do j = 1, size(this%velocity_modes,2)
-             call this%velocity_modes(i,j)%free()
-          end do
-       end do
-       deallocate(this%velocity_modes)
-    end if
-    if (allocated(this%velocity_gradients)) then
-       do i = 1, size(this%velocity_gradients,1)
-          do j = 1, size(this%velocity_gradients,2)
-             do k = 1, size(this%velocity_gradients,3)
-                call this%velocity_gradients(i,j,k)%free()
-             end do
-          end do
-       end do
-       deallocate(this%velocity_gradients)
-    end if
-    if (allocated(this%test_velocity_modes)) then
-       do i = 1, size(this%test_velocity_modes,1)
-          do j = 1, size(this%test_velocity_modes,2)
-             call this%test_velocity_modes(i,j)%free()
-          end do
-       end do
-       deallocate(this%test_velocity_modes)
-    end if
-    if (allocated(this%test_velocity_gradients)) then
-       do i = 1, size(this%test_velocity_gradients,1)
-          do j = 1, size(this%test_velocity_gradients,2)
-             do k = 1, size(this%test_velocity_gradients,3)
-                call this%test_velocity_gradients(i,j,k)%free()
-             end do
-          end do
-       end do
-       deallocate(this%test_velocity_gradients)
-    end if
     do i = 1, 3; call this%lift_velocity(i)%free(); end do
     do i = 1, 3
        do j = 1, 3
           call this%lift_gradients(i,j)%free()
        end do
     end do
-    if (allocated(this%scalar_modes)) then
-       do i = 1, size(this%scalar_modes)
-          call this%scalar_modes(i)%free()
-          do j = 1, size(this%scalar_gradients,2)
-             call this%scalar_gradients(i,j)%free()
-          end do
-       end do
-       deallocate(this%scalar_modes, this%scalar_gradients)
-    end if
-    if (allocated(this%test_scalar_modes)) then
-       do i = 1, size(this%test_scalar_modes)
-          call this%test_scalar_modes(i)%free()
-          do j = 1, size(this%test_scalar_gradients,2)
-             call this%test_scalar_gradients(i,j)%free()
-          end do
-       end do
-       deallocate(this%test_scalar_modes, this%test_scalar_gradients)
-    end if
     call this%scalar_diffusivity%free(); call this%scalar_lift%free()
     call this%scalar_reference%free()
     do i = 1, 3; call this%scalar_lift_gradients(i)%free(); end do
@@ -6796,17 +6672,6 @@ contains
     call this%candidate_objective_enriched_cross%free()
     call this%scalar_mixing_constant%free(); call this%scalar_mixing_linear%free()
     call this%scalar_mixing_quadratic%free()
-    if (allocated(this%cross_mass_singular_values)) &
-         deallocate(this%cross_mass_singular_values)
-    if (.not. preserve_indices) then
-       if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
-       if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
-    end if
-    this%cross_mass_retained_rank = 0
-    this%cross_mass_sigma_min = 0.0_rp
-    this%cross_mass_sigma_max = 0.0_rp
-    this%cross_mass_condition = huge(0.0_rp)
-    this%enriched_adjoint_rank = 0
   end subroutine rom_problem_free_arrays
 
 end module rom_problem

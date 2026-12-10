@@ -9,6 +9,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_model_export.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_problem_export.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_output.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/rom_basis.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_lift.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_overintegration.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_assembly.f90
