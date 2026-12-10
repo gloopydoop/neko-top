@@ -109,3 +109,5 @@ differential/replay passed. Role-specific spatial representations remain
 materialized; P2B has established staged ownership and projection boundaries,
 while safe selection-aware data flow and all G2 lifecycle checks remain open.
 Keep non-E:E configurations and GPU/HIP evidence visible as unverified.
+
+Additional G2 configuration probes at `adba3b9` completed on isolated `ROM_low_Re_mini` CPU cases. F:A and F:E pressure-projection runs exit 0 and reproduce candidate/baseline validation CSVs, stable optimization/performance columns and logical checkpoints. In both pairs, the projection diagnostics emit the same warning that the scientific admissibility gate was not met; the runs are engineering-only equivalence evidence and do not satisfy G2. F:F likewise reproduces its baseline validation failure (D027). Therefore these probes increase pairwise behavior coverage but do not close G2. Direct same-object refresh/order and lifecycle tests, other matrix cases, and GPU/HIP remain open. See D028–D029 and `refactor_validation.md`.
