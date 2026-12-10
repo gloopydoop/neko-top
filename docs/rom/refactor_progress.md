@@ -7,11 +7,13 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P0 / G0**
+- First unfinished package: **P0 / G0** (limited independent P1C work is in progress; G0 is not passed)
 - Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`
 - G0 overall: **UNVERIFIED**. Dense CPU baselines and the linked Neko API
-  inventory pass. A same-source streamed spatial ROM reference and POD modes
-  are not available in this checkout. See
+  inventory pass. The user identified a full sibling CUDA E:E campaign; its
+  committed source deltas are inactive/log-only for that configuration, but
+  its `c9915d…-dirty` provenance prevents treating it as exact-source or CPU
+  evidence. See
   [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
 - Production refactor packages: **NOT_STARTED**. No production source has
   changed.
@@ -21,8 +23,9 @@
 
 | Package/gate | Status | Base/integrated SHA | Evidence / result |
 |---|---|---|---|
-| P0 / G0 | UNVERIFIED | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Fresh Release builds and dense diagnostics pass. No valid current-source spatial stream fixture; historical sibling output is rejected because its recorded ROM source and case differ. One diagnostic target fails to compile against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
-| P1A–P1C / G1 | NOT_STARTED | — | Blocked by full G0. |
+| P0 / G0 | UNVERIFIED | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Fresh Release builds and dense diagnostics pass. Corrected sibling campaign is qualified historical CUDA E:E evidence only; `c9915d…-dirty` prevents exact-source or CPU reference claims. One diagnostic target fails to compile against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
+| P1C | ACTIVE (limited scope) | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Dense algebra extraction compares against exact-source manufactured CPU tests and is independent of missing spatial evidence. This does not pass or waive G0; P1A/P1B remain gated. |
+| P1A–P1B / G1 | NOT_STARTED | — | Await P1C and full G0/reference evidence. |
 | P2A–P2C / G2 | NOT_STARTED | — | Depends on G1. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
 | P4A–P4C / G4 | NOT_STARTED | — | Depends on G3. |
@@ -49,8 +52,8 @@
 
 ## Next action
 
-Obtain or locate prepared streamed F/A modes and an associated case/reference
-from this exact source and dependency state, or an explicitly approved and
-documented alternative source of reference data. Preserve it; record hashes,
-provenance and commands, then run the available spatial baseline checks and
-review G0. Do not start production packages until G0 is resolved.
+Finish P1C against exact-source dense CPU tests while continuing P0 work only
+where independent of the missing exact-source spatial baseline. The qualified
+sibling CUDA artifact is supplemental evidence, not a G0 waiver. Keep P1A/P1B
+and dependent packages gated until G0 is resolved or the workflow permits
+another narrowly documented independent task.

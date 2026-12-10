@@ -41,11 +41,22 @@ are not spatial ROM tolerances.
   basis-pair example case files it opens are absent from this checkout.
 - No current-source streamed F/A modes or production spatial-ROM reference is
   available here. The historical sibling output records source
-  `0abcb621…`, and that revision's `rom_problem.f90` checksum differs from
-  this baseline; its case also differs. It is not accepted as a numerical
-  reference.
+  `0abcb621…`, and that older mini-case is not accepted as a numerical
+  reference. The user identified a separate sibling campaign at
+  `examples/rom_campaign/production_20261209-171402_Ju6NHV/01_r4_none_i1_p1_f0`.
+  It is a useful frozen CUDA E:E rank-4+4 artifact with reduced-system exports
+  and basis snapshots. The four committed ROM-source deltas from its recorded
+  `c9915d…` revision to this baseline are inactive or logging-only for its
+  exact configuration (E:E, no transform, closures disabled, no scalar clip).
+  However, its revision is stamped `c9915d…-dirty`, so uncommitted source
+  provenance is unknowable. It is not an exact-source or CPU oracle, and its
+  validation setting was disabled. The independent evidence and hashes are in
+  `.agents/evidence/g0-baseline/sibling-run-review.md`.
 - CPU basis projection/assembly on a nontrivial mesh, ROM optimization and
   output/replay, spatial two-rank checks, GPU/HIP, and CUDA are unverified.
 
-No refactor comparisons have been made. Numerical changes must be compared
-against valid frozen baseline data; no tolerance has been widened.
+No refactor comparisons have been made. Dense algebra can be compared against
+exact-source manufactured CPU tests. Spatial E:E output/schema comparisons
+may use the qualified sibling artifact with its provenance limitation stated;
+no cross-backend numerical claim is allowed. Other basis pairs remain without
+case-level references. No tolerance has been widened.
