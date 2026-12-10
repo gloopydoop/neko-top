@@ -572,3 +572,10 @@ at the stale and cloned paths were SHA-256 identical
 (`fd2548de76c13fa6259fa57c5431c62498cf5915d2cae1e3f594e2838698fd97`). The
 final `587c751` build and run used clone paths verified in CMake, compiler and
 runtime resolution.
+
+
+## P2B projection diagnostics at mini dimensions
+
+To keep CPU diagnostic cost bounded, the projection diagnostics used an eight-element temporary mesh with the `ROM_low_Re_mini` case dimensions. Both the frozen source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` and candidate `587c751` builds were isolated. The transpose diagnostic exits 1 on each with the same numerical metrics: all three Krylov calls report convergence; idempotence error is `8.2463e-13`, BC residual is zero, and transpose relative error is `3.2554e-2` versus the `1e-6` threshold. The third solve's reported relative Schur residual is `9.5486e-1`; weak continuity remains `2.6268e-12`. The identical baseline result classifies this as a pre-existing diagnostic failure, not a regression. The transpose property remains an open G2 item; projection mathematics is unchanged pending a separate scientific decision.
+
+The independent no-KSP pairing diagnostic passes on both baseline and candidate; the CSVs are byte-identical (SHA-256 `8316451055f4767e349a2c54556e59c9038ae2dbb4fa51485bc6e0719596c8ec`). Full logs, executable outputs, mesh and case are under `/tmp/neko-top-g2-p2b-projection-checks-mini/`; builds are under `/tmp/neko-top-p2b-integrated-clone-build-587c` and `/tmp/neko-top-g2-transpose-base-build`. Do not treat this failure as a pass.

@@ -31,3 +31,5 @@ Append concise entries:
 - Consumers, migration consequences, follow-up package
 
 Do not record an implementation assumption as a verified fact. Preserve superseded decisions for provenance. Only root changes this file.
+
+D022 — 2026-12-10 / P2B diagnostic / accepted: On the temporary eight-element mesh generated for `ROM_low_Re_mini` dimensions, both frozen source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` and candidate `587c751` produce the same projection-transpose diagnostic failure: relative error `3.2554e-2` against `1e-6`, with matching solve metrics, idempotence, and BC residual. The no-KSP projection pairing diagnostic passes on both; CSV SHA-256 is `8316451055f4767e349a2c54556e59c9038ae2dbb4fa51485bc6e0719596c8ec`. Treat transpose failure as pre-existing baseline behavior, not a refactor regression; do not change projection mathematics under this refactor. P2B/G2 remain open and the transpose property is unverified/known failing. Evidence: `docs/rom/refactor_validation.md` and `/tmp/neko-top-g2-p2b-projection-checks-mini/` with isolated builds under `/tmp`.
