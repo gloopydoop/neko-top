@@ -43,8 +43,9 @@ module rom_problem
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
        rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value
-  use rom_basis_handoff, only: rom_receive_basis, rom_receive_petrov_bases, &
-       rom_project_basis, rom_project_test_basis, rom_restrict_scalar_basis, &
+  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
+  use rom_basis_handoff, only: rom_project_basis, rom_project_test_basis, &
+       rom_restrict_scalar_basis, &
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device, &
        rom_project_velocity_column, rom_project_velocity_cotangent, &
