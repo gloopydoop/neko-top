@@ -52,6 +52,12 @@ are not spatial ROM tolerances.
   provenance is unknowable. It is not an exact-source or CPU oracle, and its
   validation setting was disabled. The independent evidence and hashes are in
   `.agents/evidence/g0-baseline/sibling-run-review.md`.
+  The existing `rom_reduced_system_diagnostics.py` replay on
+  `outer_003/reduced_system` exited 0 over 15,000 BDF1 steps and matched its
+  exported ROM trajectory to max absolute coefficient error `2.3531e-13` and
+  relative L2 error `9.2193e-14`. `rom_archive_comparison.py` also parsed the
+  campaign, but the archive contains no projected-FOM coordinate stream.
+  This supports export/replay self-consistency only, not FOM accuracy.
 - CPU basis projection/assembly on a nontrivial mesh, ROM optimization and
   output/replay, spatial two-rank checks, GPU/HIP, and CUDA are unverified.
 
@@ -60,3 +66,22 @@ exact-source manufactured CPU tests. Spatial E:E output/schema comparisons
 may use the qualified sibling artifact with its provenance limitation stated;
 no cross-backend numerical claim is allowed. Other basis pairs remain without
 case-level references. No tolerance has been widened.
+
+## P1C dense algebra extraction
+
+Integrated commit `93b1c03ef62ef8a344e8e5e99fe97d944fc0781d` moved the legacy
+pivoted dense factorization and solve routines into `rom_dense_algebra` without
+changing their arithmetic, and factored the identical quadratic value
+expression behind the existing typed objective entry points. No numerical
+algorithm replacement was made.
+
+| Check | Result | Status |
+|---|---|---|
+| `cmake --build /tmp/neko-top-g0-parallel-hdf5 --target rom_model_smoke rom_dense_algebra_diagnostic -j4` | Exit 0 | PASS |
+| `/tmp/neko-top-g0-parallel-hdf5/tests/rom_model_smoke` | Output SHA-256 exactly matches frozen baseline `0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d` | PASS |
+| `rom_dense_algebra_diagnostic` | Pivoted forward/transpose max error 0; nonsymmetric quadratic directional error `1.20163879e-11` (threshold `2e-10`) | PASS |
+| `rom_dense_algebra_diagnostic --bad-objective-shape` | Exit 1; expected `ROM viscous objective value shape mismatch` | PASS (rejection) |
+| Objective algebra, weighting, reduced BDF1 adjoint | Worker ran all; exit 0; reduced adjoint relative error `1.9272e-12` | PASS |
+
+This closes only P1C's dense component. P1A, P1B, the spatial P1C comparisons,
+and G1 remain open; G0 is still UNVERIFIED.

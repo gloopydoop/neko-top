@@ -232,3 +232,31 @@ output. The sibling checkout's present tracked ROM sources match the current
 source, but that does not establish which version produced this older output.
 It is therefore not used as a current-source reference or replay input, and
 no sibling files were changed.
+
+## Corrected sibling campaign review (qualified supplemental reference)
+
+Following the user's path correction, `.agents/evidence/g0-baseline/sibling-run-review.md`
+records an independent bounded review of
+`/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/neko-top-pod-restack/examples/rom_campaign/production_20261209-171402_Ju6NHV/01_r4_none_i1_p1_f0`.
+That artifact is useful for its E:E rank-4+4 CUDA output/schema and reduced
+system. Its recorded `c9915d…-dirty` provenance means it is not an exact-source
+or CPU baseline; G0 remains UNVERIFIED. The known committed ROM differences
+from this baseline are inactive or logging-only for its case configuration.
+
+Existing reduced-system replay diagnostic:
+
+```sh
+python3 scripts/python/rom_reduced_system_diagnostics.py \
+  /scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/neko-top-pod-restack/examples/rom_campaign/production_20261209-171402_Ju6NHV/01_r4_none_i1_p1_f0/rom_output/outer_003/reduced_system \
+  --method bdf1 --output-dir /tmp/rom-c991-outer003-diagnostic
+```
+
+Exit 0. The 15,000-step BDF1 replay matches its exported integrated ROM
+reference trajectory with maximum absolute coefficient error
+`2.3531177006930193e-13` and relative L2 error `9.219325388435832e-14`.
+Diagnostic summary:
+`/tmp/rom-c991-outer003-diagnostic/rom_reduced_system_summary.json`.
+The companion `rom_archive_comparison.py` also parsed the archive (exit 0);
+it reports no declared projected-FOM coordinate stream, so no FOM-vs-ROM
+agreement is inferred. This is a self-consistency/replay check, not an
+independent scientific validation.

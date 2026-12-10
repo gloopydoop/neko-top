@@ -24,7 +24,7 @@
 | Package/gate | Status | Base/integrated SHA | Evidence / result |
 |---|---|---|---|
 | P0 / G0 | UNVERIFIED | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Fresh Release builds and dense diagnostics pass. Corrected sibling campaign is qualified historical CUDA E:E evidence only; `c9915d…-dirty` prevents exact-source or CPU reference claims. One diagnostic target fails to compile against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
-| P1C | ACTIVE (limited scope) | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Dense algebra extraction compares against exact-source manufactured CPU tests and is independent of missing spatial evidence. This does not pass or waive G0; P1A/P1B remain gated. |
+| P1C | PASS (limited dense scope) | `93b1c03ef62ef8a344e8e5e99fe97d944fc0781d` | Moved legacy factor/solve routines to `rom_dense_algebra` with arithmetic retained; shared the identical typed quadratic value expression. CPU smoke output is byte-identical (SHA-256 `0794abaa…`); pivoted forward/transpose errors 0; nonsymmetric quadratic directional error `1.2016e-11`; shape rejection behaved as expected. P0/G0 remains UNVERIFIED; this limited result is not a gate waiver. |
 | P1A–P1B / G1 | NOT_STARTED | — | Await P1C and full G0/reference evidence. |
 | P2A–P2C / G2 | NOT_STARTED | — | Depends on G1. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
@@ -49,11 +49,15 @@
 - Root checked the exact linked Neko local/global contraction, projection,
   gradient, convection, strain, advection, and `ax_t` contracts. Inventory is
   [here](../../.agents/evidence/g0-baseline/native-api-inventory.md).
+- The corrected sibling campaign's existing reduced-system replay diagnostic
+  passed 15,000 steps (max absolute coefficient error `2.3531e-13`, relative
+  L2 `9.2193e-14`). It is a replay self-check with dirty source provenance,
+  not exact-source evidence or ROM/FOM validation.
 
 ## Next action
 
-Finish P1C against exact-source dense CPU tests while continuing P0 work only
-where independent of the missing exact-source spatial baseline. The qualified
-sibling CUDA artifact is supplemental evidence, not a G0 waiver. Keep P1A/P1B
-and dependent packages gated until G0 is resolved or the workflow permits
-another narrowly documented independent task.
+Continue P0/G0 evidence gathering. P1C's dense-only acceptance is complete,
+but it does not pass G0 or G1. The qualified sibling CUDA artifact is
+supplemental evidence, not a G0 waiver. P1A/P1B and dependent packages remain
+gated until G0 is resolved or the workflow permits another narrowly
+documented independent task.
