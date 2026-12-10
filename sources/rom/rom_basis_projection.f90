@@ -40,7 +40,101 @@ module rom_basis_projection
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device
 
+  !> Own only the scratch-registry leases used by the Pn/Pn ROM projection.
+  type :: rom_projection_scratch_t
+    type(field_t), pointer :: p_work => null()
+    type(field_t), pointer :: p_rhs => null()
+    type(field_t), pointer :: p_op => null()
+    type(field_t), pointer :: q_op => null()
+    type(field_t), pointer :: phi => null()
+    type(field_t), pointer :: u_work => null()
+    type(field_t), pointer :: v_work => null()
+    type(field_t), pointer :: w_work => null()
+    type(field_t), pointer :: u_zero => null()
+    type(field_t), pointer :: v_zero => null()
+    type(field_t), pointer :: w_zero => null()
+    type(field_t), pointer :: f_x => null()
+    type(field_t), pointer :: f_y => null()
+    type(field_t), pointer :: f_z => null()
+    type(field_t), pointer :: grad_x => null()
+    type(field_t), pointer :: grad_y => null()
+    type(field_t), pointer :: grad_z => null()
+    type(field_t), pointer :: divergence => null()
+    type(field_t), pointer :: bc_u => null()
+    type(field_t), pointer :: bc_v => null()
+    type(field_t), pointer :: bc_w => null()
+    integer :: p_work_index = -1
+    integer :: p_rhs_index = -1
+    integer :: p_op_index = -1
+    integer :: q_op_index = -1
+    integer :: phi_index = -1
+    integer :: u_work_index = -1
+    integer :: v_work_index = -1
+    integer :: w_work_index = -1
+    integer :: u_zero_index = -1
+    integer :: v_zero_index = -1
+    integer :: w_zero_index = -1
+    integer :: f_x_index = -1
+    integer :: f_y_index = -1
+    integer :: f_z_index = -1
+    integer :: grad_x_index = -1
+    integer :: grad_y_index = -1
+    integer :: grad_z_index = -1
+    integer :: divergence_index = -1
+    integer :: bc_u_index = -1
+    integer :: bc_v_index = -1
+    integer :: bc_w_index = -1
+  contains
+    procedure :: acquire => rom_projection_scratch_acquire
+    procedure :: relinquish => rom_projection_scratch_relinquish
+  end type rom_projection_scratch_t
+
 contains
+
+  subroutine rom_projection_scratch_acquire(self, fluid)
+    class(rom_projection_scratch_t), intent(inout) :: self
+    type(fluid_pnpn_t), intent(in) :: fluid
+
+    call neko_scratch_registry%request_field(self%p_work, self%p_work_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%p_rhs, self%p_rhs_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%p_op, self%p_op_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%q_op, self%q_op_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%phi, self%phi_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%u_work, self%u_work_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%v_work, self%v_work_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%w_work, self%w_work_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%u_zero, self%u_zero_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%v_zero, self%v_zero_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%w_zero, self%w_zero_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%f_x, self%f_x_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%f_y, self%f_y_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%f_z, self%f_z_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%grad_x, self%grad_x_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%grad_y, self%grad_y_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%grad_z, self%grad_z_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%divergence, self%divergence_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%bc_u, self%bc_u_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%bc_v, self%bc_v_index, fluid%dm_Xh, .true.)
+    call neko_scratch_registry%request_field(self%bc_w, self%bc_w_index, fluid%dm_Xh, .true.)
+  end subroutine rom_projection_scratch_acquire
+
+  subroutine rom_projection_scratch_relinquish(self)
+    class(rom_projection_scratch_t), intent(inout) :: self
+
+    call neko_scratch_registry%relinquish_field([self%p_work_index, &
+         self%p_rhs_index, self%p_op_index, self%q_op_index, self%phi_index, &
+         self%u_work_index, self%v_work_index, self%w_work_index, &
+         self%u_zero_index, self%v_zero_index, self%w_zero_index, &
+         self%f_x_index, self%f_y_index, self%f_z_index, &
+         self%grad_x_index, self%grad_y_index, self%grad_z_index, &
+         self%divergence_index, self%bc_u_index, self%bc_v_index, &
+         self%bc_w_index])
+    nullify(self%p_work, self%p_rhs, self%p_op, self%q_op, self%phi, &
+         self%u_work, self%v_work, self%w_work)
+    nullify(self%u_zero, self%v_zero, self%w_zero, self%f_x, self%f_y, &
+         self%f_z, self%grad_x, self%grad_y, self%grad_z)
+    nullify(self%divergence, self%bc_u, self%bc_v, self%bc_w)
+  end subroutine rom_projection_scratch_relinquish
 
   !> Orthonormalise the final projected velocity columns on Neko's backend.
   !!
@@ -933,16 +1027,7 @@ contains
     class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
     character(len=*), intent(in) :: basis_family
     integer, intent(in) :: outer_iteration
-    type(field_t), pointer :: p_work, p_rhs, p_op, q_op, phi, u_work, v_work, w_work
-    type(field_t), pointer :: u_zero, v_zero, w_zero, f_x, f_y, f_z
-    type(field_t), pointer :: grad_x, grad_y, grad_z
-    type(field_t), pointer :: divergence, bc_u, bc_v, bc_w
-    integer :: p_work_index, p_rhs_index, p_op_index, q_op_index, phi_index
-    integer :: u_work_index, v_work_index, w_work_index
-    integer :: u_zero_index, v_zero_index, w_zero_index
-    integer :: f_x_index, f_y_index, f_z_index
-    integer :: grad_x_index, grad_y_index, grad_z_index
-    integer :: divergence_index, bc_u_index, bc_v_index, bc_w_index
+    type(rom_projection_scratch_t) :: scratch
     type(ksp_monitor_t) :: ksp_result
     type(rom_projection_ax_t) :: projection_ax
     real(kind=rp), allocatable :: projected(:, :), mass(:)
@@ -991,31 +1076,11 @@ contains
             'ROM scalar_metric_weight must be positive')
     end if
 
-    call neko_scratch_registry%request_field(p_work, p_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(p_rhs, p_rhs_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(p_op, p_op_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(q_op, q_op_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(phi, phi_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(u_work, u_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(v_work, v_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(w_work, w_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(u_zero, u_zero_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(v_zero, v_zero_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(w_zero, w_zero_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(f_x, f_x_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(f_y, f_y_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(f_z, f_z_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(grad_x, grad_x_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(grad_y, grad_y_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(grad_z, grad_z_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(divergence, divergence_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(bc_u, bc_u_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(bc_v, bc_v_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(bc_w, bc_w_index, fluid%dm_Xh, .true.)
+    call scratch%acquire(fluid)
 
-    call field_rzero(u_zero)
-    call field_rzero(v_zero)
-    call field_rzero(w_zero)
+    call field_rzero(scratch%u_zero)
+    call field_rzero(scratch%v_zero)
+    call field_rzero(scratch%w_zero)
     allocate(projected(3 * n, n_modes), mass(n))
     mass = reshape(fluid%c_Xh%B, [n])
     allocate(divergence_before(n_modes), divergence_bc_input(n_modes), &
@@ -1074,19 +1139,19 @@ contains
     fluid%ksp_prs%abs_tol = projection_abs_tol
     fluid%ksp_prs%rel_tol = projection_rel_tol
     fluid%ksp_prs%max_iter = projection_max_iter
-    call projection_ax%init(fluid, q_op, p_work, p_op, grad_x, grad_y, grad_z, &
-         f_x, f_y, f_z, u_zero, v_zero, w_zero, velocity_projector)
+    call projection_ax%init(fluid, scratch%q_op, scratch%p_work, scratch%p_op, scratch%grad_x, scratch%grad_y, scratch%grad_z, &
+         scratch%f_x, scratch%f_y, scratch%f_z, scratch%u_zero, scratch%v_zero, scratch%w_zero, velocity_projector)
 
     do mode = 1, n_modes
-       u_work%x = reshape(basis(1:n, mode), shape(u_work%x))
-       v_work%x = reshape(basis(n + 1:2 * n, mode), shape(v_work%x))
-       w_work%x = reshape(basis(2 * n + 1:3 * n, mode), shape(w_work%x))
+       scratch%u_work%x = reshape(basis(1:n, mode), shape(scratch%u_work%x))
+       scratch%v_work%x = reshape(basis(n + 1:2 * n, mode), shape(scratch%v_work%x))
+       scratch%w_work%x = reshape(basis(2 * n + 1:3 * n, mode), shape(scratch%w_work%x))
        if (NEKO_BCKND_DEVICE .eq. 1) then
           ! Basis staging is the explicit host/device boundary. All
           ! subsequent gather, projection and residual work remains on device.
-          call u_work%copy_from(HOST_TO_DEVICE, sync = .true.)
-          call v_work%copy_from(HOST_TO_DEVICE, sync = .true.)
-          call w_work%copy_from(HOST_TO_DEVICE, sync = .true.)
+          call scratch%u_work%copy_from(HOST_TO_DEVICE, sync = .true.)
+          call scratch%v_work%copy_from(HOST_TO_DEVICE, sync = .true.)
+          call scratch%w_work%copy_from(HOST_TO_DEVICE, sync = .true.)
        end if
 
        ! fld files contain element-local nodal values.  Resolve shared GLL
@@ -1096,21 +1161,21 @@ contains
        ! Without this gather/average step, inter-element jumps enter the
        ! pressure RHS as artificial surface divergence even when the
        ! elementwise strong divergence is small.
-       call rom_col2_B(u_work, fluid, n)
-       call rom_col2_B(v_work, fluid, n)
-       call rom_col2_B(w_work, fluid, n)
-       call fluid%gs_Xh%op(u_work%x, v_work%x, w_work%x, n, GS_OP_ADD)
-       call rom_col2_Binv(u_work, fluid, n)
-       call rom_col2_Binv(v_work, fluid, n)
-       call rom_col2_Binv(w_work, fluid, n)
+       call rom_col2_B(scratch%u_work, fluid, n)
+       call rom_col2_B(scratch%v_work, fluid, n)
+       call rom_col2_B(scratch%w_work, fluid, n)
+       call fluid%gs_Xh%op(scratch%u_work%x, scratch%v_work%x, scratch%w_work%x, n, GS_OP_ADD)
+       call rom_col2_Binv(scratch%u_work, fluid, n)
+       call rom_col2_Binv(scratch%v_work, fluid, n)
+       call rom_col2_Binv(scratch%w_work, fluid, n)
        if (NEKO_BCKND_DEVICE .eq. 1) then
-          call u_work%copy_from(DEVICE_TO_HOST, sync = .true.)
-          call v_work%copy_from(DEVICE_TO_HOST, sync = .true.)
-          call w_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%u_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%v_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%w_work%copy_from(DEVICE_TO_HOST, sync = .true.)
        end if
-       basis(1:n, mode) = reshape(u_work%x, [n])
-       basis(n + 1:2 * n, mode) = reshape(v_work%x, [n])
-       basis(2 * n + 1:3 * n, mode) = reshape(w_work%x, [n])
+       basis(1:n, mode) = reshape(scratch%u_work%x, [n])
+       basis(n + 1:2 * n, mode) = reshape(scratch%v_work%x, [n])
+       basis(2 * n + 1:3 * n, mode) = reshape(scratch%w_work%x, [n])
 
        mass_norm_before(mode) = sqrt(max(0.0_rp, &
             rom_mass_dot(basis(:, mode), basis(:, mode), mass, n)))
@@ -1119,52 +1184,52 @@ contains
                mass, n))
           mass_cross_before(mode) = max(mass_cross_before(mode), mass_dot)
        end do
-       call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+       call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
             n, divergence_before(mode))
-       call rom_bc_residual_norm(fluid, u_work, v_work, w_work, bc_u, bc_v, &
-            bc_w, n, bc_before(mode), velocity_projector)
+       call rom_bc_residual_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%bc_u, scratch%bc_v, &
+            scratch%bc_w, n, bc_before(mode), velocity_projector)
 
        ! Preserve the assembled weak continuity norm of the incoming column
        ! before imposing the homogeneous forward velocity restriction.
        ! This is distinct from the pointwise SEM strong divergence below.
-       call field_col3(f_x, u_work, fluid%rho)
-       call field_col3(f_y, v_work, fluid%rho)
-       call field_col3(f_z, w_work, fluid%rho)
-       call rom_col2_B(f_x, fluid, n)
-       call rom_col2_B(f_y, fluid, n)
-       call rom_col2_B(f_z, fluid, n)
-       call field_rzero(p_work)
-       call fluid%prs_res%compute(p_work, p_rhs, u_work, v_work, w_work, &
-            u_zero, v_zero, w_zero, f_x, f_y, f_z, fluid%c_Xh, fluid%gs_Xh, &
+       call field_col3(scratch%f_x, scratch%u_work, fluid%rho)
+       call field_col3(scratch%f_y, scratch%v_work, fluid%rho)
+       call field_col3(scratch%f_z, scratch%w_work, fluid%rho)
+       call rom_col2_B(scratch%f_x, fluid, n)
+       call rom_col2_B(scratch%f_y, fluid, n)
+       call rom_col2_B(scratch%f_z, fluid, n)
+       call field_rzero(scratch%p_work)
+       call fluid%prs_res%compute(scratch%p_work, scratch%p_rhs, scratch%u_work, scratch%v_work, scratch%w_work, &
+            scratch%u_zero, scratch%v_zero, scratch%w_zero, scratch%f_x, scratch%f_y, scratch%f_z, fluid%c_Xh, fluid%gs_Xh, &
             fluid%bc_prs_surface, fluid%bc_sym_surface, fluid%Ax_prs, &
-            0.0_rp, 1.0_rp, u_zero, fluid%rho, event)
+            0.0_rp, 1.0_rp, scratch%u_zero, fluid%rho, event)
        if (.not. fluid%prs_dirichlet) then
-          call ortho(p_rhs%x, fluid%glb_n_points, n)
+          call ortho(scratch%p_rhs%x, fluid%glb_n_points, n)
        end if
-       call fluid%gs_Xh%op(p_rhs%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_rhs%x, n)
+       call fluid%gs_Xh%op(scratch%p_rhs%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_rhs%x, n)
        weak_divergence_before(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
 
        ! Restrict the incoming column to the homogeneous forward velocity
        ! space before forming the pressure RHS. This uses Neko's resolved
        ! projector; it is not a boundary-node approximation.
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
-            w_work, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, scratch%u_work, scratch%v_work, &
+            scratch%w_work, n)
        ! Keep the engineering fallback in the same homogeneous velocity space
        ! as the strict projected path.  The basis is deliberately not marked
        ! admissible here: the per-mode diagnostics remain the scientific gate.
-       basis(1:n, mode) = reshape(u_work%x, [n])
-       basis(n + 1:2 * n, mode) = reshape(v_work%x, [n])
-       basis(2 * n + 1:3 * n, mode) = reshape(w_work%x, [n])
-       call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+       basis(1:n, mode) = reshape(scratch%u_work%x, [n])
+       basis(n + 1:2 * n, mode) = reshape(scratch%v_work%x, [n])
+       basis(2 * n + 1:3 * n, mode) = reshape(scratch%w_work%x, [n])
+       call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
             n, divergence_bc_input(mode))
 
        ! The pressure residual computes the SEM weak divergence of the
        ! mass-weighted force f/rho.  The outer loop below is a projection
        ! iteration, not an increase of the pressure Krylov iteration limit.
        do projection_pass = 1, projection_outer_iterations
-          call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+          call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
                n, divergence_after(mode))
 
        ! The pressure residual computes Neko's assembled weak continuity
@@ -1172,34 +1237,34 @@ contains
        ! mass already applied.  Therefore use f = rho*B*u here; passing
        ! pointwise rho*u would apply Binv a second time and create an
        ! artificial O(Binv) pressure correction.
-       call field_col3(f_x, u_work, fluid%rho)
-       call field_col3(f_y, v_work, fluid%rho)
-       call field_col3(f_z, w_work, fluid%rho)
-       call rom_col2_B(f_x, fluid, n)
-       call rom_col2_B(f_y, fluid, n)
-       call rom_col2_B(f_z, fluid, n)
-       call field_rzero(p_work)
-       call field_rzero(phi)
-       call fluid%prs_res%compute(p_work, p_rhs, u_work, v_work, w_work, &
-            u_zero, v_zero, w_zero, f_x, f_y, f_z, fluid%c_Xh, fluid%gs_Xh, &
+       call field_col3(scratch%f_x, scratch%u_work, fluid%rho)
+       call field_col3(scratch%f_y, scratch%v_work, fluid%rho)
+       call field_col3(scratch%f_z, scratch%w_work, fluid%rho)
+       call rom_col2_B(scratch%f_x, fluid, n)
+       call rom_col2_B(scratch%f_y, fluid, n)
+       call rom_col2_B(scratch%f_z, fluid, n)
+       call field_rzero(scratch%p_work)
+       call field_rzero(scratch%phi)
+       call fluid%prs_res%compute(scratch%p_work, scratch%p_rhs, scratch%u_work, scratch%v_work, scratch%w_work, &
+            scratch%u_zero, scratch%v_zero, scratch%w_zero, scratch%f_x, scratch%f_y, scratch%f_z, fluid%c_Xh, fluid%gs_Xh, &
             fluid%bc_prs_surface, fluid%bc_sym_surface, fluid%Ax_prs, &
-            0.0_rp, 1.0_rp, u_zero, fluid%rho, event)
+            0.0_rp, 1.0_rp, scratch%u_zero, fluid%rho, event)
        ! Keep the native assembled weak continuity residual.  For the Neko
        ! Pn/Pn pair, C(grad_h(phi)) = A_prs(phi) (up to the pressure
        ! boundary restriction), where grad_h is the collocated strong SEM
        ! gradient used by the pressure Schur complement.  Do not replace C
        ! with a separately constructed B*divergence vector.
        if (.not. fluid%prs_dirichlet) then
-          call ortho(p_rhs%x, fluid%glb_n_points, n)
+          call ortho(scratch%p_rhs%x, fluid%glb_n_points, n)
        end if
-       call fluid%gs_Xh%op(p_rhs%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_rhs%x, n)
+       call fluid%gs_Xh%op(scratch%p_rhs%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_rhs%x, n)
        weak_divergence_after_bc_input(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
        pressure_rhs_norm(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
        call fluid%pc_prs%update()
-       ksp_result = fluid%ksp_prs%solve(projection_ax, phi, p_rhs%x, n, &
+       ksp_result = fluid%ksp_prs%solve(projection_ax, scratch%phi, scratch%p_rhs%x, n, &
             fluid%c_Xh, fluid%bcs_prs_projector, fluid%gs_Xh, &
             niter = fluid%ksp_prs%max_iter)
        pressure_iterations(mode) = ksp_result%iter
@@ -1208,20 +1273,20 @@ contains
        pressure_ksp_final(mode) = ksp_result%res_final
 
        if (.not. fluid%prs_dirichlet) then
-          call ortho(phi%x, fluid%glb_n_points, n)
+          call ortho(scratch%phi%x, fluid%glb_n_points, n)
        end if
 
        ! Measure the constrained Schur-complement residual independently of
        ! Krylov's volume-normalised monitor.  This is the actual pressure
        ! projection equation solved by this ROM path.
-       call projection_ax%compute(p_op%x, phi%x, fluid%c_Xh, fluid%msh, &
+       call projection_ax%compute(scratch%p_op%x, scratch%phi%x, fluid%c_Xh, fluid%msh, &
             fluid%Xh)
-       call fluid%gs_Xh%op(p_op%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_op%x, n)
-       call field_add2s2(p_op, p_rhs, -1.0_rp)
-       call fluid%bcs_prs_projector%apply(p_op%x, n)
+       call fluid%gs_Xh%op(scratch%p_op%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_op%x, n)
+       call field_add2s2(scratch%p_op, scratch%p_rhs, -1.0_rp)
+       call fluid%bcs_prs_projector%apply(scratch%p_op%x, n)
        pressure_residual(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_op, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_op, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
        pressure_relative(mode) = pressure_residual(mode) / &
             max(pressure_rhs_norm(mode), tiny(1.0_rp))
 
@@ -1229,22 +1294,22 @@ contains
        ! operator.  A mismatch here is expected when the essential velocity
        ! restriction changes the Schur complement; it must not be confused
        ! with the residual of the constrained ROM projection equation.
-       call fluid%Ax_prs%compute(p_work%x, phi%x, fluid%c_Xh, fluid%msh, &
+       call fluid%Ax_prs%compute(scratch%p_work%x, scratch%phi%x, fluid%c_Xh, fluid%msh, &
             fluid%Xh)
-       call fluid%gs_Xh%op(p_work%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_work%x, n)
-       call field_add2s2(p_rhs, p_work, -1.0_rp)
-       call fluid%bcs_prs_projector%apply(p_rhs%x, n)
+       call fluid%gs_Xh%op(scratch%p_work%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_work%x, n)
+       call field_add2s2(scratch%p_rhs, scratch%p_work, -1.0_rp)
+       call fluid%bcs_prs_projector%apply(scratch%p_rhs%x, n)
        native_pressure_residual(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
        native_pressure_relative(mode) = native_pressure_residual(mode) / &
             max(pressure_rhs_norm(mode), tiny(1.0_rp))
        pressure_solution_norm = sqrt(max(0.0_rp, &
-            rom_weighted_norm(phi, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
-       call fluid%Ax_prs%compute(p_work%x, phi%x, fluid%c_Xh, fluid%msh, &
+            rom_weighted_norm(scratch%phi, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
+       call fluid%Ax_prs%compute(scratch%p_work%x, scratch%phi%x, fluid%c_Xh, fluid%msh, &
             fluid%Xh)
-       call fluid%gs_Xh%op(p_work%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_work%x, n)
+       call fluid%gs_Xh%op(scratch%p_work%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_work%x, n)
 
        ! Form the same restricted strong SEM gradient used by the constrained
        ! Schur complement.  The gradient is pointwise, not mass-weighted, so
@@ -1253,103 +1318,103 @@ contains
        ! correction operator whose algebra is tested independently, not an
        ! unrelated Laplacian.
        if (NEKO_BCKND_DEVICE .eq. 1) then
-          call grad(grad_x%x_d, grad_y%x_d, grad_z%x_d, phi%x_d, fluid%c_Xh)
+          call grad(scratch%grad_x%x_d, scratch%grad_y%x_d, scratch%grad_z%x_d, scratch%phi%x_d, fluid%c_Xh)
        else
-          call grad(grad_x%x, grad_y%x, grad_z%x, phi%x, fluid%c_Xh)
+          call grad(scratch%grad_x%x, scratch%grad_y%x, scratch%grad_z%x, scratch%phi%x, fluid%c_Xh)
        end if
-       call rom_col2_B(grad_x, fluid, n)
-       call rom_col2_B(grad_y, fluid, n)
-       call rom_col2_B(grad_z, fluid, n)
-       call fluid%gs_Xh%op(grad_x%x, grad_y%x, grad_z%x, n, GS_OP_ADD)
-       call rom_col2_Binv(grad_x, fluid, n)
-       call rom_col2_Binv(grad_y, fluid, n)
-       call rom_col2_Binv(grad_z, fluid, n)
-       call rom_apply_velocity_bc(fluid, velocity_projector, grad_x, grad_y, &
-            grad_z, n)
-       call div(divergence%x, grad_x%x, grad_y%x, grad_z%x, fluid%c_Xh)
+       call rom_col2_B(scratch%grad_x, fluid, n)
+       call rom_col2_B(scratch%grad_y, fluid, n)
+       call rom_col2_B(scratch%grad_z, fluid, n)
+       call fluid%gs_Xh%op(scratch%grad_x%x, scratch%grad_y%x, scratch%grad_z%x, n, GS_OP_ADD)
+       call rom_col2_Binv(scratch%grad_x, fluid, n)
+       call rom_col2_Binv(scratch%grad_y, fluid, n)
+       call rom_col2_Binv(scratch%grad_z, fluid, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, scratch%grad_x, scratch%grad_y, &
+            scratch%grad_z, n)
+       call div(scratch%divergence%x, scratch%grad_x%x, scratch%grad_y%x, scratch%grad_z%x, fluid%c_Xh)
        gradient_divergence_norm = sqrt(max(0.0_rp, &
-            rom_weighted_norm(divergence, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
+            rom_weighted_norm(scratch%divergence, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
        ! Compare the constrained Schur operator with Neko's unmodified
        ! pressure Poisson operator.  The manufactured diagnostic proves the
        ! latter on compatible fields; this quantity records the boundary /
        ! gather-scatter difference for each adjoint mode.
        pressure_operator_norm = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_work, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
-       call projection_ax%compute(p_op%x, phi%x, fluid%c_Xh, fluid%msh, &
+            rom_weighted_norm(scratch%p_work, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+       call projection_ax%compute(scratch%p_op%x, scratch%phi%x, fluid%c_Xh, fluid%msh, &
             fluid%Xh)
-       call fluid%gs_Xh%op(p_op%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_op%x, n)
-       call field_add2s2(p_op, p_work, -1.0_rp)
-       call fluid%bcs_prs_projector%apply(p_op%x, n)
+       call fluid%gs_Xh%op(scratch%p_op%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_op%x, n)
+       call field_add2s2(scratch%p_op, scratch%p_work, -1.0_rp)
+       call fluid%bcs_prs_projector%apply(scratch%p_op%x, n)
        operator_consistency_norm = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_op, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_op, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
        correction_norm = sqrt(max(0.0_rp, &
-            rom_weighted_norm(grad_x, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
-            rom_weighted_norm(grad_y, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
-            rom_weighted_norm(grad_z, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
-       call field_add2s2(u_work, grad_x, -1.0_rp)
-       call field_add2s2(v_work, grad_y, -1.0_rp)
-       call field_add2s2(w_work, grad_z, -1.0_rp)
+            rom_weighted_norm(scratch%grad_x, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
+            rom_weighted_norm(scratch%grad_y, fluid%c_Xh%B, fluid%c_Xh%B_d, n) + &
+            rom_weighted_norm(scratch%grad_z, fluid%c_Xh%B, fluid%c_Xh%B_d, n)))
+       call field_add2s2(scratch%u_work, scratch%grad_x, -1.0_rp)
+       call field_add2s2(scratch%v_work, scratch%grad_y, -1.0_rp)
+       call field_add2s2(scratch%w_work, scratch%grad_z, -1.0_rp)
        ! A strong elementwise gradient is not single-valued at shared GLL
        ! nodes.  The corrected velocity is pointwise after subtraction, so
        ! resolve it back into Neko's continuous nodal space with the same
        ! mass-weighted average, Binv*GS(B*u), before measuring its divergence
        ! or applying BCs.
-       call rom_col2_B(u_work, fluid, n)
-       call rom_col2_B(v_work, fluid, n)
-       call rom_col2_B(w_work, fluid, n)
-       call fluid%gs_Xh%op(u_work%x, v_work%x, w_work%x, n, GS_OP_ADD)
-       call rom_col2_Binv(u_work, fluid, n)
-       call rom_col2_Binv(v_work, fluid, n)
-       call rom_col2_Binv(w_work, fluid, n)
-       call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+       call rom_col2_B(scratch%u_work, fluid, n)
+       call rom_col2_B(scratch%v_work, fluid, n)
+       call rom_col2_B(scratch%w_work, fluid, n)
+       call fluid%gs_Xh%op(scratch%u_work%x, scratch%v_work%x, scratch%w_work%x, n, GS_OP_ADD)
+       call rom_col2_Binv(scratch%u_work, fluid, n)
+       call rom_col2_Binv(scratch%v_work, fluid, n)
+       call rom_col2_Binv(scratch%w_work, fluid, n)
+       call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
             n, divergence_before_final_bc)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
-            w_work, n)
+       call rom_apply_velocity_bc(fluid, velocity_projector, scratch%u_work, scratch%v_work, &
+            scratch%w_work, n)
 
-       call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+       call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
             n, divergence_after(mode))
 
        ! Independently evaluate Neko's weak discrete divergence after the
        ! correction.  This is not the Krylov residual from the solved system:
        ! it rebuilds the pressure RHS from the corrected velocity and reports
        ! the operator's actual divergence in its native mass metric.
-       call field_col3(f_x, u_work, fluid%rho)
-       call field_col3(f_y, v_work, fluid%rho)
-       call field_col3(f_z, w_work, fluid%rho)
-       call rom_col2_B(f_x, fluid, n)
-       call rom_col2_B(f_y, fluid, n)
-       call rom_col2_B(f_z, fluid, n)
-       call field_rzero(p_work)
-       call fluid%prs_res%compute(p_work, p_rhs, u_work, v_work, w_work, &
-            u_zero, v_zero, w_zero, f_x, f_y, f_z, fluid%c_Xh, fluid%gs_Xh, &
+       call field_col3(scratch%f_x, scratch%u_work, fluid%rho)
+       call field_col3(scratch%f_y, scratch%v_work, fluid%rho)
+       call field_col3(scratch%f_z, scratch%w_work, fluid%rho)
+       call rom_col2_B(scratch%f_x, fluid, n)
+       call rom_col2_B(scratch%f_y, fluid, n)
+       call rom_col2_B(scratch%f_z, fluid, n)
+       call field_rzero(scratch%p_work)
+       call fluid%prs_res%compute(scratch%p_work, scratch%p_rhs, scratch%u_work, scratch%v_work, scratch%w_work, &
+            scratch%u_zero, scratch%v_zero, scratch%w_zero, scratch%f_x, scratch%f_y, scratch%f_z, fluid%c_Xh, fluid%gs_Xh, &
             fluid%bc_prs_surface, fluid%bc_sym_surface, fluid%Ax_prs, &
-            0.0_rp, 1.0_rp, u_zero, fluid%rho, event)
+            0.0_rp, 1.0_rp, scratch%u_zero, fluid%rho, event)
        if (.not. fluid%prs_dirichlet) then
-          call ortho(p_rhs%x, fluid%glb_n_points, n)
+          call ortho(scratch%p_rhs%x, fluid%glb_n_points, n)
        end if
-       call fluid%gs_Xh%op(p_rhs%x, n, GS_OP_ADD)
-       call fluid%bcs_prs_projector%apply(p_rhs%x, n)
+       call fluid%gs_Xh%op(scratch%p_rhs%x, n, GS_OP_ADD)
+       call fluid%bcs_prs_projector%apply(scratch%p_rhs%x, n)
        weak_divergence_after(mode) = sqrt(max(0.0_rp, &
-            rom_weighted_norm(p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
+            rom_weighted_norm(scratch%p_rhs, fluid%c_Xh%mult, fluid%c_Xh%mult_d, n)))
 
        ! Keep the opposite sign as a diagnostic while the discrete operator
        ! pairing is being verified.  Restore the selected correction before
        ! proceeding; this is not an adaptive tolerance or iteration change.
-       call field_add2s2(u_work, grad_x, 2.0_rp)
-       call field_add2s2(v_work, grad_y, 2.0_rp)
-       call field_add2s2(w_work, grad_z, 2.0_rp)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
-            w_work, n)
-       call rom_divergence_norm(fluid, u_work, v_work, w_work, divergence, &
+       call field_add2s2(scratch%u_work, scratch%grad_x, 2.0_rp)
+       call field_add2s2(scratch%v_work, scratch%grad_y, 2.0_rp)
+       call field_add2s2(scratch%w_work, scratch%grad_z, 2.0_rp)
+       call rom_apply_velocity_bc(fluid, velocity_projector, scratch%u_work, scratch%v_work, &
+            scratch%w_work, n)
+       call rom_divergence_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%divergence, &
             n, divergence_plus)
-       call field_add2s2(u_work, grad_x, -2.0_rp)
-       call field_add2s2(v_work, grad_y, -2.0_rp)
-       call field_add2s2(w_work, grad_z, -2.0_rp)
-       call rom_apply_velocity_bc(fluid, velocity_projector, u_work, v_work, &
-            w_work, n)
-       call rom_bc_residual_norm(fluid, u_work, v_work, w_work, bc_u, bc_v, &
-            bc_w, n, bc_after(mode), velocity_projector)
+       call field_add2s2(scratch%u_work, scratch%grad_x, -2.0_rp)
+       call field_add2s2(scratch%v_work, scratch%grad_y, -2.0_rp)
+       call field_add2s2(scratch%w_work, scratch%grad_z, -2.0_rp)
+       call rom_apply_velocity_bc(fluid, velocity_projector, scratch%u_work, scratch%v_work, &
+            scratch%w_work, n)
+       call rom_bc_residual_norm(fluid, scratch%u_work, scratch%v_work, scratch%w_work, scratch%bc_u, scratch%bc_v, &
+            scratch%bc_w, n, bc_after(mode), velocity_projector)
        write(pressure_log, '(A,I0,A,I0,A,ES12.4,A,ES12.4,A,ES12.4)') &
             'ROM projection mode ', mode, ': pass ', projection_pass, &
             ': divergence,pressure_residual,pressure_relative=', &
@@ -1362,13 +1427,13 @@ contains
        if (NEKO_BCKND_DEVICE .eq. 1) then
           ! Returning the projected basis to its host staging array is a
           ! deliberate host/device boundary.
-          call u_work%copy_from(DEVICE_TO_HOST, sync = .true.)
-          call v_work%copy_from(DEVICE_TO_HOST, sync = .true.)
-          call w_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%u_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%v_work%copy_from(DEVICE_TO_HOST, sync = .true.)
+          call scratch%w_work%copy_from(DEVICE_TO_HOST, sync = .true.)
        end if
-       projected(1:n, mode) = reshape(u_work%x, [n])
-       projected(n + 1:2 * n, mode) = reshape(v_work%x, [n])
-       projected(2 * n + 1:3 * n, mode) = reshape(w_work%x, [n])
+       projected(1:n, mode) = reshape(scratch%u_work%x, [n])
+       projected(n + 1:2 * n, mode) = reshape(scratch%v_work%x, [n])
+       projected(2 * n + 1:3 * n, mode) = reshape(scratch%w_work%x, [n])
        mass_norm_raw_after(mode) = sqrt(max(0.0_rp, &
             rom_mass_dot(projected(:, mode), projected(:, mode), mass, n)))
        do previous = 1, mode - 1
@@ -1467,14 +1532,7 @@ contains
        fluid%ksp_prs%abs_tol = saved_abs_tol
        fluid%ksp_prs%rel_tol = saved_rel_tol
        fluid%ksp_prs%max_iter = saved_max_iter
-       call neko_scratch_registry%relinquish_field([p_work_index, p_rhs_index, p_op_index, &
-            q_op_index, phi_index, u_work_index, v_work_index, w_work_index, &
-            u_zero_index, v_zero_index, w_zero_index, f_x_index, f_y_index, f_z_index, &
-            grad_x_index, grad_y_index, grad_z_index, divergence_index, bc_u_index, &
-            bc_v_index, bc_w_index])
-       nullify(p_work, p_rhs, p_op, q_op, phi, u_work, v_work, w_work)
-       nullify(u_zero, v_zero, w_zero, f_x, f_y, f_z, grad_x, grad_y, grad_z)
-       nullify(divergence, bc_u, bc_v, bc_w)
+       call scratch%relinquish()
        if (strict_admissibility) then
           call rom_record_rank_stage(outer_iteration, basis_family, &
                'post_linear_dependence_rank', -1, 'not_reached', -1, &
@@ -1628,14 +1686,7 @@ contains
     fluid%ksp_prs%rel_tol = saved_rel_tol
     fluid%ksp_prs%max_iter = saved_max_iter
 
-    call neko_scratch_registry%relinquish_field([p_work_index, p_rhs_index, p_op_index, &
-         q_op_index, phi_index, u_work_index, v_work_index, w_work_index, &
-         u_zero_index, v_zero_index, w_zero_index, f_x_index, f_y_index, f_z_index, &
-         grad_x_index, grad_y_index, grad_z_index, divergence_index, bc_u_index, &
-         bc_v_index, bc_w_index])
-    nullify(p_work, p_rhs, p_op, q_op, phi, u_work, v_work, w_work)
-    nullify(u_zero, v_zero, w_zero, f_x, f_y, f_z, grad_x, grad_y, grad_z)
-    nullify(divergence, bc_u, bc_v, bc_w)
+    call scratch%relinquish()
     deallocate(projected, mass, divergence_before, divergence_bc_input, &
          divergence_after, bc_before, bc_after, mass_norm_before, &
          mass_norm_raw_after, mass_cross_before, mass_cross_raw_after, &
