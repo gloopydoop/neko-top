@@ -201,3 +201,54 @@ source-tree path was restored from the clean baseline build with SHA-256
 `f1ba27bf64dbe8eff98b3c838f59f3e6157c27fd54586169b6b87f9f49fe9c28`. The
 pre-build binary hash had not been recorded and could not be recovered; no
 tracked files, external Neko files, or sibling campaign files were changed.
+
+## ROM_low_Re_mini CPU differential on a separate dependency clone
+
+At the user's direction, the old `neko-top-pod-restack` checkout was cloned
+without hardlinks to `/tmp/neko-top-pod-restack-test`; the clone is clean and
+the original checkout was only inspected. The test case and mesh were copied
+from that clone into separate baseline/candidate scratch run directories. The
+ROM source worktrees were the frozen baseline `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`
+and candidate `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` (integration ledger
+HEAD `422c368d2947b413c0893d9112bc1f4ff37eb8b4`). Both `ROM_low_Re_mini`
+targets built in isolated output directories, exit 0. JSON Fortran resolves
+to the cloned dependency at `/tmp/neko-top-pod-restack-test/external/json-fortran`.
+
+The original mini case SHA-256 is
+`18bf19375d49b152768aa4761ad2c002b026998ed9ba476fd55f26a6a86f2225` and its
+mesh SHA-256 is
+`e9ca2c0f104fa2a9ac85261fcb84a38a6a612a7da64a08de1f68dd21d91baef7`. The
+mesh is 4x2x2 elements. Scratch case copies used `end_time=0.5` with the
+original `dt=0.005` (100 steps), `max_iterations=1`, and
+`inner_iterations=1`; other solver, recovery, closure, transform, output and
+validation settings were retained. With `adjoint_stream.i_stream=80`, a
+20-step trial was correctly rejected by the existing peer because it supplied
+no adjoint snapshots. That failed setup attempt is retained at
+`/tmp/neko-top-g1-rommini-20step-baseline`; it is not counted as a pass. The
+100-step runs used two Neko ranks and two Python ranks with Open MPI 5.0.9 and
+the existing pySEMTools Python 3.10 environment. Both exited 0, completed one
+optimizer iteration with status `validated`, and reported the same objective,
+closure, design and sensitivity values. Logs:
+`/tmp/neko-top-g1-rommini-100step-baseline/rommini.log` and
+`/tmp/neko-top-g1-rommini-100step-candidate/rommini.log`.
+
+A recursive output comparison found the same 107 relative file paths. 101
+files are byte-identical. The six byte-different files are the optimizer HDF5
+checkpoint, `optimization_data.csv`, two objective-diagnostics CSVs,
+`rom_performance.csv`, and the console log. Every non-timing CSV value is
+exactly equal; the CSV differences are measured-time columns. The checkpoint's
+complete HDF5 dataset values and attributes, including nested groups, are
+exactly equal (the container bytes differ). The console-log differences are
+timestamps and measured setup/step/communication timings. The exported
+reduced-system trees are byte-identical. BDF1 diagnostics ran on both exports
+with exit 0; resulting coefficient trajectories are byte-identical
+(`rom_reduced_system_trajectory.csv`). Their summaries differ only in the
+scratch directory path and report no metadata warnings. This is a reduced ODE
+self-replay, not independent FOM accuracy evidence.
+
+This gives a representative CPU E:E/URANS output and evaluation comparison for
+the mechanical P1 changes. The horizon and optimizer iteration count are
+shortened, and the other legal basis pairs, transforms, closure combinations,
+rank layouts, and GPU backends were not exercised here. Those matrix entries
+remain explicitly unverified; this result alone is not a full scientific
+accuracy claim.

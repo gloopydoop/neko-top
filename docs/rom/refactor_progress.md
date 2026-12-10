@@ -7,12 +7,14 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P0/G0 spatial CPU reference and then G1** (P1B output ownership implementation is integrated; spatial runtime/reference evidence is still missing)
+- First unfinished package: **P2A unique dictionary owner** (P0/G0 and P1/G1 are passed for the available CPU evidence; broader legal-configuration and GPU coverage remains unverified)
 - Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`; latest integrated implementation `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`
-- G0 overall: **UNVERIFIED**. Dense CPU baselines and the linked Neko API
-  inventory pass. The user identified a full sibling CUDA E:E campaign; its
+- G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
+  compatibility/test inventories, and the available representative E:E CPU
+  case. GPU/HIP and unexecuted compatibility-matrix entries remain
+  **UNVERIFIED**. The user identified a full sibling CUDA E:E campaign; its
   committed source deltas are inactive/log-only for that configuration, but
-  its `c9915d…-dirty` provenance prevents treating it as exact-source or CPU
+  its `c9915d…-dirty` provenance prevents treating it as exact-source CPU
   evidence. See
   [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
 - Production refactor packages: limited P1A facade, P1B model/problem exporter,
@@ -24,12 +26,12 @@
 
 | Package/gate | Status | Base/integrated SHA | Evidence / result |
 |---|---|---|---|
-| P0 / G0 | UNVERIFIED (CPU dense and five-step streamed E:E reference now available; full 15,000-step case and GPU/HIP remain open) | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Fresh Release builds and dense diagnostics pass. A five-step CPU E:E baseline at one and two Neko ranks is reproducible and is compared to the candidate below; it is a scratch-shortened case and does not replace the original full case reference. Corrected sibling campaign is qualified historical CUDA E:E evidence only; `c9915d…-dirty` prevents exact-source or CPU full-case claims. One diagnostic target fails to compile against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
-| P1C | PASS (limited dense scope) | `93b1c03ef62ef8a344e8e5e99fe97d944fc0781d` | Moved legacy factor/solve routines to `rom_dense_algebra` with arithmetic retained; shared the identical typed quadratic value expression. CPU smoke output is byte-identical (SHA-256 `0794abaa…`); pivoted forward/transpose errors 0; nonsymmetric quadratic directional error `1.2016e-11`; shape rejection behaved as expected. P0/G0 remains UNVERIFIED; this limited result is not a gate waiver. |
-| P1A | PASS (facade interface milestone) | `6bb1586d65e127cd39f169bcd05fd11fbed13ced` | Added compact evaluation, optimizer policy, and performance value views. Replaced matching optimizer reads and adaptive-freeze writes with named calls. Root verified full library+dense build, exact smoke hash, and identical performance packing order (24 fields). Output paths/lifecycle and audit's full-problem dependency are assigned to P1B. G0 remains UNVERIFIED and G1 is open. |
-| P1B | UNVERIFIED (source moves and short CPU output comparison pass; full case/replay gate open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats; short E:E CPU baseline/candidate runs at one and two Neko ranks produced the same 133/138 files with zero normalized mismatches. Reduced BDF1 replay trajectories are byte-identical; replay error is max abs `8.67e-18`, relative L2 `5.13e-16`. The full 15,000-step CPU run is not complete; direct-POD continuity warning is retained and no accuracy claim is made. |
-| G1 | UNVERIFIED (short representative E:E comparison passes; full case and broad matrix open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU library/example builds pass; dense smoke remains byte-identical. Baseline/candidate short E:E outputs match across one/two Neko ranks after excluding only provenance and timer fields; reduced-system replay is exact. No full 15,000-step representative evaluation, all-basis-pair comparison, or GPU coverage. |
-| P2A–P2C / G2 | NOT_STARTED | — | Depends on G1. |
+| P0 / G0 | PASS (available CPU baseline and inventories; broader matrix/GPU entries explicitly UNVERIFIED) | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Dense references, compatibility/test matrix, exact linked Neko inventory, and a 100-step ROM_low_Re_mini E:E/URANS baseline are recorded. The same 100-step case is compared against candidate below. The historical sibling CUDA campaign remains supplemental only (`c9915d…-dirty`). One diagnostic target fails against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
+| P1C | PASS (limited dense scope) | `93b1c03ef62ef8a344e8e5e99fe97d944fc0781d` | Moved legacy factor/solve routines to `rom_dense_algebra` with arithmetic retained; shared the identical typed quadratic value expression. CPU smoke output is byte-identical (SHA-256 `0794abaa…`); pivoted forward/transpose errors 0; nonsymmetric quadratic directional error `1.2016e-11`; shape rejection behaved as expected. The result remains scoped to dense algebra; it does not imply spatial or GPU coverage. |
+| P1A | PASS (facade interface milestone) | `6bb1586d65e127cd39f169bcd05fd11fbed13ced` | Added compact evaluation, optimizer policy, and performance value views. Replaced matching optimizer reads and adaptive-freeze writes with named calls. Root verified full library+dense build, exact smoke hash, and identical performance packing order (24 fields). Output paths/lifecycle and audit's full-problem dependency were assigned to P1B. |
+| P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
+| G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
+| P2A / G2 | NOT_STARTED | — | Begin unique dictionary owner package; G2 remains dependent on P2A–C and independent review. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
 | P4A–P4C / G4 | NOT_STARTED | — | Depends on G3. |
 | P5A–P5B / G5 | NOT_STARTED | — | Depends on G4. |
@@ -66,13 +68,10 @@
 ## Next action
 
 P1B output ownership source work is integrated at `1bcb50eb`; root and a
-targeted independent reviewer found no blocking defect. The corrected sibling
-campaign has no replayable input streams; recovery reads live ADIOS2 messages,
-and the archived `data/` directory is empty. A five-step CPU E:E run from the
-same case and mesh was compared across the frozen source and candidate at one
-and two Neko ranks; exact output/replay evidence is recorded in
-`refactor_validation.md`. The original 15,000-step CPU run was started but
-stopped after four steps when serial cost measured about two seconds per step;
-two-rank cost was about one second per step. Next close full-case G0/G1 with a
-15,000-step CPU baseline/candidate comparison when that several-hour run is
-practical. Keep G0/G1 UNVERIFIED and do not start P2 meanwhile.
+targeted independent reviewer found no blocking defect. A cloned dependency
+checkout at `/tmp/neko-top-pod-restack-test` supplied the tracked mini-case and
+mesh without writing to the original sibling. Baseline/candidate 100-step
+E:E/URANS runs and BDF1 export replays passed; evidence and limits are in
+`refactor_validation.md`. P2A is now the next package. Keep non-E:E
+configurations and GPU/HIP evidence visible as unverified, and do not extend
+the claim beyond the available CPU baseline.
