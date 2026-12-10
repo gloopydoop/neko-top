@@ -534,3 +534,41 @@ used as the case runner. The per-mode pressure solve remains in
 `project_rom_basis_pnpn`: an extraction was rejected before edits because the
 solve's scratch fields are reused by adjacent diagnostics and a helper would
 require broad field/output arguments (D019). P2B and G2 remain open.
+
+## P2B per-mode action at `587c751`
+
+The private `rom_project_basis_mode` helper now owns one mode's staging,
+continuity pressure/velocity action, projection-pass logging and norm checks;
+the caller still owns aggregate admission, CSV rows, fallback, rank decisions
+and final orthogonalization. The purpose-built diagnostics record contains
+one mode's results. Root independently normalized the extracted body against
+base `62c3f42` and found exact equality of all executable statements and call
+order; no scientific changes.
+
+The integrated CPU build used
+`/tmp/neko-top-p2b-integrated-clone-build-587c`, with
+`JSON_FORTRAN_DIR=/tmp/neko-top-pod-restack-test/external/json-fortran` and a
+temporary `/tmp` Neko pkg-config shim redirecting only JSON metadata. CMake's
+JSON cache and compile flags resolve to the clone. `ldd` resolves
+`libjsonfortran.so.9.3` to that clone. Targets `neko-top`, `rom_model_smoke`,
+and `ROM_low_Re_mini` built successfully; `rom_model_smoke` passed all three
+BDF1 checks.
+
+The 2+2-rank run used the case runner, Python, mesh and JSON dependency from
+`/tmp/neko-top-pod-restack-test`; output is
+`/tmp/neko-top-g2-p2b-mode-action-587c751/`, `run.exit=0`, outer status
+`validated`. Against the frozen baseline, the same 106 scientific file paths
+were produced. All non-timing CSV columns match; the only byte-different CSV
+files contain timing values. HDF5 comparison found 11 datasets and attributes
+logically identical. All 53 reduced-system files match bytewise. Independent
+BDF1 replay has 101 finite rows at retained rank 9 and is byte-identical.
+Only the checkpoint container and four timing-bearing CSV files differ
+bytewise. This verifies the per-mode extraction on the integrated SHA.
+
+The clone's `json-fortran.pc` had contained stale absolute paths copied from
+the previous sibling checkout. Those paths were corrected inside the `/tmp`
+test clone; the old checkout was not modified. The JSON shared-library bytes
+at the stale and cloned paths were SHA-256 identical
+(`fd2548de76c13fa6259fa57c5431c62498cf5915d2cae1e3f594e2838698fd97`). The
+final `587c751` build and run used clone paths verified in CMake, compiler and
+runtime resolution.

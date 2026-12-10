@@ -32,7 +32,7 @@
 | P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
 | G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
 | P2A | PASS (staged storage owner only) | `827ab5975ab9e862663ef3199b9def344b0d49a0` → `99897a1bbc665670b5e34940d1d4944eed643711` | Added `rom_basis_t` and moved current basis matrices, active/reference Neko vectors, ranks, family maps, scalar metric and provenance under its ownership. Role-specific materializations and all numerical loops remain unchanged. Root checked teardown order. Integrated CPU build and affected diagnostics compile; `rom_model_smoke` and objective-weight diagnostic pass. On the integrated SHA, the 100-step E:E/URANS run matches the frozen baseline's non-timing outputs and HDF5 logical state; BDF1 export replay trajectory is byte-identical. No E deduplication or G2 claim. |
-| P2B | ACTIVE (reader, metrics, module boundary, aggregate report, scratch ownership and per-mode action slices; package incomplete) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` → `28b571a` → `f7b97f9` → `1753db8` → `d74381e` → `62c3f42` → `587c751` | `rom_projection_scratch_t` owns its 21 fields/IDs and zero-field initialization. At `62c3f42`, CPU build/smoke and the 2+2-rank mini differential passed with baseline-equivalent scientific files. At `587c751`, a purpose-built per-mode result record and private `rom_project_basis_mode` isolate basis staging, pressure/velocity action and norm checks; root verified the normalized moved body exactly matches base. Fresh integrated build/smoke uses the cloned JSON dependency; exact-SHA MPMD differential is running in `/tmp`. A pressure-solve-only helper was rejected before edits because it would have broad arguments and obscure scratch lifetime (D019). Final orthogonalization/rank handling remains in the caller; P2B/G2 remain open. See `refactor_validation.md`. |
+| P2B | ACTIVE (reader, metrics, module boundary, aggregate report, scratch ownership and per-mode action slices verified; package/gate checks incomplete) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` → `28b571a` → `f7b97f9` → `1753db8` → `d74381e` → `62c3f42` → `587c751` | `rom_projection_scratch_t` owns its 21 fields/IDs and zero-field initialization. At integrated SHA `587c751`, clean CPU build/smoke and the 2+2-rank mini differential pass: same 106 scientific files, all non-timing CSV columns and logical HDF5 values match, all 53 reduced-system files and 101-row BDF1 replay match. Root confirmed the moved per-mode action body exactly matches base after normalizing result-field names. The larger 331,776-point projection transpose diagnostic previously stopped compute-bound and remains UNVERIFIED; assess the same discrete check at `ROM_low_Re_mini` dimensions. A pressure-solve-only helper was rejected before edits because it would have broad arguments and obscure scratch lifetime (D019). P2B/G2 remain open. See `refactor_validation.md`. |
 | P2C | NOT_STARTED | — | Lift/quadrature/revision ownership follows P2B. |
 | G2 | NOT_STARTED | — | Requires P2A–P2C and independent review of equivalence, provenance, lifecycle, cache ownership and remaining duplicate representations. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
@@ -82,12 +82,15 @@ initialization performed by its acquire method at `62c3f42`. The exact-SHA
 `62c3f42` build/smoke and mini differential pass. At `587c751`, per-column
 staging, pressure/velocity action and norm checks are in `rom_project_basis_mode`
 with a purpose-built result record; the moved body matches its base exactly
-after normalizing result-field names. The clean integrated CPU build and smoke
-use the cloned JSON Fortran package and temporary Neko metadata shim; the
-exact-SHA mini differential is running. A pressure-solve-only helper extraction
-stopped before edits because it required broad parameters and obscured field
-lifetime (D019). Neither P2B nor G2 is complete. Finish final rank handling and
-P2C, then perform independent G2 review.
+after normalizing result-field names. The integrated CPU build and smoke use
+the cloned JSON Fortran package and temporary Neko metadata shim; the exact-SHA
+2+2-rank mini differential passes. The 106-file scientific tree matches the
+baseline; non-timing CSV columns and logical HDF5 state match, all 53 reduced
+system files and 101-row BDF1 replay are byte-identical. The larger projection
+transpose diagnostic remains UNVERIFIED; check feasibility at mini dimensions.
+A pressure-solve-only helper extraction stopped before edits because it
+required broad parameters and obscured field lifetime (D019). Neither P2B nor
+G2 is complete.
 
 P2A verification at `99897a1`: integrated CPU build, dense smoke,
 objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS
