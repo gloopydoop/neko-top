@@ -8,6 +8,7 @@
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
 - First unfinished package: **P0 / G0**
+- Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`
 - G0 overall: **UNVERIFIED**. Dense CPU baselines and the linked Neko API
   inventory pass. A same-source streamed spatial ROM reference and POD modes
   are not available in this checkout. See
