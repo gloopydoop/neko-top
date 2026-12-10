@@ -87,17 +87,18 @@ algorithm replacement was made.
 | `rom_dense_algebra_diagnostic --bad-objective-shape` | Exit 1; expected `ROM viscous objective value shape mismatch` | PASS (rejection) |
 | Objective algebra, weighting, reduced BDF1 adjoint | Worker ran all; exit 0; reduced adjoint relative error `1.9272e-12` | PASS |
 
-This closes only P1C's dense component. One mechanical P1A slice is also
-integrated at `2d3e07595bdfc7db0939c57f73b371f374481754`: it adds a compact
-scalar `rom_evaluation_result_t` getter and replaces matching optimizer
-diagnostic reads of objective components/weights and sensitivity source.
+This closes P1C's dense component. The P1A facade interface is integrated in
+three mechanical commits, ending at `6bb1586d65e127cd39f169bcd05fd11fbed13ced`:
+compact evaluation, policy, and performance views replace matching optimizer
+direct reads, while named diagnostic operations preserve adaptive freeze save
+and restore.
 `cmake --build /tmp/neko-top-g0-parallel-hdf5 --target neko-top rom_model_smoke
 rom_dense_algebra_diagnostic -j4` exited 0; the smoke output SHA remains
 exactly `0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d`.
 The changed expressions and call order were reviewed; no numerical formula,
-decision, or log column changed. This does not complete P1A or G1. P1B,
-spatial P1C comparisons, representative spatial optimizer behavior, and G0
-remain open/UNVERIFIED.
+decision, or log column changed. The optimizer's remaining direct output path
+access is P1B-owned. P1B, spatial P1C comparisons, representative spatial
+optimizer behavior, and G0 remain open/UNVERIFIED.
 
 The follow-up commit `6bb1586d65e127cd39f169bcd05fd11fbed13ced` adds a
 read-only `rom_performance_metrics_t` snapshot for the scalar metrics/counters
@@ -106,4 +107,26 @@ dense targets and reran the smoke and dense diagnostic; the smoke hash remains
 exact. A scripted old/new comparison found identical order for all 24 ROM
 metric fields in `performance_values`; MPI reduction and CSV formatting are
 unchanged. Output paths/lifecycle and the diagnostic audit's full-problem
-dependency remain open for P1B/further P1A work.
+dependency remain open for P1B.
+
+## P1B BDF1 reduced-system exporter slice
+
+Commit `b28616bec9c91467121df4b7e0ec291698584b35` moved the pre-integration
+BDF1 reduced-system writer and its CSV/logical helpers to
+`rom_model_export.f90`. The model no longer depends on output infrastructure;
+`rom_problem` calls the exporter at the same pre-forward point, including for
+the time-varying closure path. Writer body/order/format strings are retained;
+closure shape validation now uses a narrow type-bound binding. Problem-owned
+projection/reduced-system exports and output lifecycle remain in P1B.
+
+| Check | Result | Status |
+|---|---|---|
+| Full build plus dense targets and focused `ROM_rugby_ball_reduced_system_export_diagnostic` | Exit 0 | PASS |
+| `rom_model_smoke` | Output SHA equals frozen baseline `0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d` | PASS |
+| `rom_dense_algebra_diagnostic` | Forward/transpose solve errors 0; quadratic directional error `1.2016e-11` | PASS |
+| Focused reduced-system export | Six expected core files plus metadata; stage `pre_forward_bdf1`, 6 steps | PASS |
+| `rom_reduced_system_diagnostics.py ... --method bdf1` on generated export | Exit 0, 6 steps, no metadata warnings; reference comparison absent because the tiny test has no integrated reference trajectory | PASS for parser/replay-input contract only |
+
+The campaign's earlier 15,000-step reduced-system self-replay is a separate
+historical artifact and is not an exact-source check of this writer. P1B/G1
+and G0 remain open.
