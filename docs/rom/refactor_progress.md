@@ -79,10 +79,13 @@ reporting is extracted at `1753db8`. Scratch-field ownership is integrated at
 `d74381e`; CPU build/smoke and the 2+2-rank mini differential pass. The 21
 scratch fields and registry indices have one private owner, with zero-field
 initialization performed by its acquire method at `62c3f42`. The exact-SHA
-`62c3f42` build/smoke and mini differential pass. A pressure solve
-helper extraction stopped before edits because it required broad parameters
-and obscured field lifetime (D019). Neither P2B nor G2 is complete. Continue
-with a cohesive projection-stage boundary, then P2C and independent G2 review.
+`62c3f42` build/smoke and mini differential pass. The next bounded stage is
+per-column pressure/velocity action and norm checks, with the existing scratch
+owner as input and reporting/orthogonalization left in the caller. A pressure
+solve helper extraction stopped before edits because it required broad
+parameters and obscured field lifetime (D019). Neither P2B nor G2 is
+complete. Continue with a cohesive projection-stage boundary, then P2C and
+independent G2 review.
 
 P2A verification at `99897a1`: integrated CPU build, dense smoke,
 objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS
