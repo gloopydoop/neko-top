@@ -8,7 +8,7 @@
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
 - First unfinished package: **P2B reception/projection separation** (P2A staged storage owner is integrated at `99897a1bbc665670b5e34940d1d4944eed643711`; broader legal-configuration and GPU coverage remains unverified)
-- Evidence checkpoint commit: `dbadc84`; latest integrated implementation `dbadc84` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
+- Evidence checkpoint commit: `28b571a`; latest integrated implementation `28b571a` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
   case. GPU/HIP and unexecuted compatibility-matrix entries remain
@@ -32,7 +32,7 @@
 | P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
 | G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
 | P2A | PASS (staged storage owner only) | `827ab5975ab9e862663ef3199b9def344b0d49a0` → `99897a1bbc665670b5e34940d1d4944eed643711` | Added `rom_basis_t` and moved current basis matrices, active/reference Neko vectors, ranks, family maps, scalar metric and provenance under its ownership. Role-specific materializations and all numerical loops remain unchanged. Root checked teardown order. Integrated CPU build and affected diagnostics compile; `rom_model_smoke` and objective-weight diagnostic pass. On the integrated SHA, the 100-step E:E/URANS run matches the frozen baseline's non-timing outputs and HDF5 logical state; BDF1 export replay trajectory is byte-identical. No E deduplication or G2 claim. |
-| P2B | ACTIVE (reader slice verified; package incomplete) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` | Extracted stream reception into `rom_basis_reader`; exact header/payload order, recovery hooks, field reshape, and rank schedule retained. Integrated CPU build, dense smoke, and 100-step `ROM_low_Re_mini` run passed; numerical outputs, HDF5 logical state, exported reduced system, and BDF1 replay match baseline. Projection separation remains to be implemented; see `refactor_validation.md`. |
+| P2B | ACTIVE (reader and metrics slices verified; package incomplete) | `99897a1bbc665670b5e34940d1d4944eed643711` → `dbadc84` → `28b571a` | Extracted stream reception into `rom_basis_reader` and backend-aware projection metrics/checks into `rom_projection_metrics`. Both slices have integrated CPU build/smoke and 100-step mini E:E/URANS baseline comparisons; HDF5 logical state, non-timing outputs, reduced-system export and BDF1 replay match. Main pressure/velocity projection decomposition and ownership remain. Focused projection-transpose runtime stopped as compute-bound and UNVERIFIED. See `refactor_validation.md`. |
 | P2C | NOT_STARTED | — | Lift/quadrature/revision ownership follows P2B. |
 | G2 | NOT_STARTED | — | Requires P2A–P2C and independent review of equivalence, provenance, lifecycle, cache ownership and remaining duplicate representations. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
@@ -71,12 +71,11 @@
 ## Next action
 
 P2A storage ownership is integrated at `99897a1`; root reviewed the mechanical
-member migration and teardown order. The first P2B reader slice is integrated
-at `dbadc84` and verified on the same isolated CPU mini case. The current
-bounded P2B slice extracts validation/diagnostic helpers from the projection
-handoff without changing the pressure/velocity algorithm. This does not
-complete P2B or close G2. Continue with projection ownership/separation and
-P2C lift, quadrature, and revision work before independent G2 review.
+member migration and teardown order. P2B reader (`dbadc84`) and projection
+metrics (`28b571a`) slices are both integrated and verified on the isolated CPU
+mini case. The next P2B work is the main pressure/velocity projection
+decomposition and ownership. Neither P2B nor G2 is complete. P2C lift,
+quadrature and revision work plus independent G2 review remain.
 
 P2A verification at `99897a1`: integrated CPU build, dense smoke,
 objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS

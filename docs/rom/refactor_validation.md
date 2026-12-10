@@ -371,3 +371,58 @@ This verifies the stream-reader move for the available CPU E:E/URANS path. It
 does not complete P2B: pressure/velocity projection ownership and decomposition
 remain to be done. P2C and the G2 independent review also remain open. Other
 basis pairs, transforms, closure paths, and GPU/HIP remain unverified.
+
+## P2B projection metrics slice
+
+The next P2B slice is integrated at `28b571a` (implementer commit
+`92ee9a6abada6f76a54fa77ba26896450e836617`, based on `4361cd2`). It moves
+11 existing procedures into `rom_projection_metrics`: `rom_col2_B`,
+`rom_col2_Binv`, `rom_weighted_norm`, `rom_apply_velocity_bc`,
+`rom_divergence_norm`, `rom_bc_residual_norm`, `rom_weak_continuity_norm`,
+`rom_record_rank_stage`, `rom_basis_diagnostics_path_for_outer`,
+`rom_integer_string`, and `rom_basis_diagnostics_path`. Root independently
+compared the procedure bodies to the base; all match byte-for-byte. The module
+groups the shared mass/covector and BC helpers with the checks and reports that
+use them, avoiding a dependency cycle or duplicate kernels. Linked Neko `div`,
+field copy/add, and vector-BC APIs were inspected. No formulas, solver settings,
+call order, output formats, or rank schedule changed.
+
+The integrated source worktree `/tmp/neko-top-p2b-integrated-src` was moved to
+`28b571a` and incrementally rebuilt in
+`/tmp/neko-top-p2b-integrated-build`:
+
+```sh
+cmake --build /tmp/neko-top-p2b-integrated-build \
+  --target neko-top rom_model_smoke ROM_low_Re_mini -j2
+/tmp/neko-top-p2b-integrated-build/tests/rom_model_smoke
+```
+
+Build and smoke exited 0; all three BDF1 adjoint checks passed. The integrated
+100-step `ROM_low_Re_mini` run used the same cloned case runner, JSON Fortran,
+ADIOS2 Python bindings setup, 2 Neko ranks and 2 Python ranks recorded above.
+Final case and mesh are under
+`/tmp/neko-top-g2-p2b-projmetrics-finalstatus/`; `run.exit` contains `0`,
+`mpmd_ROM_low_Re_mini.log` is retained, and the optimizer ended in `validated`
+status. Compared with the frozen baseline, 106 output files were present
+(baseline has 107 because its captured `rommini.log` has no file counterpart
+in this run). Five comparable files differ bytewise: the HDF5 container,
+`optimization_data.csv`, two objective-diagnostics CSVs, and
+`rom_performance.csv`. The differing CSV cells are timing fields; all other
+compared files are byte-identical. Every HDF5 group, dataset value, and
+attribute matches. The 53 reduced-system export files have identical paths and
+bytes, and independently replayed BDF1 trajectories (101 finite rows) match
+byte-for-byte. This reproduces the reader-slice numerical evidence at the new
+integrated SHA.
+
+The focused `ROM_rugby_ball_projection_transpose_diagnostic` and pairing
+diagnostic targets compiled. The transpose runtime was attempted with the
+cloned mini case, but setup reported 1,536 elements and 331,776 GLL points. It
+remained CPU-bound in a projection solve without diagnostic output for 4m25s
+and was stopped; its runtime result is **UNVERIFIED**. The pairing diagnostic
+was not run. The separate replay CLI also has the eigenvalue serialization
+limitation documented above; direct replay functions passed.
+
+This verifies the metrics extraction only. P2B still needs the main
+pressure/velocity projection decomposition and ownership; P2C and G2 review
+remain open. Other basis pairs, transforms, closure paths, and GPU/HIP are still
+unverified.
