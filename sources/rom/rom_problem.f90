@@ -76,6 +76,7 @@ module rom_problem
 
   public :: rom_problem_t
   public :: rom_evaluation_result_t
+  public :: rom_optimizer_policy_t
 
   !> Small scalar summary of the most recently evaluated ROM objective.
   !! Trajectories, sensitivities and spatial fields remain owned by
@@ -90,6 +91,21 @@ module rom_problem
      real(kind=rp) :: brinkman_weight = 0.0_rp
      character(len=32) :: sensitivity_source = 'exact_galerkin'
   end type rom_evaluation_result_t
+
+  !> Configuration-derived optimizer controls consumed by ROM-MMA.
+  !! This contains only discrete choices and limits; mutable workspaces,
+  !! output state and performance measurements remain owned by their current
+  !! components.
+  type :: rom_optimizer_policy_t
+     integer :: inner_iterations = 1
+     logical :: forward_constrained_enriched = .false.
+     logical :: experimental_algebraic = .false.
+     logical :: spatial_closure_enabled = .false.
+     logical :: spatial_closure_fd_check = .false.
+     logical :: urans_closure_enabled = .false.
+     logical :: volume_is_max = .false.
+     real(kind=rp) :: volume_limit = 0.0_rp
+  end type rom_optimizer_policy_t
 
   type :: rom_basis_storage_t
      integer :: n_rows = 0
@@ -371,6 +387,14 @@ module rom_problem
      procedure, pass(this), public :: compute => rom_problem_compute
      procedure, pass(this), public :: get_evaluation_result => &
           rom_problem_get_evaluation_result
+     procedure, pass(this), public :: get_optimizer_policy => &
+          rom_problem_get_optimizer_policy
+     procedure, pass(this), public :: begin_basis_fd_diagnostic => &
+          rom_problem_begin_basis_fd_diagnostic
+     procedure, pass(this), public :: freeze_basis_fd_diagnostic => &
+          rom_problem_freeze_basis_fd_diagnostic
+     procedure, pass(this), public :: end_basis_fd_diagnostic => &
+          rom_problem_end_basis_fd_diagnostic
      procedure, pass(this), public :: compute_sensitivity => &
           rom_problem_compute_sensitivity
      procedure, pass(this), public :: run_forward_unsteady => &
@@ -791,6 +815,40 @@ contains
     result%brinkman_weight = this%brinkman_weight
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
+
+  !> Copy the small configuration-derived control surface for ROM-MMA.
+  subroutine rom_problem_get_optimizer_policy(this, policy)
+    class(rom_problem_t), intent(in) :: this
+    type(rom_optimizer_policy_t), intent(out) :: policy
+    policy%inner_iterations = this%inner_iterations
+    policy%forward_constrained_enriched = this%forward_constrained_enriched
+    policy%experimental_algebraic = this%experimental_algebraic
+    policy%spatial_closure_enabled = this%spatial_closure_enabled
+    policy%spatial_closure_fd_check = this%spatial_closure_fd_check
+    policy%urans_closure_enabled = this%urans_closure_enabled
+    policy%volume_is_max = this%volume_is_max
+    policy%volume_limit = this%volume_limit
+  end subroutine rom_problem_get_optimizer_policy
+
+  !> Save adaptive-basis state before a directional FD diagnostic.
+  subroutine rom_problem_begin_basis_fd_diagnostic(this, saved_adaptive)
+    class(rom_problem_t), intent(inout) :: this
+    logical, intent(out) :: saved_adaptive
+    saved_adaptive = this%adaptive_modes_frozen
+  end subroutine rom_problem_begin_basis_fd_diagnostic
+
+  !> Freeze candidate basis adaptation for the frozen finite-difference probe.
+  subroutine rom_problem_freeze_basis_fd_diagnostic(this)
+    class(rom_problem_t), intent(inout) :: this
+    this%adaptive_modes_frozen = .true.
+  end subroutine rom_problem_freeze_basis_fd_diagnostic
+
+  !> Restore the adaptive-basis state saved at diagnostic entry.
+  subroutine rom_problem_end_basis_fd_diagnostic(this, saved_adaptive)
+    class(rom_problem_t), intent(inout) :: this
+    logical, intent(in) :: saved_adaptive
+    this%adaptive_modes_frozen = saved_adaptive
+  end subroutine rom_problem_end_basis_fd_diagnostic
 
   !> Form the full-dimensional ROM objective design sensitivity.
   !! The optional constraint density is retained only for standalone reduced

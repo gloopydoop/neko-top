@@ -14,7 +14,8 @@ module rom_optimizer
   use constraint, only: constraint_t
   use dummy_constraint, only: dummy_constraint_t
   use simulation_m, only: simulation_t
-  use rom_problem, only: rom_problem_t, rom_evaluation_result_t
+  use rom_problem, only: rom_problem_t, rom_evaluation_result_t, &
+       rom_optimizer_policy_t
   use rom_assembly, only: rom_reset_collective_counters, rom_get_collective_counters
   use rom_config, only: rom_config_t, rom_config_get_json
   use rom_diagnostic_audit, only: rom_diagnostic_audit_t
@@ -107,6 +108,7 @@ contains
     type(simulation_t), optional, intent(in) :: simulation
     type(json_file) :: solver_parameters, rom_parameters
     type(rom_config_t) :: rom_config
+    type(rom_optimizer_policy_t) :: rom_policy
     class(constraint_t), allocatable :: dummy_con
     integer :: max_iterations
     logical :: rom_found
@@ -140,7 +142,8 @@ contains
     end if
 
     call this%rom_problem%init_from_json(parameters, problem)
-    this%inner_iterations = this%rom_problem%inner_iterations
+    call this%rom_problem%get_optimizer_policy(rom_policy)
+    this%inner_iterations = rom_policy%inner_iterations
     call rom_config%init(parameters)
     this%validate_full_order = rom_config%validate_full_order
     this%validation_tolerance = rom_config%validation_tolerance
@@ -274,6 +277,7 @@ contains
     real(kind=rp), intent(in) :: f0
     type(vector_t) :: d, probe, directional_gradient, exact_density
     type(rom_evaluation_result_t) :: evaluation
+    type(rom_optimizer_policy_t) :: rom_policy
     real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot
     real(kind=rp) :: exact_dot, t, value, taylor_remainder
     real(kind=rp), allocatable :: state(:)
@@ -281,6 +285,8 @@ contains
     logical :: exists, saved_frozen
     character(len=:), allocatable :: path, directory
     character(len=16) :: mode_name
+
+    call this%rom_problem%get_optimizer_policy(rom_policy)
 
     steps = [0.1_rp, 0.03_rp, 0.01_rp, 0.003_rp]
     call x0%copy_from(DEVICE_TO_HOST, sync=.true.)
@@ -343,19 +349,19 @@ contains
             'taylor_remainder_at_h'
        close(unit)
     end if
-    saved_frozen = this%rom_problem%adaptive_modes_frozen
+    call this%rom_problem%begin_basis_fd_diagnostic(saved_frozen)
     mode_count = 2
-    if (this%rom_problem%spatial_closure_enabled) mode_count = 1
+    if (rom_policy%spatial_closure_enabled) mode_count = 1
     do mode = 1, mode_count
-       if (this%rom_problem%spatial_closure_enabled) then
+       if (rom_policy%spatial_closure_enabled) then
           mode_name = 'closure_frozen'
-          this%rom_problem%adaptive_modes_frozen = saved_frozen
+          call this%rom_problem%end_basis_fd_diagnostic(saved_frozen)
        else if (mode == 1) then
           mode_name = 'frozen'
-          this%rom_problem%adaptive_modes_frozen = .true.
+          call this%rom_problem%freeze_basis_fd_diagnostic()
        else
           mode_name = 'adaptive'
-          this%rom_problem%adaptive_modes_frozen = saved_frozen
+          call this%rom_problem%end_basis_fd_diagnostic(saved_frozen)
        end if
        ! h=0.5 additionally records the actual MMA endpoint at 2h=1.
        do level = 1, 5
@@ -386,7 +392,7 @@ contains
           end if
        end do
     end do
-    this%rom_problem%adaptive_modes_frozen = saved_frozen
+    call this%rom_problem%end_basis_fd_diagnostic(saved_frozen)
     ! The caller updates to x1 and recomputes the forward/adjoint cache next.
     call design%update_design(x1)
     call d%free(); call probe%free(); call directional_gradient%free()
@@ -446,6 +452,7 @@ contains
     logical :: reference_available
     type(rom_validation_metrics_t) :: validation_metrics
     type(rom_evaluation_result_t) :: evaluation
+    type(rom_optimizer_policy_t) :: rom_policy
     logical :: converged, validation_checked, validation_passed
     integer :: inner, n, m, rom_outer
     real(kind=rp) :: timer_start
@@ -480,12 +487,13 @@ contains
     if (.not. this%supplied_basis_for_step) then
        call this%rom_problem%refresh(simulation)
     end if
+    call this%rom_problem%get_optimizer_policy(rom_policy)
     if (this%enable_output) call this%rom_problem%initialize_outputs(design, simulation, rom_outer)
 
     ! The streamed/POD basis is not available during optimizer initialization.
     ! Create the audit only after refresh (or an externally supplied basis), so
     ! its metadata and vector partition describe the actual final basis.
-    if (this%diagnostic_audit .and. this%rom_problem%forward_constrained_enriched .and. &
+    if (this%diagnostic_audit .and. rom_policy%forward_constrained_enriched .and. &
          .not. this%audit%initialized) then
        call this%audit%init(trim(this%rom_problem%rom_output_root)// &
             '/diagnostic_audit', this%rom_problem, this%mma, &
@@ -506,7 +514,7 @@ contains
     first_update = 0.0_rp
     call design%get_values(x)
     call vector_copy(old_design, x)
-    audit_active = this%diagnostic_audit .and. this%rom_problem%forward_constrained_enriched
+    audit_active = this%diagnostic_audit .and. rom_policy%forward_constrained_enriched
 
     ! Preserve the FOM mean-state adjoint gradient before any ROM mapping or
     ! Taylor probes alter design-side work vectors.  The unsteady FOM adjoint
@@ -525,7 +533,7 @@ contains
 
     call this%rom_problem%get_evaluation_result(evaluation)
     exact_sensitivity_source = 'exact_galerkin'
-    if (this%rom_problem%experimental_algebraic) &
+    if (rom_policy%experimental_algebraic) &
          exact_sensitivity_source = 'exact_algebraic'
     exact_diagnostic_active = audit_active .or. &
          trim(evaluation%sensitivity_source) == trim(exact_sensitivity_source)
@@ -630,7 +638,7 @@ contains
     ! A zero-inner-step URANS run is the reference ROM evaluation. Exercise
     ! its assembled, frozen-closure design derivative before writing the
     ! reference outputs; no MMA update or full-order probe is involved.
-    if (this%rom_problem%urans_closure_enabled .and. &
+    if (rom_policy%urans_closure_enabled .and. &
          this%inner_iterations == 0 .and. iter == 1) then
        call taylor_direction%init(n)
        call vector_cfill(taylor_direction, 1.0_rp)
@@ -792,10 +800,10 @@ contains
        call this%mma%update(this%inner_counter, x, df0dx, fval, dfdx)
        this%mma_seconds = real(MPI_WTIME(), rp) - timer_start
        call rom_optimizer_check_finite_vector('MMA design candidate', x%x)
-       if (this%rom_problem%spatial_closure_fd_check .and. inner == 1) &
+       if (rom_policy%spatial_closure_fd_check .and. inner == 1) &
             call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, &
             density, df0dx, rom_objective)
-       if (this%diagnostic_audit .and. this%rom_problem%experimental_algebraic .and. inner == 1) &
+       if (this%diagnostic_audit .and. rom_policy%experimental_algebraic .and. inner == 1) &
             call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, density, df0dx, rom_objective)
        this%design_mapping_seconds = 0.0_rp
        this%reconstruction_output_seconds = 0.0_rp
@@ -895,7 +903,7 @@ contains
     call matrix_copy(predicted_constraint_gradient, dfdx)
     exact_gradient_error = -1.0_rp
     projected_gradient_error = -1.0_rp
-    if (this%rom_problem%forward_constrained_enriched) then
+    if (rom_policy%forward_constrained_enriched) then
        if (.not. audit_active) then
           if (exact_diagnostic_active) then
              call exact_density%init(n)
@@ -977,11 +985,11 @@ contains
        end if
     end select
     this%full_order_seconds = real(MPI_WTIME(), rp) - timer_start
-    if (this%rom_problem%forward_constrained_enriched .and. exact_diagnostic_active) then
+    if (rom_policy%forward_constrained_enriched .and. exact_diagnostic_active) then
        exact_gradient_error = vector_glsubnorm(df0dx, exact_gradient) / &
             max(1.0_rp, sqrt(vector_glsc2(df0dx, df0dx)))
     end if
-    if (this%rom_problem%forward_constrained_enriched .and. projected_diagnostic_active) then
+    if (rom_policy%forward_constrained_enriched .and. projected_diagnostic_active) then
        projected_gradient_error = vector_glsubnorm(df0dx, projected_gradient) / &
             max(1.0_rp, sqrt(vector_glsc2(df0dx, df0dx)))
     end if
@@ -1061,7 +1069,7 @@ contains
     call x%free(); call xold%free(); call old_design%free(); call fval%free()
     call df0dx%free(); call dx%free(); call density%free(); call dfdx%free()
     call predicted_gradient%free(); call predicted_constraint_gradient%free()
-    if (this%rom_problem%forward_constrained_enriched) then
+    if (rom_policy%forward_constrained_enriched) then
        if (exact_diagnostic_active) then
           call exact_density%free(); call exact_gradient%free()
        end if
@@ -1249,19 +1257,21 @@ contains
     real(kind=rp), intent(in) :: constraints(:)
     real(kind=rp) :: constraint, volume
     type(rom_evaluation_result_t) :: evaluation
+    type(rom_optimizer_policy_t) :: rom_policy
 
     if (.not. this%rom_log_initialized) return
     call this%rom_problem%get_evaluation_result(evaluation)
+    call this%rom_problem%get_optimizer_policy(rom_policy)
     ! Inner records must describe the reduced candidate that was just
     ! evaluated.  The full-order problem is deliberately not queried here:
     ! its state and objective are refreshed only at the outer boundary.
     constraint = constraints(1)
     if (this%unconstrained_problem) then
        volume = 0.0_rp
-    else if (this%rom_problem%volume_is_max) then
-       volume = this%rom_problem%volume_limit + constraint
+    else if (rom_policy%volume_is_max) then
+       volume = rom_policy%volume_limit + constraint
     else
-       volume = this%rom_problem%volume_limit - constraint
+       volume = rom_policy%volume_limit - constraint
     end if
     if (inner == 0) then
        call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
