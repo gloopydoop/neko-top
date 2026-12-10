@@ -19,6 +19,8 @@ module rom_problem
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
+  use rom_problem_export, only: rom_problem_export_view_t, &
+       rom_problem_export_reduced_system, rom_problem_export_reference_trajectory
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
@@ -1041,12 +1043,13 @@ contains
 
   !> Integrate the reduced forward equations through the configured time grid.
   subroutine rom_problem_run_forward_unsteady(this, design, compute_constraint)
-    class(rom_problem_t), intent(inout) :: this
+    class(rom_problem_t), intent(inout), target :: this
     type(vector_t), pointer :: candidate_constant
     type(matrix_t), pointer :: candidate_linear
     type(matrix_t), pointer :: candidate_implicit
     type(matrix_t) :: enriched_implicit
     type(rom_bdf1_export_context_t) :: export_context
+    type(rom_problem_export_view_t) :: export_view
     integer :: candidate_constant_index, candidate_linear_index
     integer :: candidate_implicit_index
     integer :: export_inner
@@ -1056,6 +1059,7 @@ contains
     logical, intent(in), optional :: compute_constraint
     integer :: r, e
     real(kind=rp) :: timer_start
+    real(kind=rp) :: export_cross_mass_condition
     logical :: need_constraint
     need_constraint = .false.
     if (present(compute_constraint)) need_constraint = compute_constraint
@@ -1120,8 +1124,10 @@ contains
        candidate_linear%x = candidate_linear%x + this%memory_A
     end if
     if (this%export_reduced_system .and. .not. this%reduced_system_exported) then
-       call rom_problem_export_reduced_system(this, candidate_constant, &
-            candidate_linear, candidate_implicit)
+       call rom_problem_bind_export_view(this, export_view)
+       call rom_problem_export_reduced_system(export_view, candidate_constant, &
+            candidate_linear, candidate_implicit, export_cross_mass_condition)
+       this%dictionary_cross_mass_condition = export_cross_mass_condition
        this%reduced_system_exported = .true.
     end if
     call this%rom%init(this%mass, candidate_constant, candidate_linear, &
@@ -1218,12 +1224,105 @@ contains
     nullify(candidate_constant); nullify(candidate_linear); nullify(candidate_implicit)
     this%forward_ready = .true.
     if (this%export_reduced_system .and. .not. this%reference_trajectory_exported) then
-       call rom_problem_export_reference_trajectory(this)
+       call rom_problem_bind_export_view(this, export_view)
+       call rom_problem_export_reference_trajectory(export_view)
        this%reference_trajectory_exported = .true.
     end if
     if (this%write_trajectory_fields .and. this%rom_outputs_initialized) &
          call rom_problem_write_forward_trajectory(this)
   end subroutine rom_problem_run_forward_unsteady
+
+  !> Bind a short-lived, read-only view over the live problem-owned export
+  !! data. The owner remains in scope through both export calls; no pointers
+  !! are retained by the output module.
+  subroutine rom_problem_bind_export_view(this, view)
+    class(rom_problem_t), intent(inout), target :: this
+    type(rom_problem_export_view_t), intent(out) :: view
+
+    view%reduced_system_export_directory = this%reduced_system_export_directory
+    if (associated(this%simulation)) view%simulation => this%simulation
+    view%basis_modes => this%basis%modes
+    view%test_basis_modes => this%test_basis%modes
+    view%mass => this%mass
+    view%trial_mass => this%trial_mass
+    view%enriched_mass => this%enriched_mass
+    view%fixed_linear => this%fixed_linear
+    view%fixed_implicit => this%fixed_implicit
+    view%candidate_brinkman => this%candidate_brinkman
+    if (allocated(this%quadratic)) view%quadratic => this%quadratic
+    view%states => this%states
+    view%family_cross_mass => this%family_cross_mass
+    view%fixed_constant => this%fixed_constant
+    view%initial_state => this%initial_state
+    view%candidate_brinkman_lift => this%candidate_brinkman_lift
+    view%weights => this%weights
+    view%scalar_lift => this%scalar_lift
+    view%lift_velocity => this%lift_velocity
+    if (allocated(this%memory_D)) view%memory_D => this%memory_D
+    if (allocated(this%pod_overlap_forward)) &
+         view%pod_overlap_forward => this%pod_overlap_forward
+    if (allocated(this%pod_overlap_adjoint)) &
+         view%pod_overlap_adjoint => this%pod_overlap_adjoint
+    if (allocated(this%cross_mass_singular_values)) &
+         view%cross_mass_singular_values => this%cross_mass_singular_values
+    if (allocated(this%forward_family_indices)) &
+         view%forward_family_indices => this%forward_family_indices
+    if (allocated(this%adjoint_family_indices)) &
+         view%adjoint_family_indices => this%adjoint_family_indices
+
+    view%basis_n_rows = this%basis%n_rows
+    view%basis_n_modes = this%basis%n_modes
+    view%basis_n_fields = this%basis%n_fields
+    view%test_basis_n_rows = this%test_basis%n_rows
+    view%test_basis_n_modes = this%test_basis%n_modes
+    view%uses_dual_basis = this%uses_dual_basis
+    view%forward_constrained_enriched = this%forward_constrained_enriched
+    view%has_scalar = this%has_scalar
+    view%dealias = this%dealias
+    view%memory_closure_enabled = this%memory_closure_enabled
+    view%memory_closure_use_history = this%memory_closure_use_history
+    view%forward_galerkin = this%forward_galerkin
+    view%separate_pod = this%separate_pod
+    view%forward_enriched_adjoint = this%forward_enriched_adjoint
+    view%enriched_galerkin = this%enriched_galerkin
+    view%differentiate_basis = this%differentiate_basis
+    view%petrov_galerkin = this%petrov_galerkin
+    view%dealias_gl_order = this%dealias_gl_order
+    view%enriched_adjoint_rank = this%enriched_adjoint_rank
+    view%rank_forward = this%rank_forward
+    view%rank_adjoint = this%rank_adjoint
+    view%rank_enriched = this%rank_enriched
+    view%dictionary_n_forward = this%dictionary_n_forward
+    view%dictionary_n_adjoint = this%dictionary_n_adjoint
+    view%dictionary_numerical_rank = this%dictionary_numerical_rank
+    view%active_trial_mass_rank = this%active_trial_mass_rank
+    view%active_test_mass_rank = this%active_test_mass_rank
+    view%cross_mass_retained_rank = this%cross_mass_retained_rank
+    view%n_steps = this%n_steps
+    view%substeps = this%substeps
+    view%dictionary_mass_condition = this%dictionary_mass_condition
+    view%dictionary_cross_mass_condition = this%dictionary_cross_mass_condition
+    view%active_trial_mass_condition = this%active_trial_mass_condition
+    view%active_test_mass_condition = this%active_test_mass_condition
+    view%cross_mass_sigma_min = this%cross_mass_sigma_min
+    view%cross_mass_sigma_max = this%cross_mass_sigma_max
+    view%cross_mass_condition = this%cross_mass_condition
+    view%scalar_metric_weight = this%scalar_metric_weight
+    view%time_start = this%time_start
+    view%time_end = this%time_end
+    view%dt = this%dt
+    view%viscosity = this%viscosity
+    view%density = this%density
+    view%basis_transform_tau = this%basis_transform_tau
+    view%eddy_viscosity_ratio = this%eddy_viscosity_ratio
+    view%memory_closure_tau = this%memory_closure_tau
+    view%admissibility_tolerance = this%admissibility_tolerance
+    view%basis_forward = this%basis_forward
+    view%basis_adjoint = this%basis_adjoint
+    view%basis_transform = this%basis_transform
+    view%formulation = this%formulation
+    view%sensitivity_source = this%sensitivity_source
+  end subroutine rom_problem_bind_export_view
 
   !> Weighted least-squares fit of projected spatial transport residuals.
   !! `coefficients` and `targets` are (ROM rank, sample) matrices, with targets
@@ -2155,551 +2254,6 @@ contains
     end function fit_error
   end subroutine rom_problem_fit_eddy_viscosity
 
-  !> Export the exact reduced operators used by the current BDF1 solve.
-  !!
-  !! This is a reference-design inspection boundary.  It writes host-owned
-  !! reduced arrays only; it does not alter any operator or trajectory.  The
-  !! exported equation is
-  !!
-  !!   (H-dt*L_i) a_(n+1) = H a_n + dt*(b+L_e a_n+q(a_n)),
-  !!
-  !! with q_i(a) = a^T Q_i a.  `b`, `L_e` and `L_i` are the actual candidate
-  !! objects passed to rom_model_t, including the reference-design Brinkman
-  !! lift and damping contributions.
-  !> Write element-local projection data on every rank, keyed by global
-  !! element ID.  The basis matrix row order is already the native contiguous
-  !! GLL order for each field and local element, so no spatial gather or
-  !! reorientation is needed.
-  subroutine rom_problem_export_projection_shard(this)
-    class(rom_problem_t), intent(inout) :: this
-    type(fluid_pnpn_t), pointer :: fluid
-    real(kind=dp), allocatable :: local_lift(:, :, :, :, :), basis64(:, :), weights64(:)
-    integer :: unit, el, npts, nfields, nx, ny, nz
-    character(len=6) :: rank_string
-    character(len=512) :: filename
-
-    if (.not. associated(this%simulation)) &
-         call neko_error('projection shard export has no bound simulation')
-    select type (fluid_in => this%simulation%fluid)
-    type is (fluid_pnpn_t)
-       fluid => fluid_in
-    class default
-       call neko_error('projection shard export requires a Pn/Pn fluid')
-    end select
-
-    write(rank_string, '(I6.6)') pe_rank
-    nx = fluid%u%Xh%lx
-    ny = fluid%u%Xh%ly
-    nz = fluid%u%Xh%lz
-    npts = fluid%u%dof%size()
-    nfields = this%basis%n_fields
-    if (nfields < 3 .or. nfields > 4 .or. &
-         this%basis%n_rows /= nfields*npts .or. &
-         npts /= nx*ny*nz*fluid%msh%nelv) then
-       call neko_error('projection shard basis rows do not match local Neko fields')
-    end if
-
-    filename = trim(this%reduced_system_export_directory)// &
-         '/elements_rank'//rank_string//'.csv'
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    write(unit, '(A)') 'local_element_index,global_element_id'
-    do el = 1, fluid%msh%nelv
-       write(unit, '(I0,A,I0)') el, ',', fluid%msh%elements(el)%e%id()
-    end do
-    close(unit)
-
-    filename = trim(this%reduced_system_export_directory)// &
-         '/trial_basis_rank'//rank_string//'.bin'
-    basis64 = real(this%basis%modes%x, kind=dp)
-    call rom_problem_write_matrix_binary_dp(trim(filename), basis64)
-    filename = trim(this%reduced_system_export_directory)// &
-         '/test_basis_rank'//rank_string//'.bin'
-    if (this%uses_dual_basis) then
-       basis64 = real(this%test_basis%modes%x, kind=dp)
-    else
-       basis64 = real(this%basis%modes%x, kind=dp)
-    end if
-    call rom_problem_write_matrix_binary_dp(trim(filename), basis64)
-    deallocate(basis64)
-
-    ! `weights` is the same local GLL Jacobian/quadrature measure used by the
-    ! native ROM assembly contractions, including their metric convention.
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
-       do el = 1, 3
-          call this%lift_velocity(el)%copy_from(DEVICE_TO_HOST, sync=.true.)
-       end do
-       if (this%has_scalar) &
-            call this%scalar_lift%copy_from(DEVICE_TO_HOST, sync=.true.)
-    end if
-    filename = trim(this%reduced_system_export_directory)// &
-         '/weights_rank'//rank_string//'.bin'
-    weights64 = real(this%weights%x, kind=dp)
-    call rom_problem_write_vector_binary_dp(trim(filename), weights64)
-    deallocate(weights64)
-
-    allocate(local_lift(nx, ny, nz, fluid%msh%nelv, nfields))
-    do el = 1, 3
-       local_lift(:, :, :, :, el) = real(reshape(this%lift_velocity(el)%x, &
-            [nx, ny, nz, fluid%msh%nelv]), kind=dp)
-    end do
-    if (nfields == 4) local_lift(:, :, :, :, 4) = real(reshape(this%scalar_lift%x, &
-         [nx, ny, nz, fluid%msh%nelv]), kind=dp)
-    filename = trim(this%reduced_system_export_directory)// &
-         '/lift_rank'//rank_string//'.bin'
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    write(unit) local_lift
-    close(unit)
-    deallocate(local_lift)
-  end subroutine rom_problem_export_projection_shard
-
-  !> Projection shards have a stable interchange precision independent of
-  !! the precision selected for the linked Neko build.
-  subroutine rom_problem_write_matrix_binary_dp(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=dp), intent(in) :: values(:, :)
-    integer :: unit
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    write(unit) values
-    close(unit)
-  end subroutine rom_problem_write_matrix_binary_dp
-
-  subroutine rom_problem_write_vector_binary_dp(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=dp), intent(in) :: values(:)
-    integer :: unit
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    write(unit) values
-    close(unit)
-  end subroutine rom_problem_write_vector_binary_dp
-
-  subroutine rom_problem_export_reduced_system(this, constant, linear, implicit_linear)
-    class(rom_problem_t), intent(inout) :: this
-    type(vector_t), intent(inout) :: constant
-    type(matrix_t), intent(in) :: linear, implicit_linear
-    integer :: unit, unit_map
-    integer :: r, trial_rank, test_rank, i
-    character(len=512) :: filename
-    character(len=32) :: logical_string
-    real(kind=rp), allocatable :: cross_mass(:, :), system(:, :), coordinates(:, :)
-    integer, allocatable :: pivots(:)
-    integer :: ierr
-    integer :: info
-
-    ! Reduced operators remain root-owned, while spatial basis shards are
-    ! written independently by every Neko rank.  Establish the directory
-    ! before any rank opens its shard files.
-    if (pe_rank == 0) call mkdir(trim(this%reduced_system_export_directory))
-    call MPI_Barrier(NEKO_COMM, ierr)
-    call rom_problem_export_projection_shard(this)
-    if (pe_rank /= 0) return
-    r = this%mass%get_nrows()
-    trial_rank = this%basis%n_modes
-    test_rank = trial_rank
-    if (this%uses_dual_basis) &
-         test_rank = this%test_basis%n_modes
-
-    filename = trim(this%reduced_system_export_directory)//'/H.csv'
-    call rom_problem_write_matrix_csv(trim(filename), this%mass%x)
-    if (allocated(this%pod_overlap_forward) .and. &
-         allocated(this%pod_overlap_adjoint)) then
-       if (size(this%pod_overlap_forward,1) /= r .or. &
-            size(this%pod_overlap_adjoint,1) /= r) call neko_error( &
-            'POD coordinate maps do not match the enriched mass matrix')
-       allocate(system(r,r), pivots(r))
-       system = this%mass%x
-       coordinates = this%pod_overlap_forward
-       call dgesv(r, size(coordinates,2), system, r, pivots, coordinates, &
-            r, info)
-       if (info /= 0 .or. any(.not. ieee_is_finite(coordinates))) call neko_error( &
-            'failed to solve forward POD coordinate map')
-       filename = trim(this%reduced_system_export_directory)//'/T_F.csv'
-       call rom_problem_write_matrix_csv(trim(filename), coordinates)
-       deallocate(coordinates)
-       system = this%mass%x
-       coordinates = this%pod_overlap_adjoint
-       call dgesv(r, size(coordinates,2), system, r, pivots, coordinates, &
-            r, info)
-       if (info /= 0 .or. any(.not. ieee_is_finite(coordinates))) call neko_error( &
-            'failed to solve adjoint POD coordinate map')
-       filename = trim(this%reduced_system_export_directory)//'/T_A.csv'
-       call rom_problem_write_matrix_csv(trim(filename), coordinates)
-       deallocate(system, coordinates, pivots)
-    end if
-    if (this%forward_constrained_enriched) then
-       filename = trim(this%reduced_system_export_directory)//'/test_H.csv'
-       call rom_problem_write_matrix_csv(trim(filename), this%enriched_mass%x)
-    end if
-    filename = trim(this%reduced_system_export_directory)//'/trial_mass.csv'
-    call rom_problem_write_matrix_csv(trim(filename), this%trial_mass%x)
-    filename = trim(this%reduced_system_export_directory)//'/b.csv'
-    call rom_problem_write_vector_csv(trim(filename), constant%x)
-    filename = trim(this%reduced_system_export_directory)//'/linear_explicit.csv'
-    call rom_problem_write_matrix_csv(trim(filename), linear%x)
-    filename = trim(this%reduced_system_export_directory)//'/linear_implicit.csv'
-    call rom_problem_write_matrix_csv(trim(filename), implicit_linear%x)
-    filename = trim(this%reduced_system_export_directory)//'/Q.csv'
-    call rom_problem_write_quadratic_csv(trim(filename), this%quadratic)
-    filename = trim(this%reduced_system_export_directory)//'/a0.csv'
-    call rom_problem_write_vector_csv(trim(filename), this%initial_state%x)
-    if (this%memory_closure_enabled .and. this%memory_closure_use_history) then
-       call rom_problem_write_matrix_csv(trim(this%reduced_system_export_directory)//'/memory_D.csv', &
-            this%memory_D)
-       call rom_problem_write_vector_csv(trim(this%reduced_system_export_directory)//'/memory_indices.csv', &
-            real(this%forward_family_indices,rp))
-    end if
-
-    if (allocated(this%forward_family_indices) .and. &
-         allocated(this%adjoint_family_indices)) then
-       filename = trim(this%reduced_system_export_directory)//'/family_indices.csv'
-       open(newunit=unit_map, file=trim(filename), status='replace', action='write')
-       write(unit_map, '(A)') 'family,family_index,dictionary_index'
-       do i = 1, size(this%forward_family_indices)
-          write(unit_map, '(A,",",I0,",",I0)') 'forward', i, &
-               this%forward_family_indices(i)
-       end do
-       do i = 1, size(this%adjoint_family_indices)
-          write(unit_map, '(A,",",I0,",",I0)') 'adjoint', i, &
-               this%adjoint_family_indices(i)
-       end do
-       close(unit_map)
-       if (allocated(this%family_cross_mass%x)) then
-          cross_mass = this%family_cross_mass%x
-       else
-          allocate(cross_mass(0,0))
-       end if
-       if (size(cross_mass,1) > 0 .and. size(cross_mass,2) > 0) then
-          call rom_problem_check_dictionary_cross_mass(this, cross_mass)
-          filename = trim(this%reduced_system_export_directory)//'/cross_mass.csv'
-          call rom_problem_write_matrix_csv(trim(filename), cross_mass)
-       end if
-       if (allocated(cross_mass)) deallocate(cross_mass)
-    end if
-
-    ! These split files make the lift and design-dependent pieces inspectable
-    ! without changing the compact runtime files above.
-    filename = trim(this%reduced_system_export_directory)//'/fixed_constant.csv'
-    call rom_problem_write_vector_csv(trim(filename), this%fixed_constant%x)
-    filename = trim(this%reduced_system_export_directory)//'/brinkman_lift.csv'
-    call rom_problem_write_vector_csv(trim(filename), this%candidate_brinkman_lift%x)
-    filename = trim(this%reduced_system_export_directory)//'/fixed_linear.csv'
-    call rom_problem_write_matrix_csv(trim(filename), this%fixed_linear%x)
-    filename = trim(this%reduced_system_export_directory)//'/fixed_implicit.csv'
-    call rom_problem_write_matrix_csv(trim(filename), this%fixed_implicit%x)
-    filename = trim(this%reduced_system_export_directory)//'/brinkman_operator.csv'
-    call rom_problem_write_matrix_csv(trim(filename), this%candidate_brinkman%x)
-
-    ! The final paired bases are written in Fortran column-major order.  The
-    ! metadata records the shape and layout for numpy.reshape(order='F').
-    filename = trim(this%reduced_system_export_directory)//'/trial_basis.bin'
-    call rom_problem_write_matrix_binary(trim(filename), this%basis%modes%x)
-    if (this%uses_dual_basis) then
-       filename = trim(this%reduced_system_export_directory)//'/test_basis.bin'
-       call rom_problem_write_matrix_binary(trim(filename), this%test_basis%modes%x)
-    end if
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
-       do i = 1, 3
-          call this%lift_velocity(i)%copy_from(DEVICE_TO_HOST, sync=.true.)
-       end do
-       if (this%has_scalar) call this%scalar_lift%copy_from(DEVICE_TO_HOST, sync=.true.)
-    end if
-    filename = trim(this%reduced_system_export_directory)//'/weights.bin'
-    call rom_problem_write_vector_binary(trim(filename), this%weights%x)
-    filename = trim(this%reduced_system_export_directory)//'/lift_velocity.bin'
-    call rom_problem_write_vector_matrix_binary(trim(filename), this%lift_velocity)
-    if (this%has_scalar) then
-       filename = trim(this%reduced_system_export_directory)//'/scalar_lift.bin'
-       call rom_problem_write_vector_binary(trim(filename), this%scalar_lift%x)
-    end if
-
-    filename = trim(this%reduced_system_export_directory)//'/metadata.json'
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    write(unit, '(A)') '{'
-    logical_string = rom_problem_json_logical(this%dealias)
-    write(unit, '(A,A,A)') '  "convection_dealias": ', trim(logical_string), ','
-    write(unit, '(A,I0,A)') '  "convection_gl_points_per_direction": ', this%dealias_gl_order, ','
-    write(unit, '(A,I0,A)') '  "n_state": ', r, ','
-    write(unit, '(A,I0,A)') '  "retained_rank": ', r, ','
-    write(unit, '(A,I0,A)') '  "trial_basis_rank": ', trial_rank, ','
-    write(unit, '(A,I0,A)') '  "test_basis_rank": ', test_rank, ','
-    write(unit, '(A,I0,A)') '  "enriched_adjoint_rank": ', &
-         this%enriched_adjoint_rank, ','
-    write(unit, '(A,A,A)') '  "basis_forward": "', &
-         trim(this%basis_forward), '",'
-    write(unit, '(A,A,A)') '  "basis_adjoint": "', &
-         trim(this%basis_adjoint), '",'
-    write(unit, '(A,I0,A)') '  "forward_retained_rank": ', &
-         this%rank_forward, ','
-    write(unit, '(A,I0,A)') '  "adjoint_retained_rank": ', &
-         this%rank_adjoint, ','
-    write(unit, '(A,I0,A)') '  "enriched_retained_rank": ', &
-         this%rank_enriched, ','
-    write(unit, '(A,I0,A)') '  "dictionary_forward_family_rank": ', &
-         this%dictionary_n_forward, ','
-    write(unit, '(A,I0,A)') '  "dictionary_adjoint_family_rank": ', &
-         this%dictionary_n_adjoint, ','
-    write(unit, '(A,I0,A)') '  "dictionary_mass_numerical_rank": ', &
-         this%dictionary_numerical_rank, ','
-    if (this%dictionary_numerical_rank > 0) then
-       write(unit, '(A,ES26.16E3,A)') '  "dictionary_mass_condition": ', &
-            this%dictionary_mass_condition, ','
-    else
-       write(unit, '(A)') '  "dictionary_mass_condition": null,'
-    end if
-    if (allocated(this%family_cross_mass%x)) then
-       write(unit, '(A,ES26.16E3,A)') '  "dictionary_cross_mass_condition": ', &
-            this%dictionary_cross_mass_condition, ','
-    else
-       write(unit, '(A)') '  "dictionary_cross_mass_condition": null,'
-    end if
-    write(unit, '(A,I0,A)') '  "active_trial_mass_rank": ', &
-         this%active_trial_mass_rank, ','
-    write(unit, '(A,I0,A)') '  "active_test_mass_rank": ', &
-         this%active_test_mass_rank, ','
-    write(unit, '(A,ES26.16E3,A)') '  "active_trial_mass_condition": ', &
-         this%active_trial_mass_condition, ','
-    write(unit, '(A,ES26.16E3,A)') '  "active_test_mass_condition": ', &
-         this%active_test_mass_condition, ','
-    write(unit, '(A)') '  "family_indices_file": "family_indices.csv",'
-    if (allocated(this%family_cross_mass%x)) then
-       write(unit, '(A)') '  "cross_mass_file": "cross_mass.csv",'
-    else
-       write(unit, '(A)') '  "cross_mass_file": null,'
-    end if
-    write(unit, '(A,I0,A)') '  "trial_basis_rows": ', this%basis%n_rows, ','
-    write(unit, '(A)') '  "projection_shard_schema": "neko_element_local_gll_v1",'
-    write(unit, '(A)') '  "projection_shards": {'
-    write(unit, '(A)') '    "trial_basis_pattern": "trial_basis_rank%06d.bin",'
-    write(unit, '(A)') '    "test_basis_pattern": "test_basis_rank%06d.bin",'
-    write(unit, '(A)') '    "lift_pattern": "lift_rank%06d.bin",'
-    write(unit, '(A)') '    "weights_pattern": "weights_rank%06d.bin",'
-    write(unit, '(A)') '    "element_ids_pattern": "elements_rank%06d.csv",'
-    write(unit, '(A)') '    "basis_layout": "[nx,ny,nz,nel_local,n_fields,n_modes] Fortran order",'
-    write(unit, '(A)') '    "lift_layout": "[nx,ny,nz,nel_local,n_fields] Fortran order",'
-    write(unit, '(A)') '    "weights_layout": "[nx,ny,nz,nel_local] Fortran order",'
-    if (this%basis%n_fields == 4) then
-       write(unit, '(A)') '    "field_order": ["u", "v", "w", "scalar"],'
-    else
-       write(unit, '(A)') '    "field_order": ["u", "v", "w"],'
-    end if
-    write(unit, '(A,I0,A)') '    "n_fields": ', this%basis%n_fields, ','
-    if (this%basis%n_fields == 4 .and. associated(this%simulation%scalars)) then
-       if (allocated(this%simulation%scalars%scalar_fields)) then
-          if (size(this%simulation%scalars%scalar_fields) > 0) then
-             if (allocated(this%simulation%scalars%scalar_fields(1)%scalar%name)) then
-                write(unit, '(A,A,A)') '    "scalar_field_name": "', &
-                     trim(this%simulation%scalars%scalar_fields(1)%scalar%name), '",'
-             end if
-          end if
-       end if
-    end if
-    write(unit, '(A,I0,A)') '    "nx": ', this%simulation%fluid%u%Xh%lx, ','
-    write(unit, '(A,I0,A)') '    "ny": ', this%simulation%fluid%u%Xh%ly, ','
-    write(unit, '(A,I0,A)') '    "nz": ', this%simulation%fluid%u%Xh%lz, ','
-    write(unit, '(A,I0,A)') '    "neko_shard_count": ', pe_size, ','
-    write(unit, '(A,ES24.16,A)') '    "scalar_metric_weight": ', &
-         this%scalar_metric_weight, ','
-    write(unit, '(A)') '    "precision": "float64"'
-    write(unit, '(A)') '  },'
-    write(unit, '(A,I0,A)') '  "test_basis_rows": ', this%test_basis%n_rows, ','
-    write(unit, '(A,A,A)') '  "formulation": "', trim(this%formulation), '",'
-    write(unit, '(A,A,A)') '  "sensitivity_source": "', &
-         trim(this%sensitivity_source), '",'
-    write(unit, '(A,A,A)') '  "basis_transform": "', &
-         trim(this%basis_transform), '",'
-    logical_string = rom_problem_json_logical(this%differentiate_basis)
-    write(unit, '(A,A,A)') '  "differentiate_basis": ', trim(logical_string), ','
-    write(unit, '(A,ES24.16,A)') '  "basis_transform_tau": ', &
-         this%basis_transform_tau, ','
-    logical_string = rom_problem_json_logical(this%petrov_galerkin)
-    write(unit, '(A,A,A)') '  "petrov_galerkin": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%forward_constrained_enriched)
-    write(unit, '(A,A,A)') '  "forward_constrained_enriched": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%forward_galerkin)
-    write(unit, '(A,A,A)') '  "forward_galerkin": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%separate_pod)
-    write(unit, '(A,A,A)') '  "separate_pod": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%forward_enriched_adjoint)
-    write(unit, '(A,A,A)') '  "forward_enriched_adjoint": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%enriched_galerkin)
-    write(unit, '(A,A,A)') '  "enriched_galerkin": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(this%has_scalar)
-    write(unit, '(A,A,A)') '  "has_scalar": ', trim(logical_string), ','
-    write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
-         this%scalar_metric_weight, ','
-    write(unit, '(A,ES24.16,A)') '  "time_start": ', this%time_start, ','
-    write(unit, '(A,ES24.16,A)') '  "time_end": ', this%time_end, ','
-    write(unit, '(A,ES24.16,A)') '  "dt": ', this%dt, ','
-    write(unit, '(A,I0,A)') '  "n_steps": ', this%n_steps, ','
-    write(unit, '(A,I0,A)') '  "substeps": ', this%substeps, ','
-    write(unit, '(A,ES24.16,A)') '  "viscosity": ', this%viscosity, ','
-    write(unit, '(A,ES24.16,A)') '  "density": ', this%density, ','
-    write(unit, '(A,ES24.16,A)') '  "cross_mass_sigma_min": ', &
-         this%cross_mass_sigma_min, ','
-    write(unit, '(A,ES24.16,A)') '  "cross_mass_sigma_max": ', &
-         this%cross_mass_sigma_max, ','
-    write(unit, '(A,ES26.16E3,A)') '  "cross_mass_condition": ', &
-         this%cross_mass_condition, ','
-    write(unit, '(A,I0,A)') '  "cross_mass_retained_rank": ', &
-         this%cross_mass_retained_rank, ','
-    write(unit, '(A)', advance='no') '  "cross_mass_singular_values": ['
-    if (allocated(this%cross_mass_singular_values)) then
-       do i = 1, size(this%cross_mass_singular_values)
-          if (i > 1) write(unit, '(A)', advance='no') ', '
-          write(unit, '(ES24.16)', advance='no') this%cross_mass_singular_values(i)
-       end do
-    end if
-    write(unit, '(A)') '],'
-    write(unit, '(A)') '  "basis_layout": "field-major, column-major float64 binary",'
-    write(unit, '(A)') '  "q_indexing": "Q[i,j,k] = sum_jk coefficient for residual i",'
-    write(unit, '(A)') '  "b_definition": "fixed_constant - candidate_brinkman_lift",'
-    if (this%memory_closure_enabled) then
-       write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear + memory_A",'
-       if (this%memory_closure_use_history) then
-          write(unit, '(A)') '  "temporal_closure_type": "memory",'
-          write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', this%memory_closure_tau, ','
-          write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
-          write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
-          write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
-          write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
-       else
-          write(unit, '(A)') '  "temporal_closure_type": "linear",'
-       end if
-    else
-       write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
-    end if
-    write(unit, '(A,ES24.16,A)') '  "eddy_viscosity_ratio": ', this%eddy_viscosity_ratio, ','
-    write(unit, '(A)') '  "linear_implicit_definition": '// &
-         '"(1 + eddy_viscosity_ratio) * fixed_implicit - candidate_brinkman",'
-    write(unit, '(A)') '  "files": {'
-    write(unit, '(A)') '    "H": "H.csv", "trial_mass": "trial_mass.csv",'
-    write(unit, '(A)') '    "b": "b.csv", "linear_explicit": "linear_explicit.csv",'
-    write(unit, '(A)') '    "linear_implicit": "linear_implicit.csv", "Q": "Q.csv",'
-    write(unit, '(A)') '    "a0": "a0.csv", "trial_basis": "trial_basis.bin",'
-    if (this%uses_dual_basis) then
-       write(unit, '(A)') '    "test_basis": "test_basis.bin",'
-    end if
-    write(unit, '(A)') '    "weights": "weights.bin", "lift_velocity": "lift_velocity.bin",'
-    if (this%has_scalar) then
-       write(unit, '(A)') '    "scalar_lift": "scalar_lift.bin",'
-    end if
-    write(unit, '(A)') '    "reference_trajectory": "reference_trajectory.csv"'
-    write(unit, '(A)') '  }'
-    write(unit, '(A)') '}'
-    close(unit)
-  end subroutine rom_problem_export_reduced_system
-
-  !> Export the trajectory produced by the same reduced BDF1 call.
-  subroutine rom_problem_export_reference_trajectory(this)
-    class(rom_problem_t), intent(in) :: this
-    integer :: unit, step, mode, r
-    character(len=512) :: filename
-    if (pe_rank /= 0) return
-    r = this%states%get_nrows()
-    filename = trim(this%reduced_system_export_directory)//'/reference_trajectory.csv'
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    write(unit, '(A)', advance='no') 'step,time'
-    do mode = 1, r
-       write(unit, '(A,I0)', advance='no') ',a_', mode
-    end do
-    write(unit, '(A)') ''
-    do step = 0, this%n_steps
-       write(unit, '(I0,A,ES24.16)', advance='no') step, ',', &
-            this%time_start + real(step, rp) * this%dt
-       do mode = 1, r
-          write(unit, '(A,ES24.16)', advance='no') ',', this%states%x(mode,step+1)
-       end do
-       write(unit, '(A)') ''
-    end do
-    close(unit)
-  end subroutine rom_problem_export_reference_trajectory
-
-  !> Write a dense reduced matrix as comma-separated rows.
-  subroutine rom_problem_write_matrix_csv(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:, :)
-    integer :: unit, i, j
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    do i = 1, size(values,1)
-       do j = 1, size(values,2)
-          if (j > 1) write(unit, '(A)', advance='no') ','
-          write(unit, '(ES24.16)', advance='no') values(i,j)
-       end do
-       write(unit, '(A)') ''
-    end do
-    close(unit)
-  end subroutine rom_problem_write_matrix_csv
-
-  !> Write a reduced vector as one value per CSV row.
-  subroutine rom_problem_write_vector_csv(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:)
-    integer :: unit, i
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    do i = 1, size(values)
-       write(unit, '(ES24.16)') values(i)
-    end do
-    close(unit)
-  end subroutine rom_problem_write_vector_csv
-
-  !> Write the residual-row quadratic tensor as i,j,k,value CSV records.
-  subroutine rom_problem_write_quadratic_csv(filename, values)
-    character(len=*), intent(in) :: filename
-    type(matrix_t), intent(in) :: values(:)
-    integer :: unit, i, j, k
-    open(newunit=unit, file=trim(filename), status='replace', action='write')
-    write(unit, '(A)') 'i,j,k,value'
-    do i = 1, size(values)
-       do j = 1, values(i)%get_nrows()
-          do k = 1, values(i)%get_ncols()
-             write(unit, '(I0,A,I0,A,I0,A,ES24.16)') i, ',', j, ',', k, ',', &
-                  values(i)%x(j,k)
-          end do
-       end do
-    end do
-    close(unit)
-  end subroutine rom_problem_write_quadratic_csv
-
-  !> Write a dense matrix in raw Fortran column-major float64 form.
-  subroutine rom_problem_write_matrix_binary(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:, :)
-    integer :: unit
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    write(unit) values
-    close(unit)
-  end subroutine rom_problem_write_matrix_binary
-
-  !> Write a reduced vector in raw float64 form.
-  subroutine rom_problem_write_vector_binary(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:)
-    integer :: unit
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    write(unit) values
-    close(unit)
-  end subroutine rom_problem_write_vector_binary
-
-  !> Write three mesh vectors consecutively in component-major raw form.
-  subroutine rom_problem_write_vector_matrix_binary(filename, values)
-    character(len=*), intent(in) :: filename
-    type(vector_t), intent(in) :: values(:)
-    integer :: unit, i
-    open(newunit=unit, file=trim(filename), status='replace', &
-         access='stream', form='unformatted', action='write')
-    do i = 1, size(values)
-       write(unit) values(i)%x
-    end do
-    close(unit)
-  end subroutine rom_problem_write_vector_matrix_binary
-
-  !> Return a JSON-compatible lowercase logical literal.
   function rom_problem_json_logical(value) result(string)
     logical, intent(in) :: value
     character(len=5) :: string
