@@ -130,3 +130,74 @@ projection/reduced-system exports and output lifecycle remain in P1B.
 The campaign's earlier 15,000-step reduced-system self-replay is a separate
 historical artifact and is not an exact-source check of this writer. P1B/G1
 and G0 remain open.
+
+## P1B field-output owner and CPU differential smoke
+
+Commit `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` adds `rom_output_t` for
+Neko field streams/wrappers, output directories and iteration indices,
+initialization/free lifecycle, metadata, sampling, coefficient CSVs, and
+objective diagnostics. `rom_problem` retains reconstruction and
+physical-adjoint conversion. Root review plus an independent Luna High review
+found no blocking issue. The linked API is Neko 1.99.9's
+`external/neko/src/io/field_output.f90`; `%sample` owns device-to-host copies.
+Field outputs remain `sp`, initialize on every Neko rank, and use the same
+sample arguments. Serialization literals/formats match in order: metadata
+68/68, forward coefficients 18/18, adjoint coefficients 18/18, and diagnostics
+24/24. The exact-source frozen dense smoke hash remains
+`0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d`.
+
+A short E:E CPU differential run exercised the full field/reduced-system
+output lifecycle against baseline source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`
+and candidate source `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`:
+
+- Baseline/candidate Release builds: `/tmp/neko-top-g1-baseline-build` and
+  `/tmp/neko-top-g1-candidate`, targets `neko-top ROM_closure`, `-j8`, exit 0.
+- Original case SHA-256 `34660d16972d1ba98f8f8363a7594398f3454d0843fdad8bfc90998c6887d055`
+  and mesh SHA-256 `d64f58e7b390e93fa9406c14186196277e13323f73a9c8c4eacc845b0c2b6ec6`
+  were copied read-only from the corrected sibling campaign into scratch.
+  The scratch-only case (`c0e25c57363839716bd10e8a4d6c41351dacacbe149bb22ee0ce11fe59ef44a4`)
+  uses `end_time=0.005`, `i_stream=1`, one optimizer iteration, and objective
+  start time 0 so it can exercise a five-step streamed ROM without altering
+  the original case.
+- Runs used one CPU Neko rank, seven Python recovery ranks, Open MPI 5.0.9 and
+  the existing pySEMTools Python 3.10 environment. Run directories:
+  `/tmp/neko-top-g1-run-baseline-mini` and
+  `/tmp/neko-top-g1-run-candidate-mini`. Both logs report Neko `Normal end`;
+  both produced the same 133-file set.
+- A scripted comparison found all 133 files identical after normalizing only
+  provenance (`source_revision`) and measured wall-time columns. This includes
+  all `.fld` outputs, design/sensitivity fields,
+  coefficient CSVs, reduced-system shards and matrices, and numerical
+  diagnostics. The frozen reduced-system replay trajectories are byte-identical
+  (SHA-256 `ed130fd64bc494089afc70aa9a2ff8a351e69a4d550bcec7d358b9c91d8a86b3`).
+  Replay of each five-step export matches its recorded ROM reference with max
+  coefficient error `8.67e-18`, relative L2 `5.13e-16`, and no metadata
+  warnings. This is an export/replay self-check, not an independent FOM or
+  accuracy validation.
+- Both short runs emit the case's existing warning that `direct_pod` has a
+  nonzero assembled continuity residual. The output comparison establishes
+  old/new behavior only; it does not certify that reduced basis as scientifically
+  admissible. No configuration or scientific behavior was changed.
+
+A second scratch-only differential used the same five-step case with two CPU
+Neko ranks and seven Python recovery ranks. Baseline and candidate again
+produced the same file paths (138 files) and zero normalized mismatches; only
+provenance and measured time columns were excluded. Both logs report `Normal
+end`. This covers output writer one/two-rank participation for this short E:E
+case, not every decomposition or output mode.
+
+The requested full 15,000-step case was not completed on CPU. An initial run
+showed about two seconds per serial Neko timestep and about one second per step
+with two Neko ranks, implying several hours for the full trajectory; it was
+stopped after four timesteps before producing a reference. Therefore full-case
+G0 and G1 remain **UNVERIFIED**. The short smoke does not close those gates or
+authorize P2.
+
+Build hygiene note: the `ROM_closure` CMake target writes its ignored executable
+to `examples/ROM_closure/neko` in the source tree. The target replaced a
+pre-existing ignored binary before that behavior was noticed. The candidate
+executable was preserved at `/tmp/neko-top-g1-candidate-neko`, and the ignored
+source-tree path was restored from the clean baseline build with SHA-256
+`f1ba27bf64dbe8eff98b3c838f59f3e6157c27fd54586169b6b87f9f49fe9c28`. The
+pre-build binary hash had not been recorded and could not be recovered; no
+tracked files, external Neko files, or sibling campaign files were changed.
