@@ -33,6 +33,7 @@ module rom_config
      integer :: basis_adjoint_modes = 0
      ! Temporal defect closure uses only the ordinary forward POD history.
      logical :: memory_closure_enabled = .false.
+     logical :: memory_closure_use_history = .true.
      real(kind=rp) :: memory_closure_tau = 0.1_rp
      real(kind=rp) :: memory_closure_relative_ridge = 0.01_rp
      logical :: spatial_closure_enabled = .false.
@@ -206,6 +207,8 @@ contains
          this%history_outer_iterations, 3)
     call json_get_or_default(rom_parameters, 'memory_closure.enabled', &
          this%memory_closure_enabled, .false.)
+    call json_get_or_default(rom_parameters, 'memory_closure.use_history', &
+         this%memory_closure_use_history, .true.)
     call json_get_or_default(rom_parameters, 'memory_closure.tau', &
          this%memory_closure_tau, 0.1_rp)
     call json_get_or_default(rom_parameters, 'memory_closure.relative_ridge', &
@@ -297,11 +300,14 @@ contains
             this%history_outer_iterations /= 1 .or. this%diagnostic_audit .or. &
             this%sensitivity_source /= 'exact_galerkin' .or. this%time_scheme /= 'bdf1') &
             call neko_error('memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
-       if (.not. ieee_is_finite(this%memory_closure_tau) .or. &
-            this%memory_closure_tau <= 0.0_rp .or. &
-            .not. ieee_is_finite(this%memory_closure_relative_ridge) .or. &
+       if (this%memory_closure_use_history) then
+          if (.not. ieee_is_finite(this%memory_closure_tau) .or. &
+               this%memory_closure_tau <= 0.0_rp) &
+               call neko_error('memory_closure history requires positive finite tau')
+       end if
+       if (.not. ieee_is_finite(this%memory_closure_relative_ridge) .or. &
             this%memory_closure_relative_ridge < 0.0_rp) &
-            call neko_error('memory_closure requires positive tau and nonnegative ridge')
+            call neko_error('memory_closure requires nonnegative finite ridge')
     end if
     if (this%spatial_closure_enabled) then
        if (.not. ((this%basis_forward == 'forward' .and. &

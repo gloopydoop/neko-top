@@ -410,6 +410,7 @@ contains
     logical, intent(in), optional :: fit_eddy_viscosity
     logical, intent(in), optional :: fit_scalar_diffusivity
     integer :: i
+    logical :: clip_scalar
     character(len=80) :: str
 
     this%neko_case => neko_case
@@ -445,7 +446,11 @@ contains
     ! ROM cases use the spatial lift built from the initial/reference velocity
     ! and the native velocity BC list.  It is initialised before the initial
     ! snapshot is streamed so every POD snapshot follows the same convention.
-    call this%rom_lift%init(neko_case)
+    call json_get_or_default(neko_case%params, &
+         'state_recovery.forward_stream.clip_scalar', clip_scalar, .false.)
+    call this%rom_lift%init(neko_case, clip_scalar = clip_scalar)
+    if (clip_scalar) call neko_log%message( &
+         'Forward POD scalar clipping: [0,1] before lift subtraction')
 
     this%include_scalar = allocated(neko_case%scalars)
     this%include_nut = .false.

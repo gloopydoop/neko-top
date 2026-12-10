@@ -28,6 +28,7 @@ module rom_lift
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: DEVICE_TO_HOST
   use utils, only: neko_error
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
 
@@ -37,6 +38,7 @@ module rom_lift
   type :: rom_lift_t
      logical :: enabled = .false.
      logical :: scalar_enabled = .false.
+     logical :: clip_scalar_snapshots = .false.
      type(field_t) :: reference(3)
      type(field_t) :: velocity(3)
      type(field_t) :: gradient(3,3)
@@ -64,9 +66,11 @@ contains
   !! projection.
   !! @param[inout] this Lift storage.
   !! @param[inout] neko_case Initialised Neko case.
-  subroutine rom_lift_init(this, neko_case)
+  !! @param[in] clip_scalar Optional clipping of physical scalar snapshots.
+  subroutine rom_lift_init(this, neko_case, clip_scalar)
     class(rom_lift_t), intent(inout) :: this
     class(case_t), target, intent(inout) :: neko_case
+    logical, intent(in), optional :: clip_scalar
     type(rom_config_t) :: rom_parameters
     type(json_file) :: unused_parameters
     logical :: found
@@ -74,8 +78,13 @@ contains
     integer :: component, direction
 
     call this%free()
+    if (present(clip_scalar)) this%clip_scalar_snapshots = clip_scalar
     call rom_config_get_json(neko_case%params, unused_parameters, found)
-    if (.not. found) return
+    if (.not. found) then
+       if (this%clip_scalar_snapshots) call neko_error( &
+            'Forward POD scalar clipping requires the ROM lift')
+       return
+    end if
     call rom_parameters%init(neko_case%params)
     if (rom_parameters%urans_closure_enabled) then
        call rom_lift_check_fixed_velocity_bcs(neko_case%fluid%bcs_vel)
@@ -141,6 +150,8 @@ contains
     ! scalar_pnpn's resolved Dirichlet projector, not through a ROM-specific
     ! list of boundary nodes.
     this%scalar_enabled = allocated(neko_case%scalars)
+    if (this%clip_scalar_snapshots .and. .not. this%scalar_enabled) &
+         call neko_error('Forward POD scalar clipping requires a scalar field')
     if (this%scalar_enabled) then
        if (size(neko_case%scalars%scalar_fields) /= 1) then
           call neko_error('ROM scalar lift currently supports one scalar')
@@ -160,6 +171,10 @@ contains
        class default
           call neko_error('ROM scalar lift requires scalar_pnpn')
        end select
+       ! The lift is fixed. Cache its host values once for clipping at the
+       ! existing host-side streaming boundary (no additional per-step copy).
+       if (this%clip_scalar_snapshots .and. NEKO_BCKND_DEVICE .eq. 1) &
+            call this%scalar%copy_from(DEVICE_TO_HOST, sync = .true.)
        do direction = 1, 3
           call this%scalar_gradient(direction)%init( &
                neko_case%scalars%scalar_fields(1)%scalar%s%dof, &
@@ -247,6 +262,7 @@ contains
        call this%scalar_gradient(direction)%free()
     end do
     this%scalar_enabled = .false.
+    this%clip_scalar_snapshots = .false.
     this%enabled = .false.
   end subroutine rom_lift_free
 
@@ -350,7 +366,8 @@ contains
     call field_add2s2(work_w, this%velocity(3), -1.0_rp, n)
     if (present(scalar) .and. this%scalar_enabled) then
        call field_copy(work_s, scalar)
-       call field_add2s2(work_s, this%scalar, -1.0_rp, scalar%dof%size())
+       if (.not. this%clip_scalar_snapshots) &
+            call field_add2s2(work_s, this%scalar, -1.0_rp, scalar%dof%size())
     end if
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call work_u%copy_from(DEVICE_TO_HOST, sync = .true.)
@@ -358,6 +375,15 @@ contains
        call work_w%copy_from(DEVICE_TO_HOST, sync = .true.)
        if (present(scalar) .and. this%scalar_enabled) &
            call work_s%copy_from(DEVICE_TO_HOST, sync = .true.)
+    end if
+    if (present(scalar) .and. this%scalar_enabled .and. &
+         this%clip_scalar_snapshots) then
+       ! Clip the physical snapshot, not the homogeneous fluctuation. The
+       ! streamer reads host buffers, so only the scratch host array changes.
+       ! Do not allow clipping to conceal a non-finite forward solution.
+       if (.not. all(ieee_is_finite(work_s%x))) &
+            call neko_error('Non-finite scalar in forward POD snapshot')
+       work_s%x = min(1.0_rp, max(0.0_rp, work_s%x)) - this%scalar%x
     end if
     call dstream%stream(work_u%x)
     call dstream%stream(work_v%x)
