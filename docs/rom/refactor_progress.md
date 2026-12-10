@@ -7,7 +7,7 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P2A unique dictionary owner** (P0/G0 and P1/G1 are passed for the available CPU evidence; broader legal-configuration and GPU coverage remains unverified)
+- First unfinished package: **P2A unique dictionary owner** (active in isolated worktree `/tmp/neko-top-p2a-src`, branch `rom-p2a`, base `827ab5975ab9e862663ef3199b9def344b0d49a0`; broader legal-configuration and GPU coverage remains unverified)
 - Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`; latest integrated implementation `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
@@ -31,7 +31,7 @@
 | P1A | PASS (facade interface milestone) | `6bb1586d65e127cd39f169bcd05fd11fbed13ced` | Added compact evaluation, optimizer policy, and performance value views. Replaced matching optimizer reads and adaptive-freeze writes with named calls. Root verified full library+dense build, exact smoke hash, and identical performance packing order (24 fields). Output paths/lifecycle and audit's full-problem dependency were assigned to P1B. |
 | P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
 | G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
-| P2A / G2 | NOT_STARTED | — | Begin unique dictionary owner package; G2 remains dependent on P2A–C and independent review. |
+| P2A / G2 | ACTIVE | `827ab5975ab9e862663ef3199b9def344b0d49a0` | One Luna High implementer is establishing a unique dictionary owner in `/tmp/neko-top-p2a-src`; changes are limited to basis ownership and focused checks. G2 is not passed and still requires P2B/P2C plus independent review. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
 | P4A–P4C / G4 | NOT_STARTED | — | Depends on G3. |
 | P5A–P5B / G5 | NOT_STARTED | — | Depends on G4. |
