@@ -467,3 +467,29 @@ available CPU E:E/URANS path. It does not complete the P2B algorithm split:
 pressure/velocity action, checks and reporting. That decomposition is the next
 P2B slice. P2C and G2 review remain open; other basis pairs, transforms,
 closure paths and GPU/HIP remain unverified.
+
+## P2B aggregate admissibility reporting
+
+At `1753db8` (worker commit `9af115a1e6d6f5e59f3b0cae98a7f9848495665f`),
+the aggregate post-continuity admissibility rank report was moved into private
+`rom_projection_admissibility_report` in `rom_basis_projection`. The original
+count expression, rank calls, reasons, order, and strict/fallback control flow
+are unchanged. No metrics, mode loop, projection or orthogonalization formulas
+changed.
+
+Integrated `neko-top`, `rom_model_smoke`, and `ROM_low_Re_mini` build passed in
+`/tmp/neko-top-p2b-integrated-build`; all three BDF1 smoke checks passed. The
+captured 2+2-rank 100-step run is under
+`/tmp/neko-top-g2-p2b-projreport-finalstatus/`, with `run.exit=0` and optimizer
+status `validated`. Relative to the frozen baseline, the same scientific files
+were produced except the baseline-only captured `rommini.log`. The same five
+files differ bytewise: checkpoint container, optimization data, two objective
+diagnostic CSVs, and performance CSV; their CSV differences are timings. HDF5
+groups/datasets/attributes are logically identical, all 53 reduced-system
+files match bytewise, and both 101-row BDF1 replay trajectories are finite and
+byte-identical.
+
+This verifies the aggregate reporting boundary only. `project_rom_basis_pnpn`
+still owns scratch field acquisition/lifetime, the per-mode pressure/velocity
+action, norm checks, and final orthogonalization/truncation/reporting. Those
+stages remain the next P2B work; G2 is not passed.
