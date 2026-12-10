@@ -50,6 +50,12 @@
 - Root checked the exact linked Neko local/global contraction, projection,
   gradient, convection, strain, advection, and `ax_t` contracts. Inventory is
   [here](../../.agents/evidence/g0-baseline/native-api-inventory.md).
+- The component lifecycle/access map at
+  [ownership-inventory.md](../../.agents/evidence/g0-baseline/ownership-inventory.md)
+  is pinned to pre-P1A source SHA `1ffb84bd…` and lists all 263 components,
+  external direct readers, adjacent model/assembly/basis/closure owners, and
+  current invalidation risks. Exact-source spatial run provenance remains the
+  open P0/G0 limitation.
 - The corrected sibling campaign's existing reduced-system replay diagnostic
   passed 15,000 steps (max absolute coefficient error `2.3531e-13`, relative
   L2 `9.2193e-14`). It is a replay self-check with dirty source provenance,

@@ -243,6 +243,14 @@ system. Its recorded `c9915d…-dirty` provenance means it is not an exact-sourc
 or CPU baseline; G0 remains UNVERIFIED. The known committed ROM differences
 from this baseline are inactive or logging-only for its case configuration.
 
+The requested source ownership/lifecycle map is in
+`ownership-inventory.md`, pinned to pre-P1A SHA
+`1ffb84bd26b156a53bf34775ce3db09ecc9684de`. It lists all 263
+`rom_problem_t` components, public bindings, optimizer/diagnostic access,
+allocation and invalidation notes, plus `rom_model`, `rom_assembly`, basis
+handoff and closure owners. It is source-based; runtime allocation profiling
+is not available.
+
 Existing reduced-system replay diagnostic:
 
 ```sh

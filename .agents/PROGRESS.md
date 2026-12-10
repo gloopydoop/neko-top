@@ -7,6 +7,6 @@ Active package: P0/G0 ownership inventory and remaining exact-source spatial cov
 Canonical phase ledger: `docs/rom/refactor_progress.md` (create at G0; until then this file is the pointer)
 Current worker(s): `/root/p0_baseline` (ownership inventory only).
 Next action: inspect the ownership inventory against source SHA `10a474f`, then decide whether remaining P1A facade work is safe with current qualified evidence. Canonical ledger: `docs/rom/refactor_progress.md`.
-Open blockers: no exact-source spatial modes/case; sibling E:E CUDA campaign is qualified but recorded `c9915d…-dirty` and cannot provide current CPU evidence. Existing deviatoric-closure diagnostic has a pre-existing missing symbol. External Neko user changes remain protected.
+Open blockers: no exact-source spatial run provenance; sibling E:E CUDA campaign is qualified but recorded `c9915d…-dirty` and cannot provide a current CPU claim. Existing deviatoric-closure diagnostic has a pre-existing missing symbol. G0 ownership map is complete at source `1ffb84f`. External Neko user changes remain protected.
 
 Update this short pointer after each verified merge, interruption or handoff. Do not duplicate the full ledger. Keep exact branch, last integrated SHA, first unfinished package, and blocker pointers. Do not mark any gate passed on installation alone.

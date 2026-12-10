@@ -10,6 +10,10 @@
 - Configure/build details, fixture search, source checksums, parser-derived
   compatibility matrix, frozen dense references, and raw logs are recorded
   in the [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
+The source ownership/access inventory covers all 263 pre-P1A
+`rom_problem_t` components and the adjacent model, assembly, basis handoff and
+closure owners at SHA `1ffb84bd26b156a53bf34775ce3db09ecc9684de`; see
+[`ownership-inventory.md`](../../.agents/evidence/g0-baseline/ownership-inventory.md).
 
 ## Verified CPU baseline
 
