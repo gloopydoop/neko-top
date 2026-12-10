@@ -7,7 +7,7 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P0 / G0** (limited independent P1C work is in progress; G0 is not passed)
+- First unfinished package: **P1B field-output ownership/lifecycle** (limited mechanical P1A/P1B slices are proceeding under the documented UNVERIFIED-G0 restriction; G0 and G1 are not passed)
 - Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`
 - G0 overall: **UNVERIFIED**. Dense CPU baselines and the linked Neko API
   inventory pass. The user identified a full sibling CUDA E:E campaign; its
@@ -15,8 +15,9 @@
   its `c9915d…-dirty` provenance prevents treating it as exact-source or CPU
   evidence. See
   [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
-- Production refactor packages: **NOT_STARTED**. No production source has
-  changed.
+- Production refactor packages: limited P1A facade, P1B model/problem exporter,
+  and P1C dense-algebra slices are integrated. The broader refactor remains
+  gated; no downstream numerical package has started.
 - Backends: CPU compile/run available; HIP/LUMI and CUDA **UNVERIFIED**.
 
 ## Package and gate ledger
@@ -64,8 +65,9 @@
 
 ## Next action
 
-Continue P0/G0 evidence gathering. P1C's dense-only acceptance is complete,
-but it does not pass G0 or G1. The qualified sibling CUDA artifact is
-supplemental evidence, not a G0 waiver. P1A/P1B and dependent packages remain
-gated until G0 is resolved or the workflow permits another narrowly
-documented independent task.
+Continue the bounded P1B field-output ownership/lifecycle extraction under D009.
+P0/G0 remains UNVERIFIED and G1 remains open; this allowed mechanical output
+slice does not waive either gate. After the worker handoff, review and integrate
+only with exact-source CPU build and focused output evidence. Keep spatial
+runtime/schema equivalence UNVERIFIED. Do not start P2 until G1 passes or the
+workflow explicitly permits a narrow independent task.
