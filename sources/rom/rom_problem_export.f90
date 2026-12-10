@@ -20,6 +20,7 @@ module rom_problem_export
   public :: rom_problem_export_view_t
   public :: rom_problem_export_reduced_system
   public :: rom_problem_export_reference_trajectory
+  public :: rom_problem_json_logical
 
   type :: rom_problem_export_view_t
      character(len=:), allocatable :: reduced_system_export_directory

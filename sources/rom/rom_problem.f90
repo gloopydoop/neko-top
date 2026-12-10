@@ -20,7 +20,8 @@ module rom_problem
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
-       rom_problem_export_reduced_system, rom_problem_export_reference_trajectory
+       rom_problem_export_reduced_system, rom_problem_export_reference_trajectory, &
+       rom_problem_json_logical
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
@@ -2253,16 +2254,6 @@ contains
       if (.not. ieee_is_finite(value)) value = huge(1.0_rp)
     end function fit_error
   end subroutine rom_problem_fit_eddy_viscosity
-
-  function rom_problem_json_logical(value) result(string)
-    logical, intent(in) :: value
-    character(len=5) :: string
-    if (value) then
-       string = 'true '
-    else
-       string = 'false'
-    end if
-  end function rom_problem_json_logical
 
   !> Evaluate time-integrated ROM objectives and their state derivatives.
   subroutine rom_problem_compute_objectives(this, objective, constraints)
@@ -5257,46 +5248,6 @@ contains
          //'preserved and no cross-family mode was removed')
     deallocate(a, singular, u, vt, work)
   end subroutine rom_problem_check_active_dictionary_mass
-
-  !> Estimate numerical rank/condition for the exported V^T M A block.
-  !! This diagnostic never changes either family or the active dictionary.
-  subroutine rom_problem_check_dictionary_cross_mass(this, cross_mass)
-    class(rom_problem_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: cross_mass(:, :)
-    real(kind=rp), allocatable :: a(:, :), singular(:), u(:, :), vt(:, :), work(:)
-    integer :: m, n, k, info, lwork
-    real(kind=rp) :: threshold
-
-    m = size(cross_mass,1); n = size(cross_mass,2); k = min(m,n)
-    if (k < 1) then
-       this%dictionary_cross_mass_condition = huge(0.0_rp)
-       return
-    end if
-    allocate(a(m,n), singular(k), u(1,1), vt(1,1))
-    a = cross_mass
-    ! For rectangular matrices the DGESVD minimum workspace also depends on
-    ! the larger dimension.  Query LAPACK rather than assuming a square-matrix
-    ! workspace proportional only to min(m,n).
-    lwork = -1
-    allocate(work(1))
-    call dgesvd('N', 'N', m, n, a, m, singular, u, 1, vt, 1, work, lwork, info)
-    if (info /= 0 .or. .not. ieee_is_finite(work(1))) call neko_error( &
-         'ROM family cross-mass SVD workspace query failed')
-    lwork = max(1, ceiling(work(1)))
-    deallocate(work)
-    allocate(work(lwork))
-    call dgesvd('N', 'N', m, n, a, m, singular, u, 1, vt, 1, work, lwork, info)
-    if (info /= 0 .or. singular(1) <= 0.0_rp) then
-       this%dictionary_cross_mass_condition = huge(0.0_rp)
-    else
-       threshold = max(this%admissibility_tolerance, &
-            100.0_rp*epsilon(1.0_rp)) * singular(1)
-       k = count(singular > threshold)
-       this%dictionary_cross_mass_condition = singular(1) / &
-            max(singular(max(1,k)), tiny(1.0_rp))
-    end if
-    deallocate(a, singular, u, vt, work)
-  end subroutine rom_problem_check_dictionary_cross_mass
 
   !> Format a reduced diagnostic scalar without introducing a mesh-sized I/O
   !! dependency into the Petrov assembly path.
