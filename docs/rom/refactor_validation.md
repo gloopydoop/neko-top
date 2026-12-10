@@ -252,3 +252,59 @@ shortened, and the other legal basis pairs, transforms, closure combinations,
 rank layouts, and GPU backends were not exercised here. Those matrix entries
 remain explicitly unverified; this result alone is not a full scientific
 accuracy claim.
+
+## P2A integrated basis-owner verification
+
+P2A is integrated at `99897a1bbc665670b5e34940d1d4944eed643711` after root
+review of both the storage move and teardown order. New `rom_basis_t` owns the
+existing trial/test matrices, active/reference Neko vectors and gradients,
+family maps, ranks, scalar metric weight, POD overlaps, and cross-mass
+provenance. Existing role-specific materializations are intentionally
+preserved for this stage; E has not been deduplicated and no selection-aware
+projection or numerical kernel was introduced.
+
+The integrated source was checked out to `/tmp/neko-top-p2a-integrated-src`.
+Release configure used GNU 14.2 and OpenMPI 5.0.9, with Neko 1.99.9 at the
+protected CPU dependency path and JSON Fortran from
+`/tmp/neko-top-pod-restack-test/external/json-fortran`. Command:
+
+```sh
+cmake -S /tmp/neko-top-p2a-integrated-src \
+  -B /tmp/neko-top-p2a-integrated-build-openmpi5 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DNEKO_DIR=/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/external/neko \
+  -DJSON_FORTRAN_DIR=/tmp/neko-top-pod-restack-test/external/json-fortran \
+  -DADIOS2_DIR=/scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/neko-top/external/adios2 \
+  -DHDF5_ROOT=/scratch/nobis/POSTDOC/NEKO_TOP/neko-top/external/hdf5
+cmake --build /tmp/neko-top-p2a-integrated-build-openmpi5 \
+  --target neko-top rom_model_smoke \
+    ROM_rugby_ball_objective_weight_diagnostic \
+    ROM_rugby_ball_production_rom_step_diagnostic \
+    ROM_rugby_ball_vector_potential_rom_directional_diagnostic \
+    ROM_low_Re_mini -j2
+```
+
+Configure and build exited 0. `rom_model_smoke` exited 0 and reported PASS
+for initial-state BDF1 adjoint, design BDF1 adjoint, and time-varying enriched
+BDF1 adjoint. `ROM_rugby_ball_objective_weight_diagnostic` exited 0. The other
+two affected diagnostics compiled; their runtime requires external case/mode
+fixtures not available in this checkout. An aggregate diagnostics target
+remains blocked by the pre-existing missing `rom_build_deviatoric_strains`
+symbol described above.
+
+The integrated `ROM_low_Re_mini` executable then ran the same scratch-only
+100-step case used in the P1 comparison, at two Neko/two Python ranks. Exit 0;
+the one optimizer iteration reached `validated`. Against the frozen baseline,
+the same 107 relative output paths were produced: 101 files were byte-identical;
+all non-timing CSV values matched exactly; every nested HDF5 dataset and
+attribute matched; the six byte-different files are the checkpoint container,
+four timing-bearing CSVs, and console log. The reduced-system export tree was
+byte-identical and the BDF1 replay coefficient trajectory matches the frozen
+baseline byte-for-byte, with no metadata warnings. Artifacts:
+`/tmp/neko-top-g1-rommini-100step-integrated-candidate/` and replay summary
+`/tmp/neko-top-g1-rommini-100step-integrated-replay/`.
+
+This verifies the ownership-only P2A stage for the available CPU E:E case.
+G2 remains open: P2B/P2C must establish safe selections, projection/metric,
+lift/quadrature/revision ownership and lifecycle evidence, followed by
+independent review. Other basis pairs and GPU/HIP are still unverified.

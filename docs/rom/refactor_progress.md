@@ -7,8 +7,8 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P2A unique dictionary owner** (active in isolated worktree `/tmp/neko-top-p2a-src`, branch `rom-p2a`, base `827ab5975ab9e862663ef3199b9def344b0d49a0`; broader legal-configuration and GPU coverage remains unverified)
-- Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`; latest integrated implementation `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`
+- First unfinished package: **P2B reception/projection separation** (P2A staged storage owner is integrated at `99897a1bbc665670b5e34940d1d4944eed643711`; broader legal-configuration and GPU coverage remains unverified)
+- Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`; latest integrated implementation `99897a1bbc665670b5e34940d1d4944eed643711`
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
   case. GPU/HIP and unexecuted compatibility-matrix entries remain
@@ -31,7 +31,10 @@
 | P1A | PASS (facade interface milestone) | `6bb1586d65e127cd39f169bcd05fd11fbed13ced` | Added compact evaluation, optimizer policy, and performance value views. Replaced matching optimizer reads and adaptive-freeze writes with named calls. Root verified full library+dense build, exact smoke hash, and identical performance packing order (24 fields). Output paths/lifecycle and audit's full-problem dependency were assigned to P1B. |
 | P1B | PASS (mechanical extraction/output contract) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact serialization literals/formats. The 100-step E:E/URANS baseline/candidate run produced the same 107-file tree; 101 files are byte-identical, remaining CSV differences are timing columns, and nested checkpoint datasets/attributes match exactly. BDF1 reduced replay trajectories are byte-identical. See `refactor_validation.md`. |
 | G1 | PASS (available CPU representative evaluation; broader configuration matrix remains open) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Full CPU build and manufactured dense tests pass. The 100-step ROM_low_Re_mini E:E/URANS case completed one iteration with `validated` status on both baseline and candidate; numerical objective/design/closure outputs and HDF5 checkpoint values match, apart from measured timing fields. Export trees and independent BDF1 replay are exact. Other legal basis pairs/transforms/closures and GPU remain unverified. |
-| P2A / G2 | ACTIVE | `827ab5975ab9e862663ef3199b9def344b0d49a0` | Staged basis ownership is authorized by D011: first place existing mode storage, ranks, family maps and role metadata under one `rom_basis_t` owner while preserving materialized projection-specific representations and numerical call order. E deduplication/view migration is deferred to a separate reviewed slice. Worktree `/tmp/neko-top-p2a-src`; G2 remains open. |
+| P2A | PASS (staged storage owner only) | `827ab5975ab9e862663ef3199b9def344b0d49a0` → `99897a1bbc665670b5e34940d1d4944eed643711` | Added `rom_basis_t` and moved current basis matrices, active/reference Neko vectors, ranks, family maps, scalar metric and provenance under its ownership. Role-specific materializations and all numerical loops remain unchanged. Root checked teardown order. Integrated CPU build and affected diagnostics compile; `rom_model_smoke` and objective-weight diagnostic pass. On the integrated SHA, the 100-step E:E/URANS run matches the frozen baseline's non-timing outputs and HDF5 logical state; BDF1 export replay trajectory is byte-identical. No E deduplication or G2 claim. |
+| P2B | ACTIVE | `99897a1bbc665670b5e34940d1d4944eed643711` | Separate stream reception from projection in `rom_basis_handoff` while retaining `rom_projection_ax_t`, Neko solvers, BCs, scratch registry, MPI schedule and all projection/orthogonalization arithmetic. Work order active; do not change output or linked Neko. |
+| P2C | NOT_STARTED | — | Lift/quadrature/revision ownership follows P2B. |
+| G2 | NOT_STARTED | — | Requires P2A–P2C and independent review of equivalence, provenance, lifecycle, cache ownership and remaining duplicate representations. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
 | P4A–P4C / G4 | NOT_STARTED | — | Depends on G3. |
 | P5A–P5B / G5 | NOT_STARTED | — | Depends on G4. |
@@ -67,11 +70,10 @@
 
 ## Next action
 
-P1B output ownership source work is integrated at `1bcb50eb`; root and a
-targeted independent reviewer found no blocking defect. A cloned dependency
-checkout at `/tmp/neko-top-pod-restack-test` supplied the tracked mini-case and
-mesh without writing to the original sibling. Baseline/candidate 100-step
-E:E/URANS runs and BDF1 export replays passed; evidence and limits are in
-`refactor_validation.md`. P2A is now the next package. Keep non-E:E
-configurations and GPU/HIP evidence visible as unverified, and do not extend
-the claim beyond the available CPU baseline.
+P2A storage ownership is integrated at `99897a1`; root reviewed the mechanical
+member migration and teardown order. Integrated CPU build, dense smoke,
+objective-weight diagnostic, and the 100-step baseline/candidate E:E/URANS
+differential/replay passed. Role-specific spatial representations remain
+materialized; P2B should establish safe owner/selection-aware projection data
+flow without changing pressure/velocity projection or orthogonalization math.
+Keep non-E:E configurations and GPU/HIP evidence visible as unverified.
