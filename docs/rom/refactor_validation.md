@@ -426,3 +426,44 @@ This verifies the metrics extraction only. P2B still needs the main
 pressure/velocity projection decomposition and ownership; P2C and G2 review
 remain open. Other basis pairs, transforms, closure paths, and GPU/HIP are still
 unverified.
+
+## P2B projection module boundary
+
+The solver-facing projection implementation is integrated at `f7b97f9`
+(implementer commit `14a3a533aa113e1722239795296e9c03ecb21510`, based on
+`8f4f57d`). `rom_basis_projection` owns the projection procedures and imports
+`rom_projection_metrics`; it has no `state_recover` dependency. The existing
+`rom_basis_handoff` is a compatibility facade re-exporting its 11 prior public
+projection symbols and the reader's receive entry points. Root compared all 14
+moved procedure bodies after stripping comments: no differences. Transport-
+specific comments were generalized; rank-provenance output strings are
+preserved.
+
+Integrated Release configure/build in `/tmp/neko-top-p2b-integrated-build`
+used the same CPU/Open MPI 5.0.9 and cloned JSON Fortran paths documented above:
+
+```sh
+cmake --build /tmp/neko-top-p2b-integrated-build \
+  --target neko-top rom_model_smoke ROM_low_Re_mini -j2
+/tmp/neko-top-p2b-integrated-build/tests/rom_model_smoke
+```
+
+Build and smoke exited 0; all three BDF1 adjoint checks passed. The captured
+2+2-rank 100-step MPMD run used the same `ROM_low_Re_mini` case/mesh and cloned
+runtime as the prior P2B run. Artifacts are under
+`/tmp/neko-top-g2-p2b-projection-finalstatus/`; `run.exit` is `0`, and the
+optimizer reports `validated`. Against the frozen baseline, the same
+scientific file set is present except that baseline `rommini.log` has no
+counterpart in this run. The same five output files differ bytewise: the HDF5
+container, `optimization_data.csv`, two objective-diagnostics CSVs, and
+`rom_performance.csv`; the differing CSV entries are timing values. HDF5
+groups, datasets and attributes match exactly. All 53 reduced-system export
+files have identical paths and bytes. The two exported BDF1 trajectories each
+have 101 finite rows and are byte-identical.
+
+This verifies the projection-module boundary and compatibility facade for the
+available CPU E:E/URANS path. It does not complete the P2B algorithm split:
+`project_rom_basis_pnpn` still combines workspace setup/lifetime, per-column
+pressure/velocity action, checks and reporting. That decomposition is the next
+P2B slice. P2C and G2 review remain open; other basis pairs, transforms,
+closure paths and GPU/HIP remain unverified.
