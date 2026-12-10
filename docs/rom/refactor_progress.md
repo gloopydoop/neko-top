@@ -8,7 +8,7 @@
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
 - First unfinished package: **P2C lift/quadrature/revision ownership** (P2B/P2C G2 acceptance remains open: direct refresh/reordering, repeated lifecycle and coverage remain; baseline projection/cotangent diagnostics have unresolved mathematical interpretation)
-- Evidence checkpoint commit: `030c040`; latest production implementation `adba3b9` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
+- Evidence checkpoint commit: `2253a81`; latest production implementation `adba3b9`, diagnostic/test integration `df6bc02` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
   case. GPU/HIP and unexecuted compatibility-matrix entries remain
@@ -18,8 +18,8 @@
   evidence. See
   [G0 manifest](../../.agents/evidence/g0-baseline/manifest.md).
 - Production refactor packages: limited P1A facade, P1B model/problem exporter,
-  and P1C dense-algebra slices are integrated. The broader refactor remains
-  gated; no downstream numerical package has started.
+  P1C dense-algebra slices, and P2A–P2C implementation slices are integrated.
+  P2B/P2C acceptance and G2 remain open; dependent P3–P8 work has not started.
 - Backends: CPU compile/run available; HIP/LUMI and CUDA **UNVERIFIED**.
 
 ## Package and gate ledger
@@ -69,6 +69,14 @@
   not exact-source evidence or ROM/FOM validation.
 
 ## Next action
+
+P2C has no lightweight existing diagnostic that refreshes one live problem
+with a changed same-rank basis while retaining the projected-convection cache;
+`initialize_from_basis` explicitly invalidates that cache before reassembly and
+therefore cannot verify the revision-key path. The current supported production
+refresh route must be traced before creating a test hook. Keep the P2C gate
+open; do not treat repeated standalone mini runs as same-object lifecycle
+coverage.
 
 P2A storage ownership is integrated at `99897a1`; root reviewed the mechanical
 member migration and teardown order. P2B reader (`dbadc84`) and projection
