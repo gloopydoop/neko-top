@@ -75,6 +75,21 @@ module rom_problem
   private
 
   public :: rom_problem_t
+  public :: rom_evaluation_result_t
+
+  !> Small scalar summary of the most recently evaluated ROM objective.
+  !! Trajectories, sensitivities and spatial fields remain owned by
+  !! rom_problem_t; this value object is only for optimizer diagnostics.
+  type :: rom_evaluation_result_t
+     real(kind=rp) :: objective = 0.0_rp
+     real(kind=rp) :: scalar_mixing = 0.0_rp
+     real(kind=rp) :: viscous = 0.0_rp
+     real(kind=rp) :: brinkman = 0.0_rp
+     real(kind=rp) :: scalar_mixing_weight = 0.0_rp
+     real(kind=rp) :: viscous_weight = 0.0_rp
+     real(kind=rp) :: brinkman_weight = 0.0_rp
+     character(len=32) :: sensitivity_source = 'exact_galerkin'
+  end type rom_evaluation_result_t
 
   type :: rom_basis_storage_t
      integer :: n_rows = 0
@@ -354,6 +369,8 @@ module rom_problem
      procedure, pass(this), public :: initialize_from_basis => &
           rom_problem_initialize_from_basis
      procedure, pass(this), public :: compute => rom_problem_compute
+     procedure, pass(this), public :: get_evaluation_result => &
+          rom_problem_get_evaluation_result
      procedure, pass(this), public :: compute_sensitivity => &
           rom_problem_compute_sensitivity
      procedure, pass(this), public :: run_forward_unsteady => &
@@ -759,6 +776,21 @@ contains
     allocate(final_state(r))
     final_state = this%states%x(:, this%n_steps + 1)
   end subroutine rom_problem_compute
+
+  !> Copy compact scalar diagnostics for the most recent ROM evaluation.
+  !! The optimizer owns its logging and never receives ROM spatial storage.
+  subroutine rom_problem_get_evaluation_result(this, result)
+    class(rom_problem_t), intent(in) :: this
+    type(rom_evaluation_result_t), intent(out) :: result
+    result%objective = this%objective_value
+    result%scalar_mixing = this%scalar_mixing_value
+    result%viscous = this%viscous_value
+    result%brinkman = this%brinkman_value
+    result%scalar_mixing_weight = this%scalar_mixing_weight
+    result%viscous_weight = this%viscous_weight
+    result%brinkman_weight = this%brinkman_weight
+    result%sensitivity_source = this%sensitivity_source
+  end subroutine rom_problem_get_evaluation_result
 
   !> Form the full-dimensional ROM objective design sensitivity.
   !! The optional constraint density is retained only for standalone reduced

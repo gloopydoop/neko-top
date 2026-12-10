@@ -14,7 +14,7 @@ module rom_optimizer
   use constraint, only: constraint_t
   use dummy_constraint, only: dummy_constraint_t
   use simulation_m, only: simulation_t
-  use rom_problem, only: rom_problem_t
+  use rom_problem, only: rom_problem_t, rom_evaluation_result_t
   use rom_assembly, only: rom_reset_collective_counters, rom_get_collective_counters
   use rom_config, only: rom_config_t, rom_config_get_json
   use rom_diagnostic_audit, only: rom_diagnostic_audit_t
@@ -273,6 +273,7 @@ contains
     type(vector_t), intent(inout) :: x0, x1, density, gradient
     real(kind=rp), intent(in) :: f0
     type(vector_t) :: d, probe, directional_gradient, exact_density
+    type(rom_evaluation_result_t) :: evaluation
     real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot
     real(kind=rp) :: exact_dot, t, value, taylor_remainder
     real(kind=rp), allocatable :: state(:)
@@ -317,8 +318,9 @@ contains
        ! Restore the selected mapped sensitivity held by the design.
        call design%map_backward(density)
     end if
-    base = [f0, this%rom_problem%scalar_mixing_value, &
-         this%rom_problem%viscous_value, this%rom_problem%brinkman_value]
+    call this%rom_problem%get_evaluation_result(evaluation)
+    base = [f0, evaluation%scalar_mixing, &
+         evaluation%viscous, evaluation%brinkman]
     directory = trim(this%rom_problem%rom_output_root)//'/diagnostic_audit'
     if (pe_rank == 0) then
        call mkdir(trim(this%rom_problem%rom_output_root))
@@ -367,16 +369,17 @@ contains
              if (NEKO_BCKND_DEVICE .eq. 1) call probe%copy_from(HOST_TO_DEVICE, sync=.true.)
              call design%update_design(probe)
              call this%rom_problem%compute(design, value, final_state=state)
+             call this%rom_problem%get_evaluation_result(evaluation)
              if (allocated(state)) deallocate(state)
-             values(:,sample) = [value, this%rom_problem%scalar_mixing_value, &
-                  this%rom_problem%viscous_value, this%rom_problem%brinkman_value]
+             values(:,sample) = [value, evaluation%scalar_mixing, &
+                  evaluation%viscous, evaluation%brinkman]
           end do
           deriv = (-3.0_rp*base + 4.0_rp*values(:,1) - values(:,2))/(2.0_rp*t)
           taylor_remainder = values(1,1) - base(1) - t*true_dot
           if (pe_rank == 0) then
              open(newunit=unit, file=path, status='old', position='append', action='write', iostat=ios)
              if (ios /= 0) call neko_error('cannot append MMA directional audit')
-             write(unit,'(*(G0,:,","))') outer, trim(this%rom_problem%sensitivity_source), &
+             write(unit,'(*(G0,:,","))') outer, trim(evaluation%sensitivity_source), &
                   trim(mode_name), t, deriv, dot, true_dot, this%audit_exact_algebraic, &
                   exact_dot, base, values, taylor_remainder
              close(unit)
@@ -442,6 +445,7 @@ contains
     integer :: reference_log_size
     logical :: reference_available
     type(rom_validation_metrics_t) :: validation_metrics
+    type(rom_evaluation_result_t) :: evaluation
     logical :: converged, validation_checked, validation_passed
     integer :: inner, n, m, rom_outer
     real(kind=rp) :: timer_start
@@ -519,13 +523,14 @@ contains
        end select
     end if
 
+    call this%rom_problem%get_evaluation_result(evaluation)
     exact_sensitivity_source = 'exact_galerkin'
     if (this%rom_problem%experimental_algebraic) &
          exact_sensitivity_source = 'exact_algebraic'
     exact_diagnostic_active = audit_active .or. &
-         trim(this%rom_problem%sensitivity_source) == trim(exact_sensitivity_source)
+         trim(evaluation%sensitivity_source) == trim(exact_sensitivity_source)
     projected_diagnostic_active = audit_active .or. &
-         trim(this%rom_problem%sensitivity_source) == 'projected_adjoint'
+         trim(evaluation%sensitivity_source) == 'projected_adjoint'
     if (audit_active) then
        call exact_density%init(n)
        call projected_density%init(n)
@@ -595,6 +600,7 @@ contains
     call rom_reset_collective_counters()
     timer_start = real(MPI_WTIME(), rp)
     call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
+    call this%rom_problem%get_evaluation_result(evaluation)
     this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
     rom_reference_objective = rom_objective
     call rom_optimizer_check_finite_scalar('initial ROM objective', rom_objective)
@@ -642,6 +648,7 @@ contains
             taylor_x, density, df0dx, rom_objective)
        call design%update_design(x)
        call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
+       call this%rom_problem%get_evaluation_result(evaluation)
        call this%rom_problem%compute_sensitivity(density)
        call this%rom_problem%project_density(design, density, df0dx)
        call taylor_x%free(); call taylor_direction%free()
@@ -656,7 +663,7 @@ contains
        call vector_copy(projected_gradient_reference, projected_gradient)
        call rom_optimizer_check_finite_vector('initial exact Galerkin gradient', exact_gradient%x)
        call rom_optimizer_check_finite_vector('initial projected-adjoint gradient', projected_gradient%x)
-       if (trim(this%rom_problem%sensitivity_source) == &
+       if (trim(evaluation%sensitivity_source) == &
             trim(exact_sensitivity_source)) then
           selected_gradient_device_error = vector_glsubnorm(df0dx, exact_gradient) / &
                max(1.0_rp, sqrt(vector_glsc2(exact_gradient, exact_gradient)))
@@ -673,17 +680,17 @@ contains
             projected_gradient, fom_initial_gradient)
        call this%audit%write_objective_comparison('reference', rom_outer, 0, &
             trim(audit_design_file), &
-            rom_objective, this%rom_problem%scalar_mixing_value, &
-            this%rom_problem%viscous_value, this%rom_problem%brinkman_value, &
+            rom_objective, evaluation%scalar_mixing, &
+            evaluation%viscous, evaluation%brinkman, &
             initial_full_objective, fom_initial_scalar, fom_initial_viscous, &
             fom_initial_brinkman)
        call this%mma%KKT(x, df0dx, fval, dfdx)
        constraint_before = fval%x
        call this%audit%write_step(rom_outer, 0, x, x, exact_gradient, projected_gradient, &
-            df0dx, rom_objective, rom_objective, this%rom_problem%scalar_mixing_value, &
-            this%rom_problem%scalar_mixing_value, this%rom_problem%viscous_value, &
-            this%rom_problem%viscous_value, this%rom_problem%brinkman_value, &
-            this%rom_problem%brinkman_value, constraint_before, constraint_before, &
+            df0dx, rom_objective, rom_objective, evaluation%scalar_mixing, &
+            evaluation%scalar_mixing, evaluation%viscous, &
+            evaluation%viscous, evaluation%brinkman, &
+            evaluation%brinkman, constraint_before, constraint_before, &
             this%mma%get_residumax(), this%mma%get_residunorm(), &
             selected_gradient_device_error)
     end if
@@ -771,9 +778,9 @@ contains
           call vector_copy(projected_density_before, projected_density)
           call vector_copy(exact_gradient_before, exact_gradient)
           call vector_copy(projected_gradient_before, projected_gradient)
-          rom_scalar_before = this%rom_problem%scalar_mixing_value
-          rom_viscous_before = this%rom_problem%viscous_value
-          rom_brinkman_before = this%rom_problem%brinkman_value
+          rom_scalar_before = evaluation%scalar_mixing
+          rom_viscous_before = evaluation%viscous
+          rom_brinkman_before = evaluation%brinkman
           rom_objective_before = rom_objective
           selected_gradient_device_error_before = selected_gradient_device_error
           constraint_before = fval%x
@@ -803,6 +810,7 @@ contains
        call rom_reset_collective_counters()
        timer_start = real(MPI_WTIME(), rp)
        call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
+       call this%rom_problem%get_evaluation_result(evaluation)
        this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
        call rom_optimizer_check_finite_scalar('ROM objective', rom_objective)
        if (allocated(rom_state)) call rom_optimizer_check_finite_vector( &
@@ -842,7 +850,7 @@ contains
           call this%rom_problem%compute_density(projected_density, 'projected_adjoint')
           call this%rom_problem%project_density(design, exact_density, exact_gradient)
           call this%rom_problem%project_density(design, projected_density, projected_gradient)
-          if (trim(this%rom_problem%sensitivity_source) == &
+          if (trim(evaluation%sensitivity_source) == &
                trim(exact_sensitivity_source)) then
              selected_gradient_device_error = vector_glsubnorm(df0dx, exact_gradient) / &
                   max(1.0_rp, sqrt(vector_glsc2(exact_gradient, exact_gradient)))
@@ -855,9 +863,9 @@ contains
           call this%audit%write_step(rom_outer, inner, xold, x, exact_gradient_before, &
                projected_gradient_before, selected_gradient_before, &
                rom_objective_before, rom_objective, rom_scalar_before, &
-               this%rom_problem%scalar_mixing_value, rom_viscous_before, &
-               this%rom_problem%viscous_value, rom_brinkman_before, &
-               this%rom_problem%brinkman_value, constraint_before, fval%x, &
+               evaluation%scalar_mixing, rom_viscous_before, &
+               evaluation%viscous, rom_brinkman_before, &
+               evaluation%brinkman, constraint_before, fval%x, &
                this%mma%get_residumax(), this%mma%get_residunorm(), &
                selected_gradient_device_error_before)
           selected_gradient_device_error_before = selected_gradient_device_error
@@ -1001,8 +1009,8 @@ contains
             rom_outer, this%inner_iterations
        call this%audit%write_objective_comparison('candidate', rom_outer, &
             this%inner_iterations, trim(audit_design_file), rom_objective, &
-            this%rom_problem%scalar_mixing_value, this%rom_problem%viscous_value, &
-            this%rom_problem%brinkman_value, actual_objective, fom_candidate_scalar, &
+            evaluation%scalar_mixing, evaluation%viscous, &
+            evaluation%brinkman, actual_objective, fom_candidate_scalar, &
             fom_candidate_viscous, fom_candidate_brinkman)
        call this%audit%finite_difference(rom_outer, this%rom_problem, design, old_design, &
             x, exact_gradient_reference, projected_gradient_reference, first_update)
@@ -1240,8 +1248,10 @@ contains
     real(kind=rp), intent(in) :: objective
     real(kind=rp), intent(in) :: constraints(:)
     real(kind=rp) :: constraint, volume
+    type(rom_evaluation_result_t) :: evaluation
 
     if (.not. this%rom_log_initialized) return
+    call this%rom_problem%get_evaluation_result(evaluation)
     ! Inner records must describe the reduced candidate that was just
     ! evaluated.  The full-order problem is deliberately not queried here:
     ! its state and objective are refreshed only at the outer boundary.
@@ -1255,19 +1265,19 @@ contains
     end if
     if (inner == 0) then
        call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-            objective, this%rom_problem%scalar_mixing_value, &
-            this%rom_problem%scalar_mixing_weight, this%rom_problem%viscous_value, &
-            this%rom_problem%viscous_weight, this%rom_problem%brinkman_value, &
-            this%rom_problem%brinkman_weight, constraint, volume, &
+            objective, evaluation%scalar_mixing, &
+            evaluation%scalar_mixing_weight, evaluation%viscous, &
+            evaluation%viscous_weight, evaluation%brinkman, &
+            evaluation%brinkman_weight, constraint, volume, &
             this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
             0.0_rp, 'reference')
        return
     end if
     call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-         objective, this%rom_problem%scalar_mixing_value, &
-         this%rom_problem%scalar_mixing_weight, this%rom_problem%viscous_value, &
-         this%rom_problem%viscous_weight, this%rom_problem%brinkman_value, &
-         this%rom_problem%brinkman_weight, constraint, volume, &
+         objective, evaluation%scalar_mixing, &
+         evaluation%scalar_mixing_weight, evaluation%viscous, &
+         evaluation%viscous_weight, evaluation%brinkman, &
+         evaluation%brinkman_weight, constraint, volume, &
          this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
          0.0_rp, 'not_validated')
   end subroutine rom_optimizer_write_inner
@@ -1486,7 +1496,9 @@ contains
     logical, intent(in) :: validation_passed
     integer :: unit, ios
     logical :: exists
+    type(rom_evaluation_result_t) :: evaluation
 
+    call this%rom_problem%get_evaluation_result(evaluation)
     if (pe_rank /= 0) return
     inquire(file='rom_gradient_diagnostics.csv', exist=exists)
     open(newunit=unit, file='rom_gradient_diagnostics.csv', status='unknown', &
@@ -1504,7 +1516,7 @@ contains
          actual_objective, predicted_improvement, actual_improvement, &
          reference_available, exact_gradient_error, projected_gradient_error, &
          selected_gradient_error, validation_checked, validation_passed, &
-         trim(this%rom_problem%sensitivity_source)
+         trim(evaluation%sensitivity_source)
     close(unit)
   end subroutine write_gradient_diagnostic
 
