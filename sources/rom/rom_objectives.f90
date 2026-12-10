@@ -23,6 +23,7 @@ module rom_objectives
   public :: rom_viscous_value
   public :: rom_scalar_mixing_value
   public :: rom_brinkman_value
+  public :: rom_quadratic_value
   public :: rom_brinkman_density
 
 contains
@@ -382,6 +383,19 @@ contains
     nullify(masked_weights); nullify(effective)
   end subroutine rom_assemble_brinkman_objective_cross
 
+  !> Evaluate a lift-expanded reduced quadratic functional.
+  !! The three physical objective entry points below retain their own shape
+  !! checks and naming, while this shared kernel owns only the common algebra.
+  function rom_quadratic_value(state, constant, linear, quadratic, domain) result(value)
+    type(vector_t), intent(in) :: state, linear
+    real(kind=rp), intent(in) :: constant, domain
+    type(matrix_t), intent(in) :: quadratic
+    real(kind=rp) :: value
+    value = 0.5_rp * (constant + 2.0_rp * dot_product(linear%x, state%x) + &
+         dot_product(state%x, matmul(quadratic%x, state%x))) / &
+         max(domain, tiny(1.0_rp))
+  end function rom_quadratic_value
+
   !> Evaluate the reduced viscous-dissipation quadratic objective.
   function rom_viscous_value(state, constant, linear, quadratic, domain) result(value)
     type(vector_t), intent(in) :: state
@@ -392,9 +406,7 @@ contains
     real(kind=rp) :: value
     if (linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
          quadratic%get_ncols() /= state%size()) error stop 'ROM viscous objective value shape mismatch'
-    value = 0.5_rp * (constant + 2.0_rp * dot_product(linear%x, state%x) + &
-         dot_product(state%x, matmul(quadratic%x, state%x))) / &
-         max(domain, tiny(1.0_rp))
+    value = rom_quadratic_value(state, constant, linear, quadratic, domain)
   end function rom_viscous_value
 
   !> Evaluate the reduced scalar-mixing quadratic objective.
@@ -410,9 +422,7 @@ contains
     real(kind=rp) :: value
     if (linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
          quadratic%get_ncols() /= state%size()) error stop 'ROM scalar objective value shape mismatch'
-    value = 0.5_rp * (constant + 2.0_rp * dot_product(linear%x, state%x) + &
-         dot_product(state%x, matmul(quadratic%x, state%x))) / &
-         max(domain, tiny(1.0_rp))
+    value = rom_quadratic_value(state, constant, linear, quadratic, domain)
   end function rom_scalar_mixing_value
 
   !> Evaluate the reduced Brinkman-dissipation quadratic objective.
@@ -423,8 +433,7 @@ contains
     real(kind=rp) :: value
     if (lift_linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
          quadratic%get_ncols() /= state%size()) error stop 'ROM Brinkman value shape mismatch'
-    value = 0.5_rp * (constant + 2.0_rp * dot_product(lift_linear%x, state%x) + &
-         dot_product(state%x, matmul(quadratic%x, state%x))) / max(domain, tiny(1.0_rp))
+    value = rom_quadratic_value(state, constant, lift_linear, quadratic, domain)
   end function rom_brinkman_value
 
   !> Assemble the direct Brinkman objective derivative with respect to design.

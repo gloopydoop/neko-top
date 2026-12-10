@@ -4,6 +4,7 @@
 target_sources(neko-top
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_config.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/rom_dense_algebra.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_model.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_lift.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_overintegration.f90
