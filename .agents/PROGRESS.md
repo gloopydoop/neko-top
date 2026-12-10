@@ -1,7 +1,7 @@
 # Resume pointer
 
 State: ACTIVE (P0 / G0 and G1 UNVERIFIED; P1A facade milestone passed; P1B output ownership integrated/reviewed with exact short CPU E:E one/two-rank comparisons; P1C dense slice passed).
-Integration branch / SHA: `ROM_REFACTOR_LUNA` / `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` (latest integrated production source; baseline source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`). Task inputs remain untracked and preserved.
+Integration branch / latest ledger SHA: `ROM_REFACTOR_LUNA` / `a19cb9e` (latest production source commit `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`; frozen source baseline `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`). Task inputs remain untracked and preserved.
 Frozen baseline SHA and Neko revision: source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`; Neko `445b58032f946ff39eb0aea00192ff8e89da17b7` plus protected local data_streamer change. Sibling case is supplemental only due dirty source provenance.
 Active package/gate: P0/G0 full 15,000-step CPU reference and G1 full representative comparison. Short E:E CPU output/replay comparisons at one and two Neko ranks passed, but do not close the full case gate.
 Canonical phase ledger: `docs/rom/refactor_progress.md` (create at G0; until then this file is the pointer)
