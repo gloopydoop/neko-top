@@ -77,6 +77,7 @@ module rom_problem
   public :: rom_problem_t
   public :: rom_evaluation_result_t
   public :: rom_optimizer_policy_t
+  public :: rom_performance_metrics_t
 
   !> Small scalar summary of the most recently evaluated ROM objective.
   !! Trajectories, sensitivities and spatial fields remain owned by
@@ -106,6 +107,36 @@ module rom_problem
      logical :: volume_is_max = .false.
      real(kind=rp) :: volume_limit = 0.0_rp
   end type rom_optimizer_policy_t
+
+  !> Scalar timings, cache indicators and solve counts reported per candidate.
+  !! This snapshot is a read-only value at the optimizer boundary; ownership
+  !! and updates stay with rom_problem_t and its numerical components.
+  type :: rom_performance_metrics_t
+     real(kind=rp) :: basis_adaptation_seconds = 0.0_rp
+     real(kind=rp) :: spatial_mode_derivatives_seconds = 0.0_rp
+     real(kind=rp) :: forward_local_operator_assembly_seconds = 0.0_rp
+     real(kind=rp) :: adjoint_local_operator_assembly_seconds = 0.0_rp
+     real(kind=rp) :: objective_operator_assembly_seconds = 0.0_rp
+     real(kind=rp) :: initial_state_projection_seconds = 0.0_rp
+     real(kind=rp) :: forward_ode_seconds = 0.0_rp
+     real(kind=rp) :: exact_adjoint_seconds = 0.0_rp
+     real(kind=rp) :: projected_tensor_assembly_seconds = 0.0_rp
+     real(kind=rp) :: projected_adjoint_integration_seconds = 0.0_rp
+     real(kind=rp) :: temporal_correlation_seconds = 0.0_rp
+     real(kind=rp) :: spatial_sensitivity_seconds = 0.0_rp
+     real(kind=rp) :: velocity_mode_cotangent_seconds = 0.0_rp
+     real(kind=rp) :: scalar_mode_cotangent_seconds = 0.0_rp
+     real(kind=rp) :: derivative_transpose_seconds = 0.0_rp
+     real(kind=rp) :: basis_transform_pullback_seconds = 0.0_rp
+     real(kind=rp) :: projected_tensor_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_mixing_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_transport_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
+     real(kind=rp) :: potential_construction_seconds = 0.0_rp
+     real(kind=rp) :: potential_poisson_solves = 0.0_rp
+     real(kind=rp) :: potential_transform_seconds = 0.0_rp
+     real(kind=rp) :: potential_transpose_seconds = 0.0_rp
+  end type rom_performance_metrics_t
 
   type :: rom_basis_storage_t
      integer :: n_rows = 0
@@ -389,6 +420,8 @@ module rom_problem
           rom_problem_get_evaluation_result
      procedure, pass(this), public :: get_optimizer_policy => &
           rom_problem_get_optimizer_policy
+     procedure, pass(this), public :: get_performance_metrics => &
+          rom_problem_get_performance_metrics
      procedure, pass(this), public :: begin_basis_fd_diagnostic => &
           rom_problem_begin_basis_fd_diagnostic
      procedure, pass(this), public :: freeze_basis_fd_diagnostic => &
@@ -829,6 +862,41 @@ contains
     policy%volume_is_max = this%volume_is_max
     policy%volume_limit = this%volume_limit
   end subroutine rom_problem_get_optimizer_policy
+
+  !> Copy the scalar performance values currently owned by this ROM problem.
+  subroutine rom_problem_get_performance_metrics(this, metrics)
+    class(rom_problem_t), intent(in) :: this
+    type(rom_performance_metrics_t), intent(out) :: metrics
+    metrics%basis_adaptation_seconds = this%basis_adaptation_seconds
+    metrics%spatial_mode_derivatives_seconds = this%spatial_mode_derivatives_seconds
+    metrics%forward_local_operator_assembly_seconds = &
+         this%forward_local_operator_assembly_seconds
+    metrics%adjoint_local_operator_assembly_seconds = &
+         this%adjoint_local_operator_assembly_seconds
+    metrics%objective_operator_assembly_seconds = &
+         this%objective_operator_assembly_seconds
+    metrics%initial_state_projection_seconds = this%initial_state_projection_seconds
+    metrics%forward_ode_seconds = this%forward_ode_seconds
+    metrics%exact_adjoint_seconds = this%exact_adjoint_seconds
+    metrics%projected_tensor_assembly_seconds = this%projected_tensor_assembly_seconds
+    metrics%projected_adjoint_integration_seconds = &
+         this%projected_adjoint_integration_seconds
+    metrics%temporal_correlation_seconds = this%temporal_correlation_seconds
+    metrics%spatial_sensitivity_seconds = this%spatial_sensitivity_seconds
+    metrics%velocity_mode_cotangent_seconds = this%velocity_mode_cotangent_seconds
+    metrics%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds
+    metrics%derivative_transpose_seconds = this%derivative_transpose_seconds
+    metrics%basis_transform_pullback_seconds = this%basis_transform_pullback_seconds
+    metrics%projected_tensor_cache_hit = this%projected_tensor_cache_hit
+    metrics%scalar_mixing_cache_hit = this%scalar_mixing_cache_hit
+    metrics%scalar_transport_cache_hit = this%scalar_transport_cache_hit
+    metrics%scalar_transport_cache_build_seconds = &
+         this%scalar_transport_cache_build_seconds
+    metrics%potential_construction_seconds = this%potential_construction_seconds
+    metrics%potential_poisson_solves = this%potential_poisson_solves
+    metrics%potential_transform_seconds = this%potential_transform_seconds
+    metrics%potential_transpose_seconds = this%potential_transpose_seconds
+  end subroutine rom_problem_get_performance_metrics
 
   !> Save adaptive-basis state before a directional FD diagnostic.
   subroutine rom_problem_begin_basis_fd_diagnostic(this, saved_adaptive)

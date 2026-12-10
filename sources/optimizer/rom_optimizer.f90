@@ -15,7 +15,7 @@ module rom_optimizer
   use dummy_constraint, only: dummy_constraint_t
   use simulation_m, only: simulation_t
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t, &
-       rom_optimizer_policy_t
+       rom_optimizer_policy_t, rom_performance_metrics_t
   use rom_assembly, only: rom_reset_collective_counters, rom_get_collective_counters
   use rom_config, only: rom_config_t, rom_config_get_json
   use rom_diagnostic_audit, only: rom_diagnostic_audit_t
@@ -1302,38 +1302,40 @@ contains
     integer(kind=8) :: device_calls, device_elements, device_bytes
     real(kind=rp) :: host_seconds, device_seconds
     integer :: ierr, i, ios, log_unit
+    type(rom_performance_metrics_t) :: rom_metrics
 
     call rom_get_collective_counters(host_calls, host_elements, host_bytes, &
          device_calls, device_elements, device_bytes, host_seconds, device_seconds)
+    call this%rom_problem%get_performance_metrics(rom_metrics)
     this%performance_values = [ &
-         this%rom_problem%basis_adaptation_seconds, &
-         this%rom_problem%spatial_mode_derivatives_seconds, &
-         this%rom_problem%forward_local_operator_assembly_seconds, &
-         this%rom_problem%adjoint_local_operator_assembly_seconds, &
-         this%rom_problem%objective_operator_assembly_seconds, &
-         this%rom_problem%initial_state_projection_seconds, &
-         this%rom_problem%forward_ode_seconds, &
-         this%rom_problem%exact_adjoint_seconds, &
-         this%rom_problem%projected_tensor_assembly_seconds, &
-         this%rom_problem%projected_adjoint_integration_seconds, &
-         this%rom_problem%temporal_correlation_seconds, &
-         this%rom_problem%spatial_sensitivity_seconds, &
+         rom_metrics%basis_adaptation_seconds, &
+         rom_metrics%spatial_mode_derivatives_seconds, &
+         rom_metrics%forward_local_operator_assembly_seconds, &
+         rom_metrics%adjoint_local_operator_assembly_seconds, &
+         rom_metrics%objective_operator_assembly_seconds, &
+         rom_metrics%initial_state_projection_seconds, &
+         rom_metrics%forward_ode_seconds, &
+         rom_metrics%exact_adjoint_seconds, &
+         rom_metrics%projected_tensor_assembly_seconds, &
+         rom_metrics%projected_adjoint_integration_seconds, &
+         rom_metrics%temporal_correlation_seconds, &
+         rom_metrics%spatial_sensitivity_seconds, &
          this%design_mapping_seconds, this%reconstruction_output_seconds, &
          real(host_calls,rp), real(host_elements,rp), real(host_bytes,rp), &
          real(device_calls,rp), real(device_elements,rp), real(device_bytes,rp), &
          host_seconds, device_seconds, &
-         this%rom_problem%velocity_mode_cotangent_seconds, &
-         this%rom_problem%scalar_mode_cotangent_seconds, &
-         this%rom_problem%derivative_transpose_seconds, &
-         this%rom_problem%basis_transform_pullback_seconds, &
-         this%rom_problem%projected_tensor_cache_hit, &
-         this%rom_problem%scalar_mixing_cache_hit, &
-         this%rom_problem%scalar_transport_cache_hit, &
-         this%rom_problem%scalar_transport_cache_build_seconds, &
-         this%rom_problem%potential_construction_seconds, &
-         real(this%rom_problem%potential_poisson_solves,rp), &
-         this%rom_problem%potential_transform_seconds, &
-         this%rom_problem%potential_transpose_seconds ]
+         rom_metrics%velocity_mode_cotangent_seconds, &
+         rom_metrics%scalar_mode_cotangent_seconds, &
+         rom_metrics%derivative_transpose_seconds, &
+         rom_metrics%basis_transform_pullback_seconds, &
+         rom_metrics%projected_tensor_cache_hit, &
+         rom_metrics%scalar_mixing_cache_hit, &
+         rom_metrics%scalar_transport_cache_hit, &
+         rom_metrics%scalar_transport_cache_build_seconds, &
+         rom_metrics%potential_construction_seconds, &
+         real(rom_metrics%potential_poisson_solves,rp), &
+         rom_metrics%potential_transform_seconds, &
+         rom_metrics%potential_transpose_seconds ]
     call MPI_Allreduce(MPI_IN_PLACE, this%performance_values, &
          size(this%performance_values), MPI_REAL_PRECISION, MPI_MAX, &
          NEKO_COMM, ierr)
