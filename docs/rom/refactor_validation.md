@@ -83,5 +83,14 @@ algorithm replacement was made.
 | `rom_dense_algebra_diagnostic --bad-objective-shape` | Exit 1; expected `ROM viscous objective value shape mismatch` | PASS (rejection) |
 | Objective algebra, weighting, reduced BDF1 adjoint | Worker ran all; exit 0; reduced adjoint relative error `1.9272e-12` | PASS |
 
-This closes only P1C's dense component. P1A, P1B, the spatial P1C comparisons,
-and G1 remain open; G0 is still UNVERIFIED.
+This closes only P1C's dense component. One mechanical P1A slice is also
+integrated at `2d3e07595bdfc7db0939c57f73b371f374481754`: it adds a compact
+scalar `rom_evaluation_result_t` getter and replaces matching optimizer
+diagnostic reads of objective components/weights and sensitivity source.
+`cmake --build /tmp/neko-top-g0-parallel-hdf5 --target neko-top rom_model_smoke
+rom_dense_algebra_diagnostic -j4` exited 0; the smoke output SHA remains
+exactly `0794abaa27e3712e7e13ba9011effd1d4fe5a8418dc461dbbf91a1b3120a7d5d`.
+The changed expressions and call order were reviewed; no numerical formula,
+decision, or log column changed. This does not complete P1A or G1. P1B,
+spatial P1C comparisons, representative spatial optimizer behavior, and G0
+remain open/UNVERIFIED.
