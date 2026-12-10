@@ -116,6 +116,9 @@ contains
     call neko_scratch_registry%request_field(self%bc_u, self%bc_u_index, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(self%bc_v, self%bc_v_index, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(self%bc_w, self%bc_w_index, fluid%dm_Xh, .true.)
+    call field_rzero(self%u_zero)
+    call field_rzero(self%v_zero)
+    call field_rzero(self%w_zero)
   end subroutine rom_projection_scratch_acquire
 
   subroutine rom_projection_scratch_relinquish(self)
@@ -1077,10 +1080,6 @@ contains
     end if
 
     call scratch%acquire(fluid)
-
-    call field_rzero(scratch%u_zero)
-    call field_rzero(scratch%v_zero)
-    call field_rzero(scratch%w_zero)
     allocate(projected(3 * n, n_modes), mass(n))
     mass = reshape(fluid%c_Xh%B, [n])
     allocate(divergence_before(n_modes), divergence_bc_input(n_modes), &
