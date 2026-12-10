@@ -1455,21 +1455,9 @@ contains
        end if
     end do
 
-    call rom_record_rank_stage(outer_iteration, basis_family, &
-         'post_boundary_restriction_rank', n_modes, 'measured', 0, &
-         'no_column_deletion_by_boundary_restriction')
-    gate_failed_modes = count(.not. pressure_converged .or. &
-         weak_divergence_after > admissibility_tolerance .or. &
-         bc_after > admissibility_tolerance)
-    if (projection_failed) then
-       call rom_record_rank_stage(outer_iteration, basis_family, &
-            'post_continuity_treatment_rank', n_modes, 'gate_failed', &
-            gate_failed_modes, 'pressure_or_continuity_or_bc_gate_failed;no_column_deletion')
-    else
-       call rom_record_rank_stage(outer_iteration, basis_family, &
-            'post_continuity_treatment_rank', n_modes, 'measured', 0, &
-            'pressure_continuity_and_bc_gates_passed;no_column_deletion')
-    end if
+    call rom_projection_admissibility_report(outer_iteration, basis_family, &
+         n_modes, pressure_converged, weak_divergence_after, bc_after, &
+         admissibility_tolerance, projection_failed, gate_failed_modes)
 
     if (projection_failed) then
        if (diagnostic_open) then
@@ -1659,6 +1647,36 @@ contains
          pressure_ksp_final, pressure_iterations, &
          pressure_converged, final_mode_index)
   end subroutine project_rom_basis_pnpn
+
+  !> Report the admissibility gate after all mode diagnostics have been
+  !! written. Per-mode pressure/continuity/BC decisions remain in the caller;
+  !! this stage records the aggregate rank semantics without deleting columns.
+  subroutine rom_projection_admissibility_report(outer_iteration, basis_family, &
+       n_modes, pressure_converged, weak_divergence_after, bc_after, &
+       admissibility_tolerance, projection_failed, gate_failed_modes)
+    integer, intent(in) :: outer_iteration, n_modes
+    character(len=*), intent(in) :: basis_family
+    logical, intent(in) :: pressure_converged(:), projection_failed
+    real(kind=rp), intent(in) :: weak_divergence_after(:), bc_after(:)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    integer, intent(out) :: gate_failed_modes
+
+    call rom_record_rank_stage(outer_iteration, basis_family, &
+         'post_boundary_restriction_rank', n_modes, 'measured', 0, &
+         'no_column_deletion_by_boundary_restriction')
+    gate_failed_modes = count(.not. pressure_converged .or. &
+         weak_divergence_after > admissibility_tolerance .or. &
+         bc_after > admissibility_tolerance)
+    if (projection_failed) then
+       call rom_record_rank_stage(outer_iteration, basis_family, &
+            'post_continuity_treatment_rank', n_modes, 'gate_failed', &
+            gate_failed_modes, 'pressure_or_continuity_or_bc_gate_failed;no_column_deletion')
+    else
+       call rom_record_rank_stage(outer_iteration, basis_family, &
+            'post_continuity_treatment_rank', n_modes, 'measured', 0, &
+            'pressure_continuity_and_bc_gates_passed;no_column_deletion')
+    end if
+  end subroutine rom_projection_admissibility_report
 
   !> Add the POD family before the extension so adjoint diagnostics never
   !! replace forward diagnostics when both use the same configured basename.
