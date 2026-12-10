@@ -3,7 +3,9 @@ program rom_reduced_system_export_diagnostic
   use num_types, only: rp
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_model, only: rom_model_t, rom_bdf1_export_context_t
+  use rom_model, only: rom_model_t
+  use rom_model_export, only: rom_bdf1_export_context_t, &
+       rom_model_export_bdf1_system
   use utils, only: neko_error
   implicit none
 
@@ -52,7 +54,8 @@ program rom_reduced_system_export_diagnostic
   export_context%time_start = 0.1_rp
   call model%init(mass, constant, linear, quadratic, implicit_linear)
   call states%init(n, n_steps + 1)
-  call model%forward_bdf1(initial_state, dt, states, export_context)
+  call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context)
+  call model%forward_bdf1(initial_state, dt, states)
   write(*,'(A,2(1X,ES16.8))') 'export diagnostic final state:', states%x(:,n_steps+1)
 
   call model%free(); call states%free()

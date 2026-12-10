@@ -16,8 +16,9 @@ module rom_problem
   use field_math, only: field_add2s2, field_copy, field_col3, field_invcol2, &
        field_sub3, field_rzero
   use matrix, only: matrix_t
-  use rom_model, only: rom_model_t, rom_bdf1_export_context_t, &
-       rom_bdf1_closure_t
+  use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_model_export, only: rom_bdf1_export_context_t, &
+       rom_model_export_bdf1_system
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
@@ -1193,11 +1194,14 @@ contains
                trim(export_eval_name)
        end if
        if (this%urans_closure_enabled) then
+          call rom_model_export_bdf1_system(this%rom, this%initial_state, &
+               this%dt, this%n_steps, export_context, closure=this%urans_bdf1_closure)
           call this%rom%forward_bdf1(this%initial_state, this%dt, this%states, &
-               export_context=export_context, closure=this%urans_bdf1_closure)
+               closure=this%urans_bdf1_closure)
        else
-          call this%rom%forward_bdf1(this%initial_state, this%dt, this%states, &
-               export_context)
+          call rom_model_export_bdf1_system(this%rom, this%initial_state, &
+               this%dt, this%n_steps, export_context)
+          call this%rom%forward_bdf1(this%initial_state, this%dt, this%states)
        end if
        this%reduced_system_export_count = this%reduced_system_export_count + 1
     else if (this%urans_closure_enabled) then
