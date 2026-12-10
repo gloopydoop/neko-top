@@ -8,7 +8,7 @@
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
 - First unfinished package: **P2C lift/quadrature/revision ownership** (P2B/P2C G2 acceptance remains open: direct refresh/reordering, repeated lifecycle and coverage remain; baseline projection/cotangent diagnostics have unresolved mathematical interpretation)
-- Evidence checkpoint commit: `f7cb3f2`; latest production implementation `adba3b9`, diagnostic/test integration `df6bc02` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
+- Evidence checkpoint commit: `e5d2ce7`; latest production implementation `adba3b9`, diagnostic/test integration `df6bc02` (P2A remains at `99897a1bbc665670b5e34940d1d4944eed643711`)
 - G0 CPU baseline: **PASS** for the frozen dense references, linked Neko API,
   compatibility/test inventories, and the available representative E:E CPU
   case. GPU/HIP and unexecuted compatibility-matrix entries remain
