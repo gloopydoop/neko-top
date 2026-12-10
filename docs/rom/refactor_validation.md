@@ -98,3 +98,12 @@ The changed expressions and call order were reviewed; no numerical formula,
 decision, or log column changed. This does not complete P1A or G1. P1B,
 spatial P1C comparisons, representative spatial optimizer behavior, and G0
 remain open/UNVERIFIED.
+
+The follow-up commit `6bb1586d65e127cd39f169bcd05fd11fbed13ced` adds a
+read-only `rom_performance_metrics_t` snapshot for the scalar metrics/counters
+written by the optimizer. Root independently rebuilt the full library and
+dense targets and reran the smoke and dense diagnostic; the smoke hash remains
+exact. A scripted old/new comparison found identical order for all 24 ROM
+metric fields in `performance_values`; MPI reduction and CSV formatting are
+unchanged. Output paths/lifecycle and the diagnostic audit's full-problem
+dependency remain open for P1B/further P1A work.
