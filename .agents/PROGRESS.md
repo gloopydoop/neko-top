@@ -1,7 +1,7 @@
 # Resume pointer
 
 State: ACTIVE (G0 PASS for available CPU baseline/inventories; G1 PASS for available representative CPU evaluation; broader configuration matrix and GPU/HIP remain UNVERIFIED; P1A/P1B/P1C passed).
-Integration branch / current source SHA: `ROM_REFACTOR_LUNA` / `f7cb3f2` (latest production source commit `adba3b9`; frozen source baseline `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`). Task inputs remain untracked and preserved.
+Integration branch / current source SHA: `ROM_REFACTOR_LUNA` / `e5d2ce7` (latest production source commit `adba3b9`; frozen source baseline `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`). Task inputs remain untracked and preserved.
 Frozen baseline SHA and Neko revision: source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`; Neko `445b58032f946ff39eb0aea00192ff8e89da17b7` plus protected local data_streamer change. Sibling case is supplemental only due dirty source provenance.
 Active package/gate: P2C lift/quadrature/revision ownership / G2. P2B implementation slices through `587c751` and the P2C lift staging owner at `793daaa` and projected-cache revision slice at `adba3b9` are integrated. New primal/cotangent diagnostic evidence shows the primal B pairing passes; the local-covector discrepancy and transpose failure both reproduce identically on frozen baseline and candidate. No production math change is justified; G2 remains UNVERIFIED, with direct cache/lifecycle and coverage checks open. Added F:A/F:E mini CPU baseline equivalence evidence, but both runs emit admissibility-gate warnings; neither is a scientific pass (D028–D029).
 Canonical phase ledger: `docs/rom/refactor_progress.md` (create at G0; until then this file is the pointer)
