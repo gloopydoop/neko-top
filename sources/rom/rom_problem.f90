@@ -11,7 +11,6 @@ module rom_problem
   use simulation_POD_state_recover, only: POD_state_recover_t
   use fluid_pnpn, only: fluid_pnpn_t
   use adjoint_fluid_pnpn, only: adjoint_fluid_pnpn_t
-  use field_output, only: field_output_t
   use field, only: field_t, field_wrapper_t
   use field_math, only: field_add2s2, field_copy, field_col3, field_invcol2, &
        field_sub3, field_rzero
@@ -22,6 +21,8 @@ module rom_problem
   use rom_problem_export, only: rom_problem_export_view_t, &
        rom_problem_export_reduced_system, rom_problem_export_reference_trajectory, &
        rom_problem_json_logical
+  use rom_output, only: rom_output_t, rom_output_metadata_t, &
+       rom_output_diagnostics_t
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
@@ -70,7 +71,7 @@ module rom_problem
   use mpi_f08, only: MPI_WTIME, MPI_Barrier
   use point_zone, only: point_zone_t
   use point_zone_registry, only: neko_point_zone_registry
-  use utils, only: neko_error, filename_path, mkdir
+  use utils, only: neko_error, filename_path
   use logger, only: neko_log
   use lapack_interfaces, only: dgesv, dgesvd, dsyev
   use mxm_wrapper, only: mxm
@@ -398,21 +399,7 @@ module rom_problem
      logical :: objectives_ready = .false.
      logical :: backward_ready = .false.
 
-     type(field_output_t) :: rom_forward_output
-     type(field_output_t) :: rom_design_output
-     type(field_output_t) :: rom_sensitivity_output
-     type(field_output_t) :: rom_forward_trajectory_output
-     type(field_output_t) :: rom_adjoint_trajectory_output
-     type(field_wrapper_t) :: rom_velocity(3)
-     type(field_wrapper_t) :: rom_scalar
-     type(field_wrapper_t) :: rom_adjoint_velocity(3)
-     type(field_wrapper_t) :: rom_adjoint_scalar
-     character(len=:), allocatable :: rom_output_root
-     character(len=:), allocatable :: rom_outer_directory
-     character(len=:), allocatable :: rom_inner_directory
-     integer :: output_outer_iteration = -1
-     integer :: output_inner_iteration = -1
-     logical :: rom_outputs_initialized = .false.
+     type(rom_output_t) :: output
    contains
      procedure, pass(this), public :: init_from_json => rom_problem_init_from_json
      procedure, pass(this), public :: free => rom_problem_free
@@ -1158,7 +1145,7 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     if (this%export_reduced_system) then
        export_context%directory = trim(this%reduced_system_export_directory)
-       export_context%outer_iteration = this%output_outer_iteration
+       export_context%outer_iteration = this%output%get_outer_iteration()
        export_context%basis_forward = trim(this%basis_forward)
        export_context%basis_adjoint = trim(this%basis_adjoint)
        export_context%trial_basis_rank = r
@@ -1170,15 +1157,15 @@ contains
        export_context%enriched_basis_rank = this%enriched_adjoint_rank
        export_context%time_start = this%time_start
        export_context%evaluation_index = this%reduced_system_export_count
-       if (this%rom_outputs_initialized .and. this%output_inner_iteration < 0) then
+       if (this%output%is_initialized() .and. this%output%get_inner_iteration() < 0) then
           export_context%directory = trim(export_context%directory)//'/reference'
           export_context%design_id = 'reference'
           export_context%inner_iteration = -1
-       else if (this%rom_outputs_initialized) then
+       else if (this%output%is_initialized()) then
           ! The previous output sample is the current optimizer iterate. The
           ! forward call evaluates the next candidate, recorded after this
           ! integration by write_outputs.
-          export_inner = this%output_inner_iteration + 1
+          export_inner = this%output%get_inner_iteration() + 1
           write(export_inner_name, '("inner_",I3.3)') export_inner
           export_context%directory = trim(export_context%directory)//'/'// &
                trim(export_inner_name)
@@ -1193,7 +1180,7 @@ contains
           export_context%outer_iteration = -1
           export_context%inner_iteration = -1
        end if
-       if (this%rom_outputs_initialized .and. &
+       if (this%output%is_initialized() .and. &
             this%reduced_system_export_count > 0) then
           write(export_eval_name, '("evaluation_",I3.3)') &
                this%reduced_system_export_count
@@ -1229,7 +1216,7 @@ contains
        call rom_problem_export_reference_trajectory(export_view)
        this%reference_trajectory_exported = .true.
     end if
-    if (this%write_trajectory_fields .and. this%rom_outputs_initialized) &
+    if (this%write_trajectory_fields .and. this%output%is_initialized()) &
          call rom_problem_write_forward_trajectory(this)
   end subroutine rom_problem_run_forward_unsteady
 
@@ -1442,7 +1429,7 @@ contains
     call neko_log%message(trim(message))
     write(message,'(A,ES13.5)') 'Relative residual : ',relative_residual
     call neko_log%message(trim(message))
-    outer_id = max(0,this%output_outer_iteration)
+    outer_id = max(0,this%output%get_outer_iteration())
     write(filename,'("rom_spatial_closure_outer_",I4.4,".csv")') outer_id
     if (pe_rank == 0) then
     open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ierr)
@@ -1902,7 +1889,7 @@ contains
     call neko_log%message(trim(message))
     call neko_log%end_section()
     if (pe_rank /= 0) return
-    write(filename,'("rom_memory_fit_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    write(filename,'("rom_memory_fit_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
     open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
     if (ios /= 0) call neko_error('could not write memory fit diagnostics')
     write(unit,'(A)') 'record,index,value'
@@ -1917,14 +1904,14 @@ contains
        write(unit,'(A,I0,A,ES27.16E3)') 'singular,',i,',',singular(i)
     end do
     close(unit)
-    write(filename,'("rom_memory_A_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    write(filename,'("rom_memory_A_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
     open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
     if (ios /= 0) call neko_error('could not write memory A')
     do i=1,r
        write(unit,'(*(ES27.16E3,:,","))') this%memory_A(i,:)
     end do
     close(unit)
-    write(filename,'("rom_memory_D_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+    write(filename,'("rom_memory_D_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
     open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
     if (ios /= 0) call neko_error('could not write memory D')
     do i=1,r
@@ -1932,7 +1919,7 @@ contains
     end do
     close(unit)
     if (this%export_reduced_system) then
-       write(filename,'("rom_memory_reference_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+       write(filename,'("rom_memory_reference_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
        open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
        if (ios /= 0) call neko_error('could not write memory reference')
        write(unit,'(A)',advance='no') 't'
@@ -1944,7 +1931,7 @@ contains
           write(unit,'(*(ES27.16E3,:,","))') fit_times(j)+this%time_start,fit_reference(:,j)
        end do
        close(unit)
-       write(filename,'("rom_memory_samples_outer_",I4.4,".csv")') max(0,this%output_outer_iteration)
+       write(filename,'("rom_memory_samples_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
        open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
        if (ios /= 0) call neko_error('could not write memory residual samples')
        write(unit,'(A)',advance='no') 't'
@@ -2196,15 +2183,15 @@ contains
          this%eddy_viscosity_fit_error, ', calibration seconds=', &
          real(MPI_WTIME(),rp)-timer, ' (frozen for inner iterations)'
     call neko_log%message(trim(message))
-    if (pe_rank == 0 .and. allocated(this%rom_outer_directory)) then
-       open(newunit=unit, file=trim(this%rom_outer_directory)//'/eddy_viscosity_fit.csv', &
+    if (pe_rank == 0 .and. len_trim(this%output%get_outer_directory()) > 0) then
+       open(newunit=unit, file=trim(this%output%get_outer_directory())//'/eddy_viscosity_fit.csv', &
             status='replace',action='write',iostat=ios)
        if (ios /= 0) call neko_error('cannot write ROM eddy viscosity fit')
        write(unit,'(A)') 'ratio,relative_error,zero_ratio_error,fit_start,fit_end,seconds,max_ratio'
        write(unit,'(*(G0,:,","))') best_ratio, this%eddy_viscosity_fit_error, &
             sqrt(max(0.0_rp,zero_error)), fit_start, fit_end, real(MPI_WTIME(),rp)-timer, ratio_max
        close(unit)
-       open(newunit=unit, file=trim(this%rom_outer_directory)//'/eddy_viscosity_reference.csv', &
+       open(newunit=unit, file=trim(this%output%get_outer_directory())//'/eddy_viscosity_reference.csv', &
             status='replace',action='write',iostat=ios)
        if (ios /= 0) call neko_error('cannot write ROM eddy viscosity reference')
        write(unit,'(A)',advance='no') 'time,fit_weight'
@@ -2485,7 +2472,7 @@ contains
     this%temporal_correlation_seconds = this%temporal_correlation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
     this%backward_ready = .true.
-    if (this%write_trajectory_fields .and. this%rom_outputs_initialized) &
+    if (this%write_trajectory_fields .and. this%output%is_initialized()) &
          call rom_problem_write_adjoint_trajectory(this)
     call neko_scratch_registry%relinquish_vector([lambda_index, state_index])
     nullify(lambda); nullify(state)
@@ -2702,7 +2689,7 @@ contains
        this%temporal_correlation_seconds = real(MPI_WTIME(),rp) - timer_start
     end if
     this%backward_ready = .true.
-    if (this%write_trajectory_fields .and. this%rom_outputs_initialized) &
+    if (this%write_trajectory_fields .and. this%output%is_initialized()) &
          call rom_problem_write_adjoint_trajectory(this)
     if (allocated(convection_jacobian)) then
        do k = 1, size(convection_jacobian)
@@ -6040,172 +6027,33 @@ contains
     class(design_t), intent(inout) :: design
     type(simulation_t), intent(inout) :: simulation
     integer, intent(in) :: iter
-    character(len=1024) :: trajectory_path
-    integer :: n_output_fields
-    call rom_problem_free_outputs(this)
-    ! ROM outputs are deliberately independent of Neko's generic field-output
-    ! directory.  Every basis/optimization design gets a permanent outer
-    ! directory.  The field_output_t streams below stay open for the whole
-    ! outer iteration, so Neko supplies the normal f00000, f00001, ...
-    ! counters for successive inner samples.
-    this%rom_output_root = 'rom_output'
-    write(trajectory_path, '("",A,"/outer_",I3.3)') &
-         trim(this%rom_output_root), iter
-    this%rom_outer_directory = trim(trajectory_path)
-    call mkdir(trim(this%rom_output_root))
-    call mkdir(trim(this%rom_outer_directory))
-    this%output_outer_iteration = iter
-    this%output_inner_iteration = -1
-    this%rom_inner_directory = ''
+    type(rom_output_metadata_t) :: metadata
+
     this%reduced_system_export_count = 0
-    ! These exports describe one outer iteration's active dictionary.  The
-    ! output directory changes above, so permit a fresh basis/mass and FOM
-    ! trajectory export for each new outer iteration.
     this%reduced_system_exported = .false.
     this%reference_trajectory_exported = .false.
-
-    ! The reduced system export is tied to the basis and design of this outer
-    ! iteration.  The configured root name remains a compatibility setting,
-    ! while each permanent copy is stored below the outer directory.
-    if (this%export_reduced_system) then
-       this%reduced_system_export_directory = trim(this%rom_outer_directory)// &
-            '/reduced_system'
-    end if
-
-    call this%rom_velocity(1)%init(simulation%fluid%u%dof, 'ROM_u')
-    call this%rom_velocity(2)%init(simulation%fluid%v%dof, 'ROM_v')
-    call this%rom_velocity(3)%init(simulation%fluid%w%dof, 'ROM_w')
-    n_output_fields = 3
-    if (this%has_scalar) then
-       call this%rom_scalar%init(simulation%scalars%scalar_fields(1)%scalar%s%dof, &
-            'ROM_scalar')
-       n_output_fields = 4
-    end if
-    ! Keep one standard Neko fld output stream per field family for the
-    ! complete outer iteration.  Each sample advances Neko's normal fld
-    ! counter, producing e.g.
-    !   outer_000/forward_fields0.f00000
-    !   outer_000/forward_fields0.f00001
-    ! without inventing an inner-iteration directory or filename scheme.
-    call this%rom_forward_output%init('forward_fields', n_output_fields, &
-         precision=sp, path=trim(this%rom_outer_directory)//'/', format='fld')
-    call this%rom_forward_output%fields%assign(1, this%rom_velocity(1)%field)
-    call this%rom_forward_output%fields%assign(2, this%rom_velocity(2)%field)
-    call this%rom_forward_output%fields%assign(3, this%rom_velocity(3)%field)
-    if (this%has_scalar) call this%rom_forward_output%fields%assign(4, &
-         this%rom_scalar%field)
-    call this%rom_design_output%init('design', 1, precision=sp, &
-         path=trim(this%rom_outer_directory)//'/', format='fld')
-    call this%rom_sensitivity_output%init('sensitivity', 1, precision=sp, &
-         path=trim(this%rom_outer_directory)//'/', format='fld')
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%configure_rom_outputs(this%rom_design_output, &
-            this%rom_sensitivity_output)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
-    if (this%write_trajectory_fields) then
-       call this%rom_adjoint_velocity(1)%init(simulation%fluid%u%dof, 'ROM_adj_u')
-       call this%rom_adjoint_velocity(2)%init(simulation%fluid%v%dof, 'ROM_adj_v')
-       call this%rom_adjoint_velocity(3)%init(simulation%fluid%w%dof, 'ROM_adj_w')
-       if (this%has_scalar) call this%rom_adjoint_scalar%init( &
-            simulation%scalars%scalar_fields(1)%scalar%s%dof, 'ROM_adj_scalar')
-    end if
-    if (this%write_trajectory_fields) then
-       trajectory_path = trim(this%rom_outer_directory)//'/trajectory/'
-       call mkdir(trim(trajectory_path))
-       call this%rom_forward_trajectory_output%init( &
-            'forward_trajectory', n_output_fields, &
-            precision=sp, &
-            path=trim(trajectory_path), format='fld')
-       call this%rom_forward_trajectory_output%fields%assign(1, &
-            this%rom_velocity(1)%field)
-       call this%rom_forward_trajectory_output%fields%assign(2, &
-            this%rom_velocity(2)%field)
-       call this%rom_forward_trajectory_output%fields%assign(3, &
-            this%rom_velocity(3)%field)
-       if (this%has_scalar) call this%rom_forward_trajectory_output%fields%assign(4, &
-            this%rom_scalar%field)
-       call this%rom_adjoint_trajectory_output%init( &
-            'adjoint_trajectory', n_output_fields, &
-            precision=sp, &
-            path=trim(trajectory_path), format='fld')
-       call this%rom_adjoint_trajectory_output%fields%assign(1, &
-            this%rom_adjoint_velocity(1)%field)
-       call this%rom_adjoint_trajectory_output%fields%assign(2, &
-            this%rom_adjoint_velocity(2)%field)
-       call this%rom_adjoint_trajectory_output%fields%assign(3, &
-            this%rom_adjoint_velocity(3)%field)
-       if (this%has_scalar) call this%rom_adjoint_trajectory_output%fields%assign(4, &
-            this%rom_adjoint_scalar%field)
-    end if
-    this%rom_outputs_initialized = .true.
-    call rom_problem_write_outer_metadata(this)
+    metadata%dealias = this%dealias
+    metadata%dealias_gl_order = this%dealias_gl_order
+    metadata%basis_forward = this%basis_forward
+    metadata%basis_adjoint = this%basis_adjoint
+    metadata%formulation = this%formulation
+    metadata%sensitivity_source = this%sensitivity_source
+    metadata%basis_transform = this%basis_transform
+    metadata%differentiate_basis = this%differentiate_basis
+    metadata%rank_forward = this%rank_forward
+    metadata%rank_adjoint = this%rank_adjoint
+    metadata%rank_enriched = this%rank_enriched
+    metadata%history_outer_iterations = this%history_outer_iterations
+    metadata%time_start = this%time_start
+    metadata%time_end = this%time_end
+    metadata%dt = this%dt
+    metadata%n_steps = this%n_steps
+    metadata%substeps = this%substeps
+    call this%output%initialize(design, simulation, iter, this%has_scalar, &
+         this%write_trajectory_fields, metadata)
+    if (this%export_reduced_system) this%reduced_system_export_directory = &
+         trim(this%output%get_outer_directory())//'/reduced_system'
   end subroutine rom_problem_initialize_outputs
-
-  !> Select the current inner sample of the outer field-output streams.
-  !! @param[inout] this ROM problem owning the outer output directory.
-  !! @param[inout] design Design object used to attach design/sensitivity fields.
-  !! @param[in] inner ROM candidate index, with zero reserved for the reference.
-  subroutine rom_problem_prepare_inner_outputs(this, design, inner)
-    class(rom_problem_t), intent(inout) :: this
-    class(design_t), intent(inout) :: design
-    integer, intent(in) :: inner
-    if (.not. this%rom_outputs_initialized) return
-    ! The field_output_t streams are initialized once per outer iteration and
-    ! use Neko's standard counter to distinguish inner samples.  Keep the
-    ! outer directory as the CSV destination as well; no inner directory is
-    ! created.
-    this%rom_inner_directory = trim(this%rom_outer_directory)//'/'
-    this%output_inner_iteration = inner
-  end subroutine rom_problem_prepare_inner_outputs
-
-  !> Write immutable Fortran-side provenance for one ROM outer iteration.
-  !! Python writes the complementary basis_metadata.json after the streamed
-  !! POD blocks have been assembled.
-  subroutine rom_problem_write_outer_metadata(this)
-    class(rom_problem_t), intent(in) :: this
-    integer :: unit, ios
-    character(len=1024) :: filename
-    character(len=8) :: logical_string
-
-    if (pe_rank /= 0 .or. .not. allocated(this%rom_outer_directory)) return
-    filename = trim(this%rom_outer_directory)//'/rom_metadata.json'
-    open(newunit=unit, file=trim(filename), status='replace', action='write', &
-         iostat=ios)
-    if (ios /= 0) call neko_error('could not open ROM outer metadata')
-    write(unit, '(A)') '{'
-    write(unit, '(A,I0,A)') '  "outer_iteration": ', &
-         this%output_outer_iteration, ','
-    logical_string = rom_problem_json_logical(this%dealias)
-    write(unit, '(A,A,A)') '  "convection_dealias": ', trim(logical_string), ','
-    write(unit, '(A,I0,A)') '  "convection_gl_points_per_direction": ', this%dealias_gl_order, ','
-    write(unit, '(A,A,A)') '  "basis_forward": "', trim(this%basis_forward), '",'
-    write(unit, '(A,A,A)') '  "basis_adjoint": "', trim(this%basis_adjoint), '",'
-    write(unit, '(A,A,A)') '  "formulation": "', trim(this%formulation), '",'
-    write(unit, '(A,A,A)') '  "sensitivity_source": "', &
-         trim(this%sensitivity_source), '",'
-    write(unit, '(A,A,A)') '  "basis_transform": "', &
-         trim(this%basis_transform), '",'
-    logical_string = rom_problem_json_logical(this%differentiate_basis)
-    write(unit, '(A,A,A)') '  "differentiate_basis": ', trim(logical_string), ','
-    write(unit, '(A,I0,A)') '  "forward_retained_rank": ', this%rank_forward, ','
-    write(unit, '(A,I0,A)') '  "adjoint_retained_rank": ', this%rank_adjoint, ','
-    write(unit, '(A,I0,A)') '  "enriched_retained_rank": ', this%rank_enriched, ','
-    write(unit, '(A,I0,A)') '  "history_outer_iterations": ', &
-         this%history_outer_iterations, ','
-    write(unit, '(A,ES24.16,A)') '  "time_start": ', this%time_start, ','
-    write(unit, '(A,ES24.16,A)') '  "time_end": ', this%time_end, ','
-    write(unit, '(A,ES24.16,A)') '  "dt": ', this%dt, ','
-    write(unit, '(A,I0,A)') '  "n_steps": ', this%n_steps, ','
-    write(unit, '(A,I0,A)') '  "substeps": ', this%substeps, ','
-    write(unit, '(A)') '  "source_revision": "not_available_in_fortran",'
-    write(unit, '(A)') '  "output_layout": "outer_NNN with standard fld counters and flat inner-indexed CSV files",'
-    write(unit, '(A)') '  "latest_aliases": "root-level aliases are optional and explicit"'
-    write(unit, '(A)') '}'
-    close(unit)
-  end subroutine rom_problem_write_outer_metadata
 
   !> Write the reduced forward field at the initial MMA output sample.
   !!
@@ -6224,20 +6072,20 @@ contains
     integer, intent(in) :: inner
     real(kind=rp), intent(in) :: state(:)
 
-    if (.not. this%rom_outputs_initialized) return
+    if (.not. this%output%is_initialized()) return
     ! This entry point is retained for callers that only have the initial
     ! forward state.  The complete candidate lifecycle is written by
     ! rom_problem_write_outputs below.
-    call rom_problem_reconstruct_velocity(this, state, this%rom_velocity, .true.)
+    call rom_problem_reconstruct_velocity(this, state, this%output%velocity, .true.)
     if (this%has_scalar) call rom_problem_reconstruct_scalar(this, state, &
-         this%rom_scalar, .true.)
-    if (this%output_inner_iteration /= inner) then
+         this%output%scalar, .true.)
+    if (this%output%get_inner_iteration() /= inner) then
        ! A design is required only for the complete output path.  The
        ! initial-forward compatibility path therefore uses the already
        ! initialised stream when available.
-       if (this%output_inner_iteration < 0) return
+       if (this%output%get_inner_iteration() < 0) return
     end if
-    call this%rom_forward_output%sample(real(inner, kind=dp))
+    call this%output%sample_forward(inner)
   end subroutine rom_problem_write_forward_output
 
   !> Write reconstructed ROM velocity, design and sensitivity fields.
@@ -6250,8 +6098,8 @@ contains
     type(vector_t), pointer :: state_vector, reconstruction
     integer :: state_index, reconstruction_index
     integer :: n, r, c, i
-    if (.not. this%rom_outputs_initialized) return
-    call rom_problem_prepare_inner_outputs(this, design, inner)
+    if (.not. this%output%is_initialized()) return
+    call this%output%prepare_inner(inner)
     n = simulation%fluid%u%dof%size(); r = size(state)
     call neko_scratch_registry%request_vector(state_vector, state_index, r, .true.)
     state_vector%x = state
@@ -6261,7 +6109,7 @@ contains
        do i = 1, r
           call vector_add2s2(reconstruction, this%velocity_modes(c,i), state_vector%x(i))
        end do
-       call vector_to_field(this%rom_velocity(c)%field, reconstruction)
+       call vector_to_field(this%output%velocity(c)%field, reconstruction)
     end do
     if (this%has_scalar) then
        reconstruction = this%scalar_lift
@@ -6269,11 +6117,11 @@ contains
           call vector_add2s2(reconstruction, this%scalar_modes(i), &
                state_vector%x(i))
        end do
-       call vector_to_field(this%rom_scalar%field, reconstruction)
+       call vector_to_field(this%output%scalar%field, reconstruction)
     end if
-    call this%rom_forward_output%sample(real(inner, kind=dp))
-    call this%rom_design_output%sample(real(inner, kind=dp))
-    call this%rom_sensitivity_output%sample(real(inner, kind=dp))
+    call this%output%sample_forward(inner)
+    call this%output%sample_design(inner)
+    call this%output%sample_sensitivity(inner)
     call rom_problem_write_coefficients(this, inner)
     call neko_scratch_registry%relinquish_vector([state_index, reconstruction_index])
     nullify(state_vector); nullify(reconstruction)
@@ -6284,44 +6132,16 @@ contains
   !! files expose the exact common-basis coordinates used to produce it,
   !! including the scalar contribution when a four-field basis is active.
   subroutine rom_problem_write_coefficients(this, inner)
-    class(rom_problem_t), intent(in) :: this
+    class(rom_problem_t), intent(inout) :: this
     integer, intent(in) :: inner
-    integer :: unit, step, mode, r, ra
-    character(len=128) :: mode_name
     real(kind=rp), allocatable :: physical_adjoint(:, :)
 
-    ! The reduced trajectory is replicated on all ranks, but this is one
-    ! shared CSV per candidate.  Restrict the write to Neko's root rank.
-    if (pe_rank /= 0 .or. .not. allocated(this%rom_inner_directory)) return
-    r = this%states%get_nrows()
-    if (this%urans_closure_enabled .and. allocated(this%exact_adjoint%x)) then
-       ra = this%exact_adjoint%get_nrows()
-    else
-       ! The ordinary E:E path stores its exact discrete adjoint directly in
-       ! `adjoint`; `exact_adjoint` is reserved for the forward-constrained
-       ! enriched branch.
-       ra = this%adjoint%get_nrows()
+    if (pe_rank /= 0 .or. len_trim(this%output%get_inner_directory()) == 0) return
+    call this%output%write_forward_coefficients(inner, this%n_steps, &
+         this%time_start, this%dt, this%states%x)
+    if (.not. this%backward_ready) then
+       return
     end if
-    write(mode_name, '("forward_coefficients_inner_",I3.3,".csv")') inner
-    open(newunit=unit, file=trim(this%rom_inner_directory)//trim(mode_name), &
-         status='replace', action='write')
-    write(unit, '(A)', advance='no') 'step,time'
-    do mode = 1, r
-       write(mode_name, '(A,I0)') ',a_', mode
-       write(unit, '(A)', advance='no') trim(mode_name)
-    end do
-    write(unit, '(A)') ''
-    do step = 0, this%n_steps
-       write(unit, '(I0,",",ES24.16)', advance='no') step, &
-            this%time_start + real(step, rp) * this%dt
-       do mode = 1, r
-          write(unit, '(",",ES24.16)', advance='no') this%states%x(mode,step+1)
-       end do
-       write(unit, '(A)') ''
-    end do
-    close(unit)
-
-    if (.not. this%backward_ready) return
     if (this%urans_closure_enabled .and. allocated(this%exact_adjoint%x)) then
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &
             physical_adjoint, .false.)
@@ -6329,24 +6149,8 @@ contains
        call rom_problem_physical_adjoint_trajectory(this, this%adjoint%x, &
             physical_adjoint, this%forward_constrained_enriched)
     end if
-    write(mode_name, '("adjoint_coefficients_inner_",I3.3,".csv")') inner
-    open(newunit=unit, file=trim(this%rom_inner_directory)//trim(mode_name), &
-         status='replace', action='write')
-    write(unit, '(A)', advance='no') 'step,time'
-    do mode = 1, ra
-       write(mode_name, '(A,I0)') ',lambda_', mode
-       write(unit, '(A)', advance='no') trim(mode_name)
-    end do
-    write(unit, '(A)') ''
-    do step = 0, this%n_steps
-       write(unit, '(I0,",",ES24.16)', advance='no') step, &
-            this%time_start + real(step, rp) * this%dt
-       do mode = 1, ra
-          write(unit, '(",",ES24.16)', advance='no') physical_adjoint(mode,step+1)
-       end do
-       write(unit, '(A)') ''
-    end do
-    close(unit)
+    call this%output%write_adjoint_coefficients(inner, this%n_steps, &
+         this%time_start, this%dt, physical_adjoint)
     deallocate(physical_adjoint)
   end subroutine rom_problem_write_coefficients
 
@@ -6400,49 +6204,23 @@ contains
     real(kind=rp), intent(in) :: objective, constraint
     real(kind=rp), intent(in) :: rom_forward_seconds, rom_adjoint_seconds
     real(kind=rp), intent(in) :: mma_seconds
-    integer :: unit, ios
-    character(len=1024) :: filename
-    character(len=128) :: diagnostics_file, design_file
-    character(len=128) :: forward_file, adjoint_coeff_file
+    type(rom_output_diagnostics_t) :: diagnostics
 
-    if (pe_rank /= 0 .or. .not. allocated(this%rom_inner_directory)) return
-    write(diagnostics_file, '("objective_diagnostics_inner_",I3.3,".csv")') inner
-    filename = trim(this%rom_inner_directory)//trim(diagnostics_file)
-    open(newunit=unit, file=trim(filename), status='replace', action='write', &
-         iostat=ios)
-    if (ios /= 0) call neko_error('could not open ROM objective diagnostics')
-    write(design_file, '("design0.f",I5.5)') inner
-    write(forward_file, '("forward_coefficients_inner_",I3.3,".csv")') inner
-    write(adjoint_coeff_file, '("adjoint_coefficients_inner_",I3.3,".csv")') inner
-    write(unit, '(A)') 'outer_iteration,inner_iteration,objective,'// &
-         'scalar_mixing,viscous_dissipation,brinkman_dissipation,'// &
-         'volume_constraint,rom_forward_seconds,rom_adjoint_seconds,'// &
-         'mma_seconds,adaptive_strong_divergence,adaptive_weak_continuity,'// &
-         'adaptive_boundary_residual,adaptive_mass_condition,'// &
-         'sensitivity_source,design_file,'// &
-         'forward_coefficients,adjoint_coefficients,update_status'
-    write(unit, '(I0,",",I0,12(",",ES24.16),",",A,",",A,",",A,",",A,",",A)') &
-         outer, inner, &
-         objective, this%scalar_mixing_value, this%viscous_value, &
-         this%brinkman_value, constraint, rom_forward_seconds, &
-         rom_adjoint_seconds, mma_seconds, this%adaptive_strong_divergence, &
-         this%adaptive_weak_continuity, this%adaptive_boundary_residual, &
-         this%adaptive_mass_condition, trim(this%sensitivity_source), &
-         trim(design_file), trim(forward_file), trim(adjoint_coeff_file), &
-         'accepted'
-    close(unit)
-    if (this%eddy_viscosity_requested /= 0.0_rp) then
-       write(diagnostics_file, '("eddy_viscosity_inner_",I3.3,".csv")') inner
-       filename = trim(this%rom_inner_directory)//trim(diagnostics_file)
-       open(newunit=unit, file=trim(filename), status='replace',action='write',iostat=ios)
-       if (ios /= 0) call neko_error('could not open ROM eddy viscosity objective diagnostics')
-       write(unit,'(A)') 'outer,inner,ratio,fit_error,molecular,modelled,effective,used_in_objective'
-       write(unit,'(*(G0,:,","))') outer, inner, this%eddy_viscosity_ratio, &
-            this%eddy_viscosity_fit_error, this%viscous_molecular_value, &
-            this%viscous_closure_value, this%viscous_molecular_value+this%viscous_closure_value, &
-            this%viscous_value
-       close(unit)
-    end if
+    diagnostics%scalar_mixing = this%scalar_mixing_value
+    diagnostics%viscous = this%viscous_value
+    diagnostics%brinkman = this%brinkman_value
+    diagnostics%adaptive_strong_divergence = this%adaptive_strong_divergence
+    diagnostics%adaptive_weak_continuity = this%adaptive_weak_continuity
+    diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
+    diagnostics%adaptive_mass_condition = this%adaptive_mass_condition
+    diagnostics%sensitivity_source = this%sensitivity_source
+    diagnostics%eddy_viscosity_requested = this%eddy_viscosity_requested
+    diagnostics%eddy_viscosity_ratio = this%eddy_viscosity_ratio
+    diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity_fit_error
+    diagnostics%viscous_molecular_value = this%viscous_molecular_value
+    diagnostics%viscous_closure_value = this%viscous_closure_value
+    call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
+         rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
   end subroutine rom_problem_write_inner_diagnostics
 
   !> Reconstruct a three-component physical velocity from ROM coefficients.
@@ -6552,12 +6330,11 @@ contains
     do step = 0, this%n_steps
        if (mod(step, stride) == 0 .or. step == this%n_steps) then
           call rom_problem_reconstruct_velocity(this, &
-               this%states%x(:,step+1), this%rom_velocity, .true.)
+               this%states%x(:,step+1), this%output%velocity, .true.)
           if (this%has_scalar) call rom_problem_reconstruct_scalar(this, &
-               this%states%x(:,step+1), this%rom_scalar, .true.)
+               this%states%x(:,step+1), this%output%scalar, .true.)
           sample_time = this%time_start + real(step, rp) * this%dt
-          call this%rom_forward_trajectory_output%sample( &
-               real(sample_time, kind=dp))
+          call this%output%sample_forward_trajectory(real(sample_time, kind=dp))
        end if
     end do
   end subroutine rom_problem_write_forward_trajectory
@@ -6589,12 +6366,11 @@ contains
     do step = 0, this%n_steps
        if (mod(step, stride) == 0 .or. step == this%n_steps) then
           call rom_problem_reconstruct_velocity(this, &
-               physical_adjoint(:,step+1), this%rom_adjoint_velocity, .false., use_test)
+               physical_adjoint(:,step+1), this%output%adjoint_velocity, .false., use_test)
           if (this%has_scalar) call rom_problem_reconstruct_scalar(this, &
-               physical_adjoint(:,step+1), this%rom_adjoint_scalar, .false., use_test)
+               physical_adjoint(:,step+1), this%output%adjoint_scalar, .false., use_test)
           sample_time = this%time_start + real(step, rp) * this%dt
-          call this%rom_adjoint_trajectory_output%sample( &
-               real(sample_time, kind=dp))
+          call this%output%sample_adjoint_trajectory(real(sample_time, kind=dp))
        end if
     end do
     deallocate(physical_adjoint)
@@ -6603,22 +6379,7 @@ contains
   !> Close and release ROM field-output streams.
   subroutine rom_problem_free_outputs(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: i
-    call this%rom_forward_output%free(); call this%rom_design_output%free()
-    call this%rom_sensitivity_output%free()
-    call this%rom_forward_trajectory_output%free()
-    call this%rom_adjoint_trajectory_output%free()
-    do i = 1, 3
-       call this%rom_velocity(i)%free()
-       call this%rom_adjoint_velocity(i)%free()
-    end do
-    call this%rom_scalar%free(); call this%rom_adjoint_scalar%free()
-    if (allocated(this%rom_inner_directory)) deallocate(this%rom_inner_directory)
-    if (allocated(this%rom_outer_directory)) deallocate(this%rom_outer_directory)
-    if (allocated(this%rom_output_root)) deallocate(this%rom_output_root)
-    this%output_outer_iteration = -1
-    this%output_inner_iteration = -1
-    this%rom_outputs_initialized = .false.
+    call this%output%free()
   end subroutine rom_problem_free_outputs
 
   !> Preserve the accepted physical reference velocity basis for adaptation.
