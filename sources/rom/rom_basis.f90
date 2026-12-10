@@ -85,6 +85,9 @@ module rom_basis
      logical :: reference_modes_saved = .false.
    contains
      procedure, pass(this) :: free_working => rom_basis_free_working
+     procedure, pass(this) :: free_working_velocity => rom_basis_free_working_velocity
+     procedure, pass(this) :: free_working_scalar => rom_basis_free_working_scalar
+     procedure, pass(this) :: free_working_metadata => rom_basis_free_working_metadata
      procedure, pass(this) :: free_reference => rom_basis_free_reference
      procedure, pass(this) :: free => rom_basis_free
   end type rom_basis_t
@@ -95,8 +98,15 @@ contains
   subroutine rom_basis_free_working(this, preserve_family_indices)
     class(rom_basis_t), intent(inout) :: this
     logical, intent(in), optional :: preserve_family_indices
+    call this%free_working_velocity()
+    call this%free_working_scalar()
+    call this%free_working_metadata(preserve_family_indices)
+  end subroutine rom_basis_free_working
+
+  !> Free velocity trial and test vectors at their original teardown point.
+  subroutine rom_basis_free_working_velocity(this)
+    class(rom_basis_t), intent(inout) :: this
     integer :: i, j, k
-    logical :: preserve_indices
 
     if (allocated(this%velocity_modes)) then
        do i = 1, size(this%velocity_modes, 1)
@@ -134,34 +144,38 @@ contains
        end do
        deallocate(this%test_velocity_gradients)
     end if
+  end subroutine rom_basis_free_working_velocity
+
+  !> Free scalar trial and test vectors at their original teardown point.
+  subroutine rom_basis_free_working_scalar(this)
+    class(rom_basis_t), intent(inout) :: this
+    integer :: i, j
+
     if (allocated(this%scalar_modes)) then
        do i = 1, size(this%scalar_modes)
           call this%scalar_modes(i)%free()
-       end do
-       deallocate(this%scalar_modes)
-    end if
-    if (allocated(this%scalar_gradients)) then
-       do i = 1, size(this%scalar_gradients, 1)
           do j = 1, size(this%scalar_gradients, 2)
              call this%scalar_gradients(i, j)%free()
           end do
        end do
-       deallocate(this%scalar_gradients)
+       deallocate(this%scalar_modes, this%scalar_gradients)
     end if
     if (allocated(this%test_scalar_modes)) then
        do i = 1, size(this%test_scalar_modes)
           call this%test_scalar_modes(i)%free()
-       end do
-       deallocate(this%test_scalar_modes)
-    end if
-    if (allocated(this%test_scalar_gradients)) then
-       do i = 1, size(this%test_scalar_gradients, 1)
           do j = 1, size(this%test_scalar_gradients, 2)
              call this%test_scalar_gradients(i, j)%free()
           end do
        end do
-       deallocate(this%test_scalar_gradients)
+       deallocate(this%test_scalar_modes, this%test_scalar_gradients)
     end if
+  end subroutine rom_basis_free_working_scalar
+
+  !> Free selection/provenance work arrays at their original teardown point.
+  subroutine rom_basis_free_working_metadata(this, preserve_family_indices)
+    class(rom_basis_t), intent(inout) :: this
+    logical, intent(in), optional :: preserve_family_indices
+    logical :: preserve_indices
 
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
@@ -176,13 +190,17 @@ contains
     this%cross_mass_sigma_max = 0.0_rp
     this%cross_mass_condition = huge(0.0_rp)
     this%enriched_adjoint_rank = 0
-  end subroutine rom_basis_free_working
+  end subroutine rom_basis_free_working_metadata
 
   !> Free reference mode data retained across adaptive candidates.
   subroutine rom_basis_free_reference(this)
     class(rom_basis_t), intent(inout) :: this
     integer :: i, c, k
 
+    if (allocated(this%reference_potential_forward_map)) &
+         deallocate(this%reference_potential_forward_map)
+    if (allocated(this%reference_potential_test_map)) &
+         deallocate(this%reference_potential_test_map)
     if (allocated(this%reference_velocity_modes)) then
        do i = 1, size(this%reference_velocity_modes, 2)
           do c = 1, size(this%reference_velocity_modes, 1)
@@ -209,10 +227,6 @@ contains
        end do
        deallocate(this%reference_velocity_gradients)
     end if
-    if (allocated(this%reference_potential_forward_map)) &
-         deallocate(this%reference_potential_forward_map)
-    if (allocated(this%reference_potential_test_map)) &
-         deallocate(this%reference_potential_test_map)
     this%reference_modes_saved = .false.
   end subroutine rom_basis_free_reference
 

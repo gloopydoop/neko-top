@@ -599,7 +599,8 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
-    call this%basis%free()
+    call this%basis%modes%free()
+    call this%basis%test_basis%modes%free()
     call rom_problem_free_urans_closure(this)
     call rom_problem_free_reference_basis(this)
     call rom_problem_free_arrays(this)
@@ -6624,7 +6625,6 @@ contains
     this%eddy_viscosity_fit_error = -1.0_rp
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
-    call this%basis%free_working(preserve_family_indices=preserve_indices)
     if (allocated(this%projected_convection_cache)) then
        do i = 1, size(this%projected_convection_cache)
           call this%projected_convection_cache(i)%free()
@@ -6643,12 +6643,14 @@ contains
     call this%weights%free(); call this%viscous_mask%free()
     call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
     call this%volume_mask%free()
+    call this%basis%free_working_velocity()
     do i = 1, 3; call this%lift_velocity(i)%free(); end do
     do i = 1, 3
        do j = 1, 3
           call this%lift_gradients(i,j)%free()
        end do
     end do
+    call this%basis%free_working_scalar()
     call this%scalar_diffusivity%free(); call this%scalar_lift%free()
     call this%scalar_reference%free()
     do i = 1, 3; call this%scalar_lift_gradients(i)%free(); end do
@@ -6672,6 +6674,7 @@ contains
     call this%candidate_objective_enriched_cross%free()
     call this%scalar_mixing_constant%free(); call this%scalar_mixing_linear%free()
     call this%scalar_mixing_quadratic%free()
+    call this%basis%free_working_metadata(preserve_family_indices=preserve_indices)
   end subroutine rom_problem_free_arrays
 
 end module rom_problem
