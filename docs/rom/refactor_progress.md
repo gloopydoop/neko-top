@@ -72,7 +72,9 @@
 
 P2A storage ownership is integrated at `99897a1`; root reviewed the mechanical
 member migration and teardown order. The first P2B reader slice is integrated
-at `dbadc84` and verified on the same isolated CPU mini case. It does not
+at `dbadc84` and verified on the same isolated CPU mini case. The current
+bounded P2B slice extracts validation/diagnostic helpers from the projection
+handoff without changing the pressure/velocity algorithm. This does not
 complete P2B or close G2. Continue with projection ownership/separation and
 P2C lift, quadrature, and revision work before independent G2 review.
 
