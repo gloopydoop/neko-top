@@ -45,12 +45,27 @@ module rom_lift
      type(field_t) :: scalar_reference
      type(field_t) :: scalar
      type(field_t) :: scalar_gradient(3)
+     ! Host vector staging used by ROM assembly/reconstruction consumers.
+     ! GL representations remain owned by rom_overintegration_t.
+     type(vector_t) :: velocity_vectors(3)
+     type(vector_t) :: gradient_vectors(3,3)
+     type(vector_t) :: scalar_vector
+     type(vector_t) :: scalar_reference_vector
+     type(vector_t) :: scalar_gradient_vectors(3)
    contains
      procedure, pass(this), public :: init => rom_lift_init
      procedure, pass(this), public :: free => rom_lift_free
      procedure, pass(this), public :: sync_host => rom_lift_sync_host
      procedure, pass(this), public :: copy_velocity => rom_lift_copy_velocity
      procedure, pass(this), public :: copy_scalar => rom_lift_copy_scalar
+     procedure, pass(this), public :: refresh_velocity_staging => &
+          rom_lift_refresh_velocity_staging
+     procedure, pass(this), public :: refresh_scalar_staging => &
+          rom_lift_refresh_scalar_staging
+     procedure, pass(this), public :: free_velocity_staging => &
+          rom_lift_free_velocity_staging
+     procedure, pass(this), public :: free_scalar_staging => &
+          rom_lift_free_scalar_staging
      procedure, pass(this), public :: stream_homogeneous => &
           rom_lift_stream_homogeneous
   end type rom_lift_t
@@ -249,6 +264,8 @@ contains
   subroutine rom_lift_free(this)
     class(rom_lift_t), intent(inout) :: this
     integer :: component, direction
+    call this%free_velocity_staging()
+    call this%free_scalar_staging()
     do component = 1, 3
        call this%reference(component)%free()
        call this%velocity(component)%free()
@@ -318,6 +335,70 @@ contains
     call vector%init(n)
     call field_to_vector(vector, this%scalar)
   end subroutine rom_lift_copy_scalar
+
+  !> Refresh the GLL vector staging owned alongside the field lift.
+  subroutine rom_lift_refresh_velocity_staging(this)
+    class(rom_lift_t), intent(inout) :: this
+    integer :: component, direction, n
+    if (.not. this%enabled) call neko_error('ROM lift is not initialised')
+    n = this%velocity(1)%dof%size()
+    do component = 1, 3
+       call this%velocity_vectors(component)%free()
+    end do
+    call this%copy_velocity(this%velocity_vectors)
+    do component = 1, 3
+       do direction = 1, 3
+          call this%gradient_vectors(component,direction)%free()
+          call this%gradient_vectors(component,direction)%init(n)
+          call field_to_vector(this%gradient_vectors(component,direction), &
+               this%gradient(component,direction))
+       end do
+    end do
+  end subroutine rom_lift_refresh_velocity_staging
+
+  !> Refresh scalar GLL vector staging from the active and reference lifts.
+  subroutine rom_lift_refresh_scalar_staging(this)
+    class(rom_lift_t), intent(inout) :: this
+    integer :: direction, n
+    if (.not. this%scalar_enabled) call neko_error('ROM scalar lift is not enabled')
+    n = this%scalar%dof%size()
+    call this%scalar_vector%free()
+    call this%scalar_reference_vector%free()
+    call this%copy_scalar(this%scalar_vector)
+    call this%scalar_reference_vector%init(n)
+    call field_to_vector(this%scalar_reference_vector, this%scalar_reference)
+    do direction = 1, 3
+       call this%scalar_gradient_vectors(direction)%free()
+       call this%scalar_gradient_vectors(direction)%init(n)
+       call field_to_vector(this%scalar_gradient_vectors(direction), &
+            this%scalar_gradient(direction))
+    end do
+  end subroutine rom_lift_refresh_scalar_staging
+
+  !> Release velocity and gradient vector staging while retaining field lifts.
+  subroutine rom_lift_free_velocity_staging(this)
+    class(rom_lift_t), intent(inout) :: this
+    integer :: component, direction
+    do component = 1, 3
+       call this%velocity_vectors(component)%free()
+    end do
+    do component = 1, 3
+       do direction = 1, 3
+          call this%gradient_vectors(component,direction)%free()
+       end do
+    end do
+  end subroutine rom_lift_free_velocity_staging
+
+  !> Release scalar vector staging while retaining scalar field lifts.
+  subroutine rom_lift_free_scalar_staging(this)
+    class(rom_lift_t), intent(inout) :: this
+    integer :: direction
+    call this%scalar_vector%free()
+    call this%scalar_reference_vector%free()
+    do direction = 1, 3
+       call this%scalar_gradient_vectors(direction)%free()
+    end do
+  end subroutine rom_lift_free_scalar_staging
 
   !> Stream a physical velocity after subtracting the spatial lift.
   !! @param[inout] this Lift storage.

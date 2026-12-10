@@ -248,11 +248,7 @@ module rom_problem
      type(rom_overintegration_t) :: convection_gl
      type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
      type(vector_t) :: scalar_diffusivity
-     type(vector_t) :: scalar_lift, scalar_reference
-     type(vector_t) :: scalar_lift_gradients(3)
      type(rom_lift_t) :: lift
-     type(vector_t) :: lift_gradients(3,3)
-     type(vector_t) :: lift_velocity(3)
      type(matrix_t) :: mass, trial_mass, fixed_linear, fixed_implicit
      type(matrix_t) :: enriched_mass, enriched_fixed_linear, enriched_fixed_implicit
      type(matrix_t) :: family_cross_mass
@@ -1195,8 +1191,8 @@ contains
     view%initial_state => this%initial_state
     view%candidate_brinkman_lift => this%candidate_brinkman_lift
     view%weights => this%weights
-    view%scalar_lift => this%scalar_lift
-    view%lift_velocity => this%lift_velocity
+    view%scalar_lift => this%lift%scalar_vector
+    view%lift_velocity => this%lift%velocity_vectors
     if (allocated(this%memory_D)) view%memory_D => this%memory_D
     if (allocated(this%basis%pod_overlap_forward)) &
          view%pod_overlap_forward => this%basis%pod_overlap_forward
@@ -1598,7 +1594,7 @@ contains
        if (has_scalar) then
           call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
                this%scalar_diffusivity,this%basis%test_scalar_gradients,high_scalar_gradients(1:b,:), &
-               this%scalar_lift_gradients,block_scalar_diffusion,block_scalar_lift)
+               this%lift%scalar_gradient_vectors,block_scalar_diffusion,block_scalar_lift)
           high_scalar_diffusion(:,base:base+b-1) = block_scalar_diffusion%x
           call block_scalar_diffusion%free(); call block_scalar_lift%free()
        end if
@@ -1633,7 +1629,7 @@ contains
     if (has_scalar) then
        call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
             this%scalar_diffusivity,this%basis%test_scalar_gradients,this%basis%scalar_gradients, &
-            this%scalar_lift_gradients,low_scalar_diffusion,low_scalar_lift)
+            this%lift%scalar_gradient_vectors,low_scalar_diffusion,low_scalar_lift)
        other_scalar_diffusion = matmul(high_scalar_diffusion,transpose(high_coefficients))- &
             matmul(low_scalar_diffusion%x,reduced_coefficients)
        ! The supplied implicit diffusion includes the scalar block. Remove
@@ -1693,21 +1689,21 @@ contains
        end if
     else
        if (has_scalar) then
-          call projector%evaluate(state_weights,this%lift_velocity,this%lift_gradients, &
-               test_velocity,lift_convection,this%basis%scalar_metric_weight,this%scalar_lift_gradients,test_scalar)
+          call projector%evaluate(state_weights,this%lift%velocity_vectors,this%lift%gradient_vectors, &
+               test_velocity,lift_convection,this%basis%scalar_metric_weight,this%lift%scalar_gradient_vectors,test_scalar)
        else
-          call projector%evaluate(state_weights,this%lift_velocity,this%lift_gradients,test_velocity,lift_convection)
+          call projector%evaluate(state_weights,this%lift%velocity_vectors,this%lift%gradient_vectors,test_velocity,lift_convection)
        end if
     end if
     do k = 1, nt
        if (has_scalar) then
           call recovery%combine_spatial_pod_modes(high_coefficients(k,:),snapshot_velocity,snapshot_scalar)
-          call vector_add2(snapshot_scalar,this%scalar_lift)
+          call vector_add2(snapshot_scalar,this%lift%scalar_vector)
        else
           call recovery%combine_spatial_pod_modes(high_coefficients(k,:),snapshot_velocity)
        end if
        do c = 1, 3
-          call vector_add2(snapshot_velocity(c),this%lift_velocity(c))
+          call vector_add2(snapshot_velocity(c),this%lift%velocity_vectors(c))
           if (this%dealias) then
              call this%convection_gl%adv%GLL_to_GL%map(gl_velocity(c)%x,snapshot_velocity(c)%x, &
                   elem,this%convection_gl%adv%Xh_GL)
@@ -2696,9 +2692,9 @@ contains
     call neko_scratch_registry%request_vector(masked_direct, masked_direct_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     call neko_scratch_registry%request_vector(component_sum, component_sum_index, n, .true.)
-    call vector_vdot3(lift_square, this%lift_velocity(1), this%lift_velocity(2), &
-         this%lift_velocity(3), this%lift_velocity(1), this%lift_velocity(2), &
-         this%lift_velocity(3))
+    call vector_vdot3(lift_square, this%lift%velocity_vectors(1), this%lift%velocity_vectors(2), &
+         this%lift%velocity_vectors(3), this%lift%velocity_vectors(1), this%lift%velocity_vectors(2), &
+         this%lift%velocity_vectors(3))
     direct = 0.0_rp
     if (this%has_brinkman) then
        call vector_cmult2(direct, lift_square, this%cost_total)
@@ -2710,7 +2706,7 @@ contains
              call vector_add2s2(mode_sum(c)%ptr, this%basis%velocity_modes(c,j), &
                   this%cost_sum_a%x(j))
           end do
-          call vector_col3(component_sum, this%lift_velocity(c), mode_sum(c)%ptr)
+          call vector_col3(component_sum, this%lift%velocity_vectors(c), mode_sum(c)%ptr)
           call vector_add2s2(direct, component_sum, 2.0_rp)
        end do
        do j = 1, r
@@ -2739,7 +2735,7 @@ contains
           component_sum = 0.0_rp
           do c = 1, 3
              call vector_col3(product, this%basis%test_velocity_modes(c,i), &
-                  this%lift_velocity(c))
+                  this%lift%velocity_vectors(c))
              call vector_add2(component_sum, product)
           end do
           call vector_add2s2(density, component_sum, -this%dt * &
@@ -2761,10 +2757,10 @@ contains
           do c = 1, 3
              if (this%forward_constrained_enriched) then
                 call vector_col3(product, this%basis%velocity_modes(c,j), &
-                     this%lift_velocity(c))
+                     this%lift%velocity_vectors(c))
              else
                 call vector_col3(product, this%basis%test_velocity_modes(c,j), &
-                     this%lift_velocity(c))
+                     this%lift%velocity_vectors(c))
              end if
              call vector_add2(component_sum, product)
           end do
@@ -3054,9 +3050,9 @@ contains
     do i = 1, r
        do c = 1, 3
           do d = 1, 3
-             call rom_problem_add_product(mode_value(c,i), this%lift_velocity(d), &
-                  this%lift_gradients(c,d), -this%dt * lambda_moment(i), product)
-             call vector_add2s2(mode_gradient(c,i,d), this%lift_gradients(c,d), &
+             call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
+                  this%lift%gradient_vectors(c,d), -this%dt * lambda_moment(i), product)
+             call vector_add2s2(mode_gradient(c,i,d), this%lift%gradient_vectors(c,d), &
                   -this%dt * lambda_moment(i) * nu)
           end do
        end do
@@ -3065,14 +3061,14 @@ contains
        do j = 1, r
           do c = 1, 3
              do d = 1, 3
-                call rom_problem_add_product(mode_value(c,i), this%lift_velocity(d), &
+                call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
                      this%basis%velocity_gradients(c,j,d), -this%dt * old_moment(i,j), product)
                 call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
-                     this%lift_gradients(c,d), -this%dt * old_moment(i,j), product)
+                     this%lift%gradient_vectors(c,d), -this%dt * old_moment(i,j), product)
                 call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
-                     this%lift_gradients(c,d), -this%dt * old_moment(i,j), product)
+                     this%lift%gradient_vectors(c,d), -this%dt * old_moment(i,j), product)
                 call rom_problem_add_product(mode_gradient(c,j,d), this%basis%velocity_modes(c,i), &
-                     this%lift_velocity(d), -this%dt * old_moment(i,j), product)
+                     this%lift%velocity_vectors(d), -this%dt * old_moment(i,j), product)
              end do
           end do
        end do
@@ -3174,7 +3170,7 @@ contains
     end do
     do i = 1, r
        do c = 1, 3
-          call vector_col3(product, current_chi, this%lift_velocity(c))
+          call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
           call vector_add2s2(mode_value(c,i), product, -this%dt * lambda_moment(i))
        end do
     end do
@@ -3183,14 +3179,14 @@ contains
     do i = 1, r
        do c = 1, 3
           do d = 1, 3
-             call vector_col3(product, this%viscous_mask, this%lift_gradients(c,d))
+             call vector_col3(product, this%viscous_mask, this%lift%gradient_vectors(c,d))
              call vector_add2s2(mode_gradient(c,i,d), product, viscous_first(i))
              do j = 1, r
                 call vector_col3(product, this%viscous_mask, this%basis%velocity_gradients(c,j,d))
                 call vector_add2s2(mode_gradient(c,i,d), product, viscous_second(i,j))
              end do
           end do
-          call vector_col3(product, current_chi, this%lift_velocity(c))
+          call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
           call vector_col3(product_two, this%brinkman_mask, product)
           call vector_add2s2(mode_value(c,i), product_two, brinkman_first(i))
           do j = 1, r
@@ -3208,7 +3204,7 @@ contains
           do j = 1, r
              do d = 1, 3
                 call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
-                     this%scalar_lift_gradients(d), -this%dt * this%basis%scalar_metric_weight * &
+                     this%lift%scalar_gradient_vectors(d), -this%dt * this%basis%scalar_metric_weight * &
                      old_moment(i,j), product)
              end do
           end do
@@ -4214,28 +4210,9 @@ contains
              call this%basis%test_scalar_modes(i)%init(n)
           end do
        end if
-       call this%scalar_lift%free(); call this%scalar_reference%free()
-       call this%lift%copy_scalar(this%scalar_lift)
-       call this%scalar_reference%init(n)
-       call field_to_vector(this%scalar_reference, this%lift%scalar_reference)
-       do d = 1, 3
-          call this%scalar_lift_gradients(d)%free()
-          call this%scalar_lift_gradients(d)%init(n)
-          call field_to_vector(this%scalar_lift_gradients(d), &
-               this%lift%scalar_gradient(d))
-       end do
+       call this%lift%refresh_scalar_staging()
     end if
-    do c = 1, 3
-       call this%lift_velocity(c)%free()
-    end do
-    call this%lift%copy_velocity(this%lift_velocity)
-    do c = 1, 3
-       do d = 1, 3
-          call this%lift_gradients(c,d)%init(n)
-          call field_to_vector(this%lift_gradients(c,d), &
-               this%lift%gradient(c,d))
-       end do
-    end do
+    call this%lift%refresh_velocity_staging()
     do i = 1, r
        do c = 1, 3
           offset = (c - 1) * n
@@ -4457,12 +4434,12 @@ contains
     if (this%dealias) then
        if (this%has_scalar) then
           call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity, &
+               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
                scalar_modes=this%basis%scalar_modes, test_scalar_modes=this%basis%test_scalar_modes, &
-               scalar_lift=this%scalar_lift)
+               scalar_lift=this%lift%scalar_vector)
        else
           call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity)
+               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors)
        end if
     end if
     call rom_problem_check_active_dictionary_mass(this, trial_mass_local, 'trial')
@@ -4478,27 +4455,27 @@ contains
             this%convection_gl%lift_gradients, linear_local, constant_local)
        if (.not. this%urans_full_stress_molecular) &
             call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-            implicit_local, this%lift_gradients, constant_local)
+            implicit_local, this%lift%gradient_vectors, constant_local)
        call rom_assemble_convection_petrov(this%convection_gl%weights, &
             this%convection_gl%velocity_modes, this%convection_gl%velocity_modes, &
             this%convection_gl%velocity_gradients, quad_local)
     else
        if (this%petrov_galerkin) then
           call rom_assemble_lift_convection_petrov(this%weights, this%basis%velocity_modes, &
-               this%basis%velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
-               this%lift_gradients, linear_local, constant_local)
+               this%basis%velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
+               this%lift%gradient_vectors, linear_local, constant_local)
           if (.not. this%urans_full_stress_molecular) &
                call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-               this%basis%velocity_gradients, implicit_local, this%lift_gradients, constant_local)
+               this%basis%velocity_gradients, implicit_local, this%lift%gradient_vectors, constant_local)
           call rom_assemble_convection_petrov(this%weights, this%basis%test_velocity_modes, &
                this%basis%velocity_modes, this%basis%velocity_gradients, quad_local)
        else
           call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
-               this%basis%velocity_gradients, this%lift_velocity, this%lift_gradients, &
+               this%basis%velocity_gradients, this%lift%velocity_vectors, this%lift%gradient_vectors, &
                linear_local, constant_local)
           if (.not. this%urans_full_stress_molecular) &
                call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-               implicit_local, this%lift_gradients, constant_local)
+               implicit_local, this%lift%gradient_vectors, constant_local)
           call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
                this%basis%velocity_gradients, quad_local)
        end if
@@ -4521,11 +4498,11 @@ contains
                this%convection_gl%lift_gradients, enriched_linear_local, enriched_constant_local)
        else
           call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
-               this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
-               this%lift_gradients, enriched_linear_local, enriched_constant_local)
+               this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
+               this%lift%gradient_vectors, enriched_linear_local, enriched_constant_local)
        end if
        call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-            this%basis%test_velocity_gradients, enriched_implicit_local, this%lift_gradients, &
+            this%basis%test_velocity_gradients, enriched_implicit_local, this%lift%gradient_vectors, &
             enriched_constant_local)
     end if
     do i = 1, r
@@ -4549,7 +4526,7 @@ contains
           ! Scalar diffusion retains the native GLL rule; only advection uses GL.
           call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
                this%scalar_diffusivity, this%basis%scalar_gradients, this%basis%scalar_gradients, &
-               this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
+               this%lift%scalar_gradient_vectors, gl_scalar_diffusion, gl_scalar_diffusion_lift)
           implicit_local%x = implicit_local%x + gl_scalar_diffusion%x
           constant_local%x = constant_local%x + gl_scalar_diffusion_lift%x
           call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
@@ -4564,7 +4541,7 @@ contains
           if (this%forward_constrained_enriched) then
              call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
                   this%scalar_diffusivity, this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
-                  this%scalar_lift_gradients, gl_scalar_diffusion, gl_scalar_diffusion_lift)
+                  this%lift%scalar_gradient_vectors, gl_scalar_diffusion, gl_scalar_diffusion_lift)
              enriched_implicit_local%x = enriched_implicit_local%x + gl_scalar_diffusion%x
              enriched_constant_local%x = enriched_constant_local%x + gl_scalar_diffusion_lift%x
              call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
@@ -4582,20 +4559,20 @@ contains
              call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
                   this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
                   this%basis%scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
-                  this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
+                  this%lift%velocity_vectors, this%lift%scalar_vector, this%lift%scalar_gradient_vectors, &
                   this%scalar_diffusivity, linear_local, constant_local, quad_local, implicit_local)
           else
              call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
                   this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
-                  this%basis%scalar_gradients, this%lift_velocity, &
-                  this%scalar_lift, this%scalar_lift_gradients, this%scalar_diffusivity, &
+                  this%basis%scalar_gradients, this%lift%velocity_vectors, &
+                  this%lift%scalar_vector, this%lift%scalar_gradient_vectors, this%scalar_diffusivity, &
                   linear_local, constant_local, quad_local, implicit_local)
           end if
           if (this%forward_constrained_enriched) then
              call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
                   this%basis%test_velocity_modes, this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
                   this%basis%test_scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
-                  this%lift_velocity, this%scalar_lift, this%scalar_lift_gradients, &
+                  this%lift%velocity_vectors, this%lift%scalar_vector, this%lift%scalar_gradient_vectors, &
                   this%scalar_diffusivity, enriched_linear_local, enriched_constant_local, &
                   implicit_linear=enriched_implicit_local)
           end if
@@ -4744,7 +4721,7 @@ contains
        end do
     end do
     call rom_build_symmetric_strains(this%basis%velocity_gradients, &
-         this%lift_gradients, strain_modes, lift_strain)
+         this%lift%gradient_vectors, strain_modes, lift_strain)
     call nu_field%init(n)
     call vector_cfill(nu_field, nu)
     call rom_assemble_urans_closure(this%weights, nu_field, strain_modes, &
@@ -4793,7 +4770,7 @@ contains
        end do
     end do
     call rom_build_symmetric_strains(this%basis%velocity_gradients, &
-         this%lift_gradients, strain_modes, lift_strain)
+         this%lift%gradient_vectors, strain_modes, lift_strain)
 
     allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))
     allocate(this%urans_closure_operator(n_knots), &
@@ -4813,7 +4790,7 @@ contains
           call field_to_vector(kappa, this%urans_closure_fields(field_index + 1))
           call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
                lift_strain, closure_operator, closure_lift, kappa, &
-               this%basis%scalar_gradients, this%scalar_lift_gradients, &
+               this%basis%scalar_gradients, this%lift%scalar_gradient_vectors, &
                this%basis%scalar_metric_weight)
        else
           call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
@@ -4906,7 +4883,7 @@ contains
     call rom_assemble_scalar_diffusion_petrov(this%weights, &
          this%basis%scalar_metric_weight, this%scalar_diffusivity, &
          this%basis%scalar_gradients, this%basis%scalar_gradients, &
-         this%scalar_lift_gradients, this%scalar_diffusion_cache, &
+         this%lift%scalar_gradient_vectors, this%scalar_diffusion_cache, &
          this%scalar_diffusion_lift_cache)
     if (this%forward_constrained_enriched) then
        call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
@@ -4915,7 +4892,7 @@ contains
        call rom_assemble_scalar_diffusion_petrov(this%weights, &
             this%basis%scalar_metric_weight, this%scalar_diffusivity, &
             this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
-            this%scalar_lift_gradients, this%scalar_adjoint_diffusion_cache, &
+            this%lift%scalar_gradient_vectors, this%scalar_adjoint_diffusion_cache, &
             this%scalar_adjoint_diffusion_lift_cache)
        this%scalar_transport_cache_adjoint_rank = size(this%basis%test_scalar_modes)
     end if
@@ -4976,12 +4953,12 @@ contains
     end if
     if (this%has_viscous) then
        call rom_assemble_viscous_terms(this%weights, this%viscous_mask, &
-            this%viscosity, this%basis%velocity_gradients, this%lift_gradients, &
+            this%viscosity, this%basis%velocity_gradients, this%lift%gradient_vectors, &
             this%viscous_constant, this%viscous_linear, this%viscous_quadratic)
     end if
     if (this%has_scalar_mixing .and. .not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(this%weights, this%scalar_mixing_mask, &
-            this%scalar_lift, this%basis%scalar_modes, this%scalar_reference_value, &
+            this%lift%scalar_vector, this%basis%scalar_modes, this%scalar_reference_value, &
             this%scalar_mixing_constant, this%scalar_mixing_linear, &
             this%scalar_mixing_quadratic)
     end if
@@ -5001,7 +4978,7 @@ contains
        if (this%has_viscous) then
           call rom_assemble_viscous_cross_terms(this%weights, this%viscous_mask, &
                this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
-               this%lift_gradients, this%enriched_viscous_linear, &
+               this%lift%gradient_vectors, this%enriched_viscous_linear, &
                this%enriched_viscous_cross)
        else
           this%enriched_viscous_linear%x = 0.0_rp
@@ -5009,7 +4986,7 @@ contains
        end if
        if (this%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(this%weights, &
-               this%scalar_mixing_mask, this%scalar_lift, this%basis%scalar_modes, &
+               this%scalar_mixing_mask, this%lift%scalar_vector, this%basis%scalar_modes, &
                this%basis%test_scalar_modes, this%scalar_reference_value, &
                this%enriched_scalar_mixing_linear, this%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
@@ -5322,10 +5299,10 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     if (this%petrov_galerkin) then
        call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%velocity_modes, &
-            this%basis%test_velocity_modes, this%lift_velocity, local, local_lift)
+            this%basis%test_velocity_modes, this%lift%velocity_vectors, local, local_lift)
     else
        call rom_assemble_brinkman(this%weights, mapped, this%basis%velocity_modes, &
-            this%lift_velocity, local, local_lift)
+            this%lift%velocity_vectors, local, local_lift)
     end if
     this%forward_local_operator_assembly_seconds = &
          this%forward_local_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
@@ -5334,7 +5311,7 @@ contains
     brinkman_lift%x = local_lift%x
     timer_start = real(MPI_WTIME(),rp)
     call rom_assemble_brinkman_objective(this%weights, this%brinkman_mask, mapped, &
-         this%basis%velocity_modes, this%lift_velocity, local, local_lift, objective_constant)
+         this%basis%velocity_modes, this%lift%velocity_vectors, local, local_lift, objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
     call objective_brinkman%init(r,r); call objective_lift%init(r)
@@ -5343,14 +5320,14 @@ contains
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
        call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_modes, this%lift_velocity, enriched_brinkman, &
+            this%basis%test_velocity_modes, this%lift%velocity_vectors, enriched_brinkman, &
             enriched_objective_lift)
        this%adjoint_local_operator_assembly_seconds = &
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
        timer_start = real(MPI_WTIME(),rp)
        call rom_assemble_brinkman_objective_cross(this%weights, this%brinkman_mask, &
-            mapped, this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift_velocity, &
+            mapped, this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
             enriched_objective_cross, enriched_objective_lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
@@ -5468,10 +5445,10 @@ contains
     this%adaptive_mass_condition = mass_singular(1) / mass_singular(r)
     deallocate(mass_svd, mass_singular, mass_u, mass_vt, mass_work)
     call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
-         this%basis%velocity_gradients, this%lift_velocity, this%lift_gradients, &
+         this%basis%velocity_gradients, this%lift%velocity_vectors, this%lift%gradient_vectors, &
          linear_local, constant_local)
     call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-         implicit_local, this%lift_gradients, constant_local)
+         implicit_local, this%lift%gradient_vectors, constant_local)
     call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
          this%basis%velocity_gradients, quad_local)
     do i = 1, r; quad_local(i)%x = -quad_local(i)%x; end do
@@ -5481,8 +5458,8 @@ contains
           call rom_assemble_scalar_transport_petrov(this%weights, &
                this%basis%scalar_metric_weight, this%basis%velocity_modes, this%basis%scalar_modes, &
                this%basis%velocity_gradients, this%basis%scalar_gradients, this%basis%scalar_modes, &
-               this%basis%scalar_gradients, this%lift_velocity, this%scalar_lift, &
-               this%scalar_lift_gradients, this%scalar_diffusivity, linear_local, &
+               this%basis%scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
+               this%lift%scalar_gradient_vectors, this%scalar_diffusivity, linear_local, &
                constant_local, quad_local, implicit_local, include_diffusion=.false.)
           implicit_local%x = implicit_local%x + this%scalar_diffusion_cache%x
           constant_local%x = constant_local%x + this%scalar_diffusion_lift_cache%x
@@ -5490,8 +5467,8 @@ contains
        else
           call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
                this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
-               this%basis%scalar_gradients, this%lift_velocity, this%scalar_lift, &
-               this%scalar_lift_gradients, this%scalar_diffusivity, linear_local, &
+               this%basis%scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
+               this%lift%scalar_gradient_vectors, this%scalar_diffusivity, linear_local, &
                constant_local, quad_local, implicit_local)
        end if
     end if
@@ -5517,10 +5494,10 @@ contains
           call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
        end if
        call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift_velocity, &
-            this%lift_gradients, e_linear_local, e_constant_local)
+            this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, e_linear_local, e_constant_local)
        call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-            this%basis%test_velocity_gradients, e_implicit_local, this%lift_gradients, &
+            this%basis%test_velocity_gradients, e_implicit_local, this%lift%gradient_vectors, &
             e_constant_local)
        if (this%has_scalar) then
           if (use_scalar_adjoint_cache) then
@@ -5528,8 +5505,8 @@ contains
                   this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
                   this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
                   this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
-                  this%basis%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
-                  this%scalar_lift_gradients, this%scalar_diffusivity, e_linear_local, &
+                  this%basis%test_scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
+                  this%lift%scalar_gradient_vectors, this%scalar_diffusivity, e_linear_local, &
                   e_constant_local, implicit_linear=e_implicit_local, &
                   include_diffusion=.false.)
              e_implicit_local%x = e_implicit_local%x + &
@@ -5542,8 +5519,8 @@ contains
                   this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
                   this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
                   this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
-                  this%basis%test_scalar_gradients, this%lift_velocity, this%scalar_lift, &
-                  this%scalar_lift_gradients, this%scalar_diffusivity, &
+                  this%basis%test_scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
+                  this%lift%scalar_gradient_vectors, this%scalar_diffusivity, &
                   e_linear_local, e_constant_local, implicit_linear=e_implicit_local)
           end if
        end if
@@ -6056,14 +6033,14 @@ contains
     state_vector%x = state
     call neko_scratch_registry%request_vector(reconstruction, reconstruction_index, n, .true.)
     do c = 1, 3
-       reconstruction = this%lift_velocity(c)
+       reconstruction = this%lift%velocity_vectors(c)
        do i = 1, r
           call vector_add2s2(reconstruction, this%basis%velocity_modes(c,i), state_vector%x(i))
        end do
        call vector_to_field(this%output%velocity(c)%field, reconstruction)
     end do
     if (this%has_scalar) then
-       reconstruction = this%scalar_lift
+       reconstruction = this%lift%scalar_vector
        do i = 1, r
           call vector_add2s2(reconstruction, this%basis%scalar_modes(i), &
                state_vector%x(i))
@@ -6206,7 +6183,7 @@ contains
          reconstruction_index, n, .true.)
     do c = 1, 3
        if (include_lift) then
-          reconstruction = this%lift_velocity(c)
+          reconstruction = this%lift%velocity_vectors(c)
        else
           reconstruction = 0.0_rp
        end if
@@ -6251,7 +6228,7 @@ contains
     call neko_scratch_registry%request_vector(reconstruction, &
          reconstruction_index, n, .true.)
     if (include_lift) then
-       reconstruction = this%scalar_lift
+       reconstruction = this%lift%scalar_vector
     else
        reconstruction = 0.0_rp
     end if
@@ -6645,16 +6622,10 @@ contains
     call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
     call this%volume_mask%free()
     call this%basis%free_working_velocity()
-    do i = 1, 3; call this%lift_velocity(i)%free(); end do
-    do i = 1, 3
-       do j = 1, 3
-          call this%lift_gradients(i,j)%free()
-       end do
-    end do
+    call this%lift%free_velocity_staging()
     call this%basis%free_working_scalar()
-    call this%scalar_diffusivity%free(); call this%scalar_lift%free()
-    call this%scalar_reference%free()
-    do i = 1, 3; call this%scalar_lift_gradients(i)%free(); end do
+    call this%scalar_diffusivity%free()
+    call this%lift%free_scalar_staging()
     call this%mass%free(); call this%trial_mass%free(); call this%fixed_constant%free()
     call this%fixed_linear%free(); call this%fixed_implicit%free()
     call this%enriched_mass%free(); call this%enriched_fixed_linear%free()
