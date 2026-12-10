@@ -53,7 +53,7 @@ module rom_problem
   use operators, only: grad, opgrad, cdtp
   use coefs, only: coef_t
   use rom_overintegration, only: rom_overintegration_t
-  use num_types, only: rp, sp, dp
+  use num_types, only: rp, sp, dp, i8
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
@@ -320,6 +320,8 @@ module rom_problem
      logical :: projected_tensor_cache_valid = .false.
      integer :: projected_tensor_cache_forward_rank = 0
      integer :: projected_tensor_cache_adjoint_rank = 0
+     integer(kind=i8) :: projected_tensor_cache_basis_value_revision = -1_i8
+     integer(kind=i8) :: projected_tensor_cache_basis_storage_revision = -1_i8
      type(matrix_t), allocatable :: projected_convection_cache(:)
      logical :: scalar_mixing_cache_valid = .false.
      integer :: scalar_mixing_cache_forward_rank = 0
@@ -596,6 +598,9 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
+    if (allocated(this%basis%modes%x) .or. &
+         allocated(this%basis%test_basis%modes%x)) &
+         call this%basis%mark_active_storage_changed()
     call this%basis%modes%free()
     call this%basis%test_basis%modes%free()
     call rom_problem_free_urans_closure(this)
@@ -710,6 +715,7 @@ contains
     this%basis%forward_family_indices = [(i, i=1,n_modes)]
     this%basis%adjoint_family_indices = this%basis%forward_family_indices
     call this%basis%modes%init(size(basis,1), size(basis,2))
+    call this%basis%mark_active_storage_changed()
     this%basis%modes%x = basis
     call rom_problem_restrict_scalar_basis(this, simulation)
     ! This matrix remains host staging.  assemble_fixed performs the one
@@ -2511,7 +2517,11 @@ contains
             .not. this%basis_transform_adaptive .and. &
             (NEKO_BCKND_DEVICE .eq. 0 .or. this%dealias) .and. &
             this%projected_tensor_cache_forward_rank == r .and. &
-            this%projected_tensor_cache_adjoint_rank == e
+            this%projected_tensor_cache_adjoint_rank == e .and. &
+            this%projected_tensor_cache_basis_value_revision == &
+            this%basis%active_value_revision .and. &
+            this%projected_tensor_cache_basis_storage_revision == &
+            this%basis%active_storage_revision
        if (can_reuse_tensor) then
           if (allocated(this%projected_convection_cache)) then
              can_reuse_tensor = size(this%projected_convection_cache) == r
@@ -2576,6 +2586,10 @@ contains
              end do
              this%projected_tensor_cache_forward_rank = r
              this%projected_tensor_cache_adjoint_rank = e
+             this%projected_tensor_cache_basis_value_revision = &
+                  this%basis%active_value_revision
+             this%projected_tensor_cache_basis_storage_revision = &
+                  this%basis%active_storage_revision
              this%projected_tensor_cache_valid = .true.
           end if
        end if
@@ -3579,6 +3593,7 @@ contains
     end if
     call this%basis%modes%free()
     call this%basis%modes%init(size(local_basis,1), size(local_basis,2))
+    call this%basis%mark_active_storage_changed()
     this%basis%modes%x = local_basis
     ! The received matrix is host staging.  Retained mode vectors are uploaded
     ! once by assemble_fixed at the basis-refresh boundary.
@@ -3917,6 +3932,7 @@ contains
     this%basis%test_basis%n_fields = fields
     call this%basis%modes%init(fields*n, this%basis%n_modes)
     call this%basis%test_basis%modes%init(fields*n, this%basis%test_basis%n_modes)
+    call this%basis%mark_active_storage_changed()
     if (size(this%basis%modes%x,1) /= fields*n .or. &
          size(this%basis%test_basis%modes%x,1) /= fields*n) call neko_error( &
          'forward_constrained_enriched output basis shape mismatch')
@@ -4049,6 +4065,7 @@ contains
     this%basis%rank_enriched = max(trial_modes, test_modes)
     call this%basis%modes%init(size(trial_basis,1), trial_modes)
     call this%basis%test_basis%modes%init(size(test_basis,1), test_modes)
+    call this%basis%mark_active_storage_changed()
     this%basis%modes%x = trial_basis
     this%basis%test_basis%modes%x = test_basis
     this%has_scalar = trial_fields == 4
@@ -4307,6 +4324,7 @@ contains
           end do
        end do
     end if
+    call this%basis%mark_active_storage_changed()
 
     call neko_scratch_registry%request_field(field, field_index, &
          simulation%fluid%u%dof, .true.)
@@ -4393,6 +4411,7 @@ contains
           call field_to_vector(this%basis%test_scalar_gradients(i,3), scalar_gz)
        end do
     end if
+    call this%basis%mark_active_values_changed()
 
     call neko_scratch_registry%request_matrix(mass_local, mass_local_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_local_index, r, r, .true.)
@@ -5880,6 +5899,7 @@ contains
        call neko_scratch_registry%relinquish_field(diagnostic_field_indices)
        nullify(p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero)
     end if
+    call this%basis%mark_active_values_changed()
     call neko_scratch_registry%relinquish_field([field_index, gx_index, gy_index, gz_index])
     nullify(field, gx, gy, gz)
     call neko_scratch_registry%relinquish_vector([candidate_D_index, ratio_index, &

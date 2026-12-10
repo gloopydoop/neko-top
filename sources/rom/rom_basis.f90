@@ -9,7 +9,7 @@
 module rom_basis
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use num_types, only: rp
+  use num_types, only: rp, i8
   implicit none
   private
 
@@ -34,6 +34,10 @@ module rom_basis
      integer :: n_rows = 0
      integer :: n_modes = 0
      integer :: n_fields = 0
+     ! Revisions describe the complete ordered active trial/test pair. They
+     ! remain monotonic across free/reinitialise cycles of this owner.
+     integer(kind=i8) :: active_value_revision = 0_i8
+     integer(kind=i8) :: active_storage_revision = 0_i8
      type(matrix_t) :: modes
      type(rom_basis_storage_t) :: test_basis
 
@@ -90,9 +94,25 @@ module rom_basis
      procedure, pass(this) :: free_working_metadata => rom_basis_free_working_metadata
      procedure, pass(this) :: free_reference => rom_basis_free_reference
      procedure, pass(this) :: free => rom_basis_free
+     procedure, pass(this) :: mark_active_values_changed => &
+          rom_basis_mark_active_values_changed
+     procedure, pass(this) :: mark_active_storage_changed => &
+          rom_basis_mark_active_storage_changed
   end type rom_basis_t
 
 contains
+
+  !> Record a completed update of active trial/test values, role or order.
+  subroutine rom_basis_mark_active_values_changed(this)
+    class(rom_basis_t), intent(inout) :: this
+    this%active_value_revision = this%active_value_revision + 1_i8
+  end subroutine rom_basis_mark_active_values_changed
+
+  !> Record a completed rebuild or release of active basis storage.
+  subroutine rom_basis_mark_active_storage_changed(this)
+    class(rom_basis_t), intent(inout) :: this
+    this%active_storage_revision = this%active_storage_revision + 1_i8
+  end subroutine rom_basis_mark_active_storage_changed
 
   !> Free active backend vectors and gradients; retain received host matrices.
   subroutine rom_basis_free_working(this, preserve_family_indices)
@@ -107,6 +127,12 @@ contains
   subroutine rom_basis_free_working_velocity(this)
     class(rom_basis_t), intent(inout) :: this
     integer :: i, j, k
+    logical :: storage_changed
+
+    storage_changed = allocated(this%velocity_modes) .or. &
+         allocated(this%velocity_gradients) .or. &
+         allocated(this%test_velocity_modes) .or. &
+         allocated(this%test_velocity_gradients)
 
     if (allocated(this%velocity_modes)) then
        do i = 1, size(this%velocity_modes, 1)
@@ -144,12 +170,19 @@ contains
        end do
        deallocate(this%test_velocity_gradients)
     end if
+    if (storage_changed) call this%mark_active_storage_changed()
   end subroutine rom_basis_free_working_velocity
 
   !> Free scalar trial and test vectors at their original teardown point.
   subroutine rom_basis_free_working_scalar(this)
     class(rom_basis_t), intent(inout) :: this
     integer :: i, j
+    logical :: storage_changed
+
+    storage_changed = allocated(this%scalar_modes) .or. &
+         allocated(this%scalar_gradients) .or. &
+         allocated(this%test_scalar_modes) .or. &
+         allocated(this%test_scalar_gradients)
 
     if (allocated(this%scalar_modes)) then
        do i = 1, size(this%scalar_modes)
@@ -169,6 +202,7 @@ contains
        end do
        deallocate(this%test_scalar_modes, this%test_scalar_gradients)
     end if
+    if (storage_changed) call this%mark_active_storage_changed()
   end subroutine rom_basis_free_working_scalar
 
   !> Free selection/provenance work arrays at their original teardown point.
@@ -233,6 +267,8 @@ contains
   !> Idempotently free all basis-owned storage.
   subroutine rom_basis_free(this)
     class(rom_basis_t), intent(inout) :: this
+    if (allocated(this%modes%x) .or. allocated(this%test_basis%modes%x)) &
+         call this%mark_active_storage_changed()
     call this%free_working()
     call this%free_reference()
     call this%modes%free()
