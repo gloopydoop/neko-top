@@ -7,8 +7,8 @@
 - Neko source: `445b58032f946ff39eb0aea00192ff8e89da17b7`, version 1.99.9,
   `dp`, CPU, with the pre-existing protected `data_streamer.F90` edit and
   untracked build logs described in the G0 manifest.
-- First unfinished package: **P1B field-output ownership/lifecycle** (limited mechanical P1A/P1B slices are proceeding under the documented UNVERIFIED-G0 restriction; G0 and G1 are not passed)
-- Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`
+- First unfinished package: **P0/G0 spatial CPU reference and then G1** (P1B output ownership implementation is integrated; spatial runtime/reference evidence is still missing)
+- Evidence checkpoint commit: `34d9aa2c3b8ba1800199898a7e627280cacc9c9d`; latest integrated implementation `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7`
 - G0 overall: **UNVERIFIED**. Dense CPU baselines and the linked Neko API
   inventory pass. The user identified a full sibling CUDA E:E campaign; its
   committed source deltas are inactive/log-only for that configuration, but
@@ -27,7 +27,7 @@
 | P0 / G0 | UNVERIFIED | `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` | Fresh Release builds and dense diagnostics pass. Corrected sibling campaign is qualified historical CUDA E:E evidence only; `c9915d…-dirty` prevents exact-source or CPU reference claims. One diagnostic target fails to compile against a missing pre-existing `rom_build_deviatoric_strains` symbol; the config script references absent sibling cases. |
 | P1C | PASS (limited dense scope) | `93b1c03ef62ef8a344e8e5e99fe97d944fc0781d` | Moved legacy factor/solve routines to `rom_dense_algebra` with arithmetic retained; shared the identical typed quadratic value expression. CPU smoke output is byte-identical (SHA-256 `0794abaa…`); pivoted forward/transpose errors 0; nonsymmetric quadratic directional error `1.2016e-11`; shape rejection behaved as expected. P0/G0 remains UNVERIFIED; this limited result is not a gate waiver. |
 | P1A | PASS (facade interface milestone) | `6bb1586d65e127cd39f169bcd05fd11fbed13ced` | Added compact evaluation, optimizer policy, and performance value views. Replaced matching optimizer reads and adaptive-freeze writes with named calls. Root verified full library+dense build, exact smoke hash, and identical performance packing order (24 fields). Output paths/lifecycle and audit's full-problem dependency are assigned to P1B. G0 remains UNVERIFIED and G1 is open. |
-| P1B | ACTIVE (model and reduced-system export moves integrated; Neko output owner active) | `660328de1964f9d19ef2f5ad436fdcce3c06c712` | Model exporter and problem reduced-system/reference exporters now live outside numerical model/problem routines. Borrowed export view has bounded owner lifetime; all 355 string/format literals match the pre-move block and no `rom_problem_t` enters output module. Full CPU/dense/model-export checks pass. Spatial problem-export MPI/device runtime remains UNVERIFIED; now extracting field-output ownership/lifecycle. |
+| P1B | UNVERIFIED (output ownership implementation integrated; spatial runtime/schema equivalence not exercised) | `1bcb50eb4dd8493ae1049284a3e6fb42bd37f3b7` | Model exporter and problem reduced-system/reference exporters are outside numerical model/problem routines. The field-output owner holds streams/wrappers, directories/indices and serializers; reconstruction and physical-adjoint conversion remain in `rom_problem`. Root and independent review confirmed exact ordered serialization literals/formats (metadata 68, forward coefficients 18, adjoint coefficients 18, diagnostics 24), root-only coefficient writes, all-rank field stream setup, and Neko sample's D2H behavior. CPU build, dense/model-export diagnostics and frozen smoke hash pass. Spatial output and export runtime, rank comparison, and representative replay remain UNVERIFIED. |
 | G1 | NOT_STARTED | — | Await complete P1B output/diagnostic extraction, spatial P1C comparisons, and integrated checks. |
 | P2A–P2C / G2 | NOT_STARTED | — | Depends on G1. |
 | P3A–P3B / G3 | NOT_STARTED | — | Depends on G2. |
@@ -65,9 +65,12 @@
 
 ## Next action
 
-Continue the bounded P1B field-output ownership/lifecycle extraction under D009.
-P0/G0 remains UNVERIFIED and G1 remains open; this allowed mechanical output
-slice does not waive either gate. After the worker handoff, review and integrate
-only with exact-source CPU build and focused output evidence. Keep spatial
-runtime/schema equivalence UNVERIFIED. Do not start P2 until G1 passes or the
-workflow explicitly permits a narrow independent task.
+P1B output ownership source work is integrated at `1bcb50eb`; root and a
+targeted independent reviewer found no blocking defect. The corrected sibling
+campaign has the case and mesh but no replayable input streams: recovery reads
+live ADIOS2 messages, and the archived `data/` directory is empty. A fresh
+15,000-step CPU run is therefore needed to close spatial G0/G1; no such run has
+been launched. Next assess and execute the isolated CPU baseline/candidate
+campaign path without writing to the sibling checkout. Keep G0/G1 UNVERIFIED
+until representative outputs/replay are compared. Do not start P2 while G1 is
+open.
