@@ -493,3 +493,38 @@ This verifies the aggregate reporting boundary only. `project_rom_basis_pnpn`
 still owns scratch field acquisition/lifetime, the per-mode pressure/velocity
 action, norm checks, and final orthogonalization/truncation/reporting. Those
 stages remain the next P2B work; G2 is not passed.
+
+## P2B scratch ownership at `d74381e`
+
+Integrated the `rom_projection_scratch_t` owner and ran a fresh CPU build in
+`/tmp/neko-top-p2b-integrated-build`, followed by
+`/tmp/neko-top-p2b-integrated-build/tests/rom_model_smoke`; both passed. The
+2+2-rank `ROM_low_Re_mini` run used the runner, Python, case, mesh and JSON
+Fortran dependency from `/tmp/neko-top-pod-restack-test`; output is in
+`/tmp/neko-top-g2-p2b-scratch-finalstatus/`, with `run.exit=0` and outer
+optimizer status `validated`.
+
+Against `/tmp/neko-top-g1-rommini-100step-baseline/`, the candidate has the
+same 106 scientific files. Byte differences are limited to the checkpoint
+container and four CSV files; all non-timing objective/design/closure values
+match, while CSV timing fields differ as expected. Recursive HDF5 comparison
+found all 11 datasets and attributes logically identical. All 53 reduced
+system export files match bytewise. Independent BDF1 replay through
+`rom_reduced_system_diagnostic.py` produced 101 finite rows at retained rank 9;
+the trajectories match bytewise.
+
+At `62c3f42`, zeroing `u_zero`, `v_zero`, and `w_zero` moved into
+`rom_projection_scratch_acquire` immediately after the final field request.
+The worker's normalized caller/acquire sequence matched the prior sequence;
+its isolated `neko-top`, `rom_model_smoke`, and `ROM_low_Re_mini` build passed,
+and the smoke checks passed. The exact-SHA integrated build/smoke also passed
+in `/tmp/neko-top-p2b-integrated-build`. The exact-SHA 2+2-rank mini
+differential is running in `/tmp/neko-top-g2-p2b-scratch-62c3f42`; do not
+mark this micro-slice fully verified until its run and comparisons complete.
+
+The candidate test worktree, build and case outputs are isolated under `/tmp`;
+the previous `/scratch/.../neko-top-pod-restack` checkout was not modified or
+used as the case runner. The per-mode pressure solve remains in
+`project_rom_basis_pnpn`: an extraction was rejected before edits because the
+solve's scratch fields are reused by adjacent diagnostics and a helper would
+require broad field/output arguments (D019). P2B and G2 remain open.
