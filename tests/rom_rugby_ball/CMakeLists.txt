@@ -188,6 +188,17 @@ add_rom_rugby_ball_diagnostic(
     timevarying_closure_bdf1_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_urans_closure_owner_diagnostic
+    urans_closure_owner_diagnostic.f90
+    PkgConfig::json-fortran)
+target_sources(ROM_rugby_ball_urans_closure_owner_diagnostic PRIVATE
+    ${PROJECT_SOURCE_DIR}/examples/ROM_low_Re_mini/user.f90)
+if(TARGET neko_cxx_support)
+    target_link_libraries(ROM_rugby_ball_urans_closure_owner_diagnostic PRIVATE
+        neko_cxx_support)
+endif()
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_urans_deviatoric_ax_diagnostic
     urans_deviatoric_ax_diagnostic.f90
     PkgConfig::json-fortran)

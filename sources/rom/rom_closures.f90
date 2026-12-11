@@ -204,6 +204,7 @@ contains
     type(vector_t) :: nut, kappa, closure_lift
     type(matrix_t) :: closure_operator
     real(kind=rp), allocatable :: reduced_operators(:, :, :), reduced_lifts(:, :)
+    real(kind=rp), allocatable :: knot_times_copy(:)
     integer :: r, n, n_knots, knot, i, c, field_index, expected_fields
     logical :: has_scalar
 
@@ -257,7 +258,10 @@ contains
        call closure_operator%free()
        call closure_lift%free()
     end do
-    call this%init_reduced(0.0_rp, this%knot_times, reduced_operators, reduced_lifts)
+    ! init_reduced replaces this%knot_times, so never pass the owned array as
+    ! its own input. Keep the streamed time coordinates alive through the copy.
+    knot_times_copy = this%knot_times
+    call this%init_reduced(0.0_rp, knot_times_copy, reduced_operators, reduced_lifts)
 
     ! The reduced knot operators are now the only ROM consumer of these fields.
     do i = 1, size(this%reference_fields)
@@ -272,7 +276,7 @@ contains
           call strain_modes(c,i)%free()
        end do
     end do
-    deallocate(strain_modes, lift_strain, reduced_operators, reduced_lifts)
+    deallocate(strain_modes, lift_strain, reduced_operators, reduced_lifts, knot_times_copy)
   end subroutine rom_urans_closure_project
 
 end module rom_closures
