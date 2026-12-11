@@ -11,7 +11,8 @@ module rom_array_test_adapters
   use rom_assembly, only: rom_assemble_mass, rom_assemble_cross_mass, &
        rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
        rom_assemble_lift_convection, rom_assemble_diffusion, rom_assemble_convection, &
-       rom_assemble_scalar_transport, rom_reduce_buffer
+       rom_assemble_scalar_transport, rom_assemble_scalar_diffusion_petrov, &
+       rom_assemble_scalar_transport_cross_petrov, rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_quadratic, &
        rom_assemble_brinkman_objective, rom_viscous_value, rom_brinkman_value, &
        rom_scalar_mixing_value, rom_brinkman_density, rom_assemble_scalar_mixing_terms
@@ -31,6 +32,8 @@ module rom_array_test_adapters
   public :: test_brinkman_value, test_brinkman_density
   public :: test_assemble_scalar_mixing, test_scalar_mixing_value
   public :: test_assemble_scalar_transport
+  public :: test_assemble_scalar_diffusion_petrov
+  public :: test_assemble_scalar_transport_cross_petrov
   public :: test_assemble_convection_dgemm
 
   interface
@@ -44,6 +47,86 @@ module rom_array_test_adapters
   end interface
 
 contains
+
+  !> Array adapter for the production Petrov scalar-diffusion block.
+  subroutine test_assemble_scalar_diffusion_petrov(weights, scalar_weight, &
+       diffusivity, test_gradients, trial_gradients, lift_gradient, &
+       implicit_linear, lift_constant)
+    real(kind=rp), intent(in) :: weights(:), scalar_weight, diffusivity(:)
+    real(kind=rp), intent(in) :: test_gradients(:, :, :), trial_gradients(:, :, :)
+    real(kind=rp), intent(in) :: lift_gradient(:, :)
+    real(kind=rp), intent(out) :: implicit_linear(:, :), lift_constant(:)
+    type(vector_t) :: w, diff, lift(3), constant
+    type(vector_t), allocatable :: test(:, :), trial(:, :)
+    type(matrix_t) :: result
+    integer :: n, nt, nr, i, d
+
+    n = size(weights); nt = size(test_gradients,2); nr = size(trial_gradients,2)
+    call w%init(n); call diff%init(n); w = weights; diff = diffusivity
+    allocate(test(nt,3), trial(nr,3))
+    do d = 1, 3
+       call lift(d)%init(n); lift(d) = lift_gradient(:,d)
+       do i = 1, nt
+          call test(i,d)%init(n); test(i,d) = test_gradients(:,i,d)
+       end do
+       do i = 1, nr
+          call trial(i,d)%init(n); trial(i,d) = trial_gradients(:,i,d)
+       end do
+    end do
+    call rom_assemble_scalar_diffusion_petrov(w, scalar_weight, diff, test, &
+         trial, lift, result, constant)
+    implicit_linear = result%x; lift_constant = constant%x
+    do d = 1, 3
+       call lift(d)%free()
+       do i = 1, nt; call test(i,d)%free(); end do
+       do i = 1, nr; call trial(i,d)%free(); end do
+    end do
+    deallocate(test,trial)
+    call w%free(); call diff%free(); call result%free(); call constant%free()
+  end subroutine test_assemble_scalar_diffusion_petrov
+
+  !> Array adapter for rectangular scalar-transport assembly.
+  subroutine test_assemble_scalar_transport_cross_petrov(weights, scalar_weight, &
+       advect_velocity_modes, state_scalar_gradients, test_scalar_modes, quadratic)
+    real(kind=rp), intent(in) :: weights(:), scalar_weight
+    real(kind=rp), intent(in) :: advect_velocity_modes(:, :, :)
+    real(kind=rp), intent(in) :: state_scalar_gradients(:, :, :), test_scalar_modes(:, :)
+    real(kind=rp), intent(out) :: quadratic(:, :, :)
+    type(vector_t) :: w
+    type(vector_t), allocatable :: advect(:, :), state(:, :), tests(:)
+    type(matrix_t), allocatable :: result(:)
+    integer :: n, na, ns, e, a, s, d, i
+
+    n = size(weights); na = size(advect_velocity_modes,3)
+    ns = size(state_scalar_gradients,2); e = size(test_scalar_modes,2)
+    call w%init(n); w = weights
+    allocate(advect(3,na),state(ns,3),tests(e),result(e))
+    do a = 1, na
+       do d = 1, 3
+          call advect(d,a)%init(n); advect(d,a) = advect_velocity_modes(:,d,a)
+       end do
+    end do
+    do s = 1, ns
+       do d = 1, 3
+          call state(s,d)%init(n); state(s,d) = state_scalar_gradients(:,s,d)
+       end do
+    end do
+    do i = 1, e
+       call tests(i)%init(n); tests(i) = test_scalar_modes(:,i)
+    end do
+    call rom_assemble_scalar_transport_cross_petrov(w, scalar_weight, advect, &
+         state, tests, result)
+    do i = 1, e; quadratic(i,:,:) = result(i)%x; end do
+    do a = 1, na
+       do d = 1, 3; call advect(d,a)%free(); end do
+    end do
+    do s = 1, ns
+       do d = 1, 3; call state(s,d)%free(); end do
+    end do
+    do i = 1, e; call tests(i)%free(); call result(i)%free(); end do
+    deallocate(advect,state,tests,result)
+    call w%free()
+  end subroutine test_assemble_scalar_transport_cross_petrov
 
   !> Test-only blocked DGEMM convection path. Each spatial pair field is
   !! formed once, then contracted against a bounded panel of weighted tests.

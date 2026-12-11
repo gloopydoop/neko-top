@@ -57,6 +57,20 @@ module rom_assembly
   public :: rom_get_collective_counters
   public :: rom_snapshot_projector_t
 
+  !> Non-owning cache of device addresses for one stable vector family.
+  !! The table is scoped to an assembly operation and must be freed before its
+  !! vectors are reallocated or released. CPU contractions keep using the
+  !! extended-precision local accumulation path.
+  type :: rom_device_mode_table_t
+     private
+     type(c_ptr) :: pointers_d = c_null_ptr
+     integer :: n_modes = 0
+   contains
+     procedure :: init => rom_device_mode_table_init
+     procedure :: evaluate => rom_device_mode_table_evaluate
+     procedure :: free => rom_device_mode_table_free
+  end type rom_device_mode_table_t
+
   ! Device test-vector address tables live for one spatial closure fit.
   ! They never own the basis vectors and are freed before the ROM basis.
   type :: rom_snapshot_projector_t
@@ -273,7 +287,6 @@ contains
     type(c_ptr) :: mode_ptrs_d, mode_ptrs_h
     integer(c_size_t) :: pointer_bytes
     integer :: n, n_modes
-    integer(c_int) :: n_c, n_modes_c
     real(kind=rp) :: timer_start
 
     n_modes = size(mode_ptrs)
@@ -289,15 +302,89 @@ contains
        mode_ptrs_h = c_loc(mode_ptrs(1))
        call device_memcpy(mode_ptrs_h, mode_ptrs_d, pointer_bytes, &
             HOST_TO_DEVICE, sync=.true.)
-       n_c = int(n,c_int); n_modes_c = int(n_modes,c_int)
-       call device_glsc3_many(values, a%x_d, mode_ptrs_d, c%x_d, n_modes_c, n_c)
+       call rom_glsc3_many_ptrs_device(a, mode_ptrs_d, n_modes, c, values)
        call device_free(mode_ptrs_d)
        rom_device_collective_seconds = rom_device_collective_seconds + &
             real(MPI_Wtime(),rp) - timer_start
-       rom_device_collective_calls = rom_device_collective_calls + 1_8
-       rom_device_collective_elements = rom_device_collective_elements + int(n_modes,8)
     end if
   end subroutine rom_glsc3_many_ptrs
+
+  !> Evaluate a batch using a caller-owned device pointer table.
+  subroutine rom_glsc3_many_ptrs_device(a, mode_ptrs_d, n_modes, c, values)
+    type(vector_t), intent(in) :: a, c
+    type(c_ptr), intent(in) :: mode_ptrs_d
+    integer, intent(in) :: n_modes
+    real(kind=rp), intent(out) :: values(:)
+    integer(c_int) :: n_c, n_modes_c
+    if (NEKO_BCKND_DEVICE /= 1 .or. n_modes < 1 .or. &
+         n_modes /= size(values) .or. c%size() /= a%size()) &
+         error stop 'ROM cached batch contraction layout mismatch'
+    n_c = int(a%size(),c_int); n_modes_c = int(n_modes,c_int)
+    call device_glsc3_many(values, a%x_d, mode_ptrs_d, c%x_d, n_modes_c, n_c)
+    rom_device_collective_calls = rom_device_collective_calls + 1_8
+    rom_device_collective_elements = rom_device_collective_elements + int(n_modes,8)
+  end subroutine rom_glsc3_many_ptrs_device
+
+  subroutine rom_device_mode_table_init(this, modes)
+    class(rom_device_mode_table_t), intent(inout) :: this
+    type(vector_t), intent(in) :: modes(:)
+    type(c_ptr), allocatable, target :: pointers(:)
+    type(c_ptr) :: pointers_h
+    integer(c_size_t) :: pointer_bytes
+    integer :: mode
+    real(kind=rp) :: timer_start
+
+    call this%free()
+    this%n_modes = size(modes)
+    if (NEKO_BCKND_DEVICE /= 1 .or. this%n_modes <= 1 .or. &
+         this%n_modes > 1024) return
+    timer_start = real(MPI_Wtime(),rp)
+    allocate(pointers(this%n_modes))
+    do mode = 1, this%n_modes
+       pointers(mode) = modes(mode)%x_d
+    end do
+    pointer_bytes = int(this%n_modes,c_size_t)*c_sizeof(pointers(1))
+    call device_alloc(this%pointers_d, pointer_bytes)
+    pointers_h = c_loc(pointers(1))
+    call device_memcpy(pointers_h, this%pointers_d, pointer_bytes, &
+         HOST_TO_DEVICE, sync=.true.)
+    rom_device_collective_seconds = rom_device_collective_seconds + &
+         real(MPI_Wtime(),rp) - timer_start
+  end subroutine rom_device_mode_table_init
+
+  subroutine rom_device_mode_table_evaluate(this, a, modes, c, values)
+    class(rom_device_mode_table_t), intent(in) :: this
+    type(vector_t), intent(in) :: a, modes(:), c
+    real(kind=rp), intent(out) :: values(:)
+    real(kind=rp) :: timer_start
+    integer :: mode
+
+    if (size(modes) /= this%n_modes .or. size(values) /= this%n_modes) &
+         error stop 'ROM cached mode table size mismatch'
+    if (NEKO_BCKND_DEVICE == 1 .and. c_associated(this%pointers_d)) then
+       timer_start = real(MPI_Wtime(),rp)
+       call rom_glsc3_many_ptrs_device(a, this%pointers_d, this%n_modes, c, values)
+       rom_device_collective_seconds = rom_device_collective_seconds + &
+            real(MPI_Wtime(),rp) - timer_start
+    else
+       do mode = 1, this%n_modes
+          values(mode) = rom_glsc3_local(a, c, modes(mode))
+       end do
+    end if
+  end subroutine rom_device_mode_table_evaluate
+
+  subroutine rom_device_mode_table_free(this)
+    class(rom_device_mode_table_t), intent(inout) :: this
+    real(kind=rp) :: timer_start
+    if (c_associated(this%pointers_d)) then
+       timer_start = real(MPI_Wtime(),rp)
+       call device_free(this%pointers_d)
+       rom_device_collective_seconds = rom_device_collective_seconds + &
+            real(MPI_Wtime(),rp) - timer_start
+    end if
+    this%pointers_d = c_null_ptr
+    this%n_modes = 0
+  end subroutine rom_device_mode_table_free
 
   !> A local contraction for the host backend. Device contractions retain
   !! vector_glsc3, whose backend implementation already performs the global
@@ -525,6 +612,8 @@ contains
     integer :: n, r_trial, r_test, i, j, field
     real(kind=rp) :: weight
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t), allocatable :: velocity_tables(:)
+    type(rom_device_mode_table_t) :: scalar_table
 
     n = weights%size(); r_trial = size(trial_modes, 2); r_test = size(test_modes, 2)
     if (r_trial < 1 .or. r_test < 1 .or. size(trial_modes, 1) /= size(test_modes, 1)) &
@@ -536,10 +625,14 @@ contains
     call mass%init(r_test, r_trial)
     mass%x = 0.0_rp
     allocate(values(r_test))
+    allocate(velocity_tables(size(trial_modes,1)))
+    do field = 1, size(trial_modes,1)
+       call velocity_tables(field)%init(test_modes(field,:))
+    end do
     do j = 1, r_trial
        do field = 1, size(trial_modes, 1)
-          call rom_glsc3_many_modes(trial_modes(field,j), test_modes, field, &
-               weights, values)
+          call velocity_tables(field)%evaluate(trial_modes(field,j), &
+               test_modes(field,:), weights, values)
           mass%x(:,j) = mass%x(:,j) + values
        end do
     end do
@@ -549,13 +642,19 @@ contains
             error stop 'ROM cross scalar mass shape mismatch'
        weight = 1.0_rp
        if (present(scalar_weight)) weight = scalar_weight
+       call scalar_table%init(scalar_test_modes)
        do j = 1, r_trial
-          call rom_glsc3_many_scalar_modes(scalar_trial_modes(j), &
-               scalar_test_modes, weights, values)
+          call scalar_table%evaluate(scalar_trial_modes(j), scalar_test_modes, &
+               weights, values)
           mass%x(:,j) = mass%x(:,j) + weight * values
        end do
+       call scalar_table%free()
     end if
     call rom_reduce_matrix(mass)
+    do field = 1, size(trial_modes,1)
+       call velocity_tables(field)%free()
+    end do
+    deallocate(velocity_tables)
     deallocate(values)
   end subroutine rom_assemble_cross_mass
 
@@ -592,6 +691,7 @@ contains
     real(kind=rp), allocatable :: local(:)
     integer :: n, nt, nr, i, j
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_table
 
     n = weights%size(); nt = size(test_scalar_modes); nr = size(trial_scalar_modes)
     if (n < 1 .or. nt < 1 .or. nr < 1 .or. scalar_weight <= 0.0_rp) &
@@ -601,11 +701,12 @@ contains
          error stop 'ROM scalar mass vector size mismatch'
 
     allocate(local(nt*nr), values(nt)); local = 0.0_rp
+    call test_table%init(test_scalar_modes)
     do j = 1, nr
-       call rom_glsc3_many_scalar_modes(trial_scalar_modes(j), &
-            test_scalar_modes, weights, values)
+       call test_table%evaluate(trial_scalar_modes(j), test_scalar_modes, weights, values)
        local((j-1)*nt+1:j*nt) = scalar_weight * values
     end do
+    call test_table%free()
     call rom_reduce_buffer(local)
     call mass%init(nt,nr)
     do j = 1, nr
@@ -640,6 +741,7 @@ contains
     integer :: effective_index
     integer :: n, n_trial, n_test, i, j, component
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); n_trial = size(trial_velocity_modes, 2); n_test = size(test_velocity_modes, 2)
     if (chi%size() /= n .or. size(trial_velocity_modes, 1) /= 3 .or. &
@@ -654,21 +756,27 @@ contains
     ! deliberately host-owned.
     brinkman%x = 0.0_rp
     lift_vector%x = 0.0_rp
+    do component = 1, 3
+       call test_tables(component)%init(test_velocity_modes(component,:))
+    end do
     allocate(values(n_test))
     do j = 1, n_trial
        do component = 1, 3
-          call rom_glsc3_many_modes(trial_velocity_modes(component,j), &
-               test_velocity_modes, component, effective, values)
+          call test_tables(component)%evaluate(trial_velocity_modes(component,j), &
+               test_velocity_modes(component,:), effective, values)
           brinkman%x(:,j) = brinkman%x(:,j) + values
        end do
     end do
     do component = 1, 3
-       call rom_glsc3_many_modes(lift_velocity(component), test_velocity_modes, &
-            component, effective, values)
+       call test_tables(component)%evaluate(lift_velocity(component), &
+            test_velocity_modes(component,:), effective, values)
        lift_vector%x = lift_vector%x + values
     end do
     call rom_reduce_matrix_vector(brinkman, lift_vector)
     deallocate(values)
+    do component = 1, 3
+       call test_tables(component)%free()
+    end do
     call neko_scratch_registry%relinquish_vector(effective_index); nullify(effective)
   end subroutine rom_assemble_brinkman_petrov
 
@@ -710,6 +818,7 @@ contains
     integer :: pointwise_index, product_index
     integer :: n, r, e, j, component, direction
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); r = size(trial_velocity_modes, 2)
     e = size(test_velocity_modes, 2)
@@ -725,6 +834,9 @@ contains
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     allocate(values(e))
+    do component = 1, 3
+       call test_tables(component)%init(test_velocity_modes(component,:))
+    end do
     do j = 1, r
        do component = 1, 3
           pointwise = 0.0_rp
@@ -736,8 +848,8 @@ contains
                   lift_gradients(component,direction))
              call vector_add2(pointwise, product)
           end do
-          call rom_glsc3_many_modes(weights, test_velocity_modes, component, &
-               pointwise, values)
+          call test_tables(component)%evaluate(weights, &
+               test_velocity_modes(component,:), pointwise, values)
           linear%x(:,j) = linear%x(:,j) - values
        end do
     end do
@@ -748,12 +860,15 @@ contains
                lift_gradients(component,direction))
           call vector_add2(pointwise, product)
        end do
-       call rom_glsc3_many_modes(weights, test_velocity_modes, component, &
-            pointwise, values)
+       call test_tables(component)%evaluate(weights, &
+            test_velocity_modes(component,:), pointwise, values)
        constant%x = constant%x - values
     end do
     call rom_reduce_matrix_vector(linear, constant)
     deallocate(values)
+    do component = 1, 3
+       call test_tables(component)%free()
+    end do
     call neko_scratch_registry%relinquish_vector([pointwise_index, product_index])
     nullify(pointwise); nullify(product)
   end subroutine rom_assemble_lift_convection_petrov
@@ -787,6 +902,7 @@ contains
     real(kind=rp), allocatable :: lift_delta(:)
     integer :: n, r, e, i, j, component, direction
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_tables(3,3)
 
     n = weights%size(); r = size(trial_gradients,2); e = size(test_gradients,2)
     if (size(test_gradients,1) /= 3 .or. e < 1 .or. &
@@ -806,11 +922,17 @@ contains
        lift_delta = 0.0_rp
     end if
     allocate(values(e))
+    do direction = 1, 3
+       do component = 1, 3
+          call test_tables(component,direction)%init(test_gradients(component,:,direction))
+       end do
+    end do
     if (present(lift_gradients)) then
        do component = 1, 3
           do direction = 1, 3
-             call rom_glsc3_many_gradient_modes(lift_gradients(component,direction), &
-                  test_gradients, component, direction, weights, values)
+             call test_tables(component,direction)%evaluate( &
+                  lift_gradients(component,direction), &
+                  test_gradients(component,:,direction), weights, values)
              lift_delta = lift_delta - viscosity_over_density * values
           end do
        end do
@@ -818,8 +940,9 @@ contains
     do j = 1, r
        do component = 1, 3
           do direction = 1, 3
-             call rom_glsc3_many_gradient_modes(trial_gradients(component,j,direction), &
-                  test_gradients, component, direction, weights, values)
+             call test_tables(component,direction)%evaluate( &
+                  trial_gradients(component,j,direction), &
+                  test_gradients(component,:,direction), weights, values)
              implicit_linear%x(:,j) = implicit_linear%x(:,j) - &
                   viscosity_over_density * values
           end do
@@ -832,6 +955,11 @@ contains
     else
        call rom_reduce_matrix(implicit_linear)
     end if
+    do direction = 1, 3
+       do component = 1, 3
+          call test_tables(component,direction)%free()
+       end do
+    end do
     deallocate(values)
   end subroutine rom_assemble_diffusion_petrov
 
@@ -856,6 +984,7 @@ contains
     integer :: pointwise_index, product_index
     integer :: n, r, e, test_mode, advect_mode, state_mode, field, component
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); r = size(trial_modes,2); e = size(test_modes,2)
     if (size(test_modes,1) < 3 .or. e < 1 .or. &
@@ -869,6 +998,9 @@ contains
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     allocate(values(e))
+    do field = 1, 3
+       call test_tables(field)%init(test_modes(field,:))
+    end do
     ! The velocity-only ROM has three transported fields.  Additional scalar
     ! fields are intentionally unsupported by rom_problem's configuration gate.
     do advect_mode = 1, r
@@ -880,7 +1012,7 @@ contains
                      trial_gradients(field,state_mode,component))
                 call vector_add2(pointwise, product)
              end do
-             call rom_glsc3_many_modes(weights, test_modes, field, pointwise, values)
+             call test_tables(field)%evaluate(weights, test_modes(field,:), pointwise, values)
              do test_mode = 1, e
                 quadratic(test_mode)%x(advect_mode,state_mode) = &
                      quadratic(test_mode)%x(advect_mode,state_mode) + values(test_mode)
@@ -890,6 +1022,9 @@ contains
     end do
     call rom_reduce_matrix_tensor(quadratic)
     deallocate(values)
+    do field = 1, 3
+       call test_tables(field)%free()
+    end do
     call neko_scratch_registry%relinquish_vector([pointwise_index, product_index])
     nullify(pointwise); nullify(product)
   end subroutine rom_assemble_convection_petrov
@@ -907,6 +1042,7 @@ contains
     integer :: pointwise_index, product_index
     integer :: n, na, ns, e, a, s, field, component
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); na = size(advect_modes,2); ns = size(state_modes,2)
     e = size(test_modes,2)
@@ -923,6 +1059,9 @@ contains
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     allocate(values(e))
+    do field = 1, 3
+       call test_tables(field)%init(test_modes(field,:))
+    end do
     do a = 1, na
        do s = 1, ns
           do field = 1, 3
@@ -932,7 +1071,7 @@ contains
                      state_gradients(field,s,component))
                 call vector_add2(pointwise, product)
              end do
-             call rom_glsc3_many_modes(weights, test_modes, field, pointwise, values)
+             call test_tables(field)%evaluate(weights, test_modes(field,:), pointwise, values)
              do component = 1, e
                 quadratic(component)%x(a,s) = quadratic(component)%x(a,s) + values(component)
              end do
@@ -941,6 +1080,9 @@ contains
     end do
     call rom_reduce_matrix_tensor(quadratic)
     deallocate(values)
+    do field = 1, 3
+       call test_tables(field)%free()
+    end do
     call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
     nullify(pointwise,product)
   end subroutine rom_assemble_convection_cross_petrov
@@ -1245,6 +1387,7 @@ contains
     real(kind=rp), allocatable :: local(:), values(:)
     integer :: effective_index
     integer :: n, nt, nr, i, j, d, matrix_size, offset
+    type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); nt = size(test_gradients,1); nr = size(trial_gradients,1)
     if (n < 1 .or. diffusivity%size() /= n .or. nt < 1 .or. nr < 1 .or. &
@@ -1261,16 +1404,24 @@ contains
     call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
     call vector_col3(effective, weights, diffusivity)
     call vector_cmult(effective, scalar_weight)
+    do d = 1, 3
+       call test_tables(d)%init(test_gradients(:,d))
+    end do
     do j = 1, nr
        offset = (j-1)*nt
        do d = 1, 3
-          call rom_glsc3_many_scalar_modes(trial_gradients(j,d),test_gradients(:,d),effective,values)
+          call test_tables(d)%evaluate(trial_gradients(j,d), &
+               test_gradients(:,d), effective, values)
           local(offset+1:offset+nt) = local(offset+1:offset+nt)-values
        end do
     end do
     do d = 1, 3
-       call rom_glsc3_many_scalar_modes(lift_gradient(d),test_gradients(:,d),effective,values)
+       call test_tables(d)%evaluate(lift_gradient(d), test_gradients(:,d), &
+            effective, values)
        local(matrix_size+1:matrix_size+nt) = local(matrix_size+1:matrix_size+nt)-values
+    end do
+    do d = 1, 3
+       call test_tables(d)%free()
     end do
     call rom_reduce_buffer(local)
 
@@ -1375,6 +1526,7 @@ contains
     integer :: n, r, i, j, component, matrix_size
     logical :: has_scalar
     real(kind=rp) :: factor
+    type(rom_device_mode_table_t) :: strain_tables(6), scalar_tables(3)
 
     n = weights%size(); r = size(strain_modes,2)
     if (n < 1 .or. nut%size() /= n .or. r < 1 .or. &
@@ -1427,16 +1579,19 @@ contains
     call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
     call vector_col3(effective, weights, nut)
     do component = 1, 6
+       call strain_tables(component)%init(strain_modes(component,:))
+    end do
+    do component = 1, 6
        factor = 2.0_rp
        if (component > 3) factor = 4.0_rp
        do i = 1, r
-          call rom_glsc3_many_scalar_modes(strain_modes(component,i), &
+          call strain_tables(component)%evaluate(strain_modes(component,i), &
                strain_modes(component,:), effective, values)
           do j = 1, r
              local((j-1)*r+i) = local((j-1)*r+i) + factor*values(j)
           end do
        end do
-       call rom_glsc3_many_scalar_modes(lift_strain(component), &
+       call strain_tables(component)%evaluate(lift_strain(component), &
             strain_modes(component,:), effective, values)
        local(matrix_size+1:matrix_size+r) = local(matrix_size+1:matrix_size+r) + &
             factor*values
@@ -1446,19 +1601,28 @@ contains
        call vector_col3(effective, weights, kappa)
        call vector_cmult(effective, scalar_weight)
        do component = 1, 3
+          call scalar_tables(component)%init(scalar_gradients(:,component))
+       end do
+       do component = 1, 3
           do i = 1, r
-             call rom_glsc3_many_scalar_modes(scalar_gradients(i,component), &
+             call scalar_tables(component)%evaluate(scalar_gradients(i,component), &
                   scalar_gradients(:,component), effective, values)
              do j = 1, r
                 local((j-1)*r+i) = local((j-1)*r+i) + values(j)
              end do
           end do
-          call rom_glsc3_many_scalar_modes(lift_scalar_gradient(component), &
+          call scalar_tables(component)%evaluate(lift_scalar_gradient(component), &
                scalar_gradients(:,component), effective, values)
           local(matrix_size+1:matrix_size+r) = &
                local(matrix_size+1:matrix_size+r) + values
        end do
+       do component = 1, 3
+          call scalar_tables(component)%free()
+       end do
     end if
+    do component = 1, 6
+       call strain_tables(component)%free()
+    end do
 
     ! Host contractions are local and packed into one collective. Device
     ! contractions are already globally reduced by Neko's vector kernels.
@@ -1660,6 +1824,7 @@ contains
     integer :: pointwise_index, product_index
     integer :: n, na, ns, e, a, s, direction, test
     real(kind=rp), allocatable :: values(:)
+    type(rom_device_mode_table_t) :: test_table
 
     n = weights%size(); na = size(advect_velocity_modes,2)
     ns = size(state_scalar_gradients,1); e = size(test_scalar_modes)
@@ -1675,6 +1840,7 @@ contains
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     allocate(values(e))
+    call test_table%init(test_scalar_modes)
     do a = 1, na
        do s = 1, ns
           pointwise = 0.0_rp
@@ -1683,7 +1849,7 @@ contains
                   state_scalar_gradients(s,direction))
              call vector_add2(pointwise,product)
           end do
-          call rom_glsc3_many_scalar_modes(pointwise,test_scalar_modes,weights,values)
+          call test_table%evaluate(pointwise, test_scalar_modes, weights, values)
           do test = 1, e
              quadratic(test)%x(a,s) = -scalar_weight * values(test)
           end do
@@ -1691,6 +1857,7 @@ contains
     end do
     call rom_reduce_matrix_tensor(quadratic)
     deallocate(values)
+    call test_table%free()
     call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
     nullify(pointwise,product)
   end subroutine rom_assemble_scalar_transport_cross_petrov

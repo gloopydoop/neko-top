@@ -1,7 +1,9 @@
 program rom_rugby_ball_scalar_transport_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp
-  use rom_array_test_adapters, only: test_assemble_scalar_transport
+  use rom_array_test_adapters, only: test_assemble_scalar_transport, &
+       test_assemble_scalar_diffusion_petrov, &
+       test_assemble_scalar_transport_cross_petrov
   implicit none
 
   integer, parameter :: n = 9, r = 2
@@ -12,6 +14,9 @@ program rom_rugby_ball_scalar_transport_diagnostic
   real(kind=rp) :: implicit_linear(r,r)
   real(kind=rp) :: expected_linear(r,r), expected_constant(r), expected_quadratic(r,r,r)
   real(kind=rp) :: expected_implicit(r,r), error_value, scale, pointwise
+  real(kind=rp) :: diffusion_implicit(r,r), expected_diffusion_implicit(r,r)
+  real(kind=rp) :: diffusion_lift(r), expected_diffusion_lift(r)
+  real(kind=rp) :: cross_quadratic(r,r,r), expected_cross_quadratic(r,r,r)
   real(kind=rp) :: scalar_weight
   integer :: i, j, k, c, d
 
@@ -88,6 +93,54 @@ program rom_rugby_ball_scalar_transport_diagnostic
   write(*,'(A,ES12.4)') 'Scalar transport assembly relative error: ', error_value / scale
   if (error_value / scale > 1.0e-13_rp) &
        error stop 'scalar transport assembly mismatch'
+
+  call test_assemble_scalar_diffusion_petrov(weights, scalar_weight, diffusivity, &
+       scalar_gradients, scalar_gradients, lift_scalar_gradient, &
+       diffusion_implicit, diffusion_lift)
+  expected_diffusion_implicit = 0.0_rp
+  expected_diffusion_lift = 0.0_rp
+  do i = 1, r
+     do j = 1, r
+        do d = 1, 3
+           expected_diffusion_implicit(i,j) = expected_diffusion_implicit(i,j) - &
+                scalar_weight * sum(weights * diffusivity * &
+                scalar_gradients(:,i,d) * scalar_gradients(:,j,d))
+        end do
+     end do
+     do d = 1, 3
+        expected_diffusion_lift(i) = expected_diffusion_lift(i) - scalar_weight * &
+             sum(weights * diffusivity * scalar_gradients(:,i,d) * &
+             lift_scalar_gradient(:,d))
+     end do
+  end do
+  error_value = max(maxval(abs(diffusion_implicit-expected_diffusion_implicit)), &
+       maxval(abs(diffusion_lift-expected_diffusion_lift)))
+  scale = max(1.0_rp, maxval(abs(expected_diffusion_implicit)), &
+       maxval(abs(expected_diffusion_lift)))
+  write(*,'(A,ES12.4)') 'Scalar diffusion assembly relative error: ', error_value/scale
+  if (error_value/scale > 1.0e-13_rp) &
+       error stop 'scalar diffusion assembly mismatch'
+
+  call test_assemble_scalar_transport_cross_petrov(weights, scalar_weight, &
+       velocity_modes, scalar_gradients, scalar_modes, cross_quadratic)
+  expected_cross_quadratic = 0.0_rp
+  do k = 1, r
+     do i = 1, r
+        do j = 1, r
+           do d = 1, 3
+              pointwise = sum(weights * velocity_modes(:,d,i) * &
+                   scalar_gradients(:,j,d) * scalar_modes(:,k))
+              expected_cross_quadratic(k,i,j) = &
+                   expected_cross_quadratic(k,i,j) - scalar_weight*pointwise
+           end do
+        end do
+     end do
+  end do
+  error_value = maxval(abs(cross_quadratic-expected_cross_quadratic))
+  scale = max(1.0_rp,maxval(abs(expected_cross_quadratic)))
+  write(*,'(A,ES12.4)') 'Scalar cross-transport relative error: ', error_value/scale
+  if (error_value/scale > 1.0e-13_rp) &
+       error stop 'scalar cross-transport assembly mismatch'
 
   call neko_finalize()
 end program rom_rugby_ball_scalar_transport_diagnostic

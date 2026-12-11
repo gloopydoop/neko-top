@@ -834,3 +834,35 @@ objective-definition diagnostic adds a native volume constraint and exercises
 that value/sensitivity path. The E:E mini case has no production volume
 constraint, so constrained optimizer equivalence remains unverified. Full
 streamed-reference closure fits, G6 review, and GPU/HIP remain open.
+
+## P7B operation-scoped device contraction tables
+
+ROM assembly now keeps a private, non-owning device-address table alive for
+each stable test-vector family during one operator assembly. The table reuses
+Neko's `device_glsc3_many` kernel across trial columns; vector storage and all
+host arithmetic remain unchanged. Table allocation/copy, each kernel call, and
+release remain included in `rom_device_collective_seconds`; collective call
+and element counters increment once per batch. Tables are freed before the
+assembly routine returns, while their vectors are still alive.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini`, and the focused
+assembly/closure diagnostics passed in `/tmp/neko-top-p5a-transform-build/`
+(`/tmp/neko-top-p7b-build.log`). The scalar transport diagnostic checks the
+existing scalar block plus the touched scalar-diffusion and rectangular
+cross-transport paths against direct weighted formulas; maximum relative
+errors are `6.94e-18`, `1.73e-18`, and `3.47e-18` respectively
+(`/tmp/neko-top-p7b-scalar-1rank.log`). The time-varying URANS/BDF1 diagnostic
+exercises the closure contraction at one and two ranks; assembly error is
+`2.78e-17`, finite-difference gradient error `6.92e-11`, and state-dot error
+`1.90e-11` (`/tmp/neko-top-p7b-urans-1rank.log`,
+`/tmp/neko-top-p7b-urans-2rank.log`). Earlier one- and two-rank CPU assembly
+comparisons cover the initial mass, Brinkman, diffusion, convection and
+Petrov callsites before this final scalar/URANS extension.
+
+The case-based URANS-owner and CPU assembly diagnostics were rebuilt, but a
+fresh invocation stopped before entering their tested routines because the
+loaded case object reported `case.mesh_file` absent. The previously recorded
+URANS streamed-field `project()` test still passed with zero knot-time,
+operator, and lift errors (D039); this failed rerun supplies no new numerical
+evidence. GPU/HIP pointer-table execution and performance remain unverified,
+so no accelerator speedup is claimed and G7 remains partial.
