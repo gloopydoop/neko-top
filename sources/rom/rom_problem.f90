@@ -18,6 +18,9 @@ module rom_problem
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
+  use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
+       rom_sensitivity_compute_density, rom_sensitivity_project_density, &
+       rom_sensitivity_project_density_row
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -61,10 +64,10 @@ module rom_problem
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
        json_extract_item, json_get_or_lookup_or_default
-  use vector, only: vector_t, vector_ptr_t
+  use vector, only: vector_t
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
-       vector_add2s2, vector_cmult, vector_cmult2, vector_vdot3, vector_copy, &
+       vector_add2s2, vector_cmult, vector_cmult2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
        vector_glmin, vector_invcol2, vector_col2, vector_cfill
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
@@ -2374,9 +2377,6 @@ contains
   !> Integrate the reduced discrete adjoint backward through stored states.
   subroutine rom_problem_run_backward_unsteady(this)
     class(rom_problem_t), intent(inout) :: this
-    type(vector_t), pointer :: lambda, state
-    integer :: lambda_index, state_index
-    integer :: step
     real(kind=rp) :: timer_start
     if (.not. this%objectives_ready) call neko_error( &
          'ROM adjoint requested before compute_objectives')
@@ -2406,27 +2406,14 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     this%lambda_sum%x = 0.0_rp
     this%correlation%x = 0.0_rp
-    do step = 1, this%n_steps
-       if (step == 1) then
-          call neko_scratch_registry%request_vector(lambda, lambda_index, &
-               this%trajectory%states%get_nrows(), .true.)
-          call neko_scratch_registry%request_vector(state, state_index, &
-               this%trajectory%states%get_nrows(), .true.)
-       end if
-       ! Reuse the transpose-solve vector accumulated during the backward
-       ! recursion; this is the coefficient in the implicit design derivative.
-       state%x = this%trajectory%states%x(:,step+1)
-       lambda%x = this%lambda_history%x(:,step)
-       this%lambda_sum%x = this%lambda_sum%x + lambda%x
-       call add_outer_product(this%correlation, lambda, state, 1.0_rp)
-    end do
+    call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+         exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
+         exact_correlation=this%correlation)
     this%temporal_correlation_seconds = this%temporal_correlation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
     this%backward_ready = .true.
     if (this%write_trajectory_fields .and. this%output%is_initialized()) &
          call rom_problem_write_adjoint_trajectory(this)
-    call neko_scratch_registry%relinquish_vector([lambda_index, state_index])
-    nullify(lambda); nullify(state)
   end subroutine rom_problem_run_backward_unsteady
 
   !> Run both enriched and exact reference adjoints on the stored trajectory.
@@ -2438,10 +2425,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t), allocatable :: convection_jacobian(:)
     type(matrix_t) :: projected_lambda_history
-    type(vector_t), pointer :: lambda, state
-    type(vector_t), pointer :: exact_lambda
-    integer :: lambda_index, state_index, exact_lambda_index
-    integer :: step, e, r, k
+    integer :: e, r, k
     logical :: need_exact_adjoint, need_projected_adjoint
     logical :: need_projected_correlations
     logical :: can_reuse_tensor
@@ -2586,36 +2570,27 @@ contains
           this%enriched_lambda_sum%x = 0.0_rp
           this%enriched_correlation%x = 0.0_rp
        end if
-       if (this%n_steps > 0) then
-          if (need_projected_correlations) &
-               call neko_scratch_registry%request_vector(lambda, lambda_index, e, .true.)
-          call neko_scratch_registry%request_vector(state, state_index, r, .true.)
-          if (need_exact_adjoint) call neko_scratch_registry%request_vector( &
-               exact_lambda, exact_lambda_index, r, .true.)
+       if (need_exact_adjoint) then
+          this%lambda_sum%x = 0.0_rp
+          this%correlation%x = 0.0_rp
        end if
-       do step = 1, this%n_steps
-          state%x = this%trajectory%states%x(:,step+1)
-          if (need_projected_correlations) then
-             lambda%x = projected_lambda_history%x(:,step)
-             this%enriched_lambda_sum%x = this%enriched_lambda_sum%x + lambda%x
-             call add_outer_product(this%enriched_correlation, lambda, state, 1.0_rp)
-          end if
-          if (need_exact_adjoint) then
-             exact_lambda%x = this%lambda_history%x(:,step)
-             this%lambda_sum%x = this%lambda_sum%x + exact_lambda%x
-             call add_outer_product(this%correlation, exact_lambda, state, 1.0_rp)
-          end if
-       end do
-       if (this%n_steps > 0) then
-          if (need_projected_correlations) &
-               call neko_scratch_registry%relinquish_vector(lambda_index)
-          if (need_exact_adjoint) then
-             call neko_scratch_registry%relinquish_vector([state_index, exact_lambda_index])
-          else
-             call neko_scratch_registry%relinquish_vector(state_index)
-          end if
+       if (need_projected_correlations .and. need_exact_adjoint) then
+          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+               exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
+               exact_correlation=this%correlation, &
+               projected_lambda_history=projected_lambda_history, &
+               projected_lambda_sum=this%enriched_lambda_sum, &
+               projected_correlation=this%enriched_correlation)
+       else if (need_projected_correlations) then
+          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+               projected_lambda_history=projected_lambda_history, &
+               projected_lambda_sum=this%enriched_lambda_sum, &
+               projected_correlation=this%enriched_correlation)
+       else
+          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+               exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
+               exact_correlation=this%correlation)
        end if
-       nullify(lambda); nullify(state); nullify(exact_lambda)
        this%temporal_correlation_seconds = real(MPI_WTIME(),rp) - timer_start
     end if
     this%backward_ready = .true.
@@ -2630,157 +2605,28 @@ contains
     call projected_lambda_history%free()
   end subroutine rom_problem_run_enriched_backward
 
-  !> Assemble the mapped full-dimensional ROM design sensitivity density.
+  !> Assemble raw physical density and add the adaptive basis derivative.
+  !! Brinkman mapping and the optimiser's average SEM weighting are separate
+  !! stages owned by rom_sensitivity_project_density.
   subroutine rom_problem_compute_density(this, density, source)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
     character(len=*), intent(in), optional :: source
-    type(vector_t), pointer :: lift_square, direct, masked_direct, product, component_sum
-    type(vector_ptr_t) :: mode_sum(3)
-    integer :: lift_square_index, direct_index, masked_direct_index, product_index
-    integer :: component_sum_index, mode_sum_index(3)
-    integer :: i, j, c, r, e, n
-    logical :: use_projected
     character(len=32) :: source_name
 
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
-    if (source_name /= 'exact_galerkin' .and. source_name /= 'projected_adjoint' .and. &
-         source_name /= 'lagged_basis' .and. source_name /= 'exact_algebraic') &
-         call neko_error('unknown ROM sensitivity source')
-    if (source_name == 'exact_algebraic' .and. &
-         (.not. this%experimental_algebraic .or. .not. this%basis_transform_adaptive)) &
-         call neko_error('exact_algebraic sensitivity requires algebraic adaptive modes')
-    use_projected = this%forward_constrained_enriched .and. &
-         source_name == 'projected_adjoint'
-    if (source_name == 'projected_adjoint' .and. .not. this%forward_constrained_enriched) &
-         call neko_error('projected_adjoint requires independent forward and adjoint spaces')
-    if (source_name == 'lagged_basis' .and. this%forward_constrained_enriched) &
-         call neko_error('lagged_basis is unavailable for independently projected adjoints')
-    if (this%experimental_algebraic .and. source_name == 'exact_galerkin') &
-         call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
-    r = this%operators%mass%get_nrows(); n = this%weights%size()
-    e = this%basis%enriched_adjoint_rank
-    if (use_projected) then
-       if (this%enriched_lambda_sum%size() /= e .or. &
-            this%enriched_correlation%get_nrows() /= e .or. &
-            this%enriched_correlation%get_ncols() /= r) call neko_error( &
-            'projected-adjoint ROM sensitivity has inconsistent reduced shapes')
-    end if
-    if (density%size() /= n) call density%init(n)
-       call vector_cmult(density, 0.0_rp)
-    mode_sum_index = 0
-    call neko_scratch_registry%request_vector(lift_square, lift_square_index, n, .true.)
-    call neko_scratch_registry%request_vector(direct, direct_index, n, .true.)
-    call neko_scratch_registry%request_vector(masked_direct, masked_direct_index, n, .true.)
-    call neko_scratch_registry%request_vector(product, product_index, n, .true.)
-    call neko_scratch_registry%request_vector(component_sum, component_sum_index, n, .true.)
-    call vector_vdot3(lift_square, this%lift%velocity_vectors(1), this%lift%velocity_vectors(2), &
-         this%lift%velocity_vectors(3), this%lift%velocity_vectors(1), this%lift%velocity_vectors(2), &
-         this%lift%velocity_vectors(3))
-    direct = 0.0_rp
-    if (this%has_brinkman) then
-       call vector_cmult2(direct, lift_square, this%cost_total)
-       do c = 1, 3
-          call neko_scratch_registry%request_vector(mode_sum(c)%ptr, mode_sum_index(c), &
-               n, .true.)
-          mode_sum(c)%ptr = 0.0_rp
-          do j = 1, r
-             call vector_add2s2(mode_sum(c)%ptr, this%basis%velocity_modes(c,j), &
-                  this%cost_sum_a%x(j))
-          end do
-          call vector_col3(component_sum, this%lift%velocity_vectors(c), mode_sum(c)%ptr)
-          call vector_add2s2(direct, component_sum, 2.0_rp)
-       end do
-       do j = 1, r
-          do c = 1, r
-             component_sum = 0.0_rp
-             call vector_col3(component_sum, this%basis%velocity_modes(1,j), &
-                  this%basis%velocity_modes(1,c))
-             call vector_col3(product, this%basis%velocity_modes(2,j), this%basis%velocity_modes(2,c))
-             call vector_add2(component_sum, product)
-             call vector_col3(product, this%basis%velocity_modes(3,j), this%basis%velocity_modes(3,c))
-             call vector_add2(component_sum, product)
-             call vector_add2s2(direct, component_sum, this%cost_sum_aa%x(j,c))
-          end do
-       end do
-       call vector_col3(masked_direct, this%brinkman_mask, direct)
-       call vector_cmult(masked_direct, 0.5_rp / &
-            max(this%brinkman_domain, tiny(1.0_rp)))
-       density = masked_direct
-    end if
-    ! The state-dependent design term is differentiated through the selected
-    ! reduced adjoint.  The exact branch uses the adjoint of the restricted
-    ! forward Galerkin map.  The projected branch contracts the independently
-    ! integrated V_a adjoint against the V_a--V_f Brinkman cross terms.
-    if (use_projected) then
-       do i = 1, e
-          component_sum = 0.0_rp
-          do c = 1, 3
-             call vector_col3(product, this%basis%test_velocity_modes(c,i), &
-                  this%lift%velocity_vectors(c))
-             call vector_add2(component_sum, product)
-          end do
-          call vector_add2s2(density, component_sum, -this%dt * &
-               this%enriched_lambda_sum%x(i))
-          do j = 1, r
-             component_sum = 0.0_rp
-             do c = 1, 3
-                call vector_col3(product, this%basis%test_velocity_modes(c,i), &
-                     this%basis%velocity_modes(c,j))
-                call vector_add2(component_sum, product)
-             end do
-             call vector_add2s2(density, component_sum, -this%dt * &
-                  this%enriched_correlation%x(i,j))
-          end do
-       end do
-    else
-       do j = 1, r
-          component_sum = 0.0_rp
-          do c = 1, 3
-             if (this%forward_constrained_enriched) then
-                call vector_col3(product, this%basis%velocity_modes(c,j), &
-                     this%lift%velocity_vectors(c))
-             else
-                call vector_col3(product, this%basis%test_velocity_modes(c,j), &
-                     this%lift%velocity_vectors(c))
-             end if
-             call vector_add2(component_sum, product)
-          end do
-          call vector_add2s2(density, component_sum, -this%dt * this%lambda_sum%x(j))
-          do c = 1, r
-             component_sum = 0.0_rp
-             do n = 1, 3
-                if (this%forward_constrained_enriched) then
-                   call vector_col3(product, this%basis%velocity_modes(n,j), &
-                        this%basis%velocity_modes(n,c))
-                else
-                   call vector_col3(product, this%basis%test_velocity_modes(n,j), &
-                        this%basis%velocity_modes(n,c))
-                end if
-                call vector_add2(component_sum, product)
-             end do
-             call vector_add2s2(density, component_sum, -this%dt * &
-                  this%correlation%x(j,c))
-          end do
-       end do
-    end if
+    call rom_sensitivity_compute_density(this%basis, this%lift, this%has_brinkman, &
+         this%brinkman_mask, this%brinkman_domain, this%cost_total, this%cost_sum_a, &
+         this%cost_sum_aa, this%lambda_sum, this%correlation, &
+         this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
+         this%forward_constrained_enriched, this%experimental_algebraic, &
+         this%basis_transform_adaptive, this%basis_transform_tau, source_name, density)
     if (this%basis_transform_adaptive .and. &
          (source_name == 'exact_galerkin' .or. source_name == 'exact_algebraic') .and. &
-         abs(this%basis_transform_tau) > &
-         10.0_rp * epsilon(1.0_rp)) then
+         abs(this%basis_transform_tau) > 10.0_rp * epsilon(1.0_rp)) then
        call rom_problem_add_adaptive_mode_density(this, density)
     end if
-    do c = 1, 3
-       if (mode_sum_index(c) > 0) then
-          call neko_scratch_registry%relinquish_vector(mode_sum_index(c))
-          call mode_sum(c)%free()
-       end if
-    end do
-    call neko_scratch_registry%relinquish_vector([lift_square_index, direct_index, &
-         masked_direct_index, product_index, component_sum_index])
-    nullify(lift_square); nullify(direct); nullify(masked_direct)
-    nullify(product); nullify(component_sum)
   end subroutine rom_problem_compute_density
 
   !> Add the exact frozen-basis mode-motion contribution to the mapped design
@@ -5788,18 +5634,7 @@ contains
     class(design_t), intent(inout) :: design
     type(vector_t), intent(in) :: density
     type(vector_t), intent(inout) :: output
-    call vector_copy(output, density)
-    call design%map_backward(output)
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%get_sensitivity(output)
-       ! Match the production MMA convention.  The mapping cascade produces
-       ! the pointwise sensitivity first; project_sensitivity then applies the
-       ! constant average SEM weight used by the full-order optimizer.
-       call des%project_sensitivity(output)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
+    call rom_sensitivity_project_density(design, density, output)
   end subroutine rom_problem_project_density
 
   !> Project one sensitivity row through the design mapping.
@@ -5808,24 +5643,7 @@ contains
     class(design_t), intent(inout) :: design
     real(kind=rp), intent(in) :: density(:)
     real(kind=rp), intent(out) :: output(:)
-    type(vector_t), pointer :: input, result
-    integer :: input_index, result_index
-    call neko_scratch_registry%request_vector(input, input_index, size(density), .true.)
-    call neko_scratch_registry%request_vector(result, result_index, size(density), .true.)
-    input%x = density
-    if (NEKO_BCKND_DEVICE .eq. 1) call input%copy_from(HOST_TO_DEVICE, sync = .true.)
-    call design%map_backward(input)
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%get_sensitivity(result)
-       call des%project_sensitivity(result)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
-    if (NEKO_BCKND_DEVICE .eq. 1) call result%copy_from(DEVICE_TO_HOST, sync = .true.)
-    output = result%x
-    call neko_scratch_registry%relinquish_vector([input_index, result_index])
-    nullify(input); nullify(result)
+    call rom_sensitivity_project_density_row(design, density, output)
   end subroutine rom_problem_project_density_row
 
   !> Accumulate a scaled outer product into a reduced matrix.

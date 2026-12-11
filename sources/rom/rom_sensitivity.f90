@@ -1,0 +1,281 @@
+!> Physical density assembly and Brinkman mapping for the ROM sensitivity.
+!!
+!! The routines here consume the spatial owners and coefficient histories
+!! directly.  They do not own a ROM problem, trajectory, basis, or design.
+module rom_sensitivity
+  use design, only: design_t
+  use brinkman_design, only: brinkman_design_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use matrix, only: matrix_t
+  use vector, only: vector_t, vector_ptr_t
+  use scratch_registry, only: neko_scratch_registry
+  use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, &
+       vector_cmult2, vector_vdot3, vector_copy
+  use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
+  use neko_config, only: NEKO_BCKND_DEVICE
+  use num_types, only: rp
+  use utils, only: neko_error
+  implicit none
+  private
+
+  public :: rom_sensitivity_accumulate_correlations
+  public :: rom_sensitivity_compute_density
+  public :: rom_sensitivity_project_density
+  public :: rom_sensitivity_project_density_row
+
+contains
+
+  !> Accumulate coefficient-space temporal sums and outer-product correlations.
+  !! These ROM quantities are replicated on each rank and must not be reduced.
+  subroutine rom_sensitivity_accumulate_correlations(states, steps, &
+       exact_lambda_history, exact_lambda_sum, exact_correlation, &
+       projected_lambda_history, projected_lambda_sum, projected_correlation)
+    type(matrix_t), intent(in) :: states
+    integer, intent(in) :: steps
+    type(matrix_t), intent(in), optional :: exact_lambda_history
+    type(vector_t), intent(inout), optional :: exact_lambda_sum
+    type(matrix_t), intent(inout), optional :: exact_correlation
+    type(matrix_t), intent(in), optional :: projected_lambda_history
+    type(vector_t), intent(inout), optional :: projected_lambda_sum
+    type(matrix_t), intent(inout), optional :: projected_correlation
+    integer :: step, r, e
+    integer :: i, j
+
+    r = states%get_nrows()
+    if ((present(exact_lambda_history) .neqv. present(exact_lambda_sum)) .or. &
+         (present(exact_lambda_history) .neqv. present(exact_correlation))) &
+         call neko_error('incomplete exact ROM sensitivity correlation outputs')
+    if ((present(projected_lambda_history) .neqv. present(projected_lambda_sum)) .or. &
+         (present(projected_lambda_history) .neqv. present(projected_correlation))) &
+         call neko_error('incomplete projected ROM sensitivity correlation outputs')
+
+    if (present(exact_lambda_history)) then
+       if (exact_lambda_history%get_nrows() /= r .or. &
+            exact_lambda_history%get_ncols() < steps .or. &
+            exact_lambda_sum%size() /= r .or. &
+            exact_correlation%get_nrows() /= r .or. &
+            exact_correlation%get_ncols() /= r) &
+            call neko_error('exact ROM sensitivity correlation shape mismatch')
+       do step = 1, steps
+          exact_lambda_sum%x = exact_lambda_sum%x + &
+               exact_lambda_history%x(:,step)
+          do i = 1, r
+             do j = 1, r
+                exact_correlation%x(i,j) = exact_correlation%x(i,j) + &
+                     exact_lambda_history%x(i,step) * states%x(j,step+1)
+             end do
+          end do
+       end do
+    end if
+
+    if (present(projected_lambda_history)) then
+       e = projected_lambda_history%get_nrows()
+       if (projected_lambda_history%get_ncols() < steps .or. &
+            projected_lambda_sum%size() /= e .or. &
+            projected_correlation%get_nrows() /= e .or. &
+            projected_correlation%get_ncols() /= r) &
+            call neko_error('projected ROM sensitivity correlation shape mismatch')
+       do step = 1, steps
+          projected_lambda_sum%x = projected_lambda_sum%x + &
+               projected_lambda_history%x(:,step)
+          do i = 1, e
+             do j = 1, r
+                projected_correlation%x(i,j) = projected_correlation%x(i,j) + &
+                     projected_lambda_history%x(i,step) * states%x(j,step+1)
+             end do
+          end do
+       end do
+    end if
+  end subroutine rom_sensitivity_accumulate_correlations
+
+  !> Assemble the raw pointwise physical density before design mapping.
+  !! The resulting vector is not mass weighted. The Brinkman mapping and its
+  !! average SEM sensitivity projection are applied by the routines below.
+  subroutine rom_sensitivity_compute_density(basis, lift, has_brinkman, &
+       brinkman_mask, brinkman_domain, cost_total, cost_sum_a, cost_sum_aa, &
+       lambda_sum, correlation, enriched_lambda_sum, enriched_correlation, &
+       dt, forward_constrained_enriched, experimental_algebraic, &
+       basis_transform_adaptive, basis_transform_tau, source_name, density)
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    logical, intent(in) :: has_brinkman, forward_constrained_enriched
+    logical, intent(in) :: experimental_algebraic, basis_transform_adaptive
+    type(vector_t), intent(in) :: brinkman_mask, cost_sum_a, lambda_sum
+    type(matrix_t), intent(in) :: cost_sum_aa, correlation, enriched_correlation
+    type(vector_t), intent(in) :: enriched_lambda_sum
+    real(kind=rp), intent(in) :: brinkman_domain, cost_total, dt, basis_transform_tau
+    character(len=*), intent(in) :: source_name
+    type(vector_t), intent(inout) :: density
+    type(vector_t), pointer :: lift_square, direct, masked_direct, product, component_sum
+    type(vector_ptr_t) :: mode_sum(3)
+    integer :: lift_square_index, direct_index, masked_direct_index, product_index
+    integer :: component_sum_index, mode_sum_index(3)
+    integer :: i, j, c, r, e, n
+    logical :: use_projected
+
+    if (source_name /= 'exact_galerkin' .and. source_name /= 'projected_adjoint' .and. &
+         source_name /= 'lagged_basis' .and. source_name /= 'exact_algebraic') &
+         call neko_error('unknown ROM sensitivity source')
+    if (source_name == 'exact_algebraic' .and. &
+         (.not. experimental_algebraic .or. .not. basis_transform_adaptive)) &
+         call neko_error('exact_algebraic sensitivity requires algebraic adaptive modes')
+    use_projected = forward_constrained_enriched .and. &
+         source_name == 'projected_adjoint'
+    if (source_name == 'projected_adjoint' .and. .not. forward_constrained_enriched) &
+         call neko_error('projected_adjoint requires independent forward and adjoint spaces')
+    if (source_name == 'lagged_basis' .and. forward_constrained_enriched) &
+         call neko_error('lagged_basis is unavailable for independently projected adjoints')
+    if (experimental_algebraic .and. source_name == 'exact_galerkin') &
+         call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
+
+    r = size(basis%velocity_modes, 2)
+    n = brinkman_mask%size()
+    e = basis%enriched_adjoint_rank
+    if (use_projected) then
+       if (enriched_lambda_sum%size() /= e .or. &
+            enriched_correlation%get_nrows() /= e .or. &
+            enriched_correlation%get_ncols() /= r) &
+            call neko_error('projected-adjoint ROM sensitivity has inconsistent reduced shapes')
+    else
+       if (lambda_sum%size() /= r .or. correlation%get_nrows() /= r .or. &
+            correlation%get_ncols() /= r) &
+            call neko_error('exact ROM sensitivity has inconsistent reduced shapes')
+    end if
+    if (density%size() /= n) call density%init(n)
+    call vector_cmult(density, 0.0_rp)
+    mode_sum_index = 0
+    call neko_scratch_registry%request_vector(lift_square, lift_square_index, n, .true.)
+    call neko_scratch_registry%request_vector(direct, direct_index, n, .true.)
+    call neko_scratch_registry%request_vector(masked_direct, masked_direct_index, n, .true.)
+    call neko_scratch_registry%request_vector(product, product_index, n, .true.)
+    call neko_scratch_registry%request_vector(component_sum, component_sum_index, n, .true.)
+    call vector_vdot3(lift_square, lift%velocity_vectors(1), lift%velocity_vectors(2), &
+         lift%velocity_vectors(3), lift%velocity_vectors(1), lift%velocity_vectors(2), &
+         lift%velocity_vectors(3))
+    direct = 0.0_rp
+    if (has_brinkman) then
+       call vector_cmult2(direct, lift_square, cost_total)
+       do c = 1, 3
+          call neko_scratch_registry%request_vector(mode_sum(c)%ptr, mode_sum_index(c), n, .true.)
+          mode_sum(c)%ptr = 0.0_rp
+          do j = 1, r
+             call vector_add2s2(mode_sum(c)%ptr, basis%velocity_modes(c,j), cost_sum_a%x(j))
+          end do
+          call vector_col3(component_sum, lift%velocity_vectors(c), mode_sum(c)%ptr)
+          call vector_add2s2(direct, component_sum, 2.0_rp)
+       end do
+       do j = 1, r
+          do c = 1, r
+             component_sum = 0.0_rp
+             call vector_col3(component_sum, basis%velocity_modes(1,j), basis%velocity_modes(1,c))
+             call vector_col3(product, basis%velocity_modes(2,j), basis%velocity_modes(2,c))
+             call vector_add2(component_sum, product)
+             call vector_col3(product, basis%velocity_modes(3,j), basis%velocity_modes(3,c))
+             call vector_add2(component_sum, product)
+             call vector_add2s2(direct, component_sum, cost_sum_aa%x(j,c))
+          end do
+       end do
+       call vector_col3(masked_direct, brinkman_mask, direct)
+       call vector_cmult(masked_direct, 0.5_rp / max(brinkman_domain, tiny(1.0_rp)))
+       density = masked_direct
+    end if
+
+    if (use_projected) then
+       do i = 1, e
+          component_sum = 0.0_rp
+          do c = 1, 3
+             call vector_col3(product, basis%test_velocity_modes(c,i), lift%velocity_vectors(c))
+             call vector_add2(component_sum, product)
+          end do
+          call vector_add2s2(density, component_sum, -dt * enriched_lambda_sum%x(i))
+          do j = 1, r
+             component_sum = 0.0_rp
+             do c = 1, 3
+                call vector_col3(product, basis%test_velocity_modes(c,i), basis%velocity_modes(c,j))
+                call vector_add2(component_sum, product)
+             end do
+             call vector_add2s2(density, component_sum, -dt * enriched_correlation%x(i,j))
+          end do
+       end do
+    else
+       do j = 1, r
+          component_sum = 0.0_rp
+          do c = 1, 3
+             if (forward_constrained_enriched) then
+                call vector_col3(product, basis%velocity_modes(c,j), lift%velocity_vectors(c))
+             else
+                call vector_col3(product, basis%test_velocity_modes(c,j), lift%velocity_vectors(c))
+             end if
+             call vector_add2(component_sum, product)
+          end do
+          call vector_add2s2(density, component_sum, -dt * lambda_sum%x(j))
+          do c = 1, r
+             component_sum = 0.0_rp
+             do n = 1, 3
+                if (forward_constrained_enriched) then
+                   call vector_col3(product, basis%velocity_modes(n,j), basis%velocity_modes(n,c))
+                else
+                   call vector_col3(product, basis%test_velocity_modes(n,j), basis%velocity_modes(n,c))
+                end if
+                call vector_add2(component_sum, product)
+             end do
+             call vector_add2s2(density, component_sum, -dt * correlation%x(j,c))
+          end do
+       end do
+    end if
+
+    do c = 1, 3
+       if (mode_sum_index(c) > 0) then
+          call neko_scratch_registry%relinquish_vector(mode_sum_index(c))
+          call mode_sum(c)%free()
+       end if
+    end do
+    call neko_scratch_registry%relinquish_vector([lift_square_index, direct_index, &
+         masked_direct_index, product_index, component_sum_index])
+    nullify(lift_square, direct, masked_direct, product, component_sum)
+  end subroutine rom_sensitivity_compute_density
+
+  !> Pull a raw pointwise density back to design variables using native mapping.
+  subroutine rom_sensitivity_project_density(design, density, output)
+    class(design_t), intent(inout) :: design
+    type(vector_t), intent(in) :: density
+    type(vector_t), intent(inout) :: output
+    call vector_copy(output, density)
+    call design%map_backward(output)
+    select type (des => design)
+    type is (brinkman_design_t)
+       call des%get_sensitivity(output)
+       call des%project_sensitivity(output)
+    class default
+       call neko_error('rom_mma requires a Brinkman design')
+    end select
+  end subroutine rom_sensitivity_project_density
+
+  !> Row adapter for diagnostics that hold the incoming raw density as a host array.
+  subroutine rom_sensitivity_project_density_row(design, density, output)
+    class(design_t), intent(inout) :: design
+    real(kind=rp), intent(in) :: density(:)
+    real(kind=rp), intent(out) :: output(:)
+    type(vector_t), pointer :: input, result
+    integer :: input_index, result_index
+    if (size(output) /= size(density)) call neko_error('ROM sensitivity row shape mismatch')
+    call neko_scratch_registry%request_vector(input, input_index, size(density), .true.)
+    call neko_scratch_registry%request_vector(result, result_index, size(density), .true.)
+    input%x = density
+    if (NEKO_BCKND_DEVICE .eq. 1) call input%copy_from(HOST_TO_DEVICE, sync = .true.)
+    call design%map_backward(input)
+    select type (des => design)
+    type is (brinkman_design_t)
+       call des%get_sensitivity(result)
+       call des%project_sensitivity(result)
+    class default
+       call neko_error('rom_mma requires a Brinkman design')
+    end select
+    if (NEKO_BCKND_DEVICE .eq. 1) call result%copy_from(DEVICE_TO_HOST, sync = .true.)
+    output = result%x
+    call neko_scratch_registry%relinquish_vector([input_index, result_index])
+    nullify(input, result)
+  end subroutine rom_sensitivity_project_density_row
+
+end module rom_sensitivity

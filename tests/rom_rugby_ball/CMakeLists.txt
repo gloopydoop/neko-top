@@ -179,6 +179,9 @@ add_rom_rugby_ball_diagnostic(
 add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
     reduced_bdf1_adjoint_diagnostic.f90)
+add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_sensitivity_correlation_diagnostic
+    sensitivity_correlation_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_timevarying_closure_bdf1_diagnostic
