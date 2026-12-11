@@ -728,3 +728,22 @@ probe failed earlier because E:E adjoint POD had no snapshots. Mark full
 production URANS handoff equivalence **UNVERIFIED**. These fixture limits do
 not change the focused ownership result. Eddy-viscosity, memory, spatial-POD
 closure ownership, functional reuse, G6 review, and GPU/HIP remain open.
+
+## P6B native objective reuse (focused CPU scope)
+
+ROM objective kind, mask, window, and scalar target are now read from the
+initialized Neko-TOP `problem_t` objective objects through a narrow read-only
+definition interface. Objective weights remain on the existing ROM JSON path
+to preserve continuation behavior. The full-order and reduced time-window
+membership now share `base_functional`'s endpoint predicate; its mixed dp/rp
+helper retains the full-order comparison precision. The ROM time-window
+measure uses the same predicate.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini`, and both focused
+diagnostics passed. One-rank `ROM_rugby_ball_objective_definition_diagnostic`
+exercised the actual `rom_problem%init_from_json` adapter and reported
+`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The one-rank
+`ROM_rugby_ball_objective_weight_diagnostic` passed its existing raw-objective
+checks plus exact and just-outside window endpoint checks. No full MPMD
+comparison was run for this component. Volume constraint reuse, other closure
+owners, G6 review, and GPU/HIP remain open.

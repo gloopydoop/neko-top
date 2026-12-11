@@ -37,7 +37,8 @@
 !! \frac{1}{2}\left(\phi - \phi_{ref}\right)^2 d\Omega, \f$
 module scalar_mixing_objective
   use num_types, only: rp
-  use objective, only: objective_t
+  use objective, only: objective_t, objective_rom_definition_t, &
+       objective_rom_definition_base
   use simulation_m, only: simulation_t
   use design, only: design_t
   use json_module, only: json_file
@@ -101,10 +102,21 @@ module scalar_mixing_objective
      !> Computes the sensitivity with respect to the coefficient \f$\chi\f$.
      procedure, public, pass(this) :: update_sensitivity => &
           scalar_mixing_update_sensitivity
+     procedure, public, pass(this) :: get_rom_definition => &
+          scalar_mixing_get_rom_definition
 
   end type scalar_mixing_objective_t
 
 contains
+
+  subroutine scalar_mixing_get_rom_definition(this, definition)
+    class(scalar_mixing_objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+    call objective_rom_definition_base(this, definition)
+    definition%kind = 'scalar_mixing'
+    definition%scalar_reference = this%phi_ref
+    definition%supported = .true.
+  end subroutine scalar_mixing_get_rom_definition
 
   !> The common constructor using a JSON object.
   !! @param this The object

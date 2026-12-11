@@ -42,7 +42,8 @@ module problem
   use num_types, only: rp, dp, xp
   use design, only: design_t
   use base_functional, only: base_functional_t
-  use objective, only: objective_t, objective_wrapper_t, objective_factory
+  use objective, only: objective_t, objective_wrapper_t, objective_factory, &
+       objective_rom_definition_t
   use constraint, only: constraint_t, constraint_wrapper_t, constraint_factory
   use augmented_lagrangian_objective, only: augmented_lagrangian_objective_t
   use vector, only: vector_t
@@ -188,6 +189,8 @@ module problem
      !> Return all components of the objective.
      procedure, pass(this), public :: get_all_objective_values => &
           problem_get_all_objective_values
+     procedure, pass(this), public :: get_rom_objective_definition => &
+          problem_get_rom_objective_definition
      !> Return the constraints.
      procedure, pass(this), public :: get_constraint_values => &
           problem_get_constraint_values
@@ -898,6 +901,17 @@ contains
     call all_objective_values%copy_from(HOST_TO_DEVICE, sync = .true.)
 
   end subroutine problem_get_all_objective_values
+
+  !> Return the native objective definition fields consumed by ROM adapters.
+  subroutine problem_get_rom_objective_definition(this, index, definition)
+    class(problem_t), intent(in) :: this
+    integer, intent(in) :: index
+    type(objective_rom_definition_t), intent(out) :: definition
+
+    if (index < 1 .or. index > this%n_objectives) &
+         call neko_error('objective definition index out of range')
+    call this%objective_list(index)%objective%get_rom_definition(definition)
+  end subroutine problem_get_rom_objective_definition
 
   !> Construct and get the constraints.
   !!

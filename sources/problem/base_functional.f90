@@ -47,6 +47,8 @@ module base_functional
   use vector_math, only: vector_copy, vector_add3s2, vector_rzero
   implicit none
   private
+  public :: functional_window_contains, functional_window_contains_mixed
+  public :: functional_window_measure
 
   !> The base functional type
   !!
@@ -363,10 +365,51 @@ contains
     class(base_functional_t), intent(in) :: this
     type(time_state_t), intent(in) :: time
     logical :: inside
-    real(kind=rp) :: tol
 
-    tol = 1.0e-6_rp * time%dt
-    inside = time%t .ge. this%start_time - tol .and. &
-         time%t .le. this%end_time + tol
+    inside = functional_window_contains_mixed(this%start_time, this%end_time, &
+         time%t, time%dt)
   end function functional_in_window
+
+  !> Common timestep-window predicate for full-order and reduced functionals.
+  !! Keep endpoint comparisons in the stored dp precision while forming the
+  !! tolerance in the native time-step precision, as in the original method.
+  pure function functional_window_contains_mixed(start_time, end_time, &
+       time_value, dt) result(inside)
+    real(kind=dp), intent(in) :: start_time, end_time
+    real(kind=rp), intent(in) :: time_value, dt
+    logical :: inside
+    real(kind=rp) :: tolerance
+
+    tolerance = 1.0e-6_rp * dt
+    inside = time_value .ge. start_time - tolerance .and. &
+         time_value .le. end_time + tolerance
+  end function functional_window_contains_mixed
+
+  !> Native-rp predicate for ROM's configured time grid.
+  pure function functional_window_contains(start_time, end_time, &
+       time_value, dt) result(inside)
+    real(kind=rp), intent(in) :: start_time, end_time, time_value, dt
+    logical :: inside
+    real(kind=rp) :: tolerance
+
+    tolerance = 1.0e-6_rp * dt
+    inside = time_value .ge. start_time - tolerance .and. &
+         time_value .le. end_time + tolerance
+  end function functional_window_contains
+
+  !> Measure a ROM window on its fixed grid using the common boundary rule.
+  pure function functional_window_measure(start_time, end_time, time_start, &
+       dt, n_steps) result(measure)
+    real(kind=rp), intent(in) :: start_time, end_time, time_start, dt
+    integer, intent(in) :: n_steps
+    real(kind=rp) :: measure, time_value
+    integer :: step
+
+    measure = 0.0_rp
+    do step = 1, n_steps
+       time_value = time_start + real(step, rp)*dt
+       if (functional_window_contains(start_time, end_time, time_value, dt)) &
+            measure = measure + dt
+    end do
+  end function functional_window_measure
 end module base_functional

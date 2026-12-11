@@ -73,7 +73,8 @@ module viscous_dissipation_objective
   use scratch_registry, only: neko_scratch_registry
   use adjoint_viscous_dissipation_source_term, only: &
        adjoint_viscous_dissipation_source_term_t
-  use objective, only: objective_t
+  use objective, only: objective_t, objective_rom_definition_t, &
+       objective_rom_definition_base
   use simulation_m, only: simulation_t
   use adjoint_fluid_scheme, only: adjoint_fluid_scheme_t
   use coefs, only: coef_t
@@ -132,10 +133,20 @@ module viscous_dissipation_objective
      !> Computes the sensitivity with respect to the coefficient \f$\chi\f$.
      procedure, public, pass(this) :: update_sensitivity => &
           viscous_dissipation_update_sensitivity
+     procedure, public, pass(this) :: get_rom_definition => &
+          viscous_dissipation_get_rom_definition
 
   end type viscous_dissipation_objective_t
 
 contains
+
+  subroutine viscous_dissipation_get_rom_definition(this, definition)
+    class(viscous_dissipation_objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+    call objective_rom_definition_base(this, definition)
+    definition%kind = 'viscous_dissipation'
+    definition%supported = .true.
+  end subroutine viscous_dissipation_get_rom_definition
 
   !> The common constructor using a JSON object.
   !! @param this the objective.

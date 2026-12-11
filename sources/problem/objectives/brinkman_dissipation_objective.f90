@@ -39,7 +39,8 @@
 !  |viscous dissipation | |"Brinkman dissipation"|
 !
 module brinkman_dissipation_objective
-  use objective, only: objective_t
+  use objective, only: objective_t, objective_rom_definition_t, &
+       objective_rom_definition_base
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
@@ -121,10 +122,20 @@ module brinkman_dissipation_objective
      !> Computes the sensitivity with respect to the coefficient \f$\chi\f$.
      procedure, public, pass(this) :: update_sensitivity => &
           brinkman_dissipation_update_sensitivity
+     procedure, public, pass(this) :: get_rom_definition => &
+          brinkman_dissipation_get_rom_definition
 
   end type brinkman_dissipation_objective_t
 
 contains
+
+  subroutine brinkman_dissipation_get_rom_definition(this, definition)
+    class(brinkman_dissipation_objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+    call objective_rom_definition_base(this, definition)
+    definition%kind = 'brinkman_dissipation'
+    definition%supported = .true.
+  end subroutine brinkman_dissipation_get_rom_definition
 
   !> The common constructor using a JSON object.
   !! @param this The objective.

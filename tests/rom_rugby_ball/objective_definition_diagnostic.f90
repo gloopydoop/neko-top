@@ -1,0 +1,81 @@
+!> Verify reduced objective adapters read definitions from native objectives.
+program rom_objective_definition_diagnostic
+  use neko, only: neko_init, neko_finalize
+  use neko_top, only: neko_top_register_types
+  use num_types, only: rp
+  use json_module, only: json_file
+  use json_utils_ext, only: json_read_file
+  use json_utils, only: json_extract_item, json_get, json_get_or_default
+  use design, only: design_t, design_factory
+  use simulation_m, only: simulation_t
+  use problem, only: problem_t
+  use objective, only: objective_rom_definition_t
+  use rom_problem, only: rom_problem_t
+  use user, only: user_setup
+  use utils, only: neko_error
+  implicit none
+
+  type(json_file) :: parameters, design_parameters, item
+  type(simulation_t) :: simulation
+  type(problem_t) :: problem
+  type(rom_problem_t) :: rom_problem
+  class(design_t), allocatable :: design
+  type(objective_rom_definition_t) :: definition
+  character(len=:), allocatable :: expected_kind, expected_mask
+  real(kind=rp) :: expected_start, expected_end, expected_reference
+  integer :: argc, n_objectives, i
+  logical :: found
+  character(len=1024) :: case_file
+
+  argc = command_argument_count()
+  if (argc /= 1) call neko_error('Usage: objective_definition_diagnostic CASE')
+  call get_command_argument(1, case_file)
+  call neko_init()
+  call neko_top_register_types()
+  parameters = json_read_file(trim(case_file))
+  call parameters%update('unsteady', .false., found)
+  call user_setup(simulation%neko_case%user)
+  call simulation%init(parameters)
+  call json_get(parameters, 'optimization.design', design_parameters)
+  call design_factory(design, design_parameters, simulation)
+  call problem%init(parameters, design, simulation)
+
+  call parameters%info('optimization.objectives', n_children=n_objectives)
+  if (n_objectives < 1 .or. problem%get_n_objectives() < n_objectives .or. &
+       problem%get_n_objectives() > n_objectives + 1) &
+       call neko_error('native objective list size changed unexpectedly')
+  do i = 1, n_objectives
+     call json_extract_item(parameters, 'optimization.objectives', i, item)
+     call json_get(item, 'type', expected_kind)
+     call json_get_or_default(item, 'mask_name', expected_mask, '')
+     call json_get_or_default(item, 'start_time', expected_start, 0.0_rp)
+     call json_get_or_default(item, 'end_time', expected_end, huge(0.0_rp))
+     expected_reference = 0.5_rp
+     if (trim(expected_kind) == 'scalar_mixing') &
+          call json_get_or_default(item, 'target_concentration', &
+          expected_reference, 0.5_rp)
+
+     call problem%get_rom_objective_definition(i, definition)
+     if (.not. definition%supported .or. definition%kind /= expected_kind .or. &
+          definition%mask_name /= expected_mask .or. &
+          real(definition%start_time,rp) /= expected_start .or. &
+          real(definition%end_time,rp) /= expected_end .or. &
+          (trim(expected_kind) == 'scalar_mixing' .and. &
+          definition%scalar_reference /= expected_reference)) &
+          call neko_error('ROM objective definition differs from native objective')
+  end do
+
+  ! Exercise the production adapter that populates ROM objective configuration.
+  call rom_problem%init_from_json(parameters, problem)
+  if (.not. rom_problem%has_viscous .or. .not. rom_problem%has_brinkman .or. &
+       .not. rom_problem%has_scalar_mixing .or. &
+       rom_problem%scalar_reference_value /= expected_reference) &
+       call neko_error('ROM objective adapter did not consume native definitions')
+  call rom_problem%free()
+
+  write(*,'(A,I0)') 'NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED ', n_objectives
+  call problem%free()
+  call design%free()
+  call simulation%free()
+  call neko_finalize()
+end program rom_objective_definition_diagnostic

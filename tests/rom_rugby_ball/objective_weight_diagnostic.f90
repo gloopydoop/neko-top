@@ -5,8 +5,10 @@
 !! weight handling in rom_problem_t from basis and full-order errors.
 program rom_objective_weight_diagnostic
   use neko, only: neko_init, neko_finalize
-  use num_types, only: rp
+  use num_types, only: rp, dp
   use vector, only: vector_t
+  use base_functional, only: functional_window_contains, &
+       functional_window_contains_mixed, functional_window_measure
   use rom_problem, only: rom_problem_t
   use utils, only: neko_error
   implicit none
@@ -15,9 +17,30 @@ program rom_objective_weight_diagnostic
   type(vector_t) :: density
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
+  real(kind=rp) :: dt, tolerance
+  real(kind=dp) :: start_dp, end_dp
   integer :: i, j
 
   call neko_init()
+
+  dt = 0.5_rp
+  tolerance = 1.0e-6_rp*dt
+  if (.not. functional_window_contains(0.5_rp, 1.0_rp, &
+       0.5_rp-tolerance, dt) .or. &
+       functional_window_contains(0.5_rp, 1.0_rp, &
+       0.5_rp-tolerance-epsilon(0.5_rp), dt) .or. &
+       .not. functional_window_contains(0.5_rp, 1.0_rp, &
+       1.0_rp+tolerance, dt) .or. &
+       functional_window_contains(0.5_rp, 1.0_rp, &
+       1.0_rp+tolerance+epsilon(1.0_rp), dt)) &
+       call neko_error('shared ROM/FOM time-window endpoint predicate failed')
+  if (functional_window_measure(0.5_rp, 1.0_rp, 0.0_rp, dt, 2) /= 1.0_rp .or. &
+       functional_window_measure(0.5_rp, 0.5_rp, 0.0_rp, dt, 2) /= dt) &
+       call neko_error('shared ROM functional window measure failed')
+  start_dp = 0.5_dp; end_dp = 1.0_dp
+  if (.not. functional_window_contains_mixed(start_dp, end_dp, &
+       0.5_rp-tolerance, dt)) &
+       call neko_error('mixed-kind full-order functional window failed')
 
   problem%n_steps = 2
   problem%dt = 0.5_rp

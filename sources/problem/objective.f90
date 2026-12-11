@@ -37,7 +37,7 @@ module objective
   use base_functional, only: base_functional_t
   use simulation_m, only: simulation_t
   use design, only: design_t
-  use num_types, only: rp, xp
+  use num_types, only: rp, dp, xp
   use point_zone_registry, only: neko_point_zone_registry
   use json_module, only: json_file
   use time_state, only: time_state_t
@@ -45,6 +45,19 @@ module objective
   private
 
   public :: objective_t, objective_factory, objective_wrapper_t
+  public :: objective_rom_definition_t, objective_rom_definition_base
+
+  !> Physical inputs shared by a full-order objective and its reduced adapter.
+  !! The ROM continues to obtain optimization weights from its established
+  !! configuration path so continuation behavior remains unchanged.
+  type, public :: objective_rom_definition_t
+     logical :: supported = .false.
+     character(len=:), allocatable :: kind
+     character(len=:), allocatable :: mask_name
+     real(kind=dp) :: start_time = 0.0_dp
+     real(kind=dp) :: end_time = huge(0.0_dp)
+     real(kind=rp) :: scalar_reference = 0.5_rp
+  end type objective_rom_definition_t
 
   !> The abstract objective type.
   !!
@@ -68,6 +81,7 @@ module objective
      procedure, pass(this) :: free_base => objective_free_base
      !> Get the weight of the objective
      procedure, pass(this) :: get_weight => objective_get_weight
+     procedure, pass(this) :: get_rom_definition => objective_get_rom_definition
      !> Get the time window to give the adjoint forcing source term
      procedure, pass(this) :: get_forcing_window => &
           objective_get_forcing_window
@@ -241,6 +255,26 @@ contains
     real(kind=rp) :: w
     w = this%weight
   end function objective_get_weight
+
+  !> Fill the physical fields common to reduced-compatible objectives.
+  subroutine objective_rom_definition_base(this, definition)
+    class(objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+
+    definition%supported = .false.
+    definition%kind = ''
+    definition%mask_name = ''
+    definition%start_time = this%start_time
+    definition%end_time = this%end_time
+    if (this%has_mask) definition%mask_name = trim(this%mask%name)
+  end subroutine objective_rom_definition_base
+
+  !> Default: an objective without a reduced adapter is unsupported by ROM.
+  subroutine objective_get_rom_definition(this, definition)
+    class(objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+    call objective_rom_definition_base(this, definition)
+  end subroutine objective_get_rom_definition
 
   !> Get the time window to give the adjoint forcing source term.
   !!

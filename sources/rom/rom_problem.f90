@@ -5,6 +5,8 @@
 !! MMA and full-order trust decisions remain in rom_optimizer.
 module rom_problem
   use problem, only: problem_t
+  use objective, only: objective_rom_definition_t
+  use base_functional, only: functional_window_contains, functional_window_measure
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
@@ -496,7 +498,7 @@ contains
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call read_rom_objectives(this, parameters, dealias)
+    call read_rom_objectives(this, parameters, problem, dealias)
     call read_rom_constraint(this, parameters)
   end subroutine rom_problem_init_from_json
 
@@ -3153,36 +3155,29 @@ contains
   real(kind=rp) function window_measure(this, start_time, end_time) result(value)
     class(rom_problem_t), intent(in) :: this
     real(kind=rp), intent(in) :: start_time, end_time
-    integer :: step
-    real(kind=rp) :: t
-    value = 0.0_rp
-    do step = 1, this%n_steps
-       t = this%time_start + real(step, rp) * this%dt
-       if (t >= start_time - 1.0e-6_rp*this%dt .and. &
-            t <= min(end_time, this%time_end) + 1.0e-6_rp*this%dt) &
-            value = value + this%dt
-    end do
+    value = functional_window_measure(start_time, min(end_time, this%time_end), &
+         this%time_start, this%dt, this%n_steps)
   end function window_measure
 
   !> Return the normalised quadrature weight at one objective time.
   real(kind=rp) function objective_time_weight(start_time, end_time, &
        time_value, measure, dt) result(value)
     real(kind=rp), intent(in) :: start_time, end_time, time_value, measure, dt
-    real(kind=rp) :: tolerance
     value = 0.0_rp
-    tolerance = 1.0e-6_rp * dt
-    if (measure > 0.0_rp .and. time_value >= start_time - tolerance .and. &
-         time_value <= end_time + tolerance) value = 1.0_rp / measure
+    if (measure > 0.0_rp .and. functional_window_contains(start_time, &
+         end_time, time_value, dt)) value = 1.0_rp / measure
   end function objective_time_weight
 
   !> Parse the supported viscous and Brinkman objective configurations.
-  subroutine read_rom_objectives(this, parameters, dealias_fallback)
+  subroutine read_rom_objectives(this, parameters, problem, dealias_fallback)
     class(rom_problem_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
+    class(problem_t), intent(in) :: problem
     logical, intent(in) :: dealias_fallback
     type(json_file) :: item
     character(len=:), allocatable :: typ, mask_name
     real(kind=rp) :: weight, start_time, end_time
+    type(objective_rom_definition_t) :: definition
     integer :: n_items, i
 
     this%has_viscous = .false.
@@ -3192,13 +3187,21 @@ contains
        call neko_error('rom_mma requires a supported objective')
     end if
     call parameters%info('optimization.objectives', n_children = n_items)
+    ! problem_t appends its built-in augmented-Lagrangian objective when a
+    ! simulation is supplied; the JSON objectives remain the leading entries.
+    if (problem%get_n_objectives() < n_items .or. &
+         problem%get_n_objectives() > n_items + 1) &
+         call neko_error('ROM objective count differs from initialized objective list')
     do i = 1, n_items
        call json_extract_item(parameters, 'optimization.objectives', i, item)
        call json_get(item, 'type', typ)
        call json_get_or_default(item, 'weight', weight, 1.0_rp)
-       call json_get_or_default(item, 'mask_name', mask_name, '')
-       call json_get_or_default(item, 'start_time', start_time, 0.0_rp)
-       call json_get_or_default(item, 'end_time', end_time, huge(0.0_rp))
+       call problem%get_rom_objective_definition(i, definition)
+       if (.not. definition%supported .or. trim(definition%kind) /= trim(typ)) &
+            call neko_error('unsupported objective in rom_mma: ' // trim(typ))
+       mask_name = definition%mask_name
+       start_time = real(definition%start_time, rp)
+       end_time = real(definition%end_time, rp)
        select case (trim(typ))
        case ('viscous_dissipation')
           if (this%has_viscous) call neko_error('duplicate viscous objective')
@@ -3237,8 +3240,7 @@ contains
           this%scalar_mixing_start = start_time
           this%scalar_mixing_end = end_time
           this%scalar_mixing_mask_name = trim(mask_name)
-          call json_get_or_default(item, 'target_concentration', &
-               this%scalar_reference_value, 0.5_rp)
+          this%scalar_reference_value = definition%scalar_reference
        case default
           call neko_error('unsupported objective in rom_mma: ' // trim(typ))
        end select
