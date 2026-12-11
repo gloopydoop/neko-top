@@ -4088,8 +4088,6 @@ contains
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t), allocatable :: quad_local(:)
-    type(matrix_t) :: gl_scalar_diffusion
-    type(vector_t) :: gl_scalar_diffusion_lift
     type(vector_t), pointer :: rhs_local, constant_local, enriched_constant_local, initial_difference
     type(field_t), pointer :: field, gx, gy, gz
     type(field_t), pointer :: scalar_field, scalar_gx, scalar_gy, scalar_gz
@@ -4401,26 +4399,12 @@ contains
     call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
          'density', this%density)
     nu = this%viscosity / this%density
-    if (this%has_scalar) then
-       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
-            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
-            this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
-            .not. this%urans_full_stress_molecular, linear_local, constant_local, &
-            implicit_local, quad_local, scalar_metric_weight=this%basis%scalar_metric_weight, &
-            scalar_modes=this%basis%scalar_modes, scalar_gradients=this%basis%scalar_gradients, &
-            test_scalar_modes=this%basis%test_scalar_modes, &
-            test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
-            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-            scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl)
-    else
-       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
-            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
-            this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
-            .not. this%urans_full_stress_molecular, linear_local, constant_local, &
-            implicit_local, quad_local)
-    end if
+    call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+         this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+         this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+         this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
+         .not. this%urans_full_stress_molecular, linear_local, constant_local, &
+         implicit_local, quad_local, overintegration=this%convection_gl, velocity_terms=.true.)
     if (this%urans_full_stress_molecular) &
          call rom_problem_add_molecular_full_stress(this, nu, implicit_local, constant_local)
     if (this%forward_constrained_enriched) then
@@ -4444,69 +4428,36 @@ contains
             simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
        call neko_scratch_registry%request_field(scalar_rho_cp, scalar_rho_cp_index, &
             simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
-       call field_col3(scalar_rho_cp, &
-            simulation%scalars%scalar_fields(1)%scalar%rho, &
+       call field_col3(scalar_rho_cp, simulation%scalars%scalar_fields(1)%scalar%rho, &
             simulation%scalars%scalar_fields(1)%scalar%cp)
-       call field_copy(scalar_diff_field, &
-            simulation%scalars%scalar_fields(1)%scalar%lambda_tot)
+       call field_copy(scalar_diff_field, simulation%scalars%scalar_fields(1)%scalar%lambda_tot)
        call field_invcol2(scalar_diff_field, scalar_rho_cp)
        call this%scalar_diffusivity%init(n)
        call field_to_vector(this%scalar_diffusivity, scalar_diff_field)
        call rom_problem_build_scalar_transport_cache(this)
-       if (this%dealias) then
-          ! Scalar diffusion retains the native GLL rule; only advection uses GL.
-          call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
-               this%scalar_diffusivity, this%basis%scalar_gradients, this%basis%scalar_gradients, &
-               this%lift%scalar_gradient_vectors, gl_scalar_diffusion, gl_scalar_diffusion_lift)
-          implicit_local%x = implicit_local%x + gl_scalar_diffusion%x
-          constant_local%x = constant_local%x + gl_scalar_diffusion_lift%x
-          call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
-          call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
-               this%basis%scalar_metric_weight, this%convection_gl%velocity_modes, &
-               this%convection_gl%scalar_modes, this%convection_gl%velocity_gradients, &
-               this%convection_gl%scalar_gradients, this%convection_gl%scalar_modes, &
-               this%convection_gl%scalar_gradients, this%convection_gl%lift_velocity, &
-               this%convection_gl%scalar_lift, this%convection_gl%scalar_lift_gradients, &
-               this%convection_gl%weights, linear_local, constant_local, quad_local, &
-               implicit_local, include_diffusion=.false.)
-          if (this%forward_constrained_enriched) then
-             call this%operators%assemble_test_spatial(this%weights, &
-                  this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
-                  this%lift%velocity_vectors, this%lift%gradient_vectors, nu, this%dealias, &
-                  enriched_linear_local, enriched_constant_local, enriched_implicit_local, &
-                  scalar_metric_weight=this%basis%scalar_metric_weight, &
-                  test_scalar_modes=this%basis%test_scalar_modes, &
-                  test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
-                  lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-                  scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
-                  velocity_terms=.false.)
-          end if
-       else
-          if (this%petrov_galerkin) then
-             call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
-                  this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
-                  this%basis%scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
-                  this%lift%velocity_vectors, this%lift%scalar_vector, this%lift%scalar_gradient_vectors, &
-                  this%scalar_diffusivity, linear_local, constant_local, quad_local, implicit_local)
-          else
-             call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
-                  this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
-                  this%basis%scalar_gradients, this%lift%velocity_vectors, &
-                  this%lift%scalar_vector, this%lift%scalar_gradient_vectors, this%scalar_diffusivity, &
-                  linear_local, constant_local, quad_local, implicit_local)
-          end if
-          if (this%forward_constrained_enriched) then
-             call this%operators%assemble_test_spatial(this%weights, &
-                  this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
-                  this%lift%velocity_vectors, this%lift%gradient_vectors, nu, this%dealias, &
-                  enriched_linear_local, enriched_constant_local, enriched_implicit_local, &
-                  scalar_metric_weight=this%basis%scalar_metric_weight, &
-                  test_scalar_modes=this%basis%test_scalar_modes, &
-                  test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
-                  lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-                  scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
-                  velocity_terms=.false.)
-          end if
+       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
+            .not. this%urans_full_stress_molecular, linear_local, constant_local, &
+            implicit_local, quad_local, scalar_metric_weight=this%basis%scalar_metric_weight, &
+            scalar_modes=this%basis%scalar_modes, scalar_gradients=this%basis%scalar_gradients, &
+            test_scalar_modes=this%basis%test_scalar_modes, &
+            test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+            scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
+            velocity_terms=.false.)
+       if (this%forward_constrained_enriched) then
+          call this%operators%assemble_test_spatial(this%weights, &
+               this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
+               this%lift%velocity_vectors, this%lift%gradient_vectors, nu, this%dealias, &
+               enriched_linear_local, enriched_constant_local, enriched_implicit_local, &
+               scalar_metric_weight=this%basis%scalar_metric_weight, &
+               test_scalar_modes=this%basis%test_scalar_modes, &
+               test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+               lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+               scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
+               velocity_terms=.false.)
        end if
     end if
     if (this%spatial_closure_enabled) call rom_problem_fit_spatial_closure( &

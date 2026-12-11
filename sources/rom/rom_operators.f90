@@ -88,13 +88,15 @@ contains
   !! bases. All spatial inputs are borrowed from their explicit owners; this
   !! routine owns only the reduced blocks passed by the caller and cache state.
   !! The optional overintegration object supplies GL advection data while
-  !! scalar diffusion deliberately remains on the GLL rule.
+  !! scalar diffusion deliberately remains on the GLL rule.  The optional
+  !! velocity_terms selector keeps fixed assembly's velocity-before-scalar
+  !! setup order while still sharing the scalar path with adaptive assembly.
   subroutine rom_operators_assemble_forward_spatial(this, weights, velocity_modes, &
        velocity_gradients, test_velocity_modes, test_velocity_gradients, lift_velocity, &
        lift_gradient, nu, petrov, dealias, include_velocity_diffusion, linear, constant, &
        implicit_linear, quadratic, scalar_metric_weight, scalar_modes, scalar_gradients, &
        test_scalar_modes, test_scalar_gradients, lift_scalar, lift_scalar_gradient, &
-       scalar_diffusivity, overintegration, reuse_scalar_cache)
+       scalar_diffusivity, overintegration, reuse_scalar_cache, velocity_terms)
     class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, velocity_modes(:,:), velocity_gradients(:,:,:)
     type(vector_t), intent(in) :: test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
@@ -109,40 +111,45 @@ contains
     type(vector_t), intent(in), optional :: lift_scalar, lift_scalar_gradient(:), scalar_diffusivity
     type(rom_overintegration_t), intent(in), optional :: overintegration
     logical, intent(in), optional :: reuse_scalar_cache
+    logical, intent(in), optional :: velocity_terms
     type(matrix_t) :: scalar_gll_diffusion
     type(vector_t) :: scalar_gll_lift
-    logical :: use_cache
+    logical :: use_cache, assemble_velocity
     integer :: r, i
 
     r = size(velocity_modes,2)
-    if (dealias) then
-       if (.not. present(overintegration)) error stop 'ROM GL assembly data missing'
-       call rom_assemble_lift_convection_petrov(overintegration%weights, &
-            overintegration%velocity_modes, overintegration%velocity_gradients, &
-            overintegration%velocity_modes, overintegration%lift_velocity, &
-            overintegration%lift_gradients, linear, constant)
-       if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
-            velocity_gradients, implicit_linear, lift_gradient, constant)
-       call rom_assemble_convection_petrov(overintegration%weights, &
-            overintegration%velocity_modes, overintegration%velocity_modes, &
-            overintegration%velocity_gradients, quadratic)
-    else if (petrov) then
-       call rom_assemble_lift_convection_petrov(weights, velocity_modes, velocity_gradients, &
-            test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
-       if (include_velocity_diffusion) call rom_assemble_diffusion_petrov(weights, nu, &
-            test_velocity_gradients, velocity_gradients, implicit_linear, lift_gradient, constant)
-       call rom_assemble_convection_petrov(weights, test_velocity_modes, velocity_modes, &
-            velocity_gradients, quadratic)
-    else
-       call rom_assemble_lift_convection(weights, velocity_modes, velocity_gradients, &
-            lift_velocity, lift_gradient, linear, constant)
-       if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
-            velocity_gradients, implicit_linear, lift_gradient, constant)
-       call rom_assemble_convection(weights, velocity_modes, velocity_gradients, quadratic)
+    assemble_velocity = .true.
+    if (present(velocity_terms)) assemble_velocity = velocity_terms
+    if (assemble_velocity) then
+       if (dealias) then
+          if (.not. present(overintegration)) error stop 'ROM GL assembly data missing'
+          call rom_assemble_lift_convection_petrov(overintegration%weights, &
+               overintegration%velocity_modes, overintegration%velocity_gradients, &
+               overintegration%velocity_modes, overintegration%lift_velocity, &
+               overintegration%lift_gradients, linear, constant)
+          if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+               velocity_gradients, implicit_linear, lift_gradient, constant)
+          call rom_assemble_convection_petrov(overintegration%weights, &
+               overintegration%velocity_modes, overintegration%velocity_modes, &
+               overintegration%velocity_gradients, quadratic)
+       else if (petrov) then
+          call rom_assemble_lift_convection_petrov(weights, velocity_modes, velocity_gradients, &
+               test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
+          if (include_velocity_diffusion) call rom_assemble_diffusion_petrov(weights, nu, &
+               test_velocity_gradients, velocity_gradients, implicit_linear, lift_gradient, constant)
+          call rom_assemble_convection_petrov(weights, test_velocity_modes, velocity_modes, &
+               velocity_gradients, quadratic)
+       else
+          call rom_assemble_lift_convection(weights, velocity_modes, velocity_gradients, &
+               lift_velocity, lift_gradient, linear, constant)
+          if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+               velocity_gradients, implicit_linear, lift_gradient, constant)
+          call rom_assemble_convection(weights, velocity_modes, velocity_gradients, quadratic)
+       end if
+       do i = 1, r
+          quadratic(i)%x = -quadratic(i)%x
+       end do
     end if
-    do i = 1, r
-       quadratic(i)%x = -quadratic(i)%x
-    end do
 
     if (.not. present(scalar_modes)) return
     if (.not. present(scalar_metric_weight) .or. .not. present(scalar_gradients) .or. &
