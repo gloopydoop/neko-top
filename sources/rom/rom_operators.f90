@@ -146,6 +146,8 @@ contains
                velocity_gradients, implicit_linear, lift_gradient, constant)
           call rom_assemble_convection(weights, velocity_modes, velocity_gradients, quadratic)
        end if
+       ! Preserve the production convention and order: velocity convection is
+       ! negated before any later scalar transport contribution is assembled.
        do i = 1, r
           quadratic(i)%x = -quadratic(i)%x
        end do

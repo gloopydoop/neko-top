@@ -4420,9 +4420,6 @@ contains
             this%lift%gradient_vectors, nu, this%dealias, enriched_linear_local, &
             enriched_constant_local, enriched_implicit_local, overintegration=this%convection_gl)
     end if
-    do i = 1, r
-       quad_local(i)%x = -quad_local(i)%x
-    end do
     if (this%has_scalar) then
        call neko_scratch_registry%request_field(scalar_diff_field, scalar_diff_index, &
             simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
