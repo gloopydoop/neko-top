@@ -740,10 +740,18 @@ helper retains the full-order comparison precision. The ROM time-window
 measure uses the same predicate.
 
 The Release CPU build of `neko-top`, `ROM_low_Re_mini`, and both focused
-diagnostics passed. One-rank `ROM_rugby_ball_objective_definition_diagnostic`
+objective diagnostics passed. One-rank `ROM_rugby_ball_objective_definition_diagnostic`
 exercised the actual `rom_problem%init_from_json` adapter and reported
 `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The one-rank
 `ROM_rugby_ball_objective_weight_diagnostic` passed its existing raw-objective
 checks plus exact and just-outside window endpoint checks. No full MPMD
-comparison was run for this component. Volume constraint reuse, other closure
-owners, G6 review, and GPU/HIP remain open.
+comparison was run for the objective adapter. A `rom_memory_closure_t` owner
+now retains the calibrated explicit/history operators and performs the
+unchanged BDF1 defect fit; `rom_problem` coordinates reference recovery and
+diagnostic export. The one-rank `ROM_rugby_ball_memory_closure_owner_diagnostic`
+passes both history and temporal-only manufactured fits, reproducing the
+known defect map to `1e-12` and verifying temporary fit storage is released
+while runtime operators remain owned. The full streamed-reference fit and
+candidate/baseline production comparison were not run for this closure. Native
+volume-constraint reuse, other closure owners, G6 review, and GPU/HIP remain
+open.

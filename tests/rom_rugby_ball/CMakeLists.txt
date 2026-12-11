@@ -210,6 +210,10 @@ if(TARGET neko_cxx_support)
 endif()
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_memory_closure_owner_diagnostic
+    memory_closure_owner_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_urans_deviatoric_ax_diagnostic
     urans_deviatoric_ax_diagnostic.f90
     PkgConfig::json-fortran)
