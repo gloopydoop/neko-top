@@ -6,6 +6,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_adjoint, only: rom_adjoint_bdf1
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure
   use rom_assembly, only: rom_build_symmetric_strains
@@ -54,7 +55,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   call build_objective_gradients(states, running_gradient, terminal_gradient)
   call adjoint%init(n,n_steps+1)
   call lambda_history%init(n,n_steps)
-  call model%discrete_adjoint_bdf1(states, dt, running_gradient, terminal_gradient, &
+  call rom_adjoint_bdf1(model, states, dt, running_gradient, terminal_gradient, &
        adjoint, lambda_history, closure)
   predicted = design_gradient(lambda_history, states)
   objective = objective_value(states)
@@ -122,9 +123,9 @@ program rom_timevarying_closure_bdf1_diagnostic
   call build_objective_gradients(legacy_states, running_gradient, terminal_gradient)
   call legacy_adjoint%init(n,n_steps+1); call zero_closure_adjoint%init(n,n_steps+1)
   call legacy_lambda%init(n,n_steps); call zero_closure_lambda%init(n,n_steps)
-  call model%discrete_adjoint_bdf1(legacy_states, dt, running_gradient, &
+  call rom_adjoint_bdf1(model, legacy_states, dt, running_gradient, &
        terminal_gradient, legacy_adjoint, legacy_lambda)
-  call model%discrete_adjoint_bdf1(legacy_states, dt, running_gradient, &
+  call rom_adjoint_bdf1(model, legacy_states, dt, running_gradient, &
        terminal_gradient, zero_closure_adjoint, zero_closure_lambda, zero_closure)
   if (maxval(abs(legacy_adjoint%x-zero_closure_adjoint%x)) > 2.0e-14_rp .or. &
        maxval(abs(legacy_lambda%x-zero_closure_lambda%x)) > 2.0e-14_rp) &

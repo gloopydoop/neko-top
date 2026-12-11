@@ -10,6 +10,7 @@ program rom_reduced_bdf1_adjoint_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
+  use rom_adjoint, only: rom_adjoint_bdf1
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use utils, only: neko_error
@@ -47,7 +48,7 @@ program rom_reduced_bdf1_adjoint_diagnostic
   call build_objective_derivatives(state_trajectory, running_gradient, terminal_gradient)
   call model_at(parameter_value, model)
   call adjoint_trajectory%init(n, n_steps+1)
-  call model%discrete_adjoint_bdf1(state_trajectory, dt, running_gradient, &
+  call rom_adjoint_bdf1(model, state_trajectory, dt, running_gradient, &
        terminal_gradient, adjoint_trajectory)
 
   predicted = 0.0_rp

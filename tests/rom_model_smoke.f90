@@ -4,6 +4,7 @@ program rom_model_smoke
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
+  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_projected
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   implicit none
@@ -72,7 +73,7 @@ program rom_model_smoke
   end do
   call states%init(n, n_steps + 1)
   call integrate_model(model, initial, dt, states)
-  call model%discrete_adjoint_bdf1(states, dt, running_gradient, &
+  call rom_adjoint_bdf1(model, states, dt, running_gradient, &
        terminal_gradient, adjoint)
 
   call direction%init(n)
@@ -157,9 +158,9 @@ program rom_model_smoke
   end do
   call enriched_states%init(e, n_steps + 1)
   call integrate_model(enriched_reference, enriched_initial, dt, enriched_states)
-  call enriched_reference%discrete_adjoint_bdf1(enriched_states, dt, enriched_running, &
+  call rom_adjoint_bdf1(enriched_reference, enriched_states, dt, enriched_running, &
        enriched_terminal, enriched_reference_adjoint)
-  call enriched_model%discrete_adjoint_bdf1_timevarying(dt, enriched_running, &
+  call rom_adjoint_bdf1_projected(enriched_model, dt, enriched_running, &
        enriched_terminal, time_jacobian, enriched_adjoint)
   if (enriched_adjoint%get_nrows() /= e .or. &
        enriched_adjoint%get_ncols() /= n_steps + 1) then

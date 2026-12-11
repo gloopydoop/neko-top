@@ -17,6 +17,7 @@ module rom_problem
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
+  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -2392,11 +2393,11 @@ contains
     call this%correlation%init(this%trajectory%states%get_nrows(), this%trajectory%states%get_nrows())
     timer_start = real(MPI_WTIME(),rp)
     if (this%urans_closure_enabled) then
-       call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
+       call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
             this%lambda_history, closure=this%urans_bdf1_closure)
     else
-       call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
+       call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
             this%lambda_history, step_factor=this%time_scheme%factor_cache)
     end if
@@ -2481,11 +2482,11 @@ contains
        call this%exact_adjoint%init(r, this%n_steps + 1)
        timer_start = real(MPI_WTIME(),rp)
        if (this%urans_closure_enabled) then
-          call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
+          call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
                this%lambda_history, closure=this%urans_bdf1_closure)
        else
-          call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
+          call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
                this%lambda_history, step_factor=this%time_scheme%factor_cache)
        end if
@@ -2565,13 +2566,13 @@ contains
        ! multipliers only when projected sensitivity or audit needs them.
        timer_start = real(MPI_WTIME(),rp)
        if (need_projected_correlations) then
-          call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
+          call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
                this%trajectory%states, this%dt, this%enriched_running_gradient, &
                this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                convection_jacobian, this%adjoint, projected_lambda_history, &
                this%enriched_time_scheme%factor_cache)
        else
-          call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
+          call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
                this%trajectory%states, this%dt, this%enriched_running_gradient, &
                this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)

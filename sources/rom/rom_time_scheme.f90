@@ -14,7 +14,7 @@ module rom_time_scheme
   implicit none
   private
 
-  public :: rom_trajectory_t, rom_bdf1_integrator_t
+  public :: rom_trajectory_t, rom_bdf1_integrator_t, rom_bdf1_closure_interpolate
 
   type, public :: rom_trajectory_t
      type(matrix_t) :: states

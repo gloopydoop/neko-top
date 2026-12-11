@@ -11,6 +11,7 @@ program rom_nonorthogonal_dictionary_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
+  use rom_adjoint, only: rom_adjoint_bdf1
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use utils, only: neko_error
@@ -201,7 +202,7 @@ contains
        running%x(:,k+1)=matmul(wh%x,states%x(:,k+1))
     end do
     call adjoints%init(n,n_steps+1)
-    call model%discrete_adjoint_bdf1(states,dt,running,terminal,adjoints)
+    call rom_adjoint_bdf1(model, states,dt,running,terminal,adjoints)
     sensitivity=0.0_rp
     do k=1,n_steps
        rhs_dual%x=adjoints%x(:,k+1)
