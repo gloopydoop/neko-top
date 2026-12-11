@@ -8,11 +8,13 @@ module rom_array_test_adapters
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_glsc3, vector_col3, vector_add2, vector_cmult
+  use mxm_wrapper, only: mxm
   use rom_assembly, only: rom_assemble_mass, rom_assemble_cross_mass, &
        rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
        rom_assemble_lift_convection, rom_assemble_diffusion, rom_assemble_convection, &
        rom_assemble_scalar_transport, rom_assemble_scalar_diffusion_petrov, &
-       rom_assemble_scalar_transport_cross_petrov, rom_reduce_buffer
+       rom_assemble_scalar_transport_cross_petrov, rom_glsc3_local, &
+       rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_quadratic, &
        rom_assemble_brinkman_objective, rom_viscous_value, rom_brinkman_value, &
        rom_scalar_mixing_value, rom_brinkman_density, rom_assemble_scalar_mixing_terms
@@ -34,17 +36,8 @@ module rom_array_test_adapters
   public :: test_assemble_scalar_transport
   public :: test_assemble_scalar_diffusion_petrov
   public :: test_assemble_scalar_transport_cross_petrov
-  public :: test_assemble_convection_dgemm
-
-  interface
-     subroutine dgemm(transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc)
-       import :: rp
-       character(len=1), intent(in) :: transa, transb
-       integer, intent(in) :: m, n, k, lda, ldb, ldc
-       real(kind=rp), intent(in) :: alpha, beta, a(lda,*), b(ldb,*)
-       real(kind=rp), intent(inout) :: c(ldc,*)
-     end subroutine dgemm
-  end interface
+  public :: test_assemble_convection_blocked_mxm
+  public :: test_assemble_convection_local
 
 contains
 
@@ -131,14 +124,14 @@ contains
   !> Test-only blocked DGEMM convection path. Each spatial pair field is
   !! formed once, then contracted against a bounded panel of weighted tests.
   !! The local tensor is reduced in the production tensor's packed order.
-  subroutine test_assemble_convection_dgemm(weights, modes, gradients, block_size, quadratic)
+  subroutine test_assemble_convection_blocked_mxm(weights, modes, gradients, block_size, quadratic)
     real(kind=rp), intent(in) :: weights(:), modes(:, :, :), gradients(:, :, :, :)
     integer, intent(in) :: block_size
     real(kind=rp), intent(out) :: quadratic(:, :, :)
     type(vector_t) :: w
     type(vector_t), allocatable :: m(:, :), g(:, :, :)
     type(vector_t) :: pointwise, product
-    real(kind=rp), allocatable :: weighted_tests(:, :), pair_panel(:, :)
+    real(kind=rp), allocatable :: weighted_tests_t(:, :), pair_panel(:, :)
     real(kind=rp), allocatable :: gemm_panel(:, :), local_tensor(:, :, :), packed(:)
     integer :: n, r, advect_mode, state_mode, test_mode, field, component
     integer :: first_pair, last_pair, panel_count, pair, pair_advect, pair_state
@@ -150,7 +143,7 @@ contains
          size(gradients,3) /= r .or. size(gradients,4) /= 3 .or. &
          any(shape(quadratic) /= [r,r,r])) error stop 'DGEMM convection shape mismatch'
     call w%init(n); w = weights
-    allocate(m(3,r), g(3,r,3), weighted_tests(n,r))
+    allocate(m(3,r), g(3,r,3), weighted_tests_t(r,n))
     do state_mode = 1, r
        do component = 1, 3
           call m(component,state_mode)%init(n)
@@ -167,7 +160,7 @@ contains
 
     do field = 1, 3
        do test_mode = 1, r
-          weighted_tests(:,test_mode) = weights * modes(:,field,test_mode)
+          weighted_tests_t(test_mode,:) = weights * modes(:,field,test_mode)
        end do
        do first_pair = 1, r*r, block_size
           last_pair = min(first_pair + block_size - 1, r*r)
@@ -184,8 +177,7 @@ contains
              pair_panel(:,pair-first_pair+1) = pointwise%x
           end do
           gemm_panel(:,1:panel_count) = 0.0_rp
-          call dgemm('T','N',r,panel_count,n,1.0_rp,weighted_tests,n, &
-               pair_panel,n,0.0_rp,gemm_panel,r)
+          call mxm(weighted_tests_t, r, pair_panel, n, gemm_panel, panel_count)
           do pair = first_pair, last_pair
              pair_advect = mod(pair-1,r) + 1
              pair_state = (pair-1)/r + 1
@@ -225,8 +217,8 @@ contains
        end do
     end do
     call w%free(); call pointwise%free(); call product%free()
-    deallocate(m,g,weighted_tests,pair_panel,gemm_panel,local_tensor,packed)
-  end subroutine test_assemble_convection_dgemm
+    deallocate(m,g,weighted_tests_t,pair_panel,gemm_panel,local_tensor,packed)
+  end subroutine test_assemble_convection_blocked_mxm
 
   !> Legacy per-contraction reference for the current packed mass assembly.
   !! Each vector_glsc3 call performs the historical global reduction.
@@ -586,6 +578,76 @@ contains
     do i=1,r; call result(i)%free(); end do
     deallocate(m,g,result); call w%free()
   end subroutine test_assemble_convection
+
+  !> Temporary oracle for the pre-P7C host-local convection assembly.
+  subroutine test_assemble_convection_local(weights, modes, gradients, quadratic)
+    real(kind=rp), intent(in) :: weights(:), modes(:, :, :), gradients(:, :, :, :)
+    real(kind=rp), intent(out) :: quadratic(:, :, :)
+    type(vector_t) :: w, pointwise, product
+    type(vector_t), allocatable :: m(:, :), g(:, :, :)
+    type(matrix_t), allocatable :: result(:)
+    real(kind=rp), allocatable :: packed(:)
+    integer :: n, r, advect, state, field, component, test, index
+
+    n = size(weights); r = size(modes,3)
+    call w%init(n); w = weights
+    call pointwise%init(n); call product%init(n)
+    allocate(m(3,r),g(3,r,3),result(r))
+    do state = 1, r
+       do field = 1, 3
+          call m(field,state)%init(n); m(field,state) = modes(:,field,state)
+          do component = 1, 3
+             call g(field,state,component)%init(n)
+             g(field,state,component) = gradients(:,field,state,component)
+          end do
+       end do
+       call result(state)%init(r,r); result(state)%x = 0.0_rp
+    end do
+    do advect = 1, r
+       do state = 1, r
+          do field = 1, 3
+             pointwise = 0.0_rp
+             do component = 1, 3
+                call vector_col3(product,m(component,advect),g(field,state,component))
+                call vector_add2(pointwise,product)
+             end do
+             do test = 1, r
+                result(test)%x(advect,state) = result(test)%x(advect,state) + &
+                     rom_glsc3_local(w,m(field,test),pointwise)
+             end do
+          end do
+       end do
+    end do
+    allocate(packed(r*r*r)); index = 0
+    do test = 1, r
+       do state = 1, r
+          do advect = 1, r
+             index = index + 1
+             packed(index) = result(test)%x(advect,state)
+          end do
+       end do
+    end do
+    call rom_reduce_buffer(packed)
+    index = 0
+    do test = 1, r
+       do state = 1, r
+          do advect = 1, r
+             index = index + 1
+             result(test)%x(advect,state) = packed(index)
+          end do
+       end do
+    end do
+    do test = 1, r; quadratic(test,:,:) = result(test)%x; end do
+    do state = 1, r
+       do field = 1, 3
+          call m(field,state)%free()
+          do component = 1, 3; call g(field,state,component)%free(); end do
+       end do
+       call result(state)%free()
+    end do
+    deallocate(m,g,result,packed)
+    call w%free(); call pointwise%free(); call product%free()
+  end subroutine test_assemble_convection_local
 
   !> Legacy per-entry global-reduction reference for velocity convection.
   !! Pointwise products and accumulation follow the committed production

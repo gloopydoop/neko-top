@@ -866,3 +866,23 @@ URANS streamed-field `project()` test still passed with zero knot-time,
 operator, and lift errors (D039); this failed rerun supplies no new numerical
 evidence. GPU/HIP pointer-table execution and performance remain unverified,
 so no accelerator speedup is claimed and G7 remains partial.
+
+## P7C bounded CPU convection projection
+
+For CPU `dp` and larger reduced ranks (`n>=1024`, `r>=16`, `e>=16`),
+Petrov convection assembly packs weighted test modes and bounded trial
+mode-pair panels, then calls Neko's linked `mxm_wrapper`. Temporary panel
+storage is capped at 32 MiB and the existing packed `NEKO_COMM` reduction is
+retained. Small-rank, device and non-`dp` calls keep the existing contraction
+route. Native Neko `conv1`/`strain_rate` routines do not match this assembled
+weighted tensor contract and derivative ownership semantics.
+
+The Release CPU diagnostic uses `n=203401` local values (the mini-case local
+DOF count), `r=e=16`, and compares production dispatch with the existing
+local-contraction oracle. Relative tensor error is `8.760385e-15`, maximum
+absolute error `6.957634e-11`; independent 1/2-rank checks pass. The one-rank
+focused mean was `5.465555 s` for local contractions and `1.061642 s` for the
+panel path (about `5.15x`). This measures the projected tensor kernel, not
+end-to-end case performance. Distinct test/trial ranks and a real case remain
+untested. GPU/HIP and other precision execution remain unverified; G7 is
+partial. Evidence: `/tmp/neko-top-p7c-blocked-projection-mini-dofs.log`.

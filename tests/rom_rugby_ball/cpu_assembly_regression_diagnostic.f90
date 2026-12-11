@@ -25,7 +25,7 @@ program rom_cpu_assembly_regression_diagnostic
        test_assemble_convection_legacy, test_assemble_scalar_transport, &
        test_assemble_scalar_transport_legacy, test_assemble_cross_mass_petrov, &
        test_assemble_cross_mass_petrov_legacy, test_assemble_brinkman_petrov, &
-       test_assemble_brinkman_petrov_legacy, test_assemble_convection_dgemm
+       test_assemble_brinkman_petrov_legacy, test_assemble_convection_blocked_mxm
   implicit none
 
   integer, parameter :: rank_basis = 3
@@ -234,7 +234,7 @@ program rom_cpu_assembly_regression_diagnostic
   if (run_gemm_benchmark) then
      allocate(convection_dgemm(rank_basis,rank_basis,rank_basis))
      allocate(packed_times(benchmark_repeats), dgemm_times(benchmark_repeats))
-     call test_assemble_convection_dgemm(weights, modes, gradients, gemm_block_size, &
+     call test_assemble_convection_blocked_mxm(weights, modes, gradients, gemm_block_size, &
           convection_dgemm)
      dgemm_packed_error = maxval(abs(convection_dgemm-convection_packed))
      scale = max(sqrt(sum(convection_packed**2)), tiny(1.0_rp))
@@ -261,7 +261,7 @@ program rom_cpu_assembly_regression_diagnostic
            if (ierr /= 0) call neko_error('MPI_Allreduce failed for packed timing')
            packed_times(bench_iter) = global_elapsed
            timer_start = real(MPI_Wtime(),rp)
-           call test_assemble_convection_dgemm(weights, modes, gradients, gemm_block_size, &
+           call test_assemble_convection_blocked_mxm(weights, modes, gradients, gemm_block_size, &
                 convection_dgemm)
            elapsed = real(MPI_Wtime(),rp) - timer_start
            call MPI_Allreduce(elapsed, global_elapsed, 1, MPI_DOUBLE_PRECISION, &
@@ -270,7 +270,7 @@ program rom_cpu_assembly_regression_diagnostic
            dgemm_times(bench_iter) = global_elapsed
         else
            timer_start = real(MPI_Wtime(),rp)
-           call test_assemble_convection_dgemm(weights, modes, gradients, gemm_block_size, &
+           call test_assemble_convection_blocked_mxm(weights, modes, gradients, gemm_block_size, &
                 convection_dgemm)
            elapsed = real(MPI_Wtime(),rp) - timer_start
            call MPI_Allreduce(elapsed, global_elapsed, 1, MPI_DOUBLE_PRECISION, &

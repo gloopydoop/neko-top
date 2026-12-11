@@ -290,6 +290,10 @@ add_rom_rugby_ball_diagnostic(
     scalar_transport_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_blocked_projection_diagnostic
+    blocked_projection_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_scalar_objective_equivalence_diagnostic
     scalar_objective_equivalence_diagnostic.f90
     PkgConfig::json-fortran)
@@ -386,6 +390,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_cpu_assembly_regression_diagnostic
         ROM_rugby_ball_affine_continuity_diagnostic
         ROM_rugby_ball_scalar_transport_diagnostic
+        ROM_rugby_ball_blocked_projection_diagnostic
         ROM_rugby_ball_scalar_objective_equivalence_diagnostic
         ROM_rugby_ball_residual_identity_diagnostic
         ROM_rugby_ball_objective_equivalence_diagnostic

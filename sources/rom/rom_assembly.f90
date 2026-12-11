@@ -7,7 +7,7 @@
 module rom_assembly
   use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_int, c_associated
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use num_types, only: rp, xp
+  use num_types, only: rp, dp, xp
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_alloc, device_free, device_memcpy, HOST_TO_DEVICE
   use device_math, only: device_glsc3_many
@@ -15,6 +15,7 @@ module rom_assembly
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM, MPI_Wtime
   use vector, only: vector_t
   use matrix, only: matrix_t
+  use mxm_wrapper, only: mxm
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, vector_cmult2, &
        vector_glsc2, vector_glsc3, vector_copy, vector_add3, vector_sub2
   use scratch_registry, only: neko_scratch_registry
@@ -995,6 +996,12 @@ contains
        call quadratic(field)%init(r, r)
        quadratic(field)%x = 0.0_rp
     end do
+    if (NEKO_BCKND_DEVICE == 0 .and. kind(0.0_rp) == kind(0.0_dp) .and. &
+         n >= 1024 .and. r >= 16 .and. e >= 16) then
+       call rom_assemble_convection_mxm(weights, test_modes, trial_modes, &
+            trial_gradients, quadratic)
+       return
+    end if
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     allocate(values(e))
@@ -1028,6 +1035,72 @@ contains
     call neko_scratch_registry%relinquish_vector([pointwise_index, product_index])
     nullify(pointwise); nullify(product)
   end subroutine rom_assemble_convection_petrov
+
+  !> Project convective mode-pair products with bounded host panels and Neko mxm.
+  !! The small-rank and device paths retain the batched vector contractions.
+  subroutine rom_assemble_convection_mxm(weights, test_modes, trial_modes, &
+       trial_gradients, quadratic)
+    type(vector_t), intent(in) :: weights, test_modes(:, :), trial_modes(:, :)
+    type(vector_t), intent(in) :: trial_gradients(:, :, :)
+    type(matrix_t), intent(inout) :: quadratic(:)
+    real(kind=rp), allocatable :: weighted_tests(:, :), pair_panel(:, :), contractions(:, :)
+    integer :: n, r, e, bytes_per_value, panel_limit, test_block, pair_block
+    integer :: field, test_start, pair_start, test_count, pair_count
+    integer :: point, pair, pair_advect, pair_state, test_mode, column
+
+    n = weights%size(); r = size(trial_modes,2); e = size(test_modes,2)
+    ! Bound each temporary panel at 32 MiB. Keep a second bound on pair width,
+    ! which avoids large matrix-kernel workspaces at high reduced ranks.
+    bytes_per_value = max(1,storage_size(0.0_rp)/8)
+    panel_limit = max(1,(32*1024*1024)/(max(1,n)*bytes_per_value))
+    test_block = min(e,panel_limit)
+    pair_block = min(16,panel_limit)
+    allocate(pair_panel(n,pair_block))
+    do field = 1, 3
+       do test_start = 1, e, test_block
+          test_count = min(test_block,e-test_start+1)
+          allocate(weighted_tests(test_count,n), contractions(test_count,pair_block))
+          do test_mode = 1, test_count
+             do point = 1, n
+                weighted_tests(test_mode,point) = weights%x(point) * &
+                     test_modes(field,test_start+test_mode-1)%x(point)
+             end do
+          end do
+          do pair_start = 1, r*r, pair_block
+             pair_count = min(pair_block,r*r-pair_start+1)
+             do column = 1, pair_count
+                pair = pair_start+column-1
+                pair_advect = modulo(pair-1,r)+1
+                pair_state = (pair-1)/r+1
+                do point = 1, n
+                   pair_panel(point,column) = &
+                        trial_modes(1,pair_advect)%x(point) * &
+                        trial_gradients(field,pair_state,1)%x(point) + &
+                        trial_modes(2,pair_advect)%x(point) * &
+                        trial_gradients(field,pair_state,2)%x(point) + &
+                        trial_modes(3,pair_advect)%x(point) * &
+                        trial_gradients(field,pair_state,3)%x(point)
+                end do
+             end do
+             call mxm(weighted_tests, test_count, pair_panel, n, &
+                  contractions, pair_count)
+             do column = 1, pair_count
+                pair = pair_start+column-1
+                pair_advect = modulo(pair-1,r)+1
+                pair_state = (pair-1)/r+1
+                do test_mode = 1, test_count
+                   quadratic(test_start+test_mode-1)%x(pair_advect,pair_state) = &
+                        quadratic(test_start+test_mode-1)%x(pair_advect,pair_state) + &
+                        contractions(test_mode,column)
+                end do
+             end do
+          end do
+          deallocate(weighted_tests,contractions)
+       end do
+    end do
+    call rom_reduce_matrix_tensor(quadratic)
+    deallocate(pair_panel)
+  end subroutine rom_assemble_convection_mxm
 
   !> Assemble a rectangular block of the velocity-convection tensor.
   !! The advecting and transported modes are independent so the full tensor
