@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE. Branch `ROM_REFACTOR_LUNA`; latest integrated evidence commit: `2216c4a` (P8 integration at `801f33b`, P7C production at `1eb90e2`). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
+State: ACTIVE. Branch `ROM_REFACTOR_LUNA`; latest integrated commit: `2085c3c` (P8 integration at `801f33b`, P7C production at `1eb90e2`). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
 ## Gate status
 
