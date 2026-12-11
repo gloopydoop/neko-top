@@ -1,6 +1,6 @@
 # Resume pointer
 
-State: ACTIVE. Current integrated source: `56c7c77` on `ROM_REFACTOR_LUNA`; frozen baseline source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Test runs/builds are isolated under `/tmp`; the older sibling `neko-top-pod-restack` checkout remains unmodified.
+State: ACTIVE. Current integrated source: `94800cb` on `ROM_REFACTOR_LUNA`; frozen baseline source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Test runs/builds are isolated under `/tmp`; the older sibling `neko-top-pod-restack` checkout remains unmodified.
 
 ## Status
 
@@ -14,6 +14,6 @@ State: ACTIVE. Current integrated source: `56c7c77` on `ROM_REFACTOR_LUNA`; froz
 
 ## Next work
 
-Proceed to P6 closure ownership and reuse of existing functional/constraint machinery as one coherent component, preserving the accepted P5B transform boundary. Keep G4 partial, G2 partial and G5 unverified until their stated coverage exists. Preserve the F:E CPU equivalence evidence and known admissibility warning. Preserve known baseline scientific failures and do not seek a new F:F fixture solely for G2.
+P6A URANS ownership is integrated at `6ab6477`, with the alias/lifecycle fix and actual field-to-reduced projection test at `94800cb`. Focused CPU tests pass; full production MPMD URANS handoff remains unverified. Continue the other closure owners and P6B functional/constraint reuse as coherent components. G2 remains partial; G4 and G5 remain unverified. Preserve the F:E CPU equivalence evidence and known admissibility warning. Preserve known baseline scientific failures and do not seek a new F:F fixture solely for G2.
 
 Key evidence: `docs/rom/refactor_validation.md`; architecture and known limitations: `.agents/DECISIONS.md` entries D022–D036. Do not repeat Phase 0 or search for an F:F fixture solely to close G2.

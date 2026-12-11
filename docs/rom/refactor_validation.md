@@ -695,3 +695,36 @@ Integrated at `56c7c77`. `rom_basis_transform_t` owns the reference design vecto
 The exact integrated Release CPU build completed. The direct transform contract diagnostic passes its JVP/VJP pairing (relative error `3.4694e-18`) and immutability/A→B→A checks. The manufactured VP wrapper diagnostic reports zero forward and pullback error, preserves the existing reconstruction/gauge diagnostics, and retains three Poisson solves after repeated prepare/free. The `ROM_low_Re_mini`-dimension eight-mode adaptive smoke completes with objective `1.88349396E+01`; the existing experimental/unverified algebraic-sensitivity warning remains. These are focused software/lifecycle checks, not scientific validation. Projected full application still reaches the pre-existing continuity/cotangent gate; one VP production fixture stops during reference Poisson construction. Those fixture outcomes do not establish wrapper regressions, and G5 remains UNVERIFIED.
 
 A current-source HDF5-enabled 2+2-rank E:E CPU run used the frozen G1 case and mesh (case SHA-256 `dc9f4200…`) in `/tmp/neko-top-p5b-e-e-candidate/`; a repeat from frozen source `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` is in `/tmp/neko-top-p5b-e-e-baseline-repeat/`. Both completed normally with the same one-iteration optimizer nonconvergence. Against the frozen repeat, candidate objective/validation differences are at most `3.9e-13`, POD singular/time-coefficient differences about `2e-14`/`3.2e-15`, and logical checkpoint difference `7.58e-14`. Spatial POD basis max relative differences are `2.95e-11` and `9.12e-11`; frozen-source self-repeat differences are `5.91e-11` and `8.16e-11`. The candidate spread is within observed baseline repeat variability; the output is not byte-identical, and this run does not exercise adaptive transform alternatives. Baseline projection-transpose/admissibility issues remain explicitly unresolved. G2 is partial; G5 and GPU/HIP are unverified.
+
+## P6A URANS closure owner and projection lifecycle
+
+The URANS closure ownership slice is integrated at `6ab6477`; a root-found
+knot-array alias defect was fixed at `94800cb`. `rom_urans_closure_t` in
+`rom_closures.f90` owns the received reference fields and handoff metadata,
+projection into its reduced knot operators/lifts, lifecycle, and time
+interpolation. Projection reuses the established `rom_build_symmetric_strains`
+and `rom_assemble_urans_closure` kernels. The BDF1 model, time scheme, adjoint,
+and exporter consume this owner; a compatibility extension preserves the
+existing manufactured diagnostic type. The projector copies owned knot times
+before reinitializing the reduced representation, so the input remains valid
+through the copy.
+
+The integrated HDF5-enabled Release CPU build linked `neko-top` and
+`ROM_low_Re_mini`; focused BDF1, adjoint, export, and nonorthogonal dictionary
+targets compiled. The time-varying BDF1/NumPy oracle passes after the alias fix:
+state, lambda, and adjoint errors `5.55e-17`, `1.39e-17`, and `1.74e-17`,
+gradient relative error `3.28e-11`, with quadratic Taylor decrease. The reduced
+BDF1 adjoint FD relative error is `1.9272e-12`; the nonorthogonal dictionary
+trajectory/objective/sensitivity checks pass; reduced-system export passes.
+`ROM_rugby_ball_urans_closure_owner_diagnostic` populates closure-owned
+reference fields, calls the production `project` operation, and verifies all
+three knot times and each reduced operator/lift against the unchanged assembly
+kernels. It reports exactly zero errors and releases the received fields after
+projection.
+
+A full-horizon 2+2-rank CPU production attempt did not finish its ROM handoff
+within the 300-second cap; it is not comparison evidence. A shortened 10-step
+probe failed earlier because E:E adjoint POD had no snapshots. Mark full
+production URANS handoff equivalence **UNVERIFIED**. These fixture limits do
+not change the focused ownership result. Eddy-viscosity, memory, spatial-POD
+closure ownership, functional reuse, G6 review, and GPU/HIP remain open.
