@@ -5,7 +5,8 @@ program rom_timevarying_closure_bdf1_diagnostic
   use num_types, only: xp
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_model, only: rom_model_t
+  use rom_closures, only: rom_urans_closure_t
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure
@@ -27,7 +28,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   real(kind=rp) :: direction(n), dot_h
   real(kind=rp) :: zero_k(n,n,n_knots), zero_lift(n,n_knots)
   type(rom_model_t) :: model
-  type(rom_bdf1_closure_t) :: closure
+  type(rom_urans_closure_t) :: closure
   type(matrix_t) :: states, adjoint, lambda_history, running_gradient
   type(matrix_t) :: legacy_states, zero_closure_states
   type(matrix_t) :: alternate_substep_states
@@ -36,13 +37,13 @@ program rom_timevarying_closure_bdf1_diagnostic
   type(matrix_t) :: mass, linear, implicit_linear
   type(matrix_t), allocatable :: quadratic(:)
   type(vector_t) :: constant, initial_state, terminal_gradient
-  type(rom_bdf1_closure_t) :: zero_closure
+  type(rom_urans_closure_t) :: zero_closure
   integer :: i, step
 
   call neko_init()
   call check_urans_closure_assembly()
   call make_closure_data(knot_times, knot_k, knot_lift)
-  call closure%init(t_start, knot_times, knot_k, knot_lift)
+  call closure%init_reduced(t_start, knot_times, knot_k, knot_lift)
   call make_fixed_operators(mass, linear, quadratic)
   call constant%init(n); call implicit_linear%init(n,n)
   call initial_state%init(n); initial_state%x = [0.17_rp, -0.11_rp]
@@ -113,7 +114,7 @@ program rom_timevarying_closure_bdf1_diagnostic
 
   ! Zero closure must reproduce the exact legacy primal and transpose maps.
   zero_k = 0.0_rp; zero_lift = 0.0_rp
-  call zero_closure%init(t_start, knot_times, zero_k, zero_lift)
+  call zero_closure%init_reduced(t_start, knot_times, zero_k, zero_lift)
   call legacy_states%init(n,n_steps+1)
   call zero_closure_states%init(n,n_steps+1)
   call integrate_model(model, initial_state, dt, legacy_states)
@@ -533,7 +534,7 @@ contains
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: timestep
     type(matrix_t), intent(inout) :: output_states
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    type(rom_urans_closure_t), intent(in), optional :: closure
     logical, intent(out), optional :: success
     real(kind=rp), intent(in), optional :: state_limit
     type(rom_bdf1_integrator_t) :: integrator

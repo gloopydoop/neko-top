@@ -5,7 +5,8 @@ module rom_model_export
   use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_model, only: rom_model_t
+  use rom_closures, only: rom_urans_closure_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
   implicit none
@@ -43,7 +44,7 @@ contains
     real(kind=rp), intent(in) :: dt
     integer, intent(in) :: n_steps
     type(rom_bdf1_export_context_t), intent(in) :: context
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    class(rom_urans_closure_t), intent(in), optional :: closure
     integer :: unit, ios, i, j, k, knot
     character(len=1024) :: filename
 

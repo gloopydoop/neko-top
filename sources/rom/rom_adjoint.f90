@@ -5,7 +5,8 @@ module rom_adjoint
   use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_model, only: rom_model_t, rom_bdf1_closure_t, rom_bdf1_factor_t
+  use rom_model, only: rom_model_t, rom_bdf1_factor_t
+  use rom_closures, only: rom_urans_closure_t
   use rom_time_scheme, only: rom_bdf1_closure_interpolate
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve_transpose
   use scratch_registry, only: neko_scratch_registry
@@ -81,7 +82,7 @@ contains
     type(vector_t), intent(in) :: terminal_state_gradient
     type(matrix_t), intent(inout) :: adjoint
     type(matrix_t), intent(inout), optional :: lambda_history
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    class(rom_urans_closure_t), intent(in), optional :: closure
     type(rom_bdf1_factor_t), intent(in), optional :: step_factor
     type(vector_t), pointer :: state, running, terminal, next_adjoint, current_adjoint
     type(vector_t), pointer :: lambda, mass_adjoint
@@ -188,7 +189,7 @@ contains
     type(vector_t), intent(in) :: terminal_state_gradient
     type(matrix_t), intent(inout) :: adjoint
     type(matrix_t), intent(inout), optional :: lambda_history
-    type(rom_bdf1_closure_t), intent(in) :: closure
+    class(rom_urans_closure_t), intent(in) :: closure
     type(vector_t) :: state, running, next_adjoint, current_adjoint, lambda
     type(vector_t) :: closure_lift
     type(matrix_t) :: closure_operator, step_lu, residual_jacobian

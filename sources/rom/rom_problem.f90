@@ -15,7 +15,8 @@ module rom_problem
   use field_math, only: field_add2s2, field_copy, field_col3, field_invcol2, &
        field_sub3, field_rzero
   use matrix, only: matrix_t
-  use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_model, only: rom_model_t
+  use rom_closures, only: rom_urans_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
@@ -266,14 +267,7 @@ module rom_problem
      type(vector_t) :: initial_state
      ! Direct URANS closure knots received on the same live reverse stream as
      ! the fixed physical ROM basis.  These remain separate from POD modes.
-     real(kind=rp), allocatable :: urans_closure_times(:)
-     type(field_t), allocatable :: urans_closure_fields(:)
-     type(rom_bdf1_closure_t) :: urans_bdf1_closure
-     type(matrix_t), allocatable :: urans_closure_operator(:)
-     type(vector_t), allocatable :: urans_closure_lift(:)
-     integer :: urans_closure_fields_per_knot = 0
-     integer :: urans_closure_outer_id = -1
-     logical :: urans_closure_ready = .false.
+     type(rom_urans_closure_t) :: urans_closure
 
      real(kind=rp) :: candidate_volume = 0.0_rp
      ! Diagnostics for the explicitly selected algebraic experimental ROM.
@@ -588,34 +582,10 @@ contains
     this%reference_trajectory_exported = .false.
   end subroutine rom_problem_free
 
-  !> Release direct URANS reference knots after their ROM consumer finishes.
+  !> Release all data owned by the active URANS closure.
   subroutine rom_problem_free_urans_closure(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: i
-
-    call this%urans_bdf1_closure%free()
-    if (allocated(this%urans_closure_operator)) then
-       do i = 1, size(this%urans_closure_operator)
-          call this%urans_closure_operator(i)%free()
-       end do
-       deallocate(this%urans_closure_operator)
-    end if
-    if (allocated(this%urans_closure_lift)) then
-       do i = 1, size(this%urans_closure_lift)
-          call this%urans_closure_lift(i)%free()
-       end do
-       deallocate(this%urans_closure_lift)
-    end if
-    if (allocated(this%urans_closure_fields)) then
-       do i = 1, size(this%urans_closure_fields)
-          call this%urans_closure_fields(i)%free()
-       end do
-       deallocate(this%urans_closure_fields)
-    end if
-    if (allocated(this%urans_closure_times)) deallocate(this%urans_closure_times)
-    this%urans_closure_fields_per_knot = 0
-    this%urans_closure_outer_id = -1
-    this%urans_closure_ready = .false.
+    call this%urans_closure%free()
   end subroutine rom_problem_free_urans_closure
 
   !> Release only forward and adjoint trajectory storage.
@@ -1125,9 +1095,9 @@ contains
        end if
        if (this%urans_closure_enabled) then
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
-               this%dt, this%n_steps, export_context, closure=this%urans_bdf1_closure)
+               this%dt, this%n_steps, export_context, closure=this%urans_closure)
           call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
-               this%trajectory, closure=this%urans_bdf1_closure, &
+               this%trajectory, closure=this%urans_closure, &
                basis_revision=this%basis%active_value_revision, &
                basis_storage_revision=this%basis%active_storage_revision)
        else
@@ -1140,7 +1110,7 @@ contains
        this%reduced_system_export_count = this%reduced_system_export_count + 1
     else if (this%urans_closure_enabled) then
        call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
-            this%trajectory, closure=this%urans_bdf1_closure, &
+            this%trajectory, closure=this%urans_closure, &
             basis_revision=this%basis%active_value_revision, &
             basis_storage_revision=this%basis%active_storage_revision)
     else
@@ -2397,7 +2367,7 @@ contains
     if (this%urans_closure_enabled) then
        call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
-            this%lambda_history, closure=this%urans_bdf1_closure)
+            this%lambda_history, closure=this%urans_closure)
     else
        call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
@@ -2470,7 +2440,7 @@ contains
        if (this%urans_closure_enabled) then
           call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
-               this%lambda_history, closure=this%urans_bdf1_closure)
+               this%lambda_history, closure=this%urans_closure)
        else
           call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
@@ -3320,7 +3290,7 @@ contains
     call rom_problem_assemble_fixed(this, simulation)
     call rom_problem_setup_masks(this, simulation)
     call rom_problem_assemble_objective_operators(this)
-    if (this%urans_closure_enabled .and. .not. this%urans_closure_ready) &
+    if (this%urans_closure_enabled .and. .not. this%urans_closure%ready) &
          call neko_error('URANS closure was received but has no assembled ROM consumer; refusing a legacy ROM solve')
   end subroutine rom_problem_refresh
 
@@ -3388,9 +3358,9 @@ contains
     call rom_problem_free_urans_closure(this)
     call simulation%state_recover%receive_urans_rom_closure( &
          simulation%current_design_iteration, this%has_scalar, &
-         this%urans_closure_times, this%urans_closure_fields)
-    this%urans_closure_fields_per_knot = 1 + merge(1, 0, this%has_scalar)
-    this%urans_closure_outer_id = simulation%current_design_iteration
+         this%urans_closure%knot_times, this%urans_closure%reference_fields)
+    call this%urans_closure%mark_received( &
+         1 + merge(1, 0, this%has_scalar), simulation%current_design_iteration)
   end subroutine rom_problem_receive_urans_closure
 
   !> Check a handoff family with Neko's weighted native contractions.  This
@@ -4373,7 +4343,7 @@ contains
     call this%rom%solve_mass(rhs_local, this%initial_state)
     this%rom%mass%x = this%operators%mass%x
     if (this%urans_closure_enabled .and. &
-         allocated(this%urans_closure_fields)) &
+         this%urans_closure%has_reference()) &
          call rom_problem_assemble_urans_closure(this)
     this%rom_ready = .true.
     call neko_scratch_registry%relinquish_field([field_index, gx_index, gy_index, gz_index])
@@ -4465,89 +4435,19 @@ contains
     deallocate(strain_modes, lift_strain)
   end subroutine rom_problem_add_molecular_full_stress
 
-  !> Project direct full-space closure knots onto the final F:F basis.
+  !> Delegate streamed-knot projection and reduced contribution ownership.
   subroutine rom_problem_assemble_urans_closure(this)
     class(rom_problem_t), intent(inout) :: this
-    type(vector_t), allocatable :: strain_modes(:,:), lift_strain(:)
-    type(vector_t) :: nut, kappa
-    type(matrix_t) :: closure_operator
-    type(vector_t) :: closure_lift
-    real(kind=rp), allocatable :: reduced_operators(:,:,:), reduced_lifts(:,:)
-    integer :: r, n, n_knots, knot, i, c, field_index, n_fields
-
-    if (.not. allocated(this%urans_closure_fields)) return
-    n = this%weights%size()
-    r = this%basis%n_modes
-    n_knots = size(this%urans_closure_times)
-    n_fields = this%urans_closure_fields_per_knot
-    if (n_knots < 1 .or. n_fields /= 1 + merge(1, 0, this%has_scalar) .or. &
-         size(this%urans_closure_fields) /= n_knots*n_fields .or. &
-         this%urans_closure_outer_id < 0) &
-         call neko_error('URANS closure handoff metadata changed before projection')
-    if (r < 1 .or. n < 1) call neko_error('URANS closure projection has an empty basis/layout')
-
-    allocate(strain_modes(6,r), lift_strain(6))
-    do c = 1, 6
-       call lift_strain(c)%init(n)
-       do i = 1, r
-          call strain_modes(c,i)%init(n)
-       end do
-    end do
-    call rom_build_symmetric_strains(this%basis%velocity_gradients, &
-         this%lift%gradient_vectors, strain_modes, lift_strain)
-
-    allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))
-    allocate(this%urans_closure_operator(n_knots), &
-         this%urans_closure_lift(n_knots))
-    call nut%init(n)
-    if (this%has_scalar) call kappa%init(n)
-    do knot = 1, n_knots
-       field_index = (knot - 1) * n_fields + 1
-       if (NEKO_BCKND_DEVICE .eq. 1) call &
-            this%urans_closure_fields(field_index)%copy_from( &
-            HOST_TO_DEVICE, sync=.true.)
-       call field_to_vector(nut, this%urans_closure_fields(field_index))
-       if (this%has_scalar) then
-          if (NEKO_BCKND_DEVICE .eq. 1) call &
-               this%urans_closure_fields(field_index + 1)%copy_from( &
-               HOST_TO_DEVICE, sync=.true.)
-          call field_to_vector(kappa, this%urans_closure_fields(field_index + 1))
-          call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
-               lift_strain, closure_operator, closure_lift, kappa, &
-               this%basis%scalar_gradients, this%lift%scalar_gradient_vectors, &
-               this%basis%scalar_metric_weight)
-       else
-          call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
-               lift_strain, closure_operator, closure_lift)
-       end if
-       call this%urans_closure_operator(knot)%init(r,r)
-       call this%urans_closure_lift(knot)%init(r)
-       this%urans_closure_operator(knot)%x = closure_operator%x
-       this%urans_closure_lift(knot)%x = closure_lift%x
-       reduced_operators(:,:,knot) = closure_operator%x
-       reduced_lifts(:,knot) = closure_lift%x
-       call closure_operator%free()
-       call closure_lift%free()
-    end do
-    call this%urans_bdf1_closure%init(0.0_rp, this%urans_closure_times, &
-         reduced_operators, reduced_lifts)
-    this%urans_closure_ready = .true.
-
-    ! The reduced knot operators are now the only ROM consumer of the large
-    ! direct fields. Release their full-space storage after projection.
-    do i = 1, size(this%urans_closure_fields)
-       call this%urans_closure_fields(i)%free()
-    end do
-    deallocate(this%urans_closure_fields)
-    call nut%free()
-    if (this%has_scalar) call kappa%free()
-    do c = 1, 6
-       call lift_strain(c)%free()
-       do i = 1, r
-          call strain_modes(c,i)%free()
-       end do
-    end do
-    deallocate(strain_modes, lift_strain, reduced_operators, reduced_lifts)
+    if (.not. this%urans_closure%has_reference()) return
+    if (this%has_scalar) then
+       call this%urans_closure%project(this%weights, &
+            this%basis%velocity_gradients, this%lift%gradient_vectors, &
+            this%basis%scalar_gradients, this%lift%scalar_gradient_vectors, &
+            this%basis%scalar_metric_weight)
+    else
+       call this%urans_closure%project(this%weights, &
+            this%basis%velocity_gradients, this%lift%gradient_vectors)
+    end if
   end subroutine rom_problem_assemble_urans_closure
 
   !> Resolve objective and constraint point-zone masks on the SEM mesh.

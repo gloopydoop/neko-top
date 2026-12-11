@@ -8,6 +8,7 @@ module rom_model
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
+  use rom_closures, only: rom_urans_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
@@ -15,20 +16,6 @@ module rom_model
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
-
-  !> Frozen reduced closure operators sampled at relative physical-time knots.
-  !! The integration start is independent of the physical time origin so the
-  !! same knots support production and centre-to-centre verification runs.
-  type, public :: rom_bdf1_closure_t
-     real(kind=rp) :: integration_start_rel = 0.0_rp
-     real(kind=rp), allocatable :: knot_times(:)
-     type(matrix_t), allocatable :: reduced_operator(:)
-     type(vector_t), allocatable :: lift(:)
-   contains
-     procedure, public :: init => rom_bdf1_closure_init
-     procedure, public :: free => rom_bdf1_closure_free
-     procedure, public :: validate_shape => rom_bdf1_closure_validate_shape
-  end type rom_bdf1_closure_t
 
   !> Cached factorisation of one constant-coefficient BDF1 step matrix.
   !! The integrator owns this object; it is passed to the model's discrete
@@ -46,6 +33,11 @@ module rom_model
      procedure :: matches => rom_bdf1_factor_matches
      procedure :: free => rom_bdf1_factor_free
   end type rom_bdf1_factor_t
+
+  !> Source-compatible name for existing manufactured BDF1 diagnostics.
+  !! Production URANS ownership lives in rom_urans_closure_t.
+  type, extends(rom_urans_closure_t), public :: rom_bdf1_closure_t
+  end type rom_bdf1_closure_t
 
   type, public :: rom_model_t
      integer :: n_state = 0
@@ -199,120 +191,6 @@ contains
     this%n_state = 0
     this%revision = rom_model_next_revision()
   end subroutine rom_model_free
-
-  !> Copy the closure knot data into host-owned reduced containers.
-  subroutine rom_bdf1_closure_init(this, integration_start_rel, knot_times, &
-       reduced_operator, lift)
-    class(rom_bdf1_closure_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: integration_start_rel, knot_times(:)
-    real(kind=rp), intent(in) :: reduced_operator(:,:,:), lift(:,:)
-    integer :: n, n_knots, knot
-
-    n = size(reduced_operator, 1)
-    n_knots = size(knot_times)
-    if (n < 1 .or. size(reduced_operator, 2) /= n .or. n_knots < 1 .or. &
-         size(reduced_operator, 3) /= n_knots .or. &
-         size(lift, 1) /= n .or. size(lift, 2) /= n_knots) &
-         error stop 'ROM BDF1 closure data has inconsistent dimensions'
-    call this%free()
-    this%integration_start_rel = integration_start_rel
-    this%knot_times = knot_times
-    allocate(this%reduced_operator(n_knots), this%lift(n_knots))
-    do knot = 1, n_knots
-       call this%reduced_operator(knot)%init(n, n)
-       call this%lift(knot)%init(n)
-       this%reduced_operator(knot)%x = reduced_operator(:,:,knot)
-       this%lift(knot)%x = lift(:,knot)
-    end do
-    call rom_bdf1_closure_validate_shape(this, n)
-  end subroutine rom_bdf1_closure_init
-
-  !> Release frozen knot data.
-  subroutine rom_bdf1_closure_free(this)
-    class(rom_bdf1_closure_t), intent(inout) :: this
-    integer :: knot
-    if (allocated(this%reduced_operator)) then
-       do knot = 1, size(this%reduced_operator)
-          call this%reduced_operator(knot)%free()
-       end do
-       deallocate(this%reduced_operator)
-    end if
-    if (allocated(this%lift)) then
-       do knot = 1, size(this%lift)
-          call this%lift(knot)%free()
-       end do
-       deallocate(this%lift)
-    end if
-    if (allocated(this%knot_times)) deallocate(this%knot_times)
-    this%integration_start_rel = 0.0_rp
-  end subroutine rom_bdf1_closure_free
-
-  !> Validate the frozen knot dimensions, ordering and finite values.
-  subroutine rom_bdf1_closure_validate_shape(closure, n_state)
-    class(rom_bdf1_closure_t), intent(in) :: closure
-    integer, intent(in) :: n_state
-    integer :: n_knots, knot
-
-    if (.not. ieee_is_finite(closure%integration_start_rel)) &
-         error stop 'non-finite ROM BDF1 closure integration start'
-    if (.not. allocated(closure%knot_times) .or. &
-         .not. allocated(closure%reduced_operator) .or. .not. allocated(closure%lift)) &
-         error stop 'ROM BDF1 closure is not initialized'
-    n_knots = size(closure%knot_times)
-    if (n_knots < 1 .or. size(closure%reduced_operator) /= n_knots .or. &
-         size(closure%lift) /= n_knots) error stop 'ROM BDF1 closure knot count mismatch'
-    if (any(.not. ieee_is_finite(closure%knot_times))) &
-         error stop 'non-finite ROM BDF1 closure knot time'
-    do knot = 1, n_knots
-       if (knot > 1) then
-          if (closure%knot_times(knot) <= closure%knot_times(knot-1)) &
-               error stop 'ROM BDF1 closure knot times must be strictly increasing'
-       end if
-       if (closure%reduced_operator(knot)%get_nrows() /= n_state .or. &
-            closure%reduced_operator(knot)%get_ncols() /= n_state .or. &
-            closure%lift(knot)%size() /= n_state) &
-            error stop 'ROM BDF1 closure operator dimensions mismatch'
-       if (any(.not. ieee_is_finite(closure%reduced_operator(knot)%x)) .or. &
-            any(.not. ieee_is_finite(closure%lift(knot)%x))) &
-            error stop 'non-finite ROM BDF1 closure operator or lift'
-    end do
-  end subroutine rom_bdf1_closure_validate_shape
-
-  !> Interpolate one frozen knot operator and lift with endpoint holds.
-  subroutine rom_bdf1_closure_interpolate(closure, time_rel, reduced_operator, lift)
-    type(rom_bdf1_closure_t), intent(in) :: closure
-    real(kind=rp), intent(in) :: time_rel
-    real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
-    integer :: n_knots, lower, upper, middle
-    real(kind=rp) :: fraction
-
-    if (.not. ieee_is_finite(time_rel)) error stop 'non-finite ROM BDF1 closure query time'
-    n_knots = size(closure%knot_times)
-    if (time_rel <= closure%knot_times(1)) then
-       reduced_operator = closure%reduced_operator(1)%x
-       lift = closure%lift(1)%x
-       return
-    else if (time_rel >= closure%knot_times(n_knots)) then
-       reduced_operator = closure%reduced_operator(n_knots)%x
-       lift = closure%lift(n_knots)%x
-       return
-    end if
-    lower = 1
-    upper = n_knots
-    do while (upper - lower > 1)
-       middle = lower + (upper - lower) / 2
-       if (closure%knot_times(middle) <= time_rel) then
-          lower = middle
-       else
-          upper = middle
-       end if
-    end do
-    fraction = (time_rel - closure%knot_times(lower)) / &
-         (closure%knot_times(upper) - closure%knot_times(lower))
-    reduced_operator = (1.0_rp - fraction) * closure%reduced_operator(lower)%x + &
-         fraction * closure%reduced_operator(upper)%x
-    lift = (1.0_rp - fraction) * closure%lift(lower)%x + fraction * closure%lift(upper)%x
-  end subroutine rom_bdf1_closure_interpolate
 
   !> Evaluate the explicit reduced nonlinear residual.
   subroutine rom_model_rhs(this, state, rhs)

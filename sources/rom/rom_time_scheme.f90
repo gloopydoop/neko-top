@@ -7,7 +7,8 @@ module rom_time_scheme
   use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_model, only: rom_model_t, rom_bdf1_closure_t, rom_bdf1_factor_t
+  use rom_model, only: rom_model_t, rom_bdf1_factor_t
+  use rom_closures, only: rom_urans_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve
   use scratch_registry, only: neko_scratch_registry
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -116,7 +117,7 @@ contains
     type(rom_trajectory_t), intent(inout) :: trajectory
     logical, intent(out), optional :: success
     real(kind=rp), intent(in), optional :: state_limit
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    class(rom_urans_closure_t), intent(in), optional :: closure
     integer(i8), intent(in), optional :: basis_revision, basis_storage_revision
     type(vector_t), pointer :: state, residual, rhs
     integer :: state_index, residual_index, rhs_index
@@ -229,7 +230,7 @@ contains
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: dt
     type(rom_trajectory_t), intent(inout) :: trajectory
-    type(rom_bdf1_closure_t), intent(in) :: closure
+    class(rom_urans_closure_t), intent(in) :: closure
     logical, intent(out), optional :: success
     real(kind=rp), intent(in), optional :: state_limit
     type(vector_t) :: state, residual, rhs, closure_lift
@@ -265,7 +266,7 @@ contains
     end if
     do step = 1, n_steps
        time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
-       call rom_bdf1_closure_interpolate(closure, time_rel, closure_operator%x, closure_lift%x)
+       call closure%interpolate(time_rel, closure_operator%x, closure_lift%x)
        step_lu%x = model%mass%x - dt * model%implicit_linear%x + dt * closure_operator%x
        if (any(.not. ieee_is_finite(step_lu%x))) error stop &
             'non-finite ROM time-varying BDF1 step matrix'
@@ -301,33 +302,10 @@ contains
   end subroutine rom_bdf1_integrate_timevarying
 
   subroutine rom_bdf1_closure_interpolate(closure, time_rel, reduced_operator, lift)
-    type(rom_bdf1_closure_t), intent(in) :: closure
+    class(rom_urans_closure_t), intent(in) :: closure
     real(kind=rp), intent(in) :: time_rel
     real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
-    integer :: lower, upper
-    real(kind=rp) :: fraction
-    if (time_rel <= closure%knot_times(1)) then
-       reduced_operator = closure%reduced_operator(1)%x
-       lift = closure%lift(1)%x
-       return
-    end if
-    if (time_rel >= closure%knot_times(size(closure%knot_times))) then
-       reduced_operator = closure%reduced_operator(size(closure%knot_times))%x
-       lift = closure%lift(size(closure%knot_times))%x
-       return
-    end if
-    lower = 1
-    do while (lower < size(closure%knot_times)-1)
-       if (time_rel <= closure%knot_times(lower+1)) exit
-       lower = lower + 1
-    end do
-    upper = lower + 1
-    fraction = (time_rel - closure%knot_times(lower)) / &
-         (closure%knot_times(upper) - closure%knot_times(lower))
-    reduced_operator = (1.0_rp - fraction) * closure%reduced_operator(lower)%x + &
-         fraction * closure%reduced_operator(upper)%x
-    lift = (1.0_rp - fraction) * closure%lift(lower)%x + &
-         fraction * closure%lift(upper)%x
+    call closure%interpolate(time_rel, reduced_operator, lift)
   end subroutine rom_bdf1_closure_interpolate
 
 end module rom_time_scheme
