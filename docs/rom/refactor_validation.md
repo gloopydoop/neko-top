@@ -604,6 +604,34 @@ The exact `adba3b9` 2+2-rank mini differential completed in `/tmp/neko-top-g2-p2
 The P2C revision-key slice passes its integrated mini differential. It does not directly exercise a same-rank changed-value reinitialization on the same live problem object, because no lightweight existing target covers that lifecycle. The cache key and authoritative version updates are reviewed in the source; that dedicated refresh case remains unverified.
 
 
+## P3 reduced-operator ownership and common assembly at `e187ffd`
+
+`rom_operators_t` now owns reduced coefficient blocks and spatial cache state,
+with one explicit-input assembly path shared by fixed and adaptive operators.
+Spatial basis, quadrature and lift storage remain in their existing owners. A
+first differential exposed a quadratic sign-order regression; the final
+implementation negates velocity convection before adding scalar transport,
+preserving the prior velocity/scalar sequence. Luna High's independent
+boundary review confirmed the fixed and adaptive call ordering; review notes
+are in `.agents/evidence/g3-review/p3-boundary-review.md`.
+
+The focused cache-revision, objective-weight and scalar-transport diagnostics
+pass. The exact integrated CPU build of `ROM_low_Re_mini` succeeds. The final
+2+2-rank differential at source `e187ffd` used the G1 reference case and mesh
+(SHA-256 `dc9f4200…` and `e9ca2c0f…`) under
+`/tmp/neko-top-p3-operators-mini-candidate-final/`. Against
+`/tmp/neko-top-g1-rommini-100step-baseline/`, all stable CSV values match;
+all 53 reduced-system export files are byte-identical, including `Q.csv`
+(`ac0d5430…`); all 27 logical HDF5 datasets/attributes match; and the full
+output tree has only the same five timing/container byte differences as the
+prior P1 comparison. `rom_validation.csv` is byte-identical
+(`18e29720…`) and reports the same values. The run retains the known direct-POD
+admissibility warnings and one-iteration optimizer nonconvergence present in
+the reference; this is architectural equivalence evidence only. G2 remains
+partial and is not a scientific pass. P3/G3 is accepted for this tested CPU
+configuration; other configurations and GPU/HIP remain unverified.
+
+
 ## Independent P2A–P2C review at `adba3b9`
 
 The Luna High read-only review found no candidate regression in the tested implementation slices, but recommends **G2 UNVERIFIED**. P2A storage, P2B projection refactor and P2C lift/revision-key slices pass within their exercised scope. Remaining checks include direct same-rank changed-basis refresh and selection reordering, A→B→A, repeated initialization/free, memory and device lifetime, broader supported configuration coverage and GPU/HIP. The projection-transpose diagnostic fails identically on frozen baseline and candidate and remains a known baseline failure; no scientific projection change is authorized by this refactor. Full findings are in `.agents/evidence/g2-review/p2a-p2c-independent-review.md` and D025.
