@@ -752,6 +752,12 @@ diagnostic export. The one-rank `ROM_rugby_ball_memory_closure_owner_diagnostic`
 passes both history and temporal-only manufactured fits, reproducing the
 known defect map to `1e-12` and verifying temporary fit storage is released
 while runtime operators remain owned. The full streamed-reference fit and
-candidate/baseline production comparison were not run for this closure. Native
-volume-constraint reuse, other closure owners, G6 review, and GPU/HIP remain
-open.
+candidate/baseline production comparison were not run for this closure. The
+eddy-viscosity scalar contribution is also owned by
+`rom_eddy_viscosity_closure_t`; shared methods add it to homogeneous implicit
+blocks and compute homogeneous viscous objective energy for both ROM model
+variants. Focused one-rank checks pass for matrix and energy contributions,
+including the disabled case. Calibration still uses `rom_problem`'s streamed
+reference/model search because it coordinates the ROM trajectory and fit
+window. Native volume-constraint reuse, spatial-POD closure ownership, G6
+review, and GPU/HIP remain open.

@@ -18,7 +18,8 @@ module rom_problem
        field_sub3, field_rzero
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
-  use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t
+  use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
+       rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
@@ -163,6 +164,7 @@ module rom_problem
      logical :: memory_closure_enabled = .false.
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
      type(rom_memory_closure_t) :: memory_closure
+     type(rom_eddy_viscosity_closure_t) :: eddy_viscosity
      logical :: spatial_closure_enabled = .false.
      logical :: spatial_closure_fd_check = .false.
      real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
@@ -170,12 +172,6 @@ module rom_problem
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: petrov_galerkin = .false.
      logical :: dealias = .false.
-     real(kind=rp) :: eddy_viscosity_requested = 0.0_rp
-     real(kind=rp) :: eddy_viscosity_max_ratio = 20.0_rp
-     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
-     real(kind=rp) :: eddy_viscosity_fit_error = -1.0_rp
-     logical :: eddy_viscosity_objective = .true.
-     logical :: eddy_viscosity_calibrated = .false.
      real(kind=rp) :: viscous_molecular_value = 0.0_rp
      real(kind=rp) :: viscous_closure_value = 0.0_rp
      integer :: dealias_gl_order = 0
@@ -467,9 +463,9 @@ contains
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call rom_create_basis_transform(this%basis_transform, this%basis_transformer)
     this%dealias = config%dealias
-    this%eddy_viscosity_requested = config%eddy_viscosity_ratio
-    this%eddy_viscosity_max_ratio = config%eddy_viscosity_max_ratio
-    this%eddy_viscosity_objective = config%eddy_viscosity_objective
+    this%eddy_viscosity%requested_ratio = config%eddy_viscosity_ratio
+    this%eddy_viscosity%max_ratio = config%eddy_viscosity_max_ratio
+    this%eddy_viscosity%contributes_to_objective = config%eddy_viscosity_objective
     if (this%dealias .and. this%basis_transform_adaptive) call neko_error( &
          'ROM dealiasing currently requires a fixed basis (basis_transform=none)')
     this%dealias_gl_order = 0
@@ -992,15 +988,14 @@ contains
     ! fixed_implicit contains only homogeneous molecular momentum/scalar
     ! diffusion.  The lift forcing and design-dependent Brinkman damping
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
-    if (.not. this%eddy_viscosity_calibrated) then
-       this%eddy_viscosity_ratio = this%eddy_viscosity_requested
-       if (this%eddy_viscosity_requested == -1.0_rp) &
+    if (.not. this%eddy_viscosity%calibrated) then
+       this%eddy_viscosity%ratio = this%eddy_viscosity%requested_ratio
+       if (this%eddy_viscosity%requested_ratio == -1.0_rp) &
             call rom_problem_fit_eddy_viscosity(this, candidate_constant, &
                  candidate_linear, candidate_implicit)
-       this%eddy_viscosity_calibrated = .true.
+       this%eddy_viscosity%calibrated = .true.
     end if
-    if (this%eddy_viscosity_ratio > 0.0_rp) candidate_implicit%x = &
-         candidate_implicit%x + this%eddy_viscosity_ratio * this%operators%fixed_implicit%x
+    call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
     if (this%memory_closure_enabled) then
        if (.not. allocated(this%memory_closure%explicit_operator)) call rom_problem_fit_memory(this, &
             candidate_constant, candidate_linear, candidate_implicit)
@@ -1023,8 +1018,8 @@ contains
        call enriched_implicit%init(e,e)
        enriched_implicit%x = this%operators%enriched_fixed_implicit%x - &
             this%operators%candidate_enriched_brinkman%x
-       if (this%eddy_viscosity_ratio > 0.0_rp) enriched_implicit%x = &
-            enriched_implicit%x + this%eddy_viscosity_ratio * this%operators%enriched_fixed_implicit%x
+       call this%eddy_viscosity%add_operator(this%operators%enriched_fixed_implicit, &
+            enriched_implicit)
        call this%enriched_adjoint_model%init_linearized_adjoint( &
             this%operators%enriched_mass, enriched_implicit)
        call enriched_implicit%free()
@@ -1217,7 +1212,7 @@ contains
     view%viscosity = this%viscosity
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
-    view%eddy_viscosity_ratio = this%eddy_viscosity_ratio
+    view%eddy_viscosity_ratio = this%eddy_viscosity%ratio
     view%memory_closure_tau = this%memory_closure%tau
     view%admissibility_tolerance = this%admissibility_tolerance
     view%basis_forward = this%basis%basis_forward
@@ -1956,7 +1951,7 @@ contains
          call neko_error('ROM eddy viscosity fit reference has zero or invalid norm')
     state_limit = 1.0e6_rp * max(1.0_rp, maxval(abs(reference)), &
          maxval(abs(this%initial_state%x)))
-    ratio_max = this%eddy_viscosity_max_ratio
+    ratio_max = this%eddy_viscosity%max_ratio
     call fit_implicit%init(r,r)
     call fit_states%init(r,this%n_steps+1)
     allocate(samples(ngrid),errors(ngrid))
@@ -1987,11 +1982,11 @@ contains
     end do
     if (best >= huge(1.0_rp)) &
          call neko_error('ROM eddy viscosity fit failed for all trial viscosities')
-    this%eddy_viscosity_ratio = best_ratio
-    this%eddy_viscosity_fit_error = sqrt(max(0.0_rp,best))
+    this%eddy_viscosity%ratio = best_ratio
+    this%eddy_viscosity%fit_error = sqrt(max(0.0_rp,best))
     write(message,'(A,ES13.5,A,ES13.5,A,F9.3,A)') &
          'ROM eddy viscosity ratio=', best_ratio, ', relative fit error=', &
-         this%eddy_viscosity_fit_error, ', calibration seconds=', &
+         this%eddy_viscosity%fit_error, ', calibration seconds=', &
          real(MPI_WTIME(),rp)-timer, ' (frozen for inner iterations)'
     call neko_log%message(trim(message))
     if (pe_rank == 0 .and. len_trim(this%output%get_outer_directory()) > 0) then
@@ -1999,7 +1994,7 @@ contains
             status='replace',action='write',iostat=ios)
        if (ios /= 0) call neko_error('cannot write ROM eddy viscosity fit')
        write(unit,'(A)') 'ratio,relative_error,zero_ratio_error,fit_start,fit_end,seconds,max_ratio'
-       write(unit,'(*(G0,:,","))') best_ratio, this%eddy_viscosity_fit_error, &
+       write(unit,'(*(G0,:,","))') best_ratio, this%eddy_viscosity%fit_error, &
             sqrt(max(0.0_rp,zero_error)), fit_start, fit_end, real(MPI_WTIME(),rp)-timer, ratio_max
        close(unit)
        open(newunit=unit, file=trim(this%output%get_outer_directory())//'/eddy_viscosity_reference.csv', &
@@ -2088,7 +2083,7 @@ contains
     this%viscous_molecular_value = 0.0_rp
     this%viscous_closure_value = 0.0_rp
     objective_ratio = 0.0_rp
-    if (this%eddy_viscosity_objective) objective_ratio = this%eddy_viscosity_ratio
+    if (this%eddy_viscosity%contributes_to_objective) objective_ratio = this%eddy_viscosity%ratio
     this%brinkman_value = 0.0_rp
     this%scalar_mixing_value = 0.0_rp
     viscous_volume = window_measure(this, this%viscous_start, this%viscous_end)
@@ -2134,13 +2129,10 @@ contains
           ! Modelled unresolved dissipation only on the homogeneous velocity
           ! modes, with the original viscous objective mask/normalisation.
           ! Do not include scalar diffusion or the lift in this objective.
-          closure_cost = 0.0_rp
-          if (this%eddy_viscosity_ratio > 0.0_rp) closure_cost = &
-               0.5_rp*this%eddy_viscosity_ratio*dot_product(state%x, &
-               matmul(this%operators%viscous_quadratic%x,state%x)) / &
-               max(this%viscous_domain,tiny(1.0_rp))
+          closure_cost = this%eddy_viscosity%energy(state%x, &
+               this%operators%viscous_quadratic%x, this%viscous_domain)
           state_cost = molecular_cost
-          if (this%eddy_viscosity_objective) state_cost = state_cost + closure_cost
+          if (this%eddy_viscosity%contributes_to_objective) state_cost = state_cost + closure_cost
           this%viscous_molecular_value = this%viscous_molecular_value + &
                this%dt*viscous_time_weight*molecular_cost
           this%viscous_closure_value = this%viscous_closure_value + &
@@ -5574,9 +5566,9 @@ contains
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
     diagnostics%adaptive_mass_condition = this%adaptive_mass_condition
     diagnostics%sensitivity_source = this%sensitivity_source
-    diagnostics%eddy_viscosity_requested = this%eddy_viscosity_requested
-    diagnostics%eddy_viscosity_ratio = this%eddy_viscosity_ratio
-    diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity_fit_error
+    diagnostics%eddy_viscosity_requested = this%eddy_viscosity%requested_ratio
+    diagnostics%eddy_viscosity_ratio = this%eddy_viscosity%ratio
+    diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity%fit_error
     diagnostics%viscous_molecular_value = this%viscous_molecular_value
     diagnostics%viscous_closure_value = this%viscous_closure_value
     call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
@@ -5828,9 +5820,9 @@ contains
 
     call this%convection_gl%free()
     call this%memory_closure%free()
-    this%eddy_viscosity_calibrated = .false.
-    this%eddy_viscosity_ratio = 0.0_rp
-    this%eddy_viscosity_fit_error = -1.0_rp
+    this%eddy_viscosity%calibrated = .false.
+    this%eddy_viscosity%ratio = 0.0_rp
+    this%eddy_viscosity%fit_error = -1.0_rp
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     call this%operators%free()
