@@ -911,16 +911,26 @@ registered tests; several integration diagnostics require explicit CASE and
 streamed-data arguments and were not invoked without their fixtures.
 
 This verifies integrated compilation and focused CPU contracts, not the full
-G8 matrix. The initially selected Python 3.11 `adios2` binding required a
-missing `libssl-7f59e8e2.so.1.1.1k`; selecting the installed Python 3.10
-pySEMTools environment and linked ADIOS2 Python 3.10 modules made runtime
-preflight pass. The subsequent fresh 2+2-rank MPMD launch in
-`/tmp/neko-top-p8-final-mini/` exited 139 from `mpirun` before case output was
-written (`/tmp/neko-top-p8-final-mini-mpmd.log` is empty). No case execution
-or comparison occurred. The final 2+2-rank baseline comparison therefore
-remains the P7A run. CASE-driven
-refresh/closure/vector-potential scenarios, unsupported-config matrix,
-output-toggle matrix, GPU/HIP builds and HPC performance remain unverified.
-G2/G6/G7 remain partial for the baseline defects and coverage gaps listed
-above; no scientific tolerance or reference changed. The independent P8
-review found no blocking integration defect; it agrees G8 remains unverified.
+G8 matrix. The correct runtime uses the installed Python 3.10 pySEMTools
+environment, linked ADIOS2 2.11 modules, and matching OpenMPI 5.0.9 launcher;
+earlier mixed OpenMPI/ADIOS2 launches exited before case output. The fresh
+2+2-rank run in `/tmp/neko-top-p8-final-mini/` then completed with Neko
+`Normal end` and the expected one-iteration optimizer nonconvergence warning.
+The case SHA-256 matches frozen G1 (`dc9f4200…`). Relative to
+`/tmp/neko-top-g1-rommini-100step-baseline/`, the non-input/non-log path
+inventories match (104 paths). The maximum absolute non-timing CSV numeric
+difference is `5.92e-13`; the maximum normalized basis difference is
+`7.37e-11`; checkpoint
+datasets number 11 on both sides and their maximum absolute difference is
+`4.44e-16`. `rom_validation.csv` retains the same validation outcome; its
+selected gradient error differs by `3.3e-16`. The candidate Neko elapsed time
+was `186.19 s`, comparable to the prior `187.33 s` P7A run but uncontrolled;
+no speedup is claimed. The detailed output scan was run by a one-off Python
+comparison command because no general output-comparison utility is registered
+in the repository.
+
+CASE-driven refresh/closure/vector-potential alternatives, unsupported-config
+matrix, output-toggle matrix, GPU/HIP builds and HPC performance remain
+unverified. G2/G6/G7 remain partial for the baseline defects and coverage gaps
+listed above; no scientific tolerance or reference changed. Independent P8
+review found no blocking integration defect; G8 remains partial.
