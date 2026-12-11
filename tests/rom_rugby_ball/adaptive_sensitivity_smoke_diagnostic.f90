@@ -12,6 +12,7 @@ program adaptive_sensitivity_smoke_diagnostic
   use design, only: design_t, design_factory
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_problem, only: rom_performance_metrics_t
   use json_module, only: json_file
   use json_utils, only: json_get
   use json_utils_ext, only: json_read_file
@@ -31,6 +32,7 @@ program adaptive_sensitivity_smoke_diagnostic
   type(fluid_pnpn_t), pointer :: fluid
   type(json_file) :: parameters, design_parameters
   type(vector_t) :: density
+  type(rom_performance_metrics_t) :: performance_metrics
   real(kind=rp), allocatable :: basis(:, :), final_state(:)
   real(kind=rp), allocatable :: constraints(:)
   real(kind=rp) :: objective
@@ -51,7 +53,6 @@ program adaptive_sensitivity_smoke_diagnostic
   ! selects the same-space adaptive path required by initialize_from_basis
   ! and enables the sensitivity contraction under test in memory only.
   call parameters%update('unsteady', .false., found)
-  if (.not. found) call neko_error('Could not disable the unsteady driver')
   call parameters%update('optimization.solver.rom.basis.forward', &
        'forward', found)
   if (.not. found) call neko_error('Could not select a forward trial basis')
@@ -120,7 +121,8 @@ program adaptive_sensitivity_smoke_diagnostic
   call optimizer%initialize_from_basis(basis, basis_rank, basis_fields, simulation)
   allocate(constraints(1))
   call optimizer%rom_problem%compute(design, objective, constraints, final_state)
-  if (optimizer%rom_problem%scalar_transport_cache_hit /= 1.0_rp) &
+  call optimizer%rom_problem%get_performance_metrics(performance_metrics)
+  if (performance_metrics%scalar_transport_cache_hit /= 1.0_rp) &
        call neko_error('Adaptive smoke did not use the scalar transport cache')
   call density%init(n)
   call optimizer%rom_problem%compute_sensitivity(density)

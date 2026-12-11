@@ -32,6 +32,7 @@ module rom_problem
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
   use rom_vector_potential, only: rom_vector_potential_t
+  use rom_basis_transform, only: rom_basis_transform_t, rom_create_basis_transform
        use rom_assembly, only: rom_assemble_mass, rom_assemble_brinkman, &
        rom_assemble_mass_coupled, rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
@@ -189,6 +190,7 @@ module rom_problem
      ! outer basis rather than compounded from the previous candidate.
      logical :: basis_transform_adaptive = .false.
      character(len=32) :: basis_transform = 'none'
+     class(rom_basis_transform_t), allocatable :: basis_transformer
      logical :: differentiate_basis = .false.
      logical :: experimental_algebraic = .false.
      ! Diagnostic mode: evaluate candidate design terms with spatial modes held
@@ -472,6 +474,8 @@ contains
          this%forward_enriched_adjoint .or. this%enriched_galerkin
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
+    if (this%basis_transform /= 'vector_potential') &
+         call rom_create_basis_transform(this%basis_transform, this%basis_transformer)
     this%dealias = config%dealias
     this%eddy_viscosity_requested = config%eddy_viscosity_ratio
     this%eddy_viscosity_max_ratio = config%eddy_viscosity_max_ratio
@@ -580,6 +584,7 @@ contains
     call rom_problem_free_outputs(this)
     call rom_problem_free_trajectories(this)
     call this%lift%free()
+    if (allocated(this%basis_transformer)) deallocate(this%basis_transformer)
     nullify(this%simulation)
     this%rom_ready = .false.
     this%reduced_system_exported = .false.
@@ -3143,24 +3148,16 @@ contains
           call vector_invcol2(total, this%weights)
           call vector_add2s2(density, total, -1.0_rp)
        else
-          call vector_cmult2(transform_factor, this%reference_D, 1.0_rp)
           do c = 1, 3
              select case (c)
              case (1); call field_to_vector(projected_cotangent, cot_x)
              case (2); call field_to_vector(projected_cotangent, cot_y)
              case (3); call field_to_vector(projected_cotangent, cot_z)
              end select
-             call vector_col3(product, transform_factor, this%basis%reference_velocity_modes(c,i))
-             call vector_col3(product_two, product, inv_D2)
-             call vector_col3(total, product_two, projected_cotangent)
-             if (this%experimental_algebraic) then
-                ! The design mapping consumes a pointwise sensitivity density.
-                ! The accumulated spatial cotangent is the assembled Euclidean
-                ! covector, so remove one SEM weight here; map_backward then
-                ! applies its metric once, matching the direct design derivative.
-                call vector_invcol2(total, this%weights)
-             end if
-             call vector_add2s2(density, total, -1.0_rp)
+             call this%basis_transformer%pullback( &
+                  this%basis%reference_velocity_modes(c,i), projected_cotangent, &
+                  this%reference_D, inv_D2, this%weights, product, product_two, &
+                  total, density, this%experimental_algebraic)
           end do
        end if
        if (this%basis_transform == 'vector_potential') then
@@ -5441,7 +5438,9 @@ contains
           end do
        else
           do c = 1, 3
-             call vector_col2(this%basis%velocity_modes(c,i), ratio)
+             call this%basis_transformer%apply( &
+                  this%basis%reference_velocity_modes(c,i), ratio, &
+                  this%basis%velocity_modes(c,i))
           end do
        end if
     end do
@@ -5461,7 +5460,9 @@ contains
              end do
           else
              do c = 1, 3
-                call vector_col2(this%basis%test_velocity_modes(c,i), ratio)
+                call this%basis_transformer%apply( &
+                     this%basis%reference_test_velocity_modes(c,i), ratio, &
+                     this%basis%test_velocity_modes(c,i))
              end do
           end if
        end do

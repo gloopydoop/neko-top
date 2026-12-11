@@ -301,6 +301,10 @@ if(TARGET neko_cxx_support)
 endif()
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_basis_transform_contract_diagnostic
+    basis_transform_contract_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_vector_potential_rom_directional_diagnostic
     vector_potential_rom_directional_diagnostic.f90
     PkgConfig::json-fortran)
@@ -357,6 +361,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_objective_equivalence_diagnostic
         ROM_rugby_ball_production_rom_gradient_diagnostic
         ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic
+        ROM_rugby_ball_basis_transform_contract_diagnostic
         ROM_rugby_ball_vector_potential_rom_directional_diagnostic
         ROM_rugby_ball_validation_diagnostic
         ROM_rugby_ball_production_rom_step_diagnostic)
