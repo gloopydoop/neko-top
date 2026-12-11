@@ -959,3 +959,23 @@ checked. This is configuration and finite-dimensional algebra coverage; it
 does not run the missing F:F/F:E streamed cases or close the G8 alternate
 runtime-configuration gap. No production source, numerical reference or
 tolerance changed.
+
+A fresh Release build from the integrated checkout also succeeded:
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top
+ROM_low_Re_mini -j4` (exit 0; log
+`/tmp/neko-top-p8-g8-integrated-build.log`). It used linked CPU Neko 1.99.9,
+OpenMPI 5.0.9 wrappers, ADIOS2 2.11 and parallel HDF5 2.0.0.
+
+The F:E MPMD rerun was not launched. Its preserved case, mesh and prior
+candidate/baseline outputs are under `/tmp/neko-top-g2-matrix-fe-{candidate,
+baseline}/`. The configured Python 3.10 executable
+`/scratch/nobis/miniconda3/.conda/envs/python3.10/bin/python3.10` fails
+`mpmd_prepare_runtime`: NumPy, mpi4py, ADIOS2 Python bindings and pySEMTools
+are absent. The available Python 3.11 environment resolves a user-local
+ADIOS2 2.13 wheel, which fails to import because its bundled
+`libssl-7f59e8e2.so.1.1.1k` cannot be found; using it would also mismatch the
+case's established ADIOS2 2.11 runtime. Logs:
+`/tmp/neko-top-p8-g8-python310-runtime-check.log` and
+`/tmp/neko-top-p8-g8-python311-runtime-check.log`. No package was installed
+and no external checkout was changed. G8 alternate runtime coverage remains
+UNVERIFIED pending a working matching Python/ADIOS2 environment.
