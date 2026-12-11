@@ -84,8 +84,6 @@ module rom_basis
      type(vector_t), allocatable :: reference_velocity_modes(:, :)
      type(vector_t), allocatable :: reference_test_velocity_modes(:, :)
      type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
-     integer, allocatable :: reference_potential_forward_map(:)
-     integer, allocatable :: reference_potential_test_map(:)
      logical :: reference_modes_saved = .false.
    contains
      procedure, pass(this) :: free_working => rom_basis_free_working
@@ -231,10 +229,6 @@ contains
     class(rom_basis_t), intent(inout) :: this
     integer :: i, c, k
 
-    if (allocated(this%reference_potential_forward_map)) &
-         deallocate(this%reference_potential_forward_map)
-    if (allocated(this%reference_potential_test_map)) &
-         deallocate(this%reference_potential_test_map)
     if (allocated(this%reference_velocity_modes)) then
        do i = 1, size(this%reference_velocity_modes, 2)
           do c = 1, size(this%reference_velocity_modes, 1)

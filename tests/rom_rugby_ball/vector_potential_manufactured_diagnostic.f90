@@ -18,6 +18,8 @@ program vector_potential_manufactured_diagnostic
   use math, only: glsc3
   use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST
   use rom_vector_potential, only: rom_vector_potential_t
+  use rom_basis_transform, only: rom_basis_transform_t, &
+       rom_vector_potential_basis_transform_t, rom_create_basis_transform
   use num_types, only: rp
   use comm, only: pe_rank
   use utils, only: neko_error
@@ -29,11 +31,18 @@ program vector_potential_manufactured_diagnostic
   type(field_t) :: ax,ay,az,vx,vy,vz,cx,cy,cz,w1,w2,div_a
   type(vector_t) :: modes(3,1)
   type(rom_vector_potential_t) :: vp
+  class(rom_basis_transform_t), allocatable :: transform
+  type(vector_t) :: factor, active_mode(3), correction(3)
+  type(vector_t) :: reference_D, inverse_D2, weights, work_a, work_b
+  type(vector_t) :: total, density, correction_cotangent(3), expected
+  type(vector_t), pointer :: factor_cotangent
   real(kind=rp), allocatable :: xx(:),yy(:),zz(:)
   real(kind=rp) :: lo(3),hi(3),lx,ly,lz,pi
   real(kind=rp) :: reconstruction,gauge,boundary,velocity_norm,potential_norm
   integer, pointer :: ids(:)
   integer :: argc,n,i,c,nranks,ierr
+  real(kind=rp) :: transform_error, pullback_error, cache_seconds
+  integer :: cache_solves
   logical :: found
   character(len=1024) :: case_file
 
@@ -156,6 +165,85 @@ program vector_potential_manufactured_diagnostic
   ! an analytically zero third component, so its relative residual is ill-scaled.
   if(any(vp%solve_true_residual_normalized(:,1)>1.0e-8_rp)) &
        call neko_error('Manufactured Poisson residual check failed')
+
+  ! Exercise the runtime transform's vector forward and exact-pullback paths
+  ! against the same native vector-potential object and its manufactured mode.
+  call rom_create_basis_transform('vector_potential', transform)
+  call factor%init(n); factor = 0.0_rp
+  call reference_D%init(n); reference_D = 1.0_rp
+  call inverse_D2%init(n); inverse_D2 = 1.0_rp
+  call weights%init(n); weights = 1.0_rp
+  select type (transform_vp => transform)
+  type is (rom_vector_potential_basis_transform_t)
+     call transform_vp%prepare_reference(fluid, modes, modes, weights, &
+          cache_seconds, cache_solves)
+  class default
+     call neko_error('Vector-potential runtime transform factory mismatch')
+  end select
+  select type (transform_vp => transform)
+  type is (rom_vector_potential_basis_transform_t)
+     call transform_vp%set_reference_design_vector(reference_D)
+  end select
+  call work_a%init(n); call work_b%init(n)
+  call total%init(n); call density%init(n); density = 0.0_rp
+  allocate(factor_cotangent)
+  call factor_cotangent%init(n); call expected%init(n)
+  do c=1,3
+     call active_mode(c)%init(n)
+     call correction(c)%init(n)
+     call correction_cotangent(c)%init(n)
+  end do
+  call transform%apply_velocity_column(fluid, modes(:,1), factor, active_mode, &
+       1.0e-8_rp, .false., ax, ay, az, correction, mode_index=1)
+  transform_error = 0.0_rp
+  do c=1,3
+     transform_error=max(transform_error,maxval(abs(active_mode(c)%x-modes(c,1)%x)))
+  end do
+  if(transform_error>100.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Vector-potential transform changed its reference mode')
+  call transform%apply_velocity_column(fluid, modes(:,1), factor, active_mode, &
+       1.0e-8_rp, .false., ax, ay, az, correction, &
+       mode_index=1, test_mode=.true.)
+  transform_error = 0.0_rp
+  do c=1,3
+     transform_error=max(transform_error,maxval(abs(active_mode(c)%x-modes(c,1)%x)))
+  end do
+  if(transform_error>100.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Vector-potential test map changed its reference mode')
+
+  ax%x=1.0_rp; ay%x=-0.5_rp; az%x=0.25_rp
+  call transform%pullback_velocity_column(fluid, modes(:,1), factor, &
+       inverse_D2, weights, work_a, work_b, total, density, expected, ax, ay, az, &
+       factor_cotangent, correction_cotangent, 1.0e-8_rp, .false., mode_index=1)
+  call vp%pullback(1, factor, correction_cotangent, factor_cotangent)
+  expected%x = -factor_cotangent%x * inverse_D2%x * reference_D%x / weights%x
+  pullback_error=maxval(abs(density%x-expected%x))
+  if(pullback_error>100.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Vector-potential transform pullback changed its density')
+  if(pe_rank==0) then
+     write(*,'(A,ES14.6)') 'Runtime vector transform reference error = ',transform_error
+     write(*,'(A,ES14.6)') 'Runtime vector transform pullback error = ',pullback_error
+  end if
+  select type (transform_vp => transform)
+  type is (rom_vector_potential_basis_transform_t)
+     call transform_vp%free_reference()
+     call transform_vp%prepare_reference(fluid, modes, modes, weights, &
+          cache_seconds, cache_solves)
+     if (cache_solves /= 3) call neko_error( &
+          'Repeated vector-potential reference preparation changed deduplication')
+     call transform_vp%free_reference()
+     call transform_vp%free_reference_design()
+  end select
+  deallocate(transform)
+  do c=1,3
+     call active_mode(c)%free(); call correction(c)%free()
+     call correction_cotangent(c)%free()
+  end do
+  call factor%free(); call reference_D%free(); call inverse_D2%free()
+  call weights%free(); call work_a%free(); call work_b%free()
+  call total%free(); call density%free(); call factor_cotangent%free()
+  deallocate(factor_cotangent)
+  call expected%free()
   call vp%free()
   do c=1,3
      call modes(c,1)%free()

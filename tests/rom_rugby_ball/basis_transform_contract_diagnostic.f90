@@ -45,8 +45,9 @@ program basis_transform_contract_diagnostic
   lhs = sum(cotangent%x * &
        (-reference_D%x * reference_mode%x * inverse_D2%x * direction%x))
   density%x = 0.0_rp
-  call transform%pullback(reference_mode, cotangent, reference_D, inverse_D2, &
-       weights, work_a, work_b, total, density, .true.)
+  call transform%set_reference_design_vector(reference_D)
+  call transform%pullback(reference_mode, cotangent, inverse_D2, weights, &
+       work_a, work_b, total, density, .true.)
   rhs = sum(weights%x * density%x * direction%x)
   error_value = abs(lhs-rhs) / max(1.0_rp, abs(lhs), abs(rhs))
   if (error_value > 100.0_rp * epsilon(1.0_rp)) &
@@ -62,17 +63,20 @@ program basis_transform_contract_diagnostic
        100.0_rp * epsilon(1.0_rp) * max(1.0_rp, scale)) &
        call neko_error('Algebraic transform A-B-A refresh drifted')
 
+  call transform%free_reference_design()
   deallocate(transform)
   call rom_create_basis_transform('none', transform)
   call transform%apply(reference_mode, factor, active_again)
   if (any(active_again%x /= frozen_reference)) &
        call neko_error('None transform did not preserve the reference mode')
   density%x = 0.125_rp
-  call transform%pullback(reference_mode, cotangent, reference_D, inverse_D2, &
-       weights, work_a, work_b, total, density, .true.)
+  call transform%set_reference_design_vector(reference_D)
+  call transform%pullback(reference_mode, cotangent, inverse_D2, weights, &
+       work_a, work_b, total, density, .true.)
   if (any(density%x /= 0.125_rp)) &
        call neko_error('None transform produced a basis pullback')
 
+  call transform%free_reference_design()
   deallocate(transform)
   call reference_mode%free(); call reference_D%free(); call candidate_D%free()
   call inverse_D2%free(); call factor%free(); call active%free(); call active_again%free()

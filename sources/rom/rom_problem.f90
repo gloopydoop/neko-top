@@ -31,9 +31,9 @@ module rom_problem
   use rom_basis, only: rom_basis_t
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
-  use rom_vector_potential, only: rom_vector_potential_t
-  use rom_basis_transform, only: rom_basis_transform_t, rom_create_basis_transform
-       use rom_assembly, only: rom_assemble_mass, rom_assemble_brinkman, &
+  use rom_basis_transform, only: rom_basis_transform_t, &
+       rom_vector_potential_basis_transform_t, rom_create_basis_transform
+  use rom_assembly, only: rom_assemble_mass, rom_assemble_brinkman, &
        rom_assemble_mass_coupled, rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
        rom_assemble_convection, rom_assemble_cross_mass, &
@@ -200,8 +200,6 @@ module rom_problem
      real(kind=rp) :: basis_transform_tau = 1.0_rp
      ! Reference vector potentials are constructed once at the outer basis
      ! handoff and reused for every candidate in that inner cycle.
-     type(rom_vector_potential_t) :: reference_forward_potential
-     type(vector_t) :: reference_chi, reference_D
      type(simulation_t), pointer :: simulation => null()
 
      integer :: inner_iterations = 1
@@ -474,8 +472,7 @@ contains
          this%forward_enriched_adjoint .or. this%enriched_galerkin
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
-    if (this%basis_transform /= 'vector_potential') &
-         call rom_create_basis_transform(this%basis_transform, this%basis_transformer)
+    call rom_create_basis_transform(this%basis_transform, this%basis_transformer)
     this%dealias = config%dealias
     this%eddy_viscosity_requested = config%eddy_viscosity_ratio
     this%eddy_viscosity_max_ratio = config%eddy_viscosity_max_ratio
@@ -2679,9 +2676,6 @@ contains
     real(kind=rp) :: nu, dt_step, timer_start, scalar_contract
     real(kind=rp) :: viscous_volume, brinkman_volume, viscous_time_weight
     real(kind=rp) :: brinkman_time_weight, wv, wb
-    real(kind=rp) :: projection_residual, projection_linear_residual
-    integer :: projection_iterations
-    logical :: projection_converged
     logical :: cpu_contractions
     integer, parameter :: contraction_block = 256
 
@@ -2749,7 +2743,8 @@ contains
     call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
     call neko_scratch_registry%request_vector(inv_D2, inv_D2_index, n, .true.)
     call neko_scratch_registry%request_vector(total, total_index, n, .true.)
-    call neko_scratch_registry%request_vector(projected_cotangent, projected_cotangent_index, n, .true.)
+    call neko_scratch_registry%request_vector(projected_cotangent, &
+         projected_cotangent_index, n, .true.)
     call neko_scratch_registry%request_vector(transform_factor, transform_factor_index, n, .true.)
     if (this%basis_transform == 'vector_potential') &
          call neko_scratch_registry%request_vector(factor_cotangent, &
@@ -2776,7 +2771,7 @@ contains
     call vector_invcol2(inv_D2, product)
     call vector_cmult(inv_D2, this%basis_transform_tau)
     if (this%basis_transform == 'vector_potential') then
-       call vector_copy(transform_factor, this%reference_D)
+       call vector_copy(transform_factor, this%basis_transformer%reference_D)
        call vector_invcol2(transform_factor, candidate_D)
        call vector_cadd(transform_factor, -1.0_rp)
     end if
@@ -3126,40 +3121,12 @@ contains
        this%derivative_transpose_seconds = this%derivative_transpose_seconds + &
             real(MPI_WTIME(),rp) - timer_start
        timer_start = real(MPI_WTIME(),rp)
-       if (this%basis_transform == 'projected') then
-          call rom_project_velocity_cotangent(fluid, cot_x, cot_y, cot_z, &
-               projection_residual, linear_residual = projection_linear_residual, &
-               iterations = projection_iterations, converged = projection_converged)
-          if (projection_residual > this%admissibility_tolerance .or. &
-               .not. projection_converged) then
-             call neko_error('adaptive mode pullback projection failed its continuity gate')
-          end if
-       end if
-       if (this%basis_transform == 'vector_potential') then
-          call field_to_vector(correction_cotangent(1), cot_x)
-          call field_to_vector(correction_cotangent(2), cot_y)
-          call field_to_vector(correction_cotangent(3), cot_z)
-          factor_cotangent = 0.0_rp
-          call this%reference_forward_potential%pullback( &
-               this%basis%reference_potential_forward_map(i), transform_factor, &
-               correction_cotangent, factor_cotangent)
-          call vector_col3(total, factor_cotangent, inv_D2)
-          call vector_col3(total, total, this%reference_D)
-          call vector_invcol2(total, this%weights)
-          call vector_add2s2(density, total, -1.0_rp)
-       else
-          do c = 1, 3
-             select case (c)
-             case (1); call field_to_vector(projected_cotangent, cot_x)
-             case (2); call field_to_vector(projected_cotangent, cot_y)
-             case (3); call field_to_vector(projected_cotangent, cot_z)
-             end select
-             call this%basis_transformer%pullback( &
-                  this%basis%reference_velocity_modes(c,i), projected_cotangent, &
-                  this%reference_D, inv_D2, this%weights, product, product_two, &
-                  total, density, this%experimental_algebraic)
-          end do
-       end if
+       call this%basis_transformer%pullback_velocity_column(fluid, &
+            this%basis%reference_velocity_modes(:,i), transform_factor, &
+            inv_D2, this%weights, product, product_two, &
+            total, density, projected_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
+            correction_cotangent, this%admissibility_tolerance, &
+            this%experimental_algebraic, mode_index=i)
        if (this%basis_transform == 'vector_potential') then
           this%potential_transpose_seconds = this%potential_transpose_seconds + &
                real(MPI_WTIME(),rp) - timer_start
@@ -5370,16 +5337,14 @@ contains
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: diagnostic_field_indices(8)
     integer :: n, r, e, i, c, d
-    real(kind=rp) :: projection_residual, projection_linear_residual
     real(kind=rp) :: reference_difference_norm
     real(kind=rp) :: candidate_D_min, candidate_D_max
     real(kind=rp) :: divergence_norm, velocity_norm
     real(kind=rp) :: weak_norm, boundary_norm
     real(kind=rp) :: timer_start
     type(c_ptr) :: event
-    integer :: projection_iterations
-    logical :: projection_converged
     logical :: shared_trial_test_modes
+    logical :: project_candidate
 
     if (.not. this%basis%reference_modes_saved) call neko_error( &
          'design-dependent ROM reference modes are not available')
@@ -5391,7 +5356,7 @@ contains
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
          .not. this%forward_constrained_enriched
-    if (n /= this%reference_D%size()) call neko_error( &
+    if (n /= this%basis_transformer%reference_D%size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
     call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
     call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)
@@ -5409,7 +5374,7 @@ contains
     if (.not. (candidate_D_min > 0.0_rp) .or. .not. (candidate_D_max < huge(1.0_rp))) then
        call neko_error('design-dependent ROM produced an invalid D=1+tau*chi field')
     end if
-    call vector_copy(ratio, this%reference_D)
+    call vector_copy(ratio, this%basis_transformer%reference_D)
     call vector_invcol2(ratio, candidate_D)
     if (this%basis_transform == 'vector_potential') then
        call vector_copy(transform_factor, ratio)
@@ -5419,51 +5384,47 @@ contains
        end do
     end if
     call vector_copy(reference_difference, candidate_D)
-    call vector_add2s2(reference_difference, this%reference_D, -1.0_rp)
+    call vector_add2s2(reference_difference, this%basis_transformer%reference_D, -1.0_rp)
     call vector_absval(reference_difference)
     reference_difference_norm = vector_glmax(reference_difference)
+    project_candidate = reference_difference_norm > &
+         100.0_rp * epsilon(1.0_rp) * max(1.0_rp, vector_glmax(candidate_D))
 
     timer_start = real(MPI_WTIME(),rp)
+    call neko_scratch_registry%request_field(field, field_index, &
+         this%simulation%fluid%u%dof, .true.)
+    call neko_scratch_registry%request_field(gx, gx_index, &
+         this%simulation%fluid%u%dof, .true.)
+    call neko_scratch_registry%request_field(gy, gy_index, &
+         this%simulation%fluid%u%dof, .true.)
+    call neko_scratch_registry%request_field(gz, gz_index, &
+         this%simulation%fluid%u%dof, .true.)
     do i = 1, r
-       do c = 1, 3
-          call vector_copy(this%basis%velocity_modes(c,i), &
-               this%basis%reference_velocity_modes(c,i))
-       end do
        if (this%basis_transform == 'vector_potential') then
-          call this%reference_forward_potential%apply( &
-               this%basis%reference_potential_forward_map(i), transform_factor, &
-               potential_correction)
-          do c = 1, 3
-             call vector_add2(this%basis%velocity_modes(c,i), potential_correction(c))
-          end do
+          call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
+               this%basis%reference_velocity_modes(:,i), transform_factor, &
+               this%basis%velocity_modes(:,i), this%admissibility_tolerance, &
+               project_candidate, field, gx, gy, potential_correction, mode_index=i)
        else
-          do c = 1, 3
-             call this%basis_transformer%apply( &
-                  this%basis%reference_velocity_modes(c,i), ratio, &
-                  this%basis%velocity_modes(c,i))
-          end do
+          call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
+               this%basis%reference_velocity_modes(:,i), ratio, &
+               this%basis%velocity_modes(:,i), this%admissibility_tolerance, &
+               project_candidate, field, gx, gy, potential_correction)
        end if
     end do
     if (this%forward_constrained_enriched) then
        do i = 1, e
-          do c = 1, 3
-             call vector_copy(this%basis%test_velocity_modes(c,i), &
-                  this%basis%reference_test_velocity_modes(c,i))
-          end do
           if (this%basis_transform == 'vector_potential') then
-             call this%reference_forward_potential%apply( &
-                  this%basis%reference_potential_test_map(i), transform_factor, &
-                  potential_correction)
-             do c = 1, 3
-                call vector_add2(this%basis%test_velocity_modes(c,i), &
-                     potential_correction(c))
-             end do
+             call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
+                  this%basis%reference_test_velocity_modes(:,i), transform_factor, &
+                  this%basis%test_velocity_modes(:,i), this%admissibility_tolerance, &
+                  .false., field, gx, gy, potential_correction, &
+                  mode_index=i, test_mode=.true.)
           else
-             do c = 1, 3
-                call this%basis_transformer%apply( &
-                     this%basis%reference_test_velocity_modes(c,i), ratio, &
-                     this%basis%test_velocity_modes(c,i))
-             end do
+             call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
+                  this%basis%reference_test_velocity_modes(:,i), ratio, &
+                  this%basis%test_velocity_modes(:,i), this%admissibility_tolerance, &
+                  .false., field, gx, gy, potential_correction)
           end if
        end do
     else
@@ -5471,7 +5432,8 @@ contains
             'adaptive Galerkin basis requires identical forward and adjoint ranks')
        do i = 1, r
           do c = 1, 3
-             call vector_copy(this%basis%test_velocity_modes(c,i), this%basis%velocity_modes(c,i))
+             call vector_copy(this%basis%test_velocity_modes(c,i), &
+                  this%basis%velocity_modes(c,i))
           end do
        end do
     end if
@@ -5481,42 +5443,6 @@ contains
        do c = 1, 3
           call potential_correction(c)%free()
        end do
-    end if
-    call neko_scratch_registry%request_field(field, field_index, &
-         this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gx, gx_index, &
-         this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gy, gy_index, &
-         this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gz, gz_index, &
-         this%simulation%fluid%u%dof, .true.)
-    if (this%basis_transform == 'projected' .and. &
-         reference_difference_norm > 100.0_rp * epsilon(1.0_rp) * &
-         max(1.0_rp, vector_glmax(candidate_D))) then
-       select type (fluid => this%simulation%fluid)
-       type is (fluid_pnpn_t)
-          do i = 1, r
-             call vector_to_field(field, this%basis%velocity_modes(1,i))
-             call vector_to_field(gx, this%basis%velocity_modes(2,i))
-             call vector_to_field(gy, this%basis%velocity_modes(3,i))
-             call rom_project_velocity_column(fluid, field, gx, gy, &
-                  projection_residual, linear_residual = projection_linear_residual, &
-                  iterations = projection_iterations, converged = projection_converged)
-             call field_to_vector(this%basis%velocity_modes(1,i), field)
-             call field_to_vector(this%basis%velocity_modes(2,i), gx)
-             call field_to_vector(this%basis%velocity_modes(3,i), gy)
-             if (.not. this%forward_constrained_enriched) then
-                call vector_copy(this%basis%test_velocity_modes(1,i), this%basis%velocity_modes(1,i))
-                call vector_copy(this%basis%test_velocity_modes(2,i), this%basis%velocity_modes(2,i))
-                call vector_copy(this%basis%test_velocity_modes(3,i), this%basis%velocity_modes(3,i))
-             end if
-             if (projection_residual > this%admissibility_tolerance .or. &
-                  .not. projection_converged) call neko_error( &
-                  'adaptive ROM candidate mode failed the weak-continuity gate')
-          end do
-       class default
-          call neko_error('adaptive ROM requires a Pn/Pn fluid')
-       end select
     end if
     this%basis_adaptation_seconds = this%basis_adaptation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
@@ -6028,16 +5954,7 @@ contains
   subroutine rom_problem_save_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
     type(field_t), pointer :: chi_field
-    type(field_t) :: potential_field, grad_x, grad_y, grad_z
-    type(vector_t), allocatable :: unique_modes(:,:)
-    type(vector_t) :: diagnostic_factor, diagnostic_correction(3)
-    type(vector_t) :: diagnostic_difference, diagnostic_divergence
-    integer :: n, r, e, c, i, j, k, n_unique
-    integer :: source_mode, source_family
-    real(kind=rp) :: timer_start
-    real(kind=rp) :: reconstruction_error, gauge_residual, reference_norm
-    logical :: found
-    character(len=256) :: diagnostic_message
+    integer :: n, r, e, c, i, solve_count
 
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
@@ -6063,237 +5980,45 @@ contains
                this%basis%test_velocity_modes(c, i))
        end do
     end do
-    call this%reference_chi%init(n)
-    call this%reference_D%init(n)
     chi_field => neko_registry%get_field('brinkman_amplitude')
-    call field_to_vector(this%reference_chi, chi_field)
-    call vector_copy(this%reference_D, this%reference_chi)
-    call vector_cmult(this%reference_D, this%basis_transform_tau)
-    call vector_cadd(this%reference_D, 1.0_rp)
+    call this%basis_transformer%set_reference_design( &
+         chi_field, this%basis_transform_tau, n)
     nullify(chi_field)
     if (this%basis_transform == 'vector_potential') then
-       ! One shared solve set covers forward and independently selected test
-       ! directions. Exact duplicates (including an enriched prefix) share the
-       ! same stored potential and index.
-       allocate(unique_modes(3, r + e))
-       allocate(this%basis%reference_potential_forward_map(r), &
-            this%basis%reference_potential_test_map(e))
-       n_unique = 0
-       do i = 1, r
-          found = .false.
-          do j = 1, n_unique
-             if (rom_problem_velocity_modes_equal( &
-                  this%basis%reference_velocity_modes(:,i), unique_modes(:,j))) then
-                this%basis%reference_potential_forward_map(i) = j
-                found = .true.
-                exit
-             end if
-          end do
-          if (.not. found) then
-             n_unique = n_unique + 1
-             do c = 1, 3
-                call unique_modes(c,n_unique)%init(n)
-                call vector_copy(unique_modes(c,n_unique), &
-                     this%basis%reference_velocity_modes(c,i))
-             end do
-             this%basis%reference_potential_forward_map(i) = n_unique
-          end if
-       end do
-       do i = 1, e
-          found = .false.
-          do j = 1, n_unique
-             if (rom_problem_velocity_modes_equal( &
-                  this%basis%reference_test_velocity_modes(:,i), unique_modes(:,j))) then
-                this%basis%reference_potential_test_map(i) = j
-                found = .true.
-                exit
-             end if
-          end do
-          if (.not. found) then
-             n_unique = n_unique + 1
-             do c = 1, 3
-                call unique_modes(c,n_unique)%init(n)
-                call vector_copy(unique_modes(c,n_unique), &
-                     this%basis%reference_test_velocity_modes(c,i))
-             end do
-             this%basis%reference_potential_test_map(i) = n_unique
-          end if
-       end do
-       timer_start = real(MPI_WTIME(),rp)
-       select type (fluid => this%simulation%fluid)
-       type is (fluid_pnpn_t)
-          call this%reference_forward_potential%construct( &
-               fluid%c_Xh, unique_modes(:,1:n_unique), &
-               fluid%bcs_vel_projector, 1.0e-10_rp, 500)
+       select type (transform => this%basis_transformer)
+       type is (rom_vector_potential_basis_transform_t)
+          select type (fluid => this%simulation%fluid)
+          type is (fluid_pnpn_t)
+             call transform%prepare_reference(fluid, &
+                  this%basis%reference_velocity_modes, &
+                  this%basis%reference_test_velocity_modes, this%weights, &
+                  this%potential_construction_seconds, solve_count)
+             this%potential_poisson_solves = real(solve_count,rp)
+          class default
+             call neko_error('vector-potential ROM requires a Pn/Pn fluid')
+          end select
        class default
-          call neko_error('vector-potential ROM requires a Pn/Pn fluid')
+          call neko_error('vector-potential transform owner is unavailable')
        end select
-       this%potential_construction_seconds = real(MPI_WTIME(),rp) - timer_start
-       this%potential_poisson_solves = &
-            real(this%reference_forward_potential%solve_count,rp)
-       ! Outer-basis diagnostics use the exact candidate correction operator:
-       ! native gathered curl followed by the homogeneous velocity projector.
-       ! The scalar Poisson gauge is also measured rather than presumed.
-       call diagnostic_factor%init(n)
-       diagnostic_factor = 1.0_rp
-       call diagnostic_difference%init(n)
-       call diagnostic_divergence%init(n)
-       do c = 1, 3
-          call diagnostic_correction(c)%init(n)
-       end do
-       call potential_field%init(this%simulation%fluid%u%dof, 'vp_diag_potential')
-       call grad_x%init(this%simulation%fluid%u%dof, 'vp_diag_grad_x')
-       call grad_y%init(this%simulation%fluid%u%dof, 'vp_diag_grad_y')
-       call grad_z%init(this%simulation%fluid%u%dof, 'vp_diag_grad_z')
-       do j = 1, n_unique
-          source_family = 0
-          source_mode = 0
-          do i = 1, r
-             if (this%basis%reference_potential_forward_map(i) == j) then
-                source_family = 1
-                source_mode = i
-                exit
-             end if
-          end do
-          if (source_family == 0) then
-             do i = 1, e
-                if (this%basis%reference_potential_test_map(i) == j) then
-                   source_family = 2
-                   source_mode = i
-                   exit
-                end if
-             end do
-          end if
-          if (source_family == 0) call neko_error( &
-               'Vector-potential direction has no reference velocity mode')
-          call this%reference_forward_potential%apply( &
-               j, diagnostic_factor, diagnostic_correction)
-          reference_norm = 0.0_rp
-          do c = 1, 3
-             if (source_family == 1) then
-                call vector_copy(diagnostic_difference, diagnostic_correction(c))
-                call vector_add2s2(diagnostic_difference, &
-                     this%basis%reference_velocity_modes(c,source_mode), -1.0_rp)
-                reference_norm = reference_norm + vector_glsc3( &
-                     this%basis%reference_velocity_modes(c,source_mode), this%weights, &
-                     this%basis%reference_velocity_modes(c,source_mode))
-             else
-                call vector_copy(diagnostic_difference, diagnostic_correction(c))
-                call vector_add2s2(diagnostic_difference, &
-                     this%basis%reference_test_velocity_modes(c,source_mode), -1.0_rp)
-                reference_norm = reference_norm + vector_glsc3( &
-                     this%basis%reference_test_velocity_modes(c,source_mode), this%weights, &
-                     this%basis%reference_test_velocity_modes(c,source_mode))
-             end if
-             if (c == 1) then
-                call vector_to_field(potential_field, &
-                     this%reference_forward_potential%potential(c,j))
-                if (NEKO_BCKND_DEVICE .eq. 1) then
-                   call grad(grad_x%x_d, grad_y%x_d, grad_z%x_d, &
-                        potential_field%x_d, this%simulation%fluid%c_Xh)
-                else
-                   call grad(grad_x%x, grad_y%x, grad_z%x, potential_field%x, &
-                        this%simulation%fluid%c_Xh)
-                end if
-                call field_to_vector(diagnostic_divergence, grad_x)
-             else if (c == 2) then
-                call vector_to_field(potential_field, &
-                     this%reference_forward_potential%potential(c,j))
-                if (NEKO_BCKND_DEVICE .eq. 1) then
-                   call grad(grad_x%x_d, grad_y%x_d, grad_z%x_d, &
-                        potential_field%x_d, this%simulation%fluid%c_Xh)
-                else
-                   call grad(grad_x%x, grad_y%x, grad_z%x, potential_field%x, &
-                        this%simulation%fluid%c_Xh)
-                end if
-                call field_to_vector(diagnostic_difference, grad_y)
-                call vector_add2(diagnostic_divergence, diagnostic_difference)
-             else
-                call vector_to_field(potential_field, &
-                     this%reference_forward_potential%potential(c,j))
-                if (NEKO_BCKND_DEVICE .eq. 1) then
-                   call grad(grad_x%x_d, grad_y%x_d, grad_z%x_d, &
-                        potential_field%x_d, this%simulation%fluid%c_Xh)
-                else
-                   call grad(grad_x%x, grad_y%x, grad_z%x, potential_field%x, &
-                        this%simulation%fluid%c_Xh)
-                end if
-                call field_to_vector(diagnostic_difference, grad_z)
-                call vector_add2(diagnostic_divergence, diagnostic_difference)
-             end if
-          end do
-          ! Compute the full vector reconstruction after the gauge derivative
-          ! loop reused the difference scratch.
-          reconstruction_error = 0.0_rp
-          do c = 1, 3
-             call vector_copy(diagnostic_difference, diagnostic_correction(c))
-             if (source_family == 1) then
-                call vector_add2s2(diagnostic_difference, &
-                     this%basis%reference_velocity_modes(c,source_mode), -1.0_rp)
-             else
-                call vector_add2s2(diagnostic_difference, &
-                     this%basis%reference_test_velocity_modes(c,source_mode), -1.0_rp)
-             end if
-             reconstruction_error = reconstruction_error + vector_glsc3( &
-                  diagnostic_difference, this%weights, diagnostic_difference)
-          end do
-          reconstruction_error = sqrt(max(0.0_rp,reconstruction_error)) / &
-               max(sqrt(max(0.0_rp,reference_norm)),tiny(1.0_rp))
-          gauge_residual = sqrt(max(0.0_rp,vector_glsc3( &
-               diagnostic_divergence,this%weights,diagnostic_divergence)))
-          write(diagnostic_message, '(A,I0,A,ES12.4,A,ES12.4)') &
-               'VP reference mode ', j, ' assembled-curl reconstruction error=', &
-               reconstruction_error, ' Coulomb-gauge residual=', gauge_residual
-          call neko_log%message(trim(diagnostic_message))
-       end do
-       do c = 1, 3
-          call diagnostic_correction(c)%free()
-       end do
-       call diagnostic_factor%free()
-       call diagnostic_difference%free()
-       call diagnostic_divergence%free()
-       call potential_field%free()
-       call grad_x%free(); call grad_y%free(); call grad_z%free()
-       do j = 1, n_unique
-          do c = 1, 3
-             call unique_modes(c,j)%free()
-          end do
-       end do
-       deallocate(unique_modes)
     end if
     this%basis%reference_modes_saved = .true.
   end subroutine rom_problem_save_reference_basis
 
-  !> Exact equality is used only to identify vectors that can share a linear
-  !! reference-potential solve. Near-duplicate POD directions remain distinct.
-  logical function rom_problem_velocity_modes_equal(left, right)
-    type(vector_t), intent(in) :: left(3), right(3)
-    type(vector_t) :: difference
-    integer :: c, n
-    rom_problem_velocity_modes_equal = .true.
-    n = left(1)%size()
-    do c = 1, 3
-       if (left(c)%size() /= n .or. right(c)%size() /= n) then
-          rom_problem_velocity_modes_equal = .false.
-          return
-       end if
-    end do
-    call difference%init(3*n)
-    do c = 1, 3
-       difference%x((c-1)*n+1:c*n) = left(c)%x - right(c)%x
-    end do
-    call vector_absval(difference)
-    rom_problem_velocity_modes_equal = vector_glmax(difference) == 0.0_rp
-    call difference%free()
-  end function rom_problem_velocity_modes_equal
+
 
   !> Release the immutable adaptive reference basis and its design field.
   subroutine rom_problem_free_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
-    call this%reference_forward_potential%free()
+    if (allocated(this%basis_transformer)) then
+       select type (transform => this%basis_transformer)
+       type is (rom_vector_potential_basis_transform_t)
+          call transform%free_reference()
+       class default
+          continue
+       end select
+       call this%basis_transformer%free_reference_design()
+    end if
     call this%basis%free_reference()
-    call this%reference_chi%free()
-    call this%reference_D%free()
     this%basis%reference_modes_saved = .false.
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
