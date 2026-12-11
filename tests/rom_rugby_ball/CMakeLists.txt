@@ -346,6 +346,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_objective_weight_diagnostic
         ROM_rugby_ball_operator_cache_revision_diagnostic
         ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
+        ROM_rugby_ball_sensitivity_correlation_diagnostic
         ROM_rugby_ball_timevarying_closure_bdf1_diagnostic
         ROM_rugby_ball_reduced_system_export_diagnostic
         ROM_rugby_ball_cpu_assembly_regression_diagnostic
