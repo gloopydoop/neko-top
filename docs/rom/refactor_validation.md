@@ -886,3 +886,38 @@ panel path (about `5.15x`). This measures the projected tensor kernel, not
 end-to-end case performance. Distinct test/trial ranks and a real case remain
 untested. GPU/HIP and other precision execution remain unverified; G7 is
 partial. Evidence: `/tmp/neko-top-p7c-blocked-projection-mini-dofs.log`.
+
+## P8 integrated CPU build and focused checks
+
+At integrated P7C SHA `1eb90e2` plus the current P8 integration edits,
+`neko-top` and `ROM_low_Re_mini` build in Release mode. The full
+`ROM_rugby_ball_diagnostics` target also builds in parallel after assigning
+each executable a private Fortran module directory; previously its shared
+`user.mod` output raced across targets. The current vector-potential
+directional diagnostic was updated to follow P5B's transform-owned members
+and now compiles with the integrated API. Logs:
+`/tmp/neko-top-p8-integrated-core-build.log`,
+`/tmp/neko-top-p8-parallel-diagnostics-build.log`.
+
+Focused 1-rank CPU runs pass for operator-cache revision, reduced BDF1 adjoint,
+basis-transform contract, scalar transport/diffusion/cross-transport,
+blocked convection projection, nonorthogonal dictionary, memory closure owner
+and spatial closure owner. The time-varying closure/BDF1 diagnostic passes on
+one and two ranks. The blocked projection reports relative error
+`8.760385e-15`; the latest mean timings are `5.368082 s` local and
+`1.063565 s` blocked. Corresponding logs are `/tmp/neko-top-p8-ROM_rugby_ball_*`
+and `/tmp/neko-top-p7c-bdf1-{1rank,2rank}.log`. `ctest -N` reports zero
+registered tests; several integration diagnostics require explicit CASE and
+streamed-data arguments and were not invoked without their fixtures.
+
+This verifies integrated compilation and focused CPU contracts, not the full
+G8 matrix. A fresh 2+2-rank MPMD launch in `/tmp/neko-top-p8-final-mini/`
+stopped at runtime preflight: the active Python 3.11 `adios2` binding requires
+missing `libssl-7f59e8e2.so.1.1.1k`; the available local ADIOS2 tree has only
+Python 3.10 bindings. No case execution or comparison occurred. The final
+2+2-rank baseline comparison therefore remains the P7A run. CASE-driven
+refresh/closure/vector-potential scenarios, unsupported-config matrix,
+output-toggle matrix, GPU/HIP builds and HPC performance remain unverified.
+G2/G6/G7 remain partial for the baseline defects and coverage gaps listed
+above; no scientific tolerance or reference changed. The independent P8
+review found no blocking integration defect; it agrees G8 remains unverified.

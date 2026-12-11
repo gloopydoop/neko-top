@@ -19,8 +19,11 @@ function(add_rom_rugby_ball_diagnostic target source)
     add_executable(${target} EXCLUDE_FROM_ALL ${source})
     target_link_libraries(${target} PRIVATE ${ROM_TEST_CORE_LIBS}
         ROM_rugby_ball_test_helpers ${ARGN})
+    set(module_directory "${CMAKE_CURRENT_BINARY_DIR}/${target}_modules")
+    file(MAKE_DIRECTORY "${module_directory}")
     set_target_properties(${target} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        Fortran_MODULE_DIRECTORY "${module_directory}")
 endfunction()
 
 add_rom_rugby_ball_diagnostic(

@@ -61,10 +61,31 @@ already owns Neko's `adv_dealias_t`, GL coefficients, and interpolation
 objects; share only caches whose storage and weights are demonstrably
 identical.
 
-No numerical replacement has been accepted yet. Advection, diffusion/full
-stress, strain, GL overintegration, dense LAPACK factorization, blocked
-projection, and persistent device pointer tables remain candidates for later
-packages. Each needs its own equivalence evidence and CPU/GPU availability
-report. Current CPU baseline evidence is in
-[refactor validation](refactor_validation.md); G0 remains unverified for the
-spatial ROM until a matching current-source case fixture is available.
+## Accepted reuse in the integrated refactor
+
+- Reduced dense BDF1 factorization and forward/transpose/multiple-RHS solves
+  use Neko's shared `lapack_interfaces` GETRF/GETRS generics. This replaces
+  local handwritten pivot/factor/solve loops while retaining the legacy pivot
+  cutoff, invalidation and singular handling. Evidence and the linked CPU ABI
+  limits are recorded in [validation](refactor_validation.md) (P7A).
+- Operation-scoped ROM assembly address tables feed Neko's existing
+  `device_glsc3_many` collective kernel for stable device vector families.
+  Pointer tables are non-owning and freed before vector storage; CPU local
+  arithmetic and reduction semantics remain unchanged (P7B).
+- Larger CPU `dp` convection projections use linked Neko
+  `mxm_wrapper`, which dispatches through the configured BLAS/LibXSMM backend.
+  Bounded panels preserve the existing mode-pair order and packed communicator
+  reduction. The original contractions remain for small rank, device and
+  unsupported precision paths (P7C).
+- Reduced optimizer constraints delegate to Neko-TOP's initialized native
+  `problem_t` constraint list and raw sensitivity getters, while ROM retains
+  its state-to-design mapping. Objective definitions use the same configured
+  physical windows and weights documented in the validation ledger (P6B).
+
+Native SEM convection/strain calls were evaluated and retained as candidates,
+not substituted: their field actions, GLL/GL weighting, boundary/gather-scatter
+semantics, or derivative ownership do not establish equivalence to the ROM's
+weighted projected tensors. Their use requires a separate discrete
+equivalence case. CPU baseline and replacement evidence is in
+[refactor validation](refactor_validation.md); GPU/HIP, non-`dp` and full
+case-level coverage remain explicitly unverified.

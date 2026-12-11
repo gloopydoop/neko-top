@@ -2,4 +2,4 @@
 
 The canonical concise progress ledger is [.agents/PROGRESS.md](../../.agents/PROGRESS.md). This file is retained as a compatibility pointer; detailed frozen-baseline and numerical evidence remains in [refactor_validation.md](refactor_validation.md), and architecture/scientific decisions remain in `.agents/DECISIONS.md`.
 
-Current package: P3A–P3B, unified reduced-operator ownership and fixed/adaptive assembly. G2 is partially verified and is not claimed as a scientific pass. The revised execution directive permits independent operator work to proceed while cache mismatch, lifecycle, baseline scientific defects and backend gaps remain explicitly documented.
+Current package: P8 integrated validation. P7C is integrated at `1eb90e2`; focused CPU `dp` review/equivalence passed. Full diagnostics compilation passes after per-target module isolation. The complete comparison/review and G2/G6/G7 and GPU/HIP limitations remain visible in [.agents/PROGRESS.md](../../.agents/PROGRESS.md) and [validation](refactor_validation.md).

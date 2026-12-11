@@ -7,6 +7,7 @@
 !! compares the complete ROM objective directional derivative with a central
 !! finite difference. This is a fixed-basis diagnostic; it does not run MMA.
 program vector_potential_rom_directional_diagnostic
+  use rom_basis_transform, only: rom_vector_potential_basis_transform_t
   use neko, only: neko_init, neko_finalize
   use neko_top, only: neko_top_register_types
   use user, only: user_setup
@@ -234,8 +235,12 @@ program vector_potential_rom_directional_diagnostic
        call neko_error('Nonfinite ROM objective gradient at interior design')
   reference_divergence_ratio = mode_divergence_ratio( &
        optimizer%rom_problem%basis%reference_velocity_modes(:,1))
-  poisson_true_residual = maxval( &
-       optimizer%rom_problem%reference_forward_potential%solve_true_residual)
+  select type (transform => optimizer%rom_problem%basis_transformer)
+  type is (rom_vector_potential_basis_transform_t)
+     poisson_true_residual = maxval(transform%potential%solve_true_residual)
+  class default
+     call neko_error('Vector-potential diagnostic has the wrong transform type')
+  end select
   if (.not. ieee_is_finite(poisson_true_residual) .or. &
        poisson_true_residual > 1.0e-8_rp) &
        call neko_error('Vector-potential Poisson true residual failed')
@@ -297,13 +302,17 @@ program vector_potential_rom_directional_diagnostic
      ! feasible design direction and R=D0/D.
      do i = 1, design%size()
         ratio_direction%x(i) = -tau * &
-             optimizer%rom_problem%reference_D%x(i) / &
+             optimizer%rom_problem%basis_transformer%reference_D%x(i) / &
              (1.0_rp + tau*mapped0%x(i))**2 * &
              (mapped_plus%x(i)-mapped_minus%x(i))/(2.0_rp*epsilons(k))
      end do
-     mode_map = optimizer%rom_problem%basis%reference_potential_forward_map(1)
-     call optimizer%rom_problem%reference_forward_potential%apply( &
-          mode_map, ratio_direction, mode_tangent)
+     select type (transform => optimizer%rom_problem%basis_transformer)
+     type is (rom_vector_potential_basis_transform_t)
+        mode_map = transform%forward_map(1)
+        call transform%potential%apply(mode_map, ratio_direction, mode_tangent)
+     class default
+        call neko_error('Vector-potential diagnostic has the wrong transform type')
+     end select
      call mode_error_from_fd(mode_fd, mode_tangent, mode_error, mode_scale)
      mode_relative = mode_error / max(mode_scale, tiny(1.0_rp))
      objective_scale = max(abs(fd), abs(derivative_dot))
@@ -399,11 +408,15 @@ contains
                cos(0.237_rp*real(point+17*comp,rp))
        end do
     end do
-    potential_index = opt%rom_problem%basis%reference_potential_forward_map(1)
-    call opt%rom_problem%reference_forward_potential%apply( &
-         potential_index, factor, correction)
-    call opt%rom_problem%reference_forward_potential%pullback( &
-         potential_index, factor, cotangent, pullback)
+    select type (transform => opt%rom_problem%basis_transformer)
+    type is (rom_vector_potential_basis_transform_t)
+       potential_index = transform%forward_map(1)
+       call transform%potential%apply(potential_index, factor, correction)
+       call transform%potential%pullback( &
+            potential_index, factor, cotangent, pullback)
+    class default
+       call neko_error('Vector-potential diagnostic has the wrong transform type')
+    end select
     lhs = 0.0_rp
     do comp = 1, 3
        lhs = lhs + vector_glsc2(cotangent(comp), correction(comp))
