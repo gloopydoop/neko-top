@@ -173,6 +173,10 @@ add_rom_rugby_ball_diagnostic(
     objective_weight_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_operator_cache_revision_diagnostic
+    operator_cache_revision_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
     reduced_bdf1_adjoint_diagnostic.f90)
 
@@ -337,6 +341,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_projection_preconditioner_diagnostic
         ROM_rugby_ball_objective_diagnostic
         ROM_rugby_ball_objective_weight_diagnostic
+        ROM_rugby_ball_operator_cache_revision_diagnostic
         ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
         ROM_rugby_ball_timevarying_closure_bdf1_diagnostic
         ROM_rugby_ball_reduced_system_export_diagnostic

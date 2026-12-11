@@ -1,0 +1,76 @@
+program rom_operator_cache_revision_diagnostic
+  use num_types, only: rp, i8
+  use matrix, only: matrix_t
+  use rom_basis, only: rom_basis_t
+  use rom_operators, only: rom_operators_t
+  implicit none
+
+  type(rom_operators_t) :: operators
+  type(rom_basis_t) :: basis
+  type(matrix_t) :: assembled(2), copied(2)
+  integer(kind=i8) :: value_revision, storage_revision
+  integer :: i
+
+  call basis%mark_active_values_changed()
+  call basis%mark_active_storage_changed()
+  if (basis%active_value_revision /= 1_i8 .or. &
+       basis%active_storage_revision /= 1_i8) error stop 'ROM basis revisions did not advance'
+
+  call basis%modes%init(6, 2)
+  call basis%test_basis%modes%init(6, 2)
+  value_revision = basis%active_value_revision
+  storage_revision = basis%active_storage_revision
+  call basis%free()
+  if (basis%active_value_revision /= value_revision .or. &
+       basis%active_storage_revision /= storage_revision + 1_i8) &
+       error stop 'ROM basis free did not retain monotonic revisions'
+  storage_revision = basis%active_storage_revision
+  call basis%free()
+  if (basis%active_storage_revision /= storage_revision) &
+       error stop 'ROM basis free is not idempotent'
+
+  do i = 1, size(assembled)
+     call assembled(i)%init(2, 2)
+     call copied(i)%init(2, 2)
+     assembled(i)%x = real(i, rp)
+  end do
+  call operators%store_projected_tensor(assembled, 2, 2, 17_i8, 29_i8)
+  call require_reuse(.true., 2, 2, 17_i8, 29_i8, .false., .false., 0)
+  call require_reuse(.false., 3, 2, 17_i8, 29_i8, .false., .false., 0)
+  call require_reuse(.false., 2, 1, 17_i8, 29_i8, .false., .false., 0)
+  call require_reuse(.false., 2, 2, 18_i8, 29_i8, .false., .false., 0)
+  call require_reuse(.false., 2, 2, 17_i8, 30_i8, .false., .false., 0)
+  call require_reuse(.false., 2, 2, 17_i8, 29_i8, .true., .false., 0)
+  call require_reuse(.false., 2, 2, 17_i8, 29_i8, .false., .false., 1)
+  call require_reuse(.true., 2, 2, 17_i8, 29_i8, .false., .true., 1)
+
+  call operators%copy_projected_tensor(copied)
+  do i = 1, size(assembled)
+     if (any(copied(i)%x /= assembled(i)%x)) &
+          error stop 'ROM projected tensor cache copy changed values'
+  end do
+  call operators%invalidate_projected_tensor()
+  call require_reuse(.false., 2, 2, 17_i8, 29_i8, .false., .false., 0)
+
+  call operators%free()
+  do i = 1, size(assembled)
+     call assembled(i)%free()
+     call copied(i)%free()
+  end do
+  write(*,'(A)') 'ROM basis ownership and projected-cache revision checks passed'
+
+contains
+
+  subroutine require_reuse(expected, forward_rank, adjoint_rank, value_rev, &
+       storage_rev, adaptive, dealias, device_backend)
+    logical, intent(in) :: expected, adaptive, dealias
+    integer, intent(in) :: forward_rank, adjoint_rank, device_backend
+    integer(kind=i8), intent(in) :: value_rev, storage_rev
+    logical :: actual
+
+    actual = operators%can_reuse_projected_tensor(forward_rank, adjoint_rank, &
+         value_rev, storage_rev, adaptive, dealias, device_backend)
+    if (actual .neqv. expected) error stop 'ROM projected tensor cache key mismatch'
+  end subroutine require_reuse
+
+end program rom_operator_cache_revision_diagnostic
