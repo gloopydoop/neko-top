@@ -1,16 +1,14 @@
 # ROM_low_Re_mini
 
-Each ROM mini example has exactly one case file. All four examples use the
-same real Neko-TOP fluid/scalar physics, design mapping, objectives and
-ROM-MMA lifecycle; they differ only in the selected forward/adjoint basis
-pair.
+The maintained mini examples use the real Neko-TOP fluid/scalar physics,
+design mapping and ROM-MMA lifecycle. Their other CASE settings are not
+identical, so comparisons must account for each case's objectives and solver
+settings as well as its selected basis pair.
 
 | Example | Forward basis | Adjoint basis |
 | --- | --- | --- |
-| `ROM_low_Re_mini` | `forward` | `forward` |
+| `ROM_low_Re_mini` | `enriched` | `enriched` |
 | `ROM_low_Re_mini_separate_pod` | `forward` | `adjoint` |
-| `ROM_low_Re_mini_forward_enriched_adjoint` | `forward` | `enriched` |
-| `ROM_low_Re_mini_enriched_galerkin` | `enriched` | `enriched` |
 
 Run it through the normal repository launcher:
 
@@ -60,9 +58,10 @@ inherits `case.numerics.dealias`; the maintained case omits this setting and
 inherits `false`. Set it to `true` to enable ROM convection over-integration
 independently of the full-order case.
 
-The supported basis pairs are `(forward,forward)`, `(forward,adjoint)`,
-`(forward,enriched)` and `(enriched,enriched)`; each is represented by its own
-example directory and case file.
+The parser supports `(forward,forward)`, `(forward,adjoint)`,
+`(forward,enriched)` and `(enriched,enriched)`. This checkout contains mini
+CASE files for `(forward,adjoint)` and `(enriched,enriched)`; the other two
+supported pairs have no maintained mini CASE fixture here.
 Formulation names, `sensitivity_source` and rank fields are obsolete in
 migrated cases. The old top-level `rom` object remains a narrowly scoped
 compatibility path for older examples; this case uses the nested object above.
@@ -137,8 +136,9 @@ For compatibility, root-level files such as `pod_time_coeffs.csv`,
 they are not the archival storage. The Fortran reduced-system export is
 stored at `rom_output/outer_NNN/reduced_system/metadata.json`.
 
-The objective weights in all four comparison cases are `(120, 15, 15)` for
-scalar mixing, viscous dissipation and Brinkman dissipation. The existing
+The E:E `ROM_low_Re_mini` CASE uses objective weights `(120, 150, 150)` for
+scalar mixing, viscous dissipation and Brinkman dissipation. The F:A
+`ROM_low_Re_mini_separate_pod` CASE uses `(120, 15, 15)`. The existing
 admissibility and objective/gradient validation gates remain active; a run is
 an engineering experiment unless those records pass.
 

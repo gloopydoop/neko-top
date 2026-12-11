@@ -942,3 +942,20 @@ listed above; no scientific tolerance or reference changed. Independent P8
 review found no blocking integration defect. The independent rectangular P7C
 test review passed at one and two ranks; G8 remains partial because alternate
 case configurations and GPU/HIP/HPC coverage remain unverified.
+
+### P8 CASE configuration diagnostic repair
+
+The checked-in configuration diagnostic previously required two absent mini
+example directories and expected stale basis/objective settings for the two
+CASE files that are present. It now reads the actual E:E and F:A CASE files,
+checks their recorded objective weights, verifies all four parser-supported
+basis-pair mappings and the rejected pairs, and retains the nonorthogonal
+dictionary/history checks. The matching README now documents the two available
+fixtures and their actual settings.
+
+Command: `python3 tests/rom_rugby_ball/formulation_configuration_diagnostic.py`
+exited 0. It reports two CASE files checked and four supported mappings
+checked. This is configuration and finite-dimensional algebra coverage; it
+does not run the missing F:F/F:E streamed cases or close the G8 alternate
+runtime-configuration gap. No production source, numerical reference or
+tolerance changed.
