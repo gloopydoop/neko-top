@@ -52,7 +52,10 @@ program adaptive_sensitivity_smoke_diagnostic
   ! Keep the case's physical and optimization parameters. The diagnostic
   ! selects the same-space adaptive path required by initialize_from_basis
   ! and enables the sensitivity contraction under test in memory only.
+  call parameters%update('case.numerics.dealias', .false., found)
+  if (.not. found) call neko_error('Could not disable case dealiasing for adaptation')
   call parameters%update('unsteady', .false., found)
+  if (.not. found) call neko_error('Could not disable the unsteady driver')
   call parameters%update('optimization.solver.rom.basis.forward', &
        'forward', found)
   if (.not. found) call neko_error('Could not select a forward trial basis')
@@ -62,6 +65,9 @@ program adaptive_sensitivity_smoke_diagnostic
   call parameters%update('optimization.solver.rom.basis_transform', &
        'algebraic', found)
   if (.not. found) call neko_error('Could not select algebraic mode adaptation')
+  call parameters%update('optimization.solver.rom.urans_closure.mode', &
+       'off', found)
+  if (.not. found) call neko_error('Could not disable the URANS ROM closure')
   call parameters%update('optimization.solver.rom.differentiate_basis', &
        .true., found)
   if (.not. found) call neko_error('Could not enable basis differentiation')
