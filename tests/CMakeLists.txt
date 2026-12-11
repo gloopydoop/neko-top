@@ -20,6 +20,10 @@ add_executable(rom_dense_algebra_diagnostic EXCLUDE_FROM_ALL
     rom_dense_algebra_diagnostic.f90)
 target_link_libraries(rom_dense_algebra_diagnostic PRIVATE Neko-TOP::neko-top)
 
+add_executable(rom_time_scheme_ownership_diagnostic EXCLUDE_FROM_ALL
+    rom_time_scheme_ownership_diagnostic.f90)
+target_link_libraries(rom_time_scheme_ownership_diagnostic PRIVATE Neko-TOP::neko-top)
+
 if (NOT BUILD_TESTING)
     return()
 endif()
@@ -49,6 +53,12 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/regression)
 add_test(NAME rom_model_smoke COMMAND rom_model_smoke)
 set_tests_properties(rom_model_smoke PROPERTIES LABELS "unit;rom" TIMEOUT 30)
 add_dependencies(Tests rom_model_smoke)
+
+add_test(NAME rom_time_scheme_ownership_diagnostic
+    COMMAND rom_time_scheme_ownership_diagnostic)
+set_tests_properties(rom_time_scheme_ownership_diagnostic PROPERTIES
+    LABELS "unit;rom" TIMEOUT 30)
+add_dependencies(Tests rom_time_scheme_ownership_diagnostic)
 
 add_test(NAME rom_dense_algebra_diagnostic COMMAND rom_dense_algebra_diagnostic)
 set_tests_properties(rom_dense_algebra_diagnostic PROPERTIES

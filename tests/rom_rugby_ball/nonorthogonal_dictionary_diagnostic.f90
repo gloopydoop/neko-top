@@ -7,10 +7,12 @@
 !! after mapping both coefficient histories to physical fields.
 program rom_nonorthogonal_dictionary_diagnostic
   use neko, only: neko_init, neko_finalize
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
+  use rom_model, only: rom_bdf1_closure_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use utils, only: neko_error
   implicit none
 
@@ -187,7 +189,7 @@ contains
     if(nonorthogonal) call transform_quadratic(quadratic)
     call model%init(mass,constant,linear,quadratic,implicit_linear)
     call states%init(n,n_steps+1)
-    call model%forward_bdf1(initial,dt,states)
+    call integrate_model(model, initial, dt, states)
     objective=0.0_rp
     do k=1,n_steps
        objective=objective+0.5_rp*dt*dot_product(states%x(:,k+1), &
@@ -296,5 +298,33 @@ contains
        end do
     end do
   end subroutine require_rank2
+
+
+  subroutine integrate_model(local_model, initial_state, timestep, output_states, &
+       closure, success, state_limit)
+    type(rom_model_t), intent(inout) :: local_model
+    type(vector_t), intent(in) :: initial_state
+    real(kind=rp), intent(in) :: timestep
+    type(matrix_t), intent(inout) :: output_states
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    logical, intent(out), optional :: success
+    real(kind=rp), intent(in), optional :: state_limit
+    type(rom_bdf1_integrator_t) :: integrator
+    type(rom_trajectory_t) :: trajectory
+    integer :: steps
+    steps = output_states%get_ncols()-1
+    call trajectory%init(output_states%get_nrows(), steps, local_model%revision, &
+         0_i8, 0.0_rp, timestep)
+    if (present(closure)) then
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            closure=closure, success=success, state_limit=state_limit)
+    else
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            success=success, state_limit=state_limit)
+    end if
+    output_states%x = trajectory%states%x
+    call trajectory%free()
+    call integrator%free()
+  end subroutine integrate_model
 
 end program rom_nonorthogonal_dictionary_diagnostic

@@ -1,9 +1,11 @@
 program rom_model_smoke
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use neko, only: neko_init, neko_finalize
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
+  use rom_model, only: rom_bdf1_closure_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   implicit none
 
   integer, parameter :: n = 3, e = 4, n_steps = 5
@@ -69,7 +71,7 @@ program rom_model_smoke
           -0.02_rp * real(k + 1, rp), 0.015_rp * real(2 * k, rp)]
   end do
   call states%init(n, n_steps + 1)
-  call model%forward_bdf1(initial, dt, states)
+  call integrate_model(model, initial, dt, states)
   call model%discrete_adjoint_bdf1(states, dt, running_gradient, &
        terminal_gradient, adjoint)
 
@@ -77,12 +79,12 @@ program rom_model_smoke
   direction%x = [0.13_rp, -0.21_rp, 0.09_rp]
   call states_plus%init(n, n_steps + 1)
   call states_minus%init(n, n_steps + 1)
-  call model%forward_bdf1(initial, dt, states_plus)
+  call integrate_model(model, initial, dt, states_plus)
   states_plus%x(:, 1) = initial%x + eps * direction%x
-  call model%forward_bdf1(vector_from_column(states_plus, 1), dt, states_plus)
-  call model%forward_bdf1(initial, dt, states_minus)
+  call integrate_model(model, vector_from_column(states_plus, 1), dt, states_plus)
+  call integrate_model(model, initial, dt, states_minus)
   states_minus%x(:, 1) = initial%x - eps * direction%x
-  call model%forward_bdf1(vector_from_column(states_minus, 1), dt, states_minus)
+  call integrate_model(model, vector_from_column(states_minus, 1), dt, states_minus)
   fd = (trajectory_objective(states_plus, running_gradient, terminal_gradient, dt) - &
        trajectory_objective(states_minus, running_gradient, terminal_gradient, dt)) / (2.0_rp * eps)
   predicted = dot_product(adjoint%x(:, 1), direction%x)
@@ -104,8 +106,8 @@ program rom_model_smoke
   linear_minus%x = linear%x + eta_minus * design_linear%x
   call model_plus%init(mass, constant_plus, linear_plus, quadratic, implicit_linear)
   call model_minus%init(mass, constant_minus, linear_minus, quadratic, implicit_linear)
-  call model_plus%forward_bdf1(initial, dt, states_plus)
-  call model_minus%forward_bdf1(initial, dt, states_minus)
+  call integrate_model(model_plus, initial, dt, states_plus)
+  call integrate_model(model_minus, initial, dt, states_minus)
   objective_plus = trajectory_objective(states_plus, running_gradient, terminal_gradient, dt) + &
        direct_design * eta_plus
   objective_minus = trajectory_objective(states_minus, running_gradient, terminal_gradient, dt) + &
@@ -154,7 +156,7 @@ program rom_model_smoke
           -0.015_rp, 0.02_rp, 0.005_rp * real(enriched_i, rp)]
   end do
   call enriched_states%init(e, n_steps + 1)
-  call enriched_reference%forward_bdf1(enriched_initial, dt, enriched_states)
+  call integrate_model(enriched_reference, enriched_initial, dt, enriched_states)
   call enriched_reference%discrete_adjoint_bdf1(enriched_states, dt, enriched_running, &
        enriched_terminal, enriched_reference_adjoint)
   call enriched_model%discrete_adjoint_bdf1_timevarying(dt, enriched_running, &
@@ -256,5 +258,33 @@ contains
     end if
     write(*, '(a,es16.8)') trim(label)//': PASS error=', error
   end subroutine assert_matrix_close
+
+
+  subroutine integrate_model(local_model, initial_state, timestep, output_states, &
+       closure, success, state_limit)
+    type(rom_model_t), intent(inout) :: local_model
+    type(vector_t), intent(in) :: initial_state
+    real(kind=rp), intent(in) :: timestep
+    type(matrix_t), intent(inout) :: output_states
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    logical, intent(out), optional :: success
+    real(kind=rp), intent(in), optional :: state_limit
+    type(rom_bdf1_integrator_t) :: integrator
+    type(rom_trajectory_t) :: trajectory
+    integer :: steps
+    steps = output_states%get_ncols()-1
+    call trajectory%init(output_states%get_nrows(), steps, local_model%revision, &
+         0_i8, 0.0_rp, timestep)
+    if (present(closure)) then
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            closure=closure, success=success, state_limit=state_limit)
+    else
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            success=success, state_limit=state_limit)
+    end if
+    output_states%x = trajectory%states%x
+    call trajectory%free()
+    call integrator%free()
+  end subroutine integrate_model
 
 end program rom_model_smoke

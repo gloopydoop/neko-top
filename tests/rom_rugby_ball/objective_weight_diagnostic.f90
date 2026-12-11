@@ -37,8 +37,10 @@ program rom_objective_weight_diagnostic
   problem%brinkman_domain = 2.0_rp
   problem%scalar_mixing_domain = 2.0_rp
 
-  call problem%states%init(2, 3)
-  problem%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
+  call problem%trajectory%init(2, problem%n_steps, problem%rom%revision, &
+       problem%basis%active_value_revision, problem%time_start, problem%dt, &
+       basis_storage_revision=problem%basis%active_storage_revision)
+  problem%trajectory%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
        0.7_rp, 0.3_rp], [2, 3])
   call problem%running_gradient%init(2, 2)
   call problem%terminal_gradient%init(2)

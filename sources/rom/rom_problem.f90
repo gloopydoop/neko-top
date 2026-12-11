@@ -16,6 +16,7 @@ module rom_problem
        field_sub3, field_rzero
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -148,6 +149,8 @@ module rom_problem
 
   type :: rom_problem_t
      type(rom_model_t) :: rom
+     type(rom_bdf1_integrator_t) :: time_scheme, enriched_time_scheme
+     type(rom_trajectory_t) :: trajectory
      type(rom_basis_t) :: basis
      logical :: memory_closure_enabled = .false.
      logical :: memory_closure_use_history = .true.
@@ -299,7 +302,7 @@ module rom_problem
      real(kind=rp) :: potential_poisson_solves = 0.0_rp
      real(kind=rp) :: potential_transform_seconds = 0.0_rp
      real(kind=rp) :: potential_transpose_seconds = 0.0_rp
-     type(matrix_t) :: states, adjoint, lambda_history, running_gradient, correlation, cost_sum_aa
+     type(matrix_t) :: adjoint, lambda_history, running_gradient, correlation, cost_sum_aa
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
      type(vector_t) :: enriched_terminal_gradient, enriched_lambda_sum
@@ -619,7 +622,7 @@ contains
     call this%operators%candidate_objective_lift%free()
     call this%operators%candidate_objective_enriched_lift%free()
     call this%operators%candidate_objective_enriched_cross%free()
-    call this%states%free(); call this%adjoint%free(); call this%lambda_history%free()
+    call this%trajectory%free(); call this%time_scheme%free(); call this%enriched_time_scheme%free(); call this%adjoint%free(); call this%lambda_history%free()
     call this%exact_adjoint%free()
     call this%running_gradient%free(); call this%terminal_gradient%free()
     call this%enriched_running_gradient%free()
@@ -737,9 +740,9 @@ contains
        call this%compute_objectives(objective)
     end if
     call this%run_backward_unsteady()
-    r = this%states%get_nrows()
+    r = this%trajectory%states%get_nrows()
     allocate(final_state(r))
-    final_state = this%states%x(:, this%n_steps + 1)
+    final_state = this%trajectory%states%x(:, this%n_steps + 1)
   end subroutine rom_problem_compute
 
   !> Copy compact scalar diagnostics for the most recent ROM evaluation.
@@ -1049,8 +1052,18 @@ contains
        call this%enriched_adjoint_model%init_linearized_adjoint( &
             this%operators%enriched_mass, enriched_implicit)
        call enriched_implicit%free()
+       call this%enriched_time_scheme%prepare(this%enriched_adjoint_model, this%dt)
     end if
-    call this%states%init(r, this%n_steps + 1)
+    if (allocated(this%rom%memory_indices)) then
+       call this%trajectory%init(r, this%n_steps, this%rom%revision, &
+            this%basis%active_value_revision, this%time_start, this%dt, &
+            memory_rank=size(this%rom%memory_indices), &
+            basis_storage_revision=this%basis%active_storage_revision)
+    else
+       call this%trajectory%init(r, this%n_steps, this%rom%revision, &
+            this%basis%active_value_revision, this%time_start, this%dt, &
+            basis_storage_revision=this%basis%active_storage_revision)
+    end if
     call this%running_gradient%init(r, this%n_steps)
     call this%terminal_gradient%init(r)
     if (this%forward_constrained_enriched) then
@@ -1107,19 +1120,27 @@ contains
        if (this%urans_closure_enabled) then
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
                this%dt, this%n_steps, export_context, closure=this%urans_bdf1_closure)
-          call this%rom%forward_bdf1(this%initial_state, this%dt, this%states, &
-               closure=this%urans_bdf1_closure)
+          call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
+               this%trajectory, closure=this%urans_bdf1_closure, &
+               basis_revision=this%basis%active_value_revision, &
+               basis_storage_revision=this%basis%active_storage_revision)
        else
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
                this%dt, this%n_steps, export_context)
-          call this%rom%forward_bdf1(this%initial_state, this%dt, this%states)
+          call this%time_scheme%forward(this%rom, this%initial_state, this%dt, this%trajectory, &
+               basis_revision=this%basis%active_value_revision, &
+               basis_storage_revision=this%basis%active_storage_revision)
        end if
        this%reduced_system_export_count = this%reduced_system_export_count + 1
     else if (this%urans_closure_enabled) then
-       call this%rom%forward_bdf1(this%initial_state, this%dt, this%states, &
-            closure=this%urans_bdf1_closure)
+       call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
+            this%trajectory, closure=this%urans_bdf1_closure, &
+            basis_revision=this%basis%active_value_revision, &
+            basis_storage_revision=this%basis%active_storage_revision)
     else
-       call this%rom%forward_bdf1(this%initial_state, this%dt, this%states)
+       call this%time_scheme%forward(this%rom, this%initial_state, this%dt, this%trajectory, &
+               basis_revision=this%basis%active_value_revision, &
+               basis_storage_revision=this%basis%active_storage_revision)
     end if
     this%forward_ode_seconds = this%forward_ode_seconds + &
          real(MPI_WTIME(),rp) - timer_start
@@ -1155,7 +1176,7 @@ contains
     view%fixed_implicit => this%operators%fixed_implicit
     view%candidate_brinkman => this%operators%candidate_brinkman
     if (allocated(this%operators%quadratic)) view%quadratic => this%operators%quadratic
-    view%states => this%states
+    view%states => this%trajectory%states
     view%family_cross_mass => this%operators%family_cross_mass
     view%fixed_constant => this%operators%fixed_constant
     view%initial_state => this%initial_state
@@ -1990,6 +2011,8 @@ contains
     type(matrix_t), intent(in) :: linear, implicit_linear
     type(rom_model_t) :: fit_model
     type(matrix_t) :: fit_implicit, fit_states
+    type(rom_bdf1_integrator_t) :: fit_scheme
+    type(rom_trajectory_t) :: fit_trajectory
     real(kind=rp), allocatable :: times(:), reference(:,:), system(:,:), sample_weights(:)
     real(kind=rp), allocatable :: errors(:), samples(:)
     integer, allocatable :: pivots(:)
@@ -2138,8 +2161,12 @@ contains
       logical :: success
       fit_implicit%x = implicit_linear%x + ratio*this%operators%fixed_implicit%x
       call fit_model%init(this%operators%mass, constant, linear, this%operators%quadratic, fit_implicit)
-      call fit_model%forward_bdf1(this%initial_state, this%dt, fit_states, &
+      call fit_trajectory%init(r, this%n_steps, fit_model%revision, 0_i8, &
+           this%time_start, this%dt)
+      call fit_scheme%forward(fit_model, this%initial_state, this%dt, fit_trajectory, &
            success=success, state_limit=state_limit)
+      fit_states%x = fit_trajectory%states%x
+      call fit_trajectory%free()
       value = huge(1.0_rp)
       if (.not. success) return
       value = 0.0_rp
@@ -2173,6 +2200,9 @@ contains
     real(kind=rp) :: viscous_volume, brinkman_volume, scalar_mixing_volume, time_value
     if (.not. this%forward_ready) call neko_error( &
          'ROM objectives requested before run_forward_unsteady')
+    if (.not. this%trajectory%is_current(this%rom%revision, &
+         this%basis%active_value_revision, this%basis%active_storage_revision)) &
+         error stop 'ROM trajectory has stale model/basis revision'
     this%running_gradient%x = 0.0_rp
     this%terminal_gradient%x = 0.0_rp
     if (this%forward_constrained_enriched) then
@@ -2201,15 +2231,15 @@ contains
     if (this%has_scalar_mixing .and. scalar_mixing_volume <= 0.0_rp) &
          call neko_error('ROM scalar mixing objective time window contains no timestep')
     call neko_scratch_registry%request_vector(state, state_index, &
-         this%states%get_nrows(), .true.)
+         this%trajectory%states%get_nrows(), .true.)
     call neko_scratch_registry%request_vector(state_gradient, state_gradient_index, &
-         this%states%get_nrows(), .true.)
+         this%trajectory%states%get_nrows(), .true.)
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_vector(enriched_state_gradient, &
             enriched_state_gradient_index, this%basis%enriched_adjoint_rank, .true.)
     end if
     do step = 1, this%n_steps
-       state%x = this%states%x(:,step+1)
+       state%x = this%trajectory%states%x(:,step+1)
        time_value = this%time_start + real(step, rp) * this%dt
        viscous_time_weight = 0.0_rp
        brinkman_time_weight = 0.0_rp
@@ -2349,23 +2379,26 @@ contains
     real(kind=rp) :: timer_start
     if (.not. this%objectives_ready) call neko_error( &
          'ROM adjoint requested before compute_objectives')
+    if (.not. this%trajectory%is_current(this%rom%revision, &
+         this%basis%active_value_revision, this%basis%active_storage_revision)) &
+         error stop 'ROM trajectory has stale model/basis revision'
     if (this%forward_constrained_enriched) then
        call rom_problem_run_enriched_backward(this)
        return
     end if
     call this%adjoint%free(); call this%lambda_sum%free(); call this%correlation%free()
-    call this%adjoint%init(this%states%get_nrows(), this%n_steps + 1)
-    call this%lambda_sum%init(this%states%get_nrows())
-    call this%correlation%init(this%states%get_nrows(), this%states%get_nrows())
+    call this%adjoint%init(this%trajectory%states%get_nrows(), this%n_steps + 1)
+    call this%lambda_sum%init(this%trajectory%states%get_nrows())
+    call this%correlation%init(this%trajectory%states%get_nrows(), this%trajectory%states%get_nrows())
     timer_start = real(MPI_WTIME(),rp)
     if (this%urans_closure_enabled) then
-       call this%rom%discrete_adjoint_bdf1(this%states, this%dt, &
+       call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
             this%lambda_history, closure=this%urans_bdf1_closure)
     else
-       call this%rom%discrete_adjoint_bdf1(this%states, this%dt, &
+       call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
-            this%lambda_history)
+            this%lambda_history, step_factor=this%time_scheme%factor_cache)
     end if
     this%exact_adjoint_seconds = this%exact_adjoint_seconds + &
          real(MPI_WTIME(),rp) - timer_start
@@ -2375,13 +2408,13 @@ contains
     do step = 1, this%n_steps
        if (step == 1) then
           call neko_scratch_registry%request_vector(lambda, lambda_index, &
-               this%states%get_nrows(), .true.)
+               this%trajectory%states%get_nrows(), .true.)
           call neko_scratch_registry%request_vector(state, state_index, &
-               this%states%get_nrows(), .true.)
+               this%trajectory%states%get_nrows(), .true.)
        end if
        ! Reuse the transpose-solve vector accumulated during the backward
        ! recursion; this is the coefficient in the implicit design derivative.
-       state%x = this%states%x(:,step+1)
+       state%x = this%trajectory%states%x(:,step+1)
        lambda%x = this%lambda_history%x(:,step)
        this%lambda_sum%x = this%lambda_sum%x + lambda%x
        call add_outer_product(this%correlation, lambda, state, 1.0_rp)
@@ -2414,7 +2447,7 @@ contains
     real(kind=rp) :: timer_start
 
     e = this%basis%enriched_adjoint_rank
-    r = this%states%get_nrows()
+    r = this%trajectory%states%get_nrows()
     if (this%urans_closure_enabled .and. &
          (this%sensitivity_source == 'projected_adjoint' .or. &
           this%diagnostic_audit)) then
@@ -2448,13 +2481,13 @@ contains
        call this%exact_adjoint%init(r, this%n_steps + 1)
        timer_start = real(MPI_WTIME(),rp)
        if (this%urans_closure_enabled) then
-          call this%rom%discrete_adjoint_bdf1(this%states, this%dt, &
+          call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
                this%lambda_history, closure=this%urans_bdf1_closure)
        else
-          call this%rom%discrete_adjoint_bdf1(this%states, this%dt, &
+          call this%rom%discrete_adjoint_bdf1(this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
-               this%lambda_history)
+               this%lambda_history, step_factor=this%time_scheme%factor_cache)
        end if
        this%exact_adjoint_seconds = real(MPI_WTIME(),rp) - timer_start
        call this%lambda_sum%free(); call this%correlation%free()
@@ -2533,14 +2566,15 @@ contains
        timer_start = real(MPI_WTIME(),rp)
        if (need_projected_correlations) then
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
-               this%states, this%dt, this%enriched_running_gradient, &
+               this%trajectory%states, this%dt, this%enriched_running_gradient, &
                this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
-               convection_jacobian, this%adjoint, projected_lambda_history)
+               convection_jacobian, this%adjoint, projected_lambda_history, &
+               this%enriched_time_scheme%factor_cache)
        else
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
-               this%states, this%dt, this%enriched_running_gradient, &
+               this%trajectory%states, this%dt, this%enriched_running_gradient, &
                this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
-               convection_jacobian, this%adjoint)
+               convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
        end if
        this%projected_adjoint_integration_seconds = real(MPI_WTIME(),rp) - timer_start
     end if
@@ -2559,7 +2593,7 @@ contains
                exact_lambda, exact_lambda_index, r, .true.)
        end if
        do step = 1, this%n_steps
-          state%x = this%states%x(:,step+1)
+          state%x = this%trajectory%states%x(:,step+1)
           if (need_projected_correlations) then
              lambda%x = projected_lambda_history%x(:,step)
              this%enriched_lambda_sum%x = this%enriched_lambda_sum%x + lambda%x
@@ -2935,8 +2969,8 @@ contains
     ! ROM states are reduced vectors, so no mesh-sized vector operation belongs
     ! in this loop.  The spatial cotangents below apply these moments once.
     do step = 1, this%n_steps
-       state_old%x = this%states%x(:,step)
-       state_new%x = this%states%x(:,step+1)
+       state_old%x = this%trajectory%states%x(:,step)
+       state_new%x = this%trajectory%states%x(:,step+1)
        delta_state%x = state_new%x - state_old%x
        lambda%x = this%lambda_history%x(:,step)
 
@@ -5923,7 +5957,7 @@ contains
 
     if (pe_rank /= 0 .or. len_trim(this%output%get_inner_directory()) == 0) return
     call this%output%write_forward_coefficients(inner, this%n_steps, &
-         this%time_start, this%dt, this%states%x)
+         this%time_start, this%dt, this%trajectory%states%x)
     if (.not. this%backward_ready) then
        return
     end if
@@ -6115,9 +6149,9 @@ contains
     do step = 0, this%n_steps
        if (mod(step, stride) == 0 .or. step == this%n_steps) then
           call rom_problem_reconstruct_velocity(this, &
-               this%states%x(:,step+1), this%output%velocity, .true.)
+               this%trajectory%states%x(:,step+1), this%output%velocity, .true.)
           if (this%has_scalar) call rom_problem_reconstruct_scalar(this, &
-               this%states%x(:,step+1), this%output%scalar, .true.)
+               this%trajectory%states%x(:,step+1), this%output%scalar, .true.)
           sample_time = this%time_start + real(step, rp) * this%dt
           call this%output%sample_forward_trajectory(real(sample_time, kind=dp))
        end if

@@ -5,7 +5,7 @@
 !! abstraction used by the rest of Neko-TOP; only the small dense contractions
 !! themselves access the container storage.
 module rom_model
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
@@ -30,6 +30,23 @@ module rom_model
      procedure, public :: validate_shape => rom_bdf1_closure_validate_shape
   end type rom_bdf1_closure_t
 
+  !> Cached factorisation of one constant-coefficient BDF1 step matrix.
+  !! The integrator owns this object; it is passed to the model's discrete
+  !! adjoint so forward and transpose solves reuse the same LU factors.
+  type, public :: rom_bdf1_factor_t
+     type(matrix_t) :: lu
+     integer, allocatable :: pivots(:)
+     real(kind=rp) :: factor_dt = -1.0_rp
+     integer(i8) :: model_revision = -1_i8
+     logical :: valid = .false.
+   contains
+     procedure :: prepare => rom_bdf1_factor_prepare
+     procedure :: solve => rom_bdf1_factor_solve
+     procedure :: solve_transpose => rom_bdf1_factor_solve_transpose
+     procedure :: matches => rom_bdf1_factor_matches
+     procedure :: free => rom_bdf1_factor_free
+  end type rom_bdf1_factor_t
+
   type, public :: rom_model_t
      integer :: n_state = 0
      ! Memory has no spatial basis. The explicit residual receives D*(z-S*a),
@@ -37,14 +54,11 @@ module rom_model
      integer, allocatable :: memory_indices(:)
      real(kind=rp), allocatable :: memory_operator(:,:)
      real(kind=rp) :: memory_tau = 0.0_rp
+     integer(i8) :: revision = 0_i8
      type(matrix_t) :: mass
      type(vector_t) :: constant
      type(matrix_t) :: linear
      type(matrix_t) :: implicit_linear
-     type(matrix_t) :: bdf1_lu
-     integer, allocatable :: bdf1_pivots(:)
-     real(kind=rp) :: bdf1_factor_dt = -1.0_rp
-     logical :: bdf1_factor_valid = .false.
      ! The third-order tensor is represented as one matrix per residual row.
      type(matrix_t), allocatable :: quadratic(:)
    contains
@@ -54,8 +68,8 @@ module rom_model
      procedure, public :: rhs => rom_model_rhs
      procedure, public :: jacobian_state => rom_model_jacobian_state
      procedure, public :: jacobian_residual_state => rom_model_jacobian_residual_state
+     procedure, public :: explicit_residual => rom_model_explicit_residual
      procedure, public :: forward_euler => rom_model_forward_euler
-     procedure, public :: forward_bdf1 => rom_model_forward_bdf1
      procedure, public :: discrete_adjoint => rom_model_discrete_adjoint
      procedure, public :: discrete_adjoint_bdf1 => rom_model_discrete_adjoint_bdf1
      procedure, public :: init_linearized_adjoint => rom_model_init_linearized_adjoint
@@ -67,6 +81,8 @@ module rom_model
      procedure, public :: solve_mass_transpose => rom_model_solve_mass_transpose
      procedure, public :: solve_step_transpose => rom_model_solve_step_transpose
   end type rom_model_t
+
+  integer(i8), save :: rom_model_revision_seed = 0_i8
 
 contains
 
@@ -80,6 +96,7 @@ contains
     integer :: i
 
     call this%free()
+    this%revision = rom_model_next_revision()
     this%n_state = constant%size()
     if (mass%get_nrows() /= this%n_state .or. mass%get_ncols() /= this%n_state) &
          error stop 'ROM mass has the wrong shape'
@@ -165,6 +182,7 @@ contains
     this%memory_indices = indices
     this%memory_operator = operator
     this%memory_tau = tau
+    this%revision = rom_model_next_revision()
   end subroutine rom_model_set_memory
 
   !> Release all reduced operators owned by the model.
@@ -178,10 +196,6 @@ contains
     call this%constant%free()
     call this%linear%free()
     call this%implicit_linear%free()
-    call this%bdf1_lu%free()
-    if (allocated(this%bdf1_pivots)) deallocate(this%bdf1_pivots)
-    this%bdf1_factor_dt = -1.0_rp
-    this%bdf1_factor_valid = .false.
     if (allocated(this%quadratic)) then
        do i = 1, size(this%quadratic)
           call this%quadratic(i)%free()
@@ -189,6 +203,7 @@ contains
        deallocate(this%quadratic)
     end if
     this%n_state = 0
+    this%revision = rom_model_next_revision()
   end subroutine rom_model_free
 
   !> Copy the closure knot data into host-owned reduced containers.
@@ -395,165 +410,6 @@ contains
   !! The viscous and design-dependent Brinkman operators are implicit in the
   !! reduced BDF1 Helmholtz solve.  The solved matrix is
   !! `mass - dt*implicit_linear`.
-  !> Integrate the reduced model with the supported BDF1 scheme.
-  subroutine rom_model_forward_bdf1(this, initial_state, dt, states, success, &
-       state_limit, closure)
-    class(rom_model_t), intent(inout) :: this
-    type(vector_t), intent(in) :: initial_state
-    real(kind=rp), intent(in) :: dt
-    type(matrix_t), intent(inout) :: states
-    logical, intent(out), optional :: success
-    real(kind=rp), intent(in), optional :: state_limit
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
-    type(vector_t), pointer :: state, residual, rhs
-    integer :: state_index, residual_index, rhs_index
-    integer :: n_steps, step
-    real(kind=rp), allocatable :: z(:)
-    real(kind=rp) :: alpha, beta
-
-    if (present(success)) success = .false.
-    if (present(closure)) then
-       if (allocated(this%memory_indices)) error stop 'memory and time-varying closure are exclusive'
-       call rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, closure, &
-            success, state_limit)
-       return
-    end if
-    n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state) &
-         error stop 'ROM BDF1 trajectory size mismatch'
-    call neko_scratch_registry%request_vector(state, state_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(residual, residual_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(rhs, rhs_index, this%n_state, .true.)
-    call rom_model_prepare_bdf1_factor(this, dt)
-    states%x(:,1) = initial_state%x
-    if (allocated(this%memory_indices)) then
-       alpha = this%memory_tau / (this%memory_tau + dt)
-       beta = dt / (this%memory_tau + dt)
-       z = initial_state%x(this%memory_indices)
-    end if
-    if (any(.not. ieee_is_finite(states%x(:,1)))) then
-       if (present(success)) then
-          call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
-          return
-       end if
-       write(*,'(A)') 'ROM BDF1 failure: non-finite initial reduced state'
-       error stop 'non-finite ROM BDF1 initial state'
-    end if
-    do step = 1, n_steps
-       state%x = states%x(:,step)
-       call rom_model_explicit_residual(this, state, residual)
-       if (allocated(z)) residual%x = residual%x + &
-            matmul(this%memory_operator, z - state%x(this%memory_indices))
-       if (any(.not. ieee_is_finite(residual%x))) then
-          if (present(success)) exit
-          write(*,'(A,I0,A,ES14.6)') 'ROM BDF1 failure: non-finite residual at step ', &
-               step, ', max_abs_state=', maxval(abs(state%x))
-          error stop 'non-finite ROM BDF1 residual'
-       end if
-       rhs%x = matmul(this%mass%x, state%x) + dt * residual%x
-       if (any(.not. ieee_is_finite(rhs%x))) then
-          if (present(success)) exit
-          write(*,'(A,I0)') 'ROM BDF1 failure: non-finite right-hand side at step ', step
-          error stop 'non-finite ROM BDF1 right-hand side'
-       end if
-       call rom_dense_lu_solve(this%bdf1_lu, this%bdf1_pivots, rhs, state)
-       if (any(.not. ieee_is_finite(state%x))) then
-          if (present(success)) exit
-          write(*,'(A,I0)') 'ROM BDF1 failure: non-finite state at step ', step
-          error stop 'non-finite ROM BDF1 state'
-       end if
-       if (present(state_limit)) then
-          if (maxval(abs(state%x)) > state_limit) then
-             if (present(success)) exit
-             error stop 'ROM BDF1 state exceeded specified limit'
-          end if
-       end if
-       states%x(:,step+1) = state%x
-       if (allocated(z)) z = alpha*z + beta*state%x(this%memory_indices)
-    end do
-    if (present(success)) success = step > n_steps
-    call neko_scratch_registry%relinquish_vector([state_index, residual_index, rhs_index])
-    nullify(state); nullify(residual); nullify(rhs)
-  end subroutine rom_model_forward_bdf1
-
-  !> Integrate the frozen time-varying BDF1 closure without using the legacy
-  !! dt-only LU cache.
-  subroutine rom_model_forward_bdf1_timevarying(this, initial_state, dt, states, &
-       closure, success, state_limit)
-    class(rom_model_t), intent(inout) :: this
-    type(vector_t), intent(in) :: initial_state
-    real(kind=rp), intent(in) :: dt
-    type(matrix_t), intent(inout) :: states
-    type(rom_bdf1_closure_t), intent(in) :: closure
-    logical, intent(out), optional :: success
-    real(kind=rp), intent(in), optional :: state_limit
-    type(vector_t) :: state, residual, rhs, closure_lift
-    type(matrix_t) :: closure_operator, step_lu
-    integer, allocatable :: pivots(:)
-    integer :: n_steps, step
-    real(kind=rp) :: time_rel
-
-    if (present(success)) success = .false.
-    n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state .or. &
-         n_steps < 0) error stop 'ROM time-varying BDF1 trajectory size mismatch'
-    if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
-         error stop 'ROM time-varying BDF1 timestep must be finite and positive'
-    call rom_bdf1_closure_validate_shape(closure, this%n_state)
-    if (present(state_limit)) then
-       if (.not. ieee_is_finite(state_limit) .or. state_limit <= 0.0_rp) &
-            error stop 'invalid ROM time-varying BDF1 state limit'
-    end if
-    call state%init(this%n_state); call residual%init(this%n_state)
-    call rhs%init(this%n_state); call closure_lift%init(this%n_state)
-    call closure_operator%init(this%n_state, this%n_state)
-    call step_lu%init(this%n_state, this%n_state)
-    states%x(:,1) = initial_state%x
-    if (any(.not. ieee_is_finite(states%x(:,1)))) then
-       if (present(success)) then
-          call state%free(); call residual%free(); call rhs%free()
-          call closure_lift%free(); call closure_operator%free(); call step_lu%free()
-          return
-       end if
-       error stop 'non-finite ROM time-varying BDF1 initial state'
-    end if
-    do step = 1, n_steps
-       time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
-       call rom_bdf1_closure_interpolate(closure, time_rel, closure_operator%x, closure_lift%x)
-       step_lu%x = this%mass%x - dt * this%implicit_linear%x + dt * closure_operator%x
-       if (any(.not. ieee_is_finite(step_lu%x))) error stop &
-            'non-finite ROM time-varying BDF1 step matrix'
-       call rom_dense_lu_factorize(step_lu, pivots)
-       state%x = states%x(:,step)
-       call rom_model_explicit_residual(this, state, residual)
-       if (any(.not. ieee_is_finite(residual%x))) then
-          if (present(success)) exit
-          error stop 'non-finite ROM time-varying BDF1 residual'
-       end if
-       rhs%x = matmul(this%mass%x, state%x) + dt * (residual%x - closure_lift%x)
-       if (any(.not. ieee_is_finite(rhs%x))) then
-          if (present(success)) exit
-          error stop 'non-finite ROM time-varying BDF1 right-hand side'
-       end if
-       call rom_dense_lu_solve(step_lu, pivots, rhs, state)
-       if (any(.not. ieee_is_finite(state%x))) then
-          if (present(success)) exit
-          error stop 'non-finite ROM time-varying BDF1 state'
-       end if
-       if (present(state_limit)) then
-          if (maxval(abs(state%x)) > state_limit) then
-             if (present(success)) exit
-             error stop 'ROM time-varying BDF1 state exceeded specified limit'
-          end if
-       end if
-       states%x(:,step+1) = state%x
-    end do
-    if (present(success)) success = step > n_steps
-    call state%free(); call residual%free(); call rhs%free()
-    call closure_lift%free(); call closure_operator%free(); call step_lu%free()
-    if (allocated(pivots)) deallocate(pivots)
-  end subroutine rom_model_forward_bdf1_timevarying
-
   !> Discrete adjoint of the explicit Euler map used above.
   !> Integrate the discrete adjoint of the explicit reduced model backward.
   subroutine rom_model_discrete_adjoint(this, states, dt, &
@@ -612,9 +468,11 @@ contains
   end subroutine rom_model_discrete_adjoint
 
   !> Discrete adjoint of the first-order Neko Pn/Pn BDF1 map.
-  !> Integrate the BDF1 discrete adjoint backward through the trajectory.
+  !! P4A keeps this exact recursion at the existing P4B interface boundary;
+  !! P4B owns its later separation from projected recursions. The optional
+  !! factor comes from the BDF1 owner.
   subroutine rom_model_discrete_adjoint_bdf1(this, states, dt, &
-       running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
+       running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure, step_factor)
     class(rom_model_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states, running_state_gradient
     real(kind=rp), intent(in) :: dt
@@ -622,6 +480,7 @@ contains
     type(matrix_t), intent(inout) :: adjoint
     type(matrix_t), intent(inout), optional :: lambda_history
     type(rom_bdf1_closure_t), intent(in), optional :: closure
+    type(rom_bdf1_factor_t), intent(in), optional :: step_factor
     type(vector_t), pointer :: state, running, terminal, next_adjoint, current_adjoint
     type(vector_t), pointer :: lambda, mass_adjoint
     type(matrix_t), pointer :: residual_jacobian
@@ -631,6 +490,10 @@ contains
     real(kind=rp), allocatable :: pz(:), memory_pullback(:)
     real(kind=rp) :: alpha, beta
 
+    if (present(step_factor)) then
+       if (.not. step_factor%matches(dt, this%revision)) &
+            error stop 'stale ROM BDF1 factor passed to exact adjoint'
+    end if
     if (present(closure)) then
        if (allocated(this%memory_indices)) error stop 'memory and time-varying closure are exclusive'
        call rom_model_discrete_adjoint_bdf1_timevarying_closure(this, states, dt, &
@@ -681,7 +544,11 @@ contains
        call this%jacobian_residual_state(state, residual_jacobian)
        if (allocated(pz)) next_adjoint%x(this%memory_indices) = &
             next_adjoint%x(this%memory_indices) + beta*pz
-       call this%solve_step_transpose(dt, next_adjoint, lambda)
+       if (present(step_factor)) then
+          call step_factor%solve_transpose(next_adjoint, lambda)
+       else
+          call this%solve_step_transpose(dt, next_adjoint, lambda)
+       end if
        if (present(lambda_history)) lambda_history%x(:,step) = lambda%x
        mass_adjoint%x = matmul(transpose(this%mass%x), lambda%x)
        current_adjoint%x = mass_adjoint%x + dt * &
@@ -789,17 +656,22 @@ contains
   !! consistent with the forward BDF1 split while allowing the forward state
   !! and the adjoint basis to have different dimensions.
   subroutine rom_model_discrete_adjoint_bdf1_timevarying(this, dt, &
-       running_state_gradient, terminal_state_gradient, time_jacobian, adjoint)
+       running_state_gradient, terminal_state_gradient, time_jacobian, adjoint, step_factor)
     class(rom_model_t), intent(inout) :: this
     real(kind=rp), intent(in) :: dt
     type(matrix_t), intent(in) :: running_state_gradient
     type(vector_t), intent(in) :: terminal_state_gradient
     type(matrix_t), intent(in) :: time_jacobian(:)
     type(matrix_t), intent(inout) :: adjoint
+    type(rom_bdf1_factor_t), intent(in), optional :: step_factor
     type(vector_t), pointer :: running, next_adjoint, current_adjoint, lambda
     integer :: running_index, next_index, current_index, lambda_index
     integer :: n_steps, step
 
+    if (present(step_factor)) then
+       if (.not. step_factor%matches(dt, this%revision)) &
+            error stop 'stale ROM BDF1 factor passed to projected adjoint'
+    end if
     n_steps = running_state_gradient%get_ncols()
     if (running_state_gradient%get_nrows() /= this%n_state .or. &
          terminal_state_gradient%size() /= this%n_state .or. &
@@ -824,7 +696,11 @@ contains
     do step = n_steps, 1, -1
        next_adjoint%x = adjoint%x(:,step+1)
        running%x = running_state_gradient%x(:,step)
-       call this%solve_step_transpose(dt, next_adjoint, lambda)
+       if (present(step_factor)) then
+          call step_factor%solve_transpose(next_adjoint, lambda)
+       else
+          call this%solve_step_transpose(dt, next_adjoint, lambda)
+       end if
        current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + &
             dt * matmul(transpose(time_jacobian(step)%x), lambda%x) + dt * running%x
        if (any(.not. ieee_is_finite(current_adjoint%x))) then
@@ -850,7 +726,7 @@ contains
   !! lambda_n = (H-dt*L_i)^(-T) p_(n+1) for subsequent spatial correlations.
   subroutine rom_model_discrete_adjoint_bdf1_tensor(this, states, dt, &
        running_state_gradient, terminal_state_gradient, fixed_linear, &
-       linearized_tensor, adjoint, residual_multipliers)
+       linearized_tensor, adjoint, residual_multipliers, step_factor)
     class(rom_model_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states, running_state_gradient, fixed_linear
     real(kind=rp), intent(in) :: dt
@@ -858,10 +734,15 @@ contains
     type(matrix_t), intent(in) :: linearized_tensor(:)
     type(matrix_t), intent(inout) :: adjoint
     type(matrix_t), intent(inout), optional :: residual_multipliers
+    type(rom_bdf1_factor_t), intent(in), optional :: step_factor
     type(vector_t), pointer :: running, next_adjoint, current_adjoint, lambda
     integer :: running_index, next_index, current_index, lambda_index
     integer :: n_steps, n_forward, step, k, e
 
+    if (present(step_factor)) then
+       if (.not. step_factor%matches(dt, this%revision)) &
+            error stop 'stale ROM BDF1 factor passed to tensor adjoint'
+    end if
     n_steps = running_state_gradient%get_ncols()
     e = this%n_state
     n_forward = states%get_nrows()
@@ -895,7 +776,11 @@ contains
     do step = n_steps, 1, -1
        next_adjoint%x = adjoint%x(:,step+1)
        running%x = running_state_gradient%x(:,step)
-       call this%solve_step_transpose(dt, next_adjoint, lambda)
+       if (present(step_factor)) then
+          call step_factor%solve_transpose(next_adjoint, lambda)
+       else
+          call this%solve_step_transpose(dt, next_adjoint, lambda)
+       end if
        current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + &
             dt * matmul(transpose(fixed_linear%x), lambda%x) + dt * running%x
        do k = 1, n_forward
@@ -930,30 +815,74 @@ contains
     call rom_dense_solve(this%mass, rhs, solution)
   end subroutine rom_model_solve_mass
 
-  !> Solve one transpose implicit BDF1 step matrix.
+  !> Fallback transpose solve for standalone diagnostics. Production callers
+  !! pass the integrator-owned factor cache explicitly.
   subroutine rom_model_solve_step_transpose(this, dt, rhs, solution)
-    class(rom_model_t), intent(inout) :: this
+    class(rom_model_t), intent(in) :: this
     real(kind=rp), intent(in) :: dt
     type(vector_t), intent(in) :: rhs
     type(vector_t), intent(inout) :: solution
-    call rom_model_prepare_bdf1_factor(this, dt)
-    call rom_dense_lu_solve_transpose(this%bdf1_lu, this%bdf1_pivots, rhs, solution)
+    type(rom_bdf1_factor_t) :: factor
+    call factor%prepare(this%mass, this%implicit_linear, dt, this%revision)
+    call factor%solve_transpose(rhs, solution)
+    call factor%free()
   end subroutine rom_model_solve_step_transpose
 
-  !> Build and cache the BDF1 LU factors for the current reduced operators.
-  subroutine rom_model_prepare_bdf1_factor(this, dt)
-    class(rom_model_t), intent(inout) :: this
+  subroutine rom_bdf1_factor_prepare(this, mass, implicit_linear, dt, model_revision)
+    class(rom_bdf1_factor_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass, implicit_linear
     real(kind=rp), intent(in) :: dt
-    if (this%bdf1_factor_valid .and. this%bdf1_factor_dt == dt) return
-    call this%bdf1_lu%init(this%n_state, this%n_state)
-    this%bdf1_lu%x = this%mass%x - dt * this%implicit_linear%x
-    if (any(.not. ieee_is_finite(this%bdf1_lu%x))) then
-       error stop 'non-finite ROM BDF1 step matrix'
-    end if
-    call rom_dense_lu_factorize(this%bdf1_lu, this%bdf1_pivots)
-    this%bdf1_factor_dt = dt
-    this%bdf1_factor_valid = .true.
-  end subroutine rom_model_prepare_bdf1_factor
+    integer(i8), intent(in) :: model_revision
+    if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) error stop 'invalid ROM BDF1 timestep'
+    if (this%valid .and. this%factor_dt == dt .and. &
+         this%model_revision == model_revision) return
+    call this%free()
+    call this%lu%init(mass%get_nrows(), mass%get_ncols())
+    this%lu%x = mass%x - dt * implicit_linear%x
+    if (any(.not. ieee_is_finite(this%lu%x))) error stop 'non-finite ROM BDF1 step matrix'
+    call rom_dense_lu_factorize(this%lu, this%pivots)
+    this%factor_dt = dt
+    this%model_revision = model_revision
+    this%valid = .true.
+  end subroutine rom_bdf1_factor_prepare
+
+  subroutine rom_bdf1_factor_solve(this, rhs, solution)
+    class(rom_bdf1_factor_t), intent(in) :: this
+    type(vector_t), intent(in) :: rhs
+    type(vector_t), intent(inout) :: solution
+    if (.not. this%valid) error stop 'ROM BDF1 factor is not prepared'
+    call rom_dense_lu_solve(this%lu, this%pivots, rhs, solution)
+  end subroutine rom_bdf1_factor_solve
+
+  subroutine rom_bdf1_factor_solve_transpose(this, rhs, solution)
+    class(rom_bdf1_factor_t), intent(in) :: this
+    type(vector_t), intent(in) :: rhs
+    type(vector_t), intent(inout) :: solution
+    if (.not. this%valid) error stop 'ROM BDF1 factor is not prepared'
+    call rom_dense_lu_solve_transpose(this%lu, this%pivots, rhs, solution)
+  end subroutine rom_bdf1_factor_solve_transpose
+
+  logical function rom_bdf1_factor_matches(this, dt, model_revision)
+    class(rom_bdf1_factor_t), intent(in) :: this
+    real(kind=rp), intent(in) :: dt
+    integer(i8), intent(in) :: model_revision
+    rom_bdf1_factor_matches = this%valid .and. this%factor_dt == dt .and. &
+         this%model_revision == model_revision
+  end function rom_bdf1_factor_matches
+
+  subroutine rom_bdf1_factor_free(this)
+    class(rom_bdf1_factor_t), intent(inout) :: this
+    call this%lu%free()
+    if (allocated(this%pivots)) deallocate(this%pivots)
+    this%factor_dt = -1.0_rp
+    this%model_revision = -1_i8
+    this%valid = .false.
+  end subroutine rom_bdf1_factor_free
+
+  integer(i8) function rom_model_next_revision()
+    rom_model_revision_seed = rom_model_revision_seed + 1_i8
+    rom_model_next_revision = rom_model_revision_seed
+  end function rom_model_next_revision
 
   !> Evaluate only the explicit portion of the reduced residual.
   subroutine rom_model_explicit_residual(this, state, residual)

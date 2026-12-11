@@ -1,13 +1,14 @@
 !> Manufactured exactness test for the frozen time-varying BDF1 closure map.
 program rom_timevarying_closure_bdf1_diagnostic
   use neko, only: neko_init, neko_finalize
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use num_types, only: xp
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t, rom_bdf1_closure_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure
-  use rom_assembly, only: rom_build_deviatoric_strains
+  use rom_assembly, only: rom_build_symmetric_strains
   use comm, only: NEKO_COMM, pe_rank, MPI_EXTRA_PRECISION
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_COMM_SIZE, MPI_SUM
   use device, only: HOST_TO_DEVICE
@@ -47,7 +48,7 @@ program rom_timevarying_closure_bdf1_diagnostic
 
   call parameterized_model(chi, mass, linear, quadratic, constant, implicit_linear, model)
   call states%init(n, n_steps+1)
-  call model%forward_bdf1(initial_state, dt, states, closure=closure)
+  call integrate_model(model, initial_state, dt, states, closure=closure)
   call running_gradient%init(n,n_steps)
   call terminal_gradient%init(n)
   call build_objective_gradients(states, running_gradient, terminal_gradient)
@@ -69,7 +70,7 @@ program rom_timevarying_closure_bdf1_diagnostic
      write(*,'(A,1X,I0,2(1X,ES24.16))') 'ADJOINT', step, adjoint%x(:,step)
   end do
   call alternate_substep_states%init(n,n_steps+1)
-  call model%forward_bdf1(initial_state, dt_alt, alternate_substep_states, closure=closure)
+  call integrate_model(model, initial_state, dt_alt, alternate_substep_states, closure=closure)
   do step = 1, n_steps+1
      write(*,'(A,1X,I0,2(1X,ES24.16))') 'ALT_STATE', step, &
           alternate_substep_states%x(:,step)
@@ -114,8 +115,8 @@ program rom_timevarying_closure_bdf1_diagnostic
   call zero_closure%init(t_start, knot_times, zero_k, zero_lift)
   call legacy_states%init(n,n_steps+1)
   call zero_closure_states%init(n,n_steps+1)
-  call model%forward_bdf1(initial_state, dt, legacy_states)
-  call model%forward_bdf1(initial_state, dt, zero_closure_states, closure=zero_closure)
+  call integrate_model(model, initial_state, dt, legacy_states)
+  call integrate_model(model, initial_state, dt, zero_closure_states, closure=zero_closure)
   if (maxval(abs(legacy_states%x-zero_closure_states%x)) > 2.0e-14_rp) &
        call neko_error('zero URANS closure changed the legacy BDF1 trajectory')
   call build_objective_gradients(legacy_states, running_gradient, terminal_gradient)
@@ -268,7 +269,7 @@ contains
           end do
        end do
     end do
-    call rom_build_deviatoric_strains(velocity_gradients, lift_velocity_gradients, &
+    call build_deviatoric_strains(velocity_gradients, lift_velocity_gradients, &
          strain_modes, lift_strain)
     do i = 1, nmode
        do c = 1, 3
@@ -422,7 +423,7 @@ contains
     call parameterized_model(parameter, mass, linear, quadratic, local_constant, &
          local_implicit, local_model)
     call local_states%init(n,n_steps+1)
-    call local_model%forward_bdf1(initial_state, dt, local_states, closure=closure)
+    call integrate_model(local_model, initial_state, dt, local_states, closure=closure)
     value = objective_value(local_states)
     call local_model%free(); call local_states%free()
     call local_constant%free(); call local_implicit%free()
@@ -439,7 +440,7 @@ contains
     call parameterized_model(chi, mass, linear, quadratic, local_constant, &
          local_implicit, local_model)
     call local_states%init(n,n_steps+1)
-    call local_model%forward_bdf1(local_initial, dt, local_states, closure=closure)
+    call integrate_model(local_model, local_initial, dt, local_states, closure=closure)
     value = objective_value(local_states)
     call local_model%free(); call local_states%free()
     call local_constant%free(); call local_implicit%free(); call local_initial%free()
@@ -491,5 +492,65 @@ contains
             matmul(implicit_direction, trajectory%x(:,k+1)) + constant_direction)
     end do
   end function design_gradient
+
+
+  subroutine build_deviatoric_strains(velocity_gradients, lift_gradients, &
+       strain_modes, lift_strain)
+    type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
+    type(vector_t), intent(inout) :: strain_modes(:, :), lift_strain(:)
+    integer :: mode, n_modes, k
+    real(kind=rp) :: divergence
+    call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+         strain_modes, lift_strain)
+    n_modes = size(velocity_gradients,2)
+    do mode = 1, n_modes
+       do k = 1, strain_modes(1,mode)%size()
+          divergence = velocity_gradients(1,mode,1)%x(k) + &
+               velocity_gradients(2,mode,2)%x(k) + velocity_gradients(3,mode,3)%x(k)
+          strain_modes(1,mode)%x(k) = strain_modes(1,mode)%x(k) - divergence/3.0_rp
+          strain_modes(2,mode)%x(k) = strain_modes(2,mode)%x(k) - divergence/3.0_rp
+          strain_modes(3,mode)%x(k) = strain_modes(3,mode)%x(k) - divergence/3.0_rp
+       end do
+       call strain_modes(1,mode)%copy_from(HOST_TO_DEVICE,.true.)
+       call strain_modes(2,mode)%copy_from(HOST_TO_DEVICE,.true.)
+       call strain_modes(3,mode)%copy_from(HOST_TO_DEVICE,.true.)
+    end do
+    do k = 1, lift_strain(1)%size()
+       divergence = lift_gradients(1,1)%x(k) + lift_gradients(2,2)%x(k) + lift_gradients(3,3)%x(k)
+       lift_strain(1)%x(k) = lift_strain(1)%x(k) - divergence/3.0_rp
+       lift_strain(2)%x(k) = lift_strain(2)%x(k) - divergence/3.0_rp
+       lift_strain(3)%x(k) = lift_strain(3)%x(k) - divergence/3.0_rp
+    end do
+    do k = 1, 3
+       call lift_strain(k)%copy_from(HOST_TO_DEVICE,.true.)
+    end do
+  end subroutine build_deviatoric_strains
+
+  subroutine integrate_model(local_model, initial_state, timestep, output_states, &
+       closure, success, state_limit)
+    type(rom_model_t), intent(inout) :: local_model
+    type(vector_t), intent(in) :: initial_state
+    real(kind=rp), intent(in) :: timestep
+    type(matrix_t), intent(inout) :: output_states
+    type(rom_bdf1_closure_t), intent(in), optional :: closure
+    logical, intent(out), optional :: success
+    real(kind=rp), intent(in), optional :: state_limit
+    type(rom_bdf1_integrator_t) :: integrator
+    type(rom_trajectory_t) :: trajectory
+    integer :: steps
+    steps = output_states%get_ncols()-1
+    call trajectory%init(output_states%get_nrows(), steps, local_model%revision, &
+         0_i8, 0.0_rp, timestep)
+    if (present(closure)) then
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            closure=closure, success=success, state_limit=state_limit)
+    else
+       call integrator%forward(local_model, initial_state, timestep, trajectory, &
+            success=success, state_limit=state_limit)
+    end if
+    output_states%x = trajectory%states%x
+    call trajectory%free()
+    call integrator%free()
+  end subroutine integrate_model
 
 end program rom_timevarying_closure_bdf1_diagnostic
