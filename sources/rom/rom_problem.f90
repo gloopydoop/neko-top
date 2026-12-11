@@ -53,6 +53,7 @@ module rom_problem
   use operators, only: grad, opgrad, cdtp
   use coefs, only: coef_t
   use rom_overintegration, only: rom_overintegration_t
+  use rom_operators, only: rom_operators_t
   use num_types, only: rp, sp, dp, i8
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
@@ -249,27 +250,12 @@ module rom_problem
      type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
      type(vector_t) :: scalar_diffusivity
      type(rom_lift_t) :: lift
-     type(matrix_t) :: mass, trial_mass, fixed_linear, fixed_implicit
-     type(matrix_t) :: enriched_mass, enriched_fixed_linear, enriched_fixed_implicit
-     type(matrix_t) :: family_cross_mass
+     type(rom_operators_t) :: operators
      ! Global overlap contractions from the processed E basis to the original
      ! streamed POD families.  These compact matrices preserve coefficient
      ! provenance without reconstructing Neko's distributed spatial layout.
-     type(matrix_t) :: candidate_enriched_brinkman
      type(rom_model_t) :: enriched_adjoint_model
      real(kind=rp) :: petrov_svd_relative_tolerance = 1.0e-8_rp
-     type(vector_t) :: fixed_constant
-     type(matrix_t), allocatable :: quadratic(:)
-     type(vector_t) :: enriched_viscous_linear
-     type(matrix_t) :: enriched_viscous_cross
-     type(vector_t) :: enriched_scalar_mixing_linear
-     type(matrix_t) :: enriched_scalar_mixing_cross
-     type(vector_t) :: candidate_objective_enriched_lift
-     type(matrix_t) :: candidate_objective_enriched_cross
-     type(vector_t) :: viscous_constant, viscous_linear
-     type(matrix_t) :: viscous_quadratic
-     type(vector_t) :: scalar_mixing_constant, scalar_mixing_linear
-     type(matrix_t) :: scalar_mixing_quadratic
      type(vector_t) :: initial_state
      ! Direct URANS closure knots received on the same live reverse stream as
      ! the fixed physical ROM basis.  These remain separate from POD modes.
@@ -282,9 +268,6 @@ module rom_problem
      integer :: urans_closure_outer_id = -1
      logical :: urans_closure_ready = .false.
 
-     type(matrix_t) :: candidate_brinkman, candidate_objective_brinkman
-     type(vector_t) :: candidate_brinkman_lift, candidate_objective_lift
-     real(kind=rp) :: candidate_objective_constant = 0.0_rp
      real(kind=rp) :: candidate_volume = 0.0_rp
      ! Diagnostics for the explicitly selected algebraic experimental ROM.
      real(kind=rp) :: adaptive_strong_divergence = 0.0_rp
@@ -316,25 +299,6 @@ module rom_problem
      real(kind=rp) :: potential_poisson_solves = 0.0_rp
      real(kind=rp) :: potential_transform_seconds = 0.0_rp
      real(kind=rp) :: potential_transpose_seconds = 0.0_rp
-     real(kind=rp) :: projected_tensor_cache_hit = 0.0_rp
-     logical :: projected_tensor_cache_valid = .false.
-     integer :: projected_tensor_cache_forward_rank = 0
-     integer :: projected_tensor_cache_adjoint_rank = 0
-     integer(kind=i8) :: projected_tensor_cache_basis_value_revision = -1_i8
-     integer(kind=i8) :: projected_tensor_cache_basis_storage_revision = -1_i8
-     type(matrix_t), allocatable :: projected_convection_cache(:)
-     logical :: scalar_mixing_cache_valid = .false.
-     integer :: scalar_mixing_cache_forward_rank = 0
-     integer :: scalar_mixing_cache_adjoint_rank = 0
-     real(kind=rp) :: scalar_mixing_cache_hit = 0.0_rp
-     logical :: scalar_transport_cache_valid = .false.
-     integer :: scalar_transport_cache_forward_rank = 0
-     integer :: scalar_transport_cache_adjoint_rank = 0
-     type(matrix_t) :: scalar_mass_cache, scalar_adjoint_mass_cache
-     type(matrix_t) :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
-     type(vector_t) :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
-     real(kind=rp) :: scalar_transport_cache_hit = 0.0_rp
-     real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
      type(matrix_t) :: states, adjoint, lambda_history, running_gradient, correlation, cost_sum_aa
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
@@ -648,13 +612,13 @@ contains
   !> Release only forward and adjoint trajectory storage.
   subroutine rom_problem_free_trajectories(this)
     class(rom_problem_t), intent(inout) :: this
-    call this%candidate_brinkman%free()
-    call this%candidate_enriched_brinkman%free()
-    call this%candidate_brinkman_lift%free()
-    call this%candidate_objective_brinkman%free()
-    call this%candidate_objective_lift%free()
-    call this%candidate_objective_enriched_lift%free()
-    call this%candidate_objective_enriched_cross%free()
+    call this%operators%candidate_brinkman%free()
+    call this%operators%candidate_enriched_brinkman%free()
+    call this%operators%candidate_brinkman_lift%free()
+    call this%operators%candidate_objective_brinkman%free()
+    call this%operators%candidate_objective_lift%free()
+    call this%operators%candidate_objective_enriched_lift%free()
+    call this%operators%candidate_objective_enriched_cross%free()
     call this%states%free(); call this%adjoint%free(); call this%lambda_history%free()
     call this%exact_adjoint%free()
     call this%running_gradient%free(); call this%terminal_gradient%free()
@@ -676,9 +640,9 @@ contains
     integer, intent(in) :: n_modes, n_fields
     type(simulation_t), target, intent(inout) :: simulation
     integer :: expected_rows, i
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
+    this%operators%scalar_mixing_cache_valid = .false.
+    this%operators%scalar_transport_cache_valid = .false.
     this%simulation => simulation
     if (this%uses_dual_basis) call neko_error( &
          'This ROM formulation requires separate streamed forward and adjoint bases')
@@ -759,9 +723,9 @@ contains
     this%basis_transform_pullback_seconds = 0.0_rp
     this%potential_transform_seconds = 0.0_rp
     this%potential_transpose_seconds = 0.0_rp
-    this%projected_tensor_cache_hit = 0.0_rp
-    this%scalar_mixing_cache_hit = 0.0_rp
-    this%scalar_transport_cache_hit = 0.0_rp
+    this%operators%projected_tensor_cache_hit = 0.0_rp
+    this%operators%scalar_mixing_cache_hit = 0.0_rp
+    this%operators%scalar_transport_cache_hit = 0.0_rp
     if (present(constraints)) then
        call this%run_forward_unsteady(design, .true.)
     else
@@ -831,11 +795,11 @@ contains
     metrics%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds
     metrics%derivative_transpose_seconds = this%derivative_transpose_seconds
     metrics%basis_transform_pullback_seconds = this%basis_transform_pullback_seconds
-    metrics%projected_tensor_cache_hit = this%projected_tensor_cache_hit
-    metrics%scalar_mixing_cache_hit = this%scalar_mixing_cache_hit
-    metrics%scalar_transport_cache_hit = this%scalar_transport_cache_hit
+    metrics%projected_tensor_cache_hit = this%operators%projected_tensor_cache_hit
+    metrics%scalar_mixing_cache_hit = this%operators%scalar_mixing_cache_hit
+    metrics%scalar_transport_cache_hit = this%operators%scalar_transport_cache_hit
     metrics%scalar_transport_cache_build_seconds = &
-         this%scalar_transport_cache_build_seconds
+         this%operators%scalar_transport_cache_build_seconds
     metrics%potential_construction_seconds = this%potential_construction_seconds
     metrics%potential_poisson_solves = this%potential_poisson_solves
     metrics%potential_transform_seconds = this%potential_transform_seconds
@@ -1005,30 +969,30 @@ contains
     need_constraint = .false.
     if (present(compute_constraint)) need_constraint = compute_constraint
     call rom_problem_free_trajectories(this)
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     e = r
     if (this%forward_constrained_enriched) e = this%basis%enriched_adjoint_rank
-    call this%candidate_brinkman%init(r,r)
-    call this%candidate_brinkman_lift%init(r)
-    call this%candidate_objective_brinkman%init(r,r)
-    call this%candidate_objective_lift%init(r)
+    call this%operators%candidate_brinkman%init(r,r)
+    call this%operators%candidate_brinkman_lift%init(r)
+    call this%operators%candidate_objective_brinkman%init(r,r)
+    call this%operators%candidate_objective_lift%init(r)
     if (this%forward_constrained_enriched) then
-       call this%candidate_enriched_brinkman%init(e,e)
-       call this%candidate_objective_enriched_cross%init(e,r)
-       call this%candidate_objective_enriched_lift%init(e)
+       call this%operators%candidate_enriched_brinkman%init(e,e)
+       call this%operators%candidate_objective_enriched_cross%init(e,r)
+       call this%operators%candidate_objective_enriched_lift%init(e)
     end if
     if (need_constraint) then
-       call rom_problem_assemble_candidate(this, design, this%candidate_brinkman, &
-            this%candidate_brinkman_lift, this%candidate_objective_brinkman, &
-            this%candidate_objective_lift, this%candidate_objective_constant, &
-            this%candidate_enriched_brinkman, this%candidate_objective_enriched_cross, &
-            this%candidate_objective_enriched_lift, this%candidate_volume)
+       call rom_problem_assemble_candidate(this, design, this%operators%candidate_brinkman, &
+            this%operators%candidate_brinkman_lift, this%operators%candidate_objective_brinkman, &
+            this%operators%candidate_objective_lift, this%operators%candidate_objective_constant, &
+            this%operators%candidate_enriched_brinkman, this%operators%candidate_objective_enriched_cross, &
+            this%operators%candidate_objective_enriched_lift, this%candidate_volume)
     else
-       call rom_problem_assemble_candidate(this, design, this%candidate_brinkman, &
-            this%candidate_brinkman_lift, this%candidate_objective_brinkman, &
-            this%candidate_objective_lift, this%candidate_objective_constant, &
-            this%candidate_enriched_brinkman, this%candidate_objective_enriched_cross, &
-            this%candidate_objective_enriched_lift)
+       call rom_problem_assemble_candidate(this, design, this%operators%candidate_brinkman, &
+            this%operators%candidate_brinkman_lift, this%operators%candidate_objective_brinkman, &
+            this%operators%candidate_objective_lift, this%operators%candidate_objective_constant, &
+            this%operators%candidate_enriched_brinkman, this%operators%candidate_objective_enriched_cross, &
+            this%operators%candidate_objective_enriched_lift)
     end if
     call neko_scratch_registry%request_vector(candidate_constant, candidate_constant_index, &
          r, .true.)
@@ -1040,13 +1004,13 @@ contains
     ! container assignment here: on an accelerator it copies the device mirror,
     ! while assembly intentionally populated the host mirror with scalar
     ! contractions.
-    candidate_constant%x = this%fixed_constant%x - this%candidate_brinkman_lift%x
-    candidate_linear%x = this%fixed_linear%x
+    candidate_constant%x = this%operators%fixed_constant%x - this%operators%candidate_brinkman_lift%x
+    candidate_linear%x = this%operators%fixed_linear%x
     ! Brinkman damping is part of the implicit BDF1 operator.  The positive
     ! assembled damping matrix therefore enters with a minus sign in the
     ! residual operator, so M - dt*(I_fixed - B) adds +dt*B to the solved
     ! step matrix.
-    candidate_implicit%x = this%fixed_implicit%x - this%candidate_brinkman%x
+    candidate_implicit%x = this%operators%fixed_implicit%x - this%operators%candidate_brinkman%x
     ! fixed_implicit contains only homogeneous molecular momentum/scalar
     ! diffusion.  The lift forcing and design-dependent Brinkman damping
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
@@ -1058,7 +1022,7 @@ contains
        this%eddy_viscosity_calibrated = .true.
     end if
     if (this%eddy_viscosity_ratio > 0.0_rp) candidate_implicit%x = &
-         candidate_implicit%x + this%eddy_viscosity_ratio * this%fixed_implicit%x
+         candidate_implicit%x + this%eddy_viscosity_ratio * this%operators%fixed_implicit%x
     if (this%memory_closure_enabled) then
        if (.not. allocated(this%memory_A)) call rom_problem_fit_memory(this, &
             candidate_constant, candidate_linear, candidate_implicit)
@@ -1071,19 +1035,19 @@ contains
        this%basis%dictionary_cross_mass_condition = export_cross_mass_condition
        this%reduced_system_exported = .true.
     end if
-    call this%rom%init(this%mass, candidate_constant, candidate_linear, &
-         this%quadratic, candidate_implicit)
+    call this%rom%init(this%operators%mass, candidate_constant, candidate_linear, &
+         this%operators%quadratic, candidate_implicit)
     if (this%memory_closure_enabled .and. this%memory_closure_use_history) &
          call this%rom%set_memory( &
          this%basis%forward_family_indices, this%memory_D, this%memory_closure_tau)
     if (this%forward_constrained_enriched) then
        call enriched_implicit%init(e,e)
-       enriched_implicit%x = this%enriched_fixed_implicit%x - &
-            this%candidate_enriched_brinkman%x
+       enriched_implicit%x = this%operators%enriched_fixed_implicit%x - &
+            this%operators%candidate_enriched_brinkman%x
        if (this%eddy_viscosity_ratio > 0.0_rp) enriched_implicit%x = &
-            enriched_implicit%x + this%eddy_viscosity_ratio * this%enriched_fixed_implicit%x
+            enriched_implicit%x + this%eddy_viscosity_ratio * this%operators%enriched_fixed_implicit%x
        call this%enriched_adjoint_model%init_linearized_adjoint( &
-            this%enriched_mass, enriched_implicit)
+            this%operators%enriched_mass, enriched_implicit)
        call enriched_implicit%free()
     end if
     call this%states%init(r, this%n_steps + 1)
@@ -1184,18 +1148,18 @@ contains
     if (associated(this%simulation)) view%simulation => this%simulation
     view%basis_modes => this%basis%modes
     view%test_basis_modes => this%basis%test_basis%modes
-    view%mass => this%mass
-    view%trial_mass => this%trial_mass
-    view%enriched_mass => this%enriched_mass
-    view%fixed_linear => this%fixed_linear
-    view%fixed_implicit => this%fixed_implicit
-    view%candidate_brinkman => this%candidate_brinkman
-    if (allocated(this%quadratic)) view%quadratic => this%quadratic
+    view%mass => this%operators%mass
+    view%trial_mass => this%operators%trial_mass
+    view%enriched_mass => this%operators%enriched_mass
+    view%fixed_linear => this%operators%fixed_linear
+    view%fixed_implicit => this%operators%fixed_implicit
+    view%candidate_brinkman => this%operators%candidate_brinkman
+    if (allocated(this%operators%quadratic)) view%quadratic => this%operators%quadratic
     view%states => this%states
-    view%family_cross_mass => this%family_cross_mass
-    view%fixed_constant => this%fixed_constant
+    view%family_cross_mass => this%operators%family_cross_mass
+    view%fixed_constant => this%operators%fixed_constant
     view%initial_state => this%initial_state
-    view%candidate_brinkman_lift => this%candidate_brinkman_lift
+    view%candidate_brinkman_lift => this%operators%candidate_brinkman_lift
     view%weights => this%weights
     view%scalar_lift => this%lift%scalar_vector
     view%lift_velocity => this%lift%velocity_vectors
@@ -1787,7 +1751,7 @@ contains
     character(len=256) :: message, filename
 
     timer = real(MPI_WTIME(),rp)
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     if (.not. allocated(this%basis%forward_family_indices)) &
          call neko_error('memory closure requires forward-family indices')
     indices = this%basis%forward_family_indices
@@ -1807,12 +1771,12 @@ contains
     end select
     nt = size(times)
     allocate(system(r,r), pivots(r))
-    system = this%trial_mass%x
+    system = this%operators%trial_mass%x
     call dgesv(r, nt, system, r, pivots, reference, r, info)
     if (info /= 0 .or. any(.not. ieee_is_finite(reference)) .or. &
          any(.not. ieee_is_finite(times))) call neko_error('invalid memory closure reference projection')
-    call rom_problem_fit_memory_dense(this%mass%x, constant%x, linear%x, &
-         implicit_linear%x, this%quadratic, this%initial_state%x, &
+    call rom_problem_fit_memory_dense(this%operators%mass%x, constant%x, linear%x, &
+         implicit_linear%x, this%operators%quadratic, this%initial_state%x, &
          this%dt, this%n_steps, times, reference, indices, this%memory_closure_tau, &
          this%memory_closure_relative_ridge, this%memory_closure_use_history, &
          this%memory_A, this%memory_D, &
@@ -2037,7 +2001,7 @@ contains
     character(len=256) :: message
 
     timer = real(MPI_WTIME(),rp)
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     if (.not. allocated(this%simulation%state_recover)) &
          call neko_error('ROM eddy viscosity fit requires POD state recovery')
     if (NEKO_BCKND_DEVICE .eq. 1) &
@@ -2051,7 +2015,7 @@ contains
     end select
     nt = size(times)
     allocate(system(r,r), pivots(r), sample_weights(nt))
-    system = this%trial_mass%x
+    system = this%operators%trial_mass%x
     call dgesv(r, nt, system, r, pivots, reference, r, info)
     if (info /= 0 .or. any(.not. ieee_is_finite(reference)) .or. &
          any(.not. ieee_is_finite(times))) call neko_error('invalid ROM eddy viscosity reference')
@@ -2092,7 +2056,7 @@ contains
     denom = 0.0_rp
     do j = 1, nt
        denom = denom + sample_weights(j) * dot_product(reference(:,j), &
-            matmul(this%trial_mass%x, reference(:,j)))
+            matmul(this%operators%trial_mass%x, reference(:,j)))
     end do
     if (denom <= tiny(1.0_rp) .or. .not. ieee_is_finite(denom)) &
          call neko_error('ROM eddy viscosity fit reference has zero or invalid norm')
@@ -2172,8 +2136,8 @@ contains
       real(kind=rp) :: value, t, fraction, delta(r)
       integer :: sample, k
       logical :: success
-      fit_implicit%x = implicit_linear%x + ratio*this%fixed_implicit%x
-      call fit_model%init(this%mass, constant, linear, this%quadratic, fit_implicit)
+      fit_implicit%x = implicit_linear%x + ratio*this%operators%fixed_implicit%x
+      call fit_model%init(this%operators%mass, constant, linear, this%operators%quadratic, fit_implicit)
       call fit_model%forward_bdf1(this%initial_state, this%dt, fit_states, &
            success=success, state_limit=state_limit)
       value = huge(1.0_rp)
@@ -2188,7 +2152,7 @@ contains
          delta = (1.0_rp-fraction)*fit_states%x(:,k+1) + &
               fraction*fit_states%x(:,k+2) - reference(:,sample)
          value = value + sample_weights(sample) * &
-              dot_product(delta,matmul(this%trial_mass%x,delta))
+              dot_product(delta,matmul(this%operators%trial_mass%x,delta))
       end do
       value = value/denom
       if (.not. ieee_is_finite(value)) value = huge(1.0_rp)
@@ -2264,15 +2228,15 @@ contains
        ws = scalar_mixing_time_weight * this%scalar_mixing_weight
        if (this%has_viscous) then
           molecular_cost = rom_viscous_value(state, &
-               this%viscous_constant%x(1), this%viscous_linear, &
-               this%viscous_quadratic, this%viscous_domain)
+               this%operators%viscous_constant%x(1), this%operators%viscous_linear, &
+               this%operators%viscous_quadratic, this%viscous_domain)
           ! Modelled unresolved dissipation only on the homogeneous velocity
           ! modes, with the original viscous objective mask/normalisation.
           ! Do not include scalar diffusion or the lift in this objective.
           closure_cost = 0.0_rp
           if (this%eddy_viscosity_ratio > 0.0_rp) closure_cost = &
                0.5_rp*this%eddy_viscosity_ratio*dot_product(state%x, &
-               matmul(this%viscous_quadratic%x,state%x)) / &
+               matmul(this%operators%viscous_quadratic%x,state%x)) / &
                max(this%viscous_domain,tiny(1.0_rp))
           state_cost = molecular_cost
           if (this%eddy_viscosity_objective) state_cost = state_cost + closure_cost
@@ -2283,12 +2247,12 @@ contains
           this%viscous_value = this%viscous_value + this%dt * &
                viscous_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * wv * state_cost
-          state_gradient%x = (this%viscous_linear%x + &
-               (1.0_rp+objective_ratio)*matmul(this%viscous_quadratic%x, state%x)) / &
+          state_gradient%x = (this%operators%viscous_linear%x + &
+               (1.0_rp+objective_ratio)*matmul(this%operators%viscous_quadratic%x, state%x)) / &
                max(this%viscous_domain, tiny(1.0_rp))
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%enriched_viscous_linear%x + &
-                  (1.0_rp+objective_ratio)*matmul(this%enriched_viscous_cross%x, state%x)) / &
+             enriched_state_gradient%x = (this%operators%enriched_viscous_linear%x + &
+                  (1.0_rp+objective_ratio)*matmul(this%operators%enriched_viscous_cross%x, state%x)) / &
                   max(this%viscous_domain, tiny(1.0_rp))
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + wv * &
@@ -2304,17 +2268,17 @@ contains
        end if
        if (this%has_brinkman) then
           state_cost = rom_brinkman_value(state, &
-               this%candidate_objective_constant, this%candidate_objective_lift, &
-               this%candidate_objective_brinkman, this%brinkman_domain)
+               this%operators%candidate_objective_constant, this%operators%candidate_objective_lift, &
+               this%operators%candidate_objective_brinkman, this%brinkman_domain)
           this%brinkman_value = this%brinkman_value + this%dt * &
                brinkman_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * wb * state_cost
-          state_gradient%x = (this%candidate_objective_lift%x + &
-               matmul(this%candidate_objective_brinkman%x, state%x)) / &
+          state_gradient%x = (this%operators%candidate_objective_lift%x + &
+               matmul(this%operators%candidate_objective_brinkman%x, state%x)) / &
                this%brinkman_domain
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%candidate_objective_enriched_lift%x + &
-                  matmul(this%candidate_objective_enriched_cross%x, state%x)) / &
+             enriched_state_gradient%x = (this%operators%candidate_objective_enriched_lift%x + &
+                  matmul(this%operators%candidate_objective_enriched_cross%x, state%x)) / &
                   this%brinkman_domain
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + wb * &
@@ -2332,18 +2296,18 @@ contains
           this%cost_total = this%cost_total + this%dt * wb
        end if
        if (this%has_scalar_mixing) then
-          state_cost = rom_scalar_mixing_value(state, this%scalar_mixing_constant%x(1), &
-               this%scalar_mixing_linear, this%scalar_mixing_quadratic, &
+          state_cost = rom_scalar_mixing_value(state, this%operators%scalar_mixing_constant%x(1), &
+               this%operators%scalar_mixing_linear, this%operators%scalar_mixing_quadratic, &
                this%scalar_mixing_domain)
           this%scalar_mixing_value = this%scalar_mixing_value + this%dt * &
                scalar_mixing_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * ws * state_cost
-          state_gradient%x = (this%scalar_mixing_linear%x + &
-               matmul(this%scalar_mixing_quadratic%x, state%x)) / &
+          state_gradient%x = (this%operators%scalar_mixing_linear%x + &
+               matmul(this%operators%scalar_mixing_quadratic%x, state%x)) / &
                max(this%scalar_mixing_domain, tiny(1.0_rp))
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%enriched_scalar_mixing_linear%x + &
-                  matmul(this%enriched_scalar_mixing_cross%x, state%x)) / &
+             enriched_state_gradient%x = (this%operators%enriched_scalar_mixing_linear%x + &
+                  matmul(this%operators%enriched_scalar_mixing_cross%x, state%x)) / &
                   max(this%scalar_mixing_domain, tiny(1.0_rp))
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + ws * &
@@ -2477,7 +2441,7 @@ contains
          this%sensitivity_source == 'projected_adjoint')
     this%exact_adjoint_seconds = 0.0_rp
     this%projected_tensor_assembly_seconds = 0.0_rp
-    this%projected_tensor_cache_hit = 0.0_rp
+    this%operators%projected_tensor_cache_hit = 0.0_rp
     this%projected_adjoint_integration_seconds = 0.0_rp
     this%temporal_correlation_seconds = 0.0_rp
     if (need_exact_adjoint) then
@@ -2513,29 +2477,15 @@ contains
        do k = 1, r
           call convection_jacobian(k)%init(e,e)
        end do
-       can_reuse_tensor = this%projected_tensor_cache_valid .and. &
-            .not. this%basis_transform_adaptive .and. &
-            (NEKO_BCKND_DEVICE .eq. 0 .or. this%dealias) .and. &
-            this%projected_tensor_cache_forward_rank == r .and. &
-            this%projected_tensor_cache_adjoint_rank == e .and. &
-            this%projected_tensor_cache_basis_value_revision == &
-            this%basis%active_value_revision .and. &
-            this%projected_tensor_cache_basis_storage_revision == &
-            this%basis%active_storage_revision
+       can_reuse_tensor = this%operators%can_reuse_projected_tensor( &
+            r, e, this%basis%active_value_revision, &
+            this%basis%active_storage_revision, this%basis_transform_adaptive, &
+            this%dealias, NEKO_BCKND_DEVICE)
        if (can_reuse_tensor) then
-          if (allocated(this%projected_convection_cache)) then
-             can_reuse_tensor = size(this%projected_convection_cache) == r
-          else
-             can_reuse_tensor = .false.
-          end if
-       end if
-       if (can_reuse_tensor) then
-          do k = 1, r
-             convection_jacobian(k)%x = this%projected_convection_cache(k)%x
-          end do
-          this%projected_tensor_cache_hit = 1.0_rp
+          call this%operators%copy_projected_tensor(convection_jacobian)
+          this%operators%projected_tensor_cache_hit = 1.0_rp
        else
-          this%projected_tensor_cache_valid = .false.
+          call this%operators%invalidate_projected_tensor()
           timer_start = real(MPI_WTIME(),rp)
           if (this%dealias) then
              if (this%has_scalar) then
@@ -2573,24 +2523,8 @@ contains
           this%projected_tensor_assembly_seconds = real(MPI_WTIME(),rp) - timer_start
           if (.not. this%basis_transform_adaptive .and. &
                (NEKO_BCKND_DEVICE .eq. 0 .or. this%dealias)) then
-             if (allocated(this%projected_convection_cache)) then
-                do k = 1, size(this%projected_convection_cache)
-                   call this%projected_convection_cache(k)%free()
-                end do
-                deallocate(this%projected_convection_cache)
-             end if
-             allocate(this%projected_convection_cache(r))
-             do k = 1, r
-                call this%projected_convection_cache(k)%init(e,e)
-                this%projected_convection_cache(k)%x = convection_jacobian(k)%x
-             end do
-             this%projected_tensor_cache_forward_rank = r
-             this%projected_tensor_cache_adjoint_rank = e
-             this%projected_tensor_cache_basis_value_revision = &
-                  this%basis%active_value_revision
-             this%projected_tensor_cache_basis_storage_revision = &
-                  this%basis%active_storage_revision
-             this%projected_tensor_cache_valid = .true.
+             call this%operators%store_projected_tensor(convection_jacobian, r, e, &
+                  this%basis%active_value_revision, this%basis%active_storage_revision)
           end if
        end if
 
@@ -2600,12 +2534,12 @@ contains
        if (need_projected_correlations) then
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
                this%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%enriched_fixed_linear, &
+               this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                convection_jacobian, this%adjoint, projected_lambda_history)
        else
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
                this%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%enriched_fixed_linear, &
+               this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                convection_jacobian, this%adjoint)
        end if
        this%projected_adjoint_integration_seconds = real(MPI_WTIME(),rp) - timer_start
@@ -2690,7 +2624,7 @@ contains
          call neko_error('lagged_basis is unavailable for independently projected adjoints')
     if (this%experimental_algebraic .and. source_name == 'exact_galerkin') &
          call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
-    r = this%mass%get_nrows(); n = this%weights%size()
+    r = this%operators%mass%get_nrows(); n = this%weights%size()
     e = this%basis%enriched_adjoint_rank
     if (use_projected) then
        if (this%enriched_lambda_sum%size() /= e .or. &
@@ -2880,7 +2814,7 @@ contains
        call neko_error('adaptive mode pullback requires a Pn/Pn fluid')
     end select
     n = this%weights%size()
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     ! mxm_wrapper dispatches through LIBXSMM when Neko was configured with the
     ! XSMM backend. Use the packed BLAS path only when that backend is absent;
     ! the native vector path below remains the safe fallback otherwise.
@@ -3552,8 +3486,8 @@ contains
     integer :: n_modes, n_fields, i
     real(kind=rp), allocatable :: local_basis(:, :)
     character(len=256) :: log_message
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
+    this%operators%scalar_mixing_cache_valid = .false.
     if (this%uses_dual_basis) then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
        call rom_problem_receive_urans_closure(this, simulation)
@@ -3766,9 +3700,9 @@ contains
     real(kind=rp) :: scalar_weight, tolerance
     logical :: trial_ok, adjoint_ok, enriched_ok
     character(len=256) :: log_message
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
+    this%operators%scalar_mixing_cache_valid = .false.
+    this%operators%scalar_transport_cache_valid = .false.
 
     call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
          trial_basis, trial_modes, trial_fields, adjoint_basis, adjoint_modes, &
@@ -4001,9 +3935,9 @@ contains
     integer :: n
     real(kind=rp), allocatable :: trial_basis(:, :), test_basis(:, :)
 
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
+    this%operators%scalar_mixing_cache_valid = .false.
+    this%operators%scalar_transport_cache_valid = .false.
     ! Petrov bases carry independent trial/test coordinates, not the shared
     ! forward/adjoint dictionary maps used by enriched Galerkin selections.
     if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
@@ -4467,41 +4401,28 @@ contains
     call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
          'density', this%density)
     nu = this%viscosity / this%density
-    if (this%dealias) then
-       call rom_assemble_lift_convection_petrov(this%convection_gl%weights, &
-            this%convection_gl%velocity_modes, this%convection_gl%velocity_gradients, &
-            this%convection_gl%velocity_modes, this%convection_gl%lift_velocity, &
-            this%convection_gl%lift_gradients, linear_local, constant_local)
-       if (.not. this%urans_full_stress_molecular) &
-            call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-            implicit_local, this%lift%gradient_vectors, constant_local)
-       call rom_assemble_convection_petrov(this%convection_gl%weights, &
-            this%convection_gl%velocity_modes, this%convection_gl%velocity_modes, &
-            this%convection_gl%velocity_gradients, quad_local)
+    if (this%has_scalar) then
+       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
+            .not. this%urans_full_stress_molecular, linear_local, constant_local, &
+            implicit_local, quad_local, scalar_metric_weight=this%basis%scalar_metric_weight, &
+            scalar_modes=this%basis%scalar_modes, scalar_gradients=this%basis%scalar_gradients, &
+            test_scalar_modes=this%basis%test_scalar_modes, &
+            test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+            scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl)
     else
-       if (this%petrov_galerkin) then
-          call rom_assemble_lift_convection_petrov(this%weights, this%basis%velocity_modes, &
-               this%basis%velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
-               this%lift%gradient_vectors, linear_local, constant_local)
-          if (.not. this%urans_full_stress_molecular) &
-               call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-               this%basis%velocity_gradients, implicit_local, this%lift%gradient_vectors, constant_local)
-          call rom_assemble_convection_petrov(this%weights, this%basis%test_velocity_modes, &
-               this%basis%velocity_modes, this%basis%velocity_gradients, quad_local)
-       else
-          call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
-               this%basis%velocity_gradients, this%lift%velocity_vectors, this%lift%gradient_vectors, &
-               linear_local, constant_local)
-          if (.not. this%urans_full_stress_molecular) &
-               call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-               implicit_local, this%lift%gradient_vectors, constant_local)
-          call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
-               this%basis%velocity_gradients, quad_local)
-       end if
+       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, this%petrov_galerkin, this%dealias, &
+            .not. this%urans_full_stress_molecular, linear_local, constant_local, &
+            implicit_local, quad_local)
     end if
     if (this%urans_full_stress_molecular) &
-         call rom_problem_add_molecular_full_stress(this, nu, implicit_local, &
-         constant_local)
+         call rom_problem_add_molecular_full_stress(this, nu, implicit_local, constant_local)
     if (this%forward_constrained_enriched) then
        if (this%has_scalar) then
           call rom_assemble_mass_coupled(this%weights, this%basis%test_velocity_modes, &
@@ -4510,19 +4431,10 @@ contains
           call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, enriched_mass_local)
        end if
        call rom_problem_check_active_dictionary_mass(this, enriched_mass_local, 'test')
-       if (this%dealias) then
-          call rom_assemble_lift_convection_petrov(this%convection_gl%weights, &
-               this%convection_gl%test_velocity_modes, this%convection_gl%test_velocity_gradients, &
-               this%convection_gl%test_velocity_modes, this%convection_gl%lift_velocity, &
-               this%convection_gl%lift_gradients, enriched_linear_local, enriched_constant_local)
-       else
-          call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
-               this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
-               this%lift%gradient_vectors, enriched_linear_local, enriched_constant_local)
-       end if
-       call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-            this%basis%test_velocity_gradients, enriched_implicit_local, this%lift%gradient_vectors, &
-            enriched_constant_local)
+       call this%operators%assemble_test_spatial(this%weights, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, this%dealias, enriched_linear_local, &
+            enriched_constant_local, enriched_implicit_local, overintegration=this%convection_gl)
     end if
     do i = 1, r
        quad_local(i)%x = -quad_local(i)%x
@@ -4558,20 +4470,16 @@ contains
                this%convection_gl%weights, linear_local, constant_local, quad_local, &
                implicit_local, include_diffusion=.false.)
           if (this%forward_constrained_enriched) then
-             call rom_assemble_scalar_diffusion_petrov(this%weights, this%basis%scalar_metric_weight, &
-                  this%scalar_diffusivity, this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
-                  this%lift%scalar_gradient_vectors, gl_scalar_diffusion, gl_scalar_diffusion_lift)
-             enriched_implicit_local%x = enriched_implicit_local%x + gl_scalar_diffusion%x
-             enriched_constant_local%x = enriched_constant_local%x + gl_scalar_diffusion_lift%x
-             call gl_scalar_diffusion%free(); call gl_scalar_diffusion_lift%free()
-             call rom_assemble_scalar_transport_petrov(this%convection_gl%weights, &
-                  this%basis%scalar_metric_weight, this%convection_gl%test_velocity_modes, &
-                  this%convection_gl%test_scalar_modes, this%convection_gl%test_velocity_gradients, &
-                  this%convection_gl%test_scalar_gradients, this%convection_gl%test_scalar_modes, &
-                  this%convection_gl%test_scalar_gradients, this%convection_gl%lift_velocity, &
-                  this%convection_gl%scalar_lift, this%convection_gl%scalar_lift_gradients, &
-                  this%convection_gl%weights, enriched_linear_local, enriched_constant_local, &
-                  implicit_linear=enriched_implicit_local, include_diffusion=.false.)
+             call this%operators%assemble_test_spatial(this%weights, &
+                  this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
+                  this%lift%velocity_vectors, this%lift%gradient_vectors, nu, this%dealias, &
+                  enriched_linear_local, enriched_constant_local, enriched_implicit_local, &
+                  scalar_metric_weight=this%basis%scalar_metric_weight, &
+                  test_scalar_modes=this%basis%test_scalar_modes, &
+                  test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+                  lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+                  scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
+                  velocity_terms=.false.)
           end if
        else
           if (this%petrov_galerkin) then
@@ -4588,44 +4496,48 @@ contains
                   linear_local, constant_local, quad_local, implicit_local)
           end if
           if (this%forward_constrained_enriched) then
-             call rom_assemble_scalar_transport_petrov(this%weights, this%basis%scalar_metric_weight, &
-                  this%basis%test_velocity_modes, this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
-                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, this%basis%test_scalar_gradients, &
-                  this%lift%velocity_vectors, this%lift%scalar_vector, this%lift%scalar_gradient_vectors, &
-                  this%scalar_diffusivity, enriched_linear_local, enriched_constant_local, &
-                  implicit_linear=enriched_implicit_local)
+             call this%operators%assemble_test_spatial(this%weights, &
+                  this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
+                  this%lift%velocity_vectors, this%lift%gradient_vectors, nu, this%dealias, &
+                  enriched_linear_local, enriched_constant_local, enriched_implicit_local, &
+                  scalar_metric_weight=this%basis%scalar_metric_weight, &
+                  test_scalar_modes=this%basis%test_scalar_modes, &
+                  test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+                  lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+                  scalar_diffusivity=this%scalar_diffusivity, overintegration=this%convection_gl, &
+                  velocity_terms=.false.)
           end if
        end if
     end if
     if (this%spatial_closure_enabled) call rom_problem_fit_spatial_closure( &
          this, simulation, trial_mass_local, linear_local, implicit_local, quad_local)
-    call this%mass%init(r,r); call this%trial_mass%init(r,r)
-    call this%fixed_linear%init(r,r)
-    call this%fixed_implicit%init(r,r); call this%fixed_constant%init(r)
+    call this%operators%mass%init(r,r); call this%operators%trial_mass%init(r,r)
+    call this%operators%fixed_linear%init(r,r)
+    call this%operators%fixed_implicit%init(r,r); call this%operators%fixed_constant%init(r)
     ! The reduced operators are host-owned dense data.  Keep the host mirror
     ! authoritative instead of assigning the (unused) device mirrors.
-    this%mass%x = mass_local%x
-    this%trial_mass%x = trial_mass_local%x
-    this%fixed_linear%x = linear_local%x
-    this%fixed_implicit%x = implicit_local%x
-    this%fixed_constant%x = constant_local%x
+    this%operators%mass%x = mass_local%x
+    this%operators%trial_mass%x = trial_mass_local%x
+    this%operators%fixed_linear%x = linear_local%x
+    this%operators%fixed_implicit%x = implicit_local%x
+    this%operators%fixed_constant%x = constant_local%x
     if (this%forward_constrained_enriched) then
-       call this%enriched_mass%init(e,e)
-       call this%enriched_fixed_linear%init(e,e)
-       call this%enriched_fixed_implicit%init(e,e)
-       this%enriched_mass%x = enriched_mass_local%x
-       this%enriched_fixed_linear%x = enriched_linear_local%x
-       this%enriched_fixed_implicit%x = enriched_implicit_local%x
+       call this%operators%enriched_mass%init(e,e)
+       call this%operators%enriched_fixed_linear%init(e,e)
+       call this%operators%enriched_fixed_implicit%init(e,e)
+       this%operators%enriched_mass%x = enriched_mass_local%x
+       this%operators%enriched_fixed_linear%x = enriched_linear_local%x
+       this%operators%enriched_fixed_implicit%x = enriched_implicit_local%x
        this%basis%enriched_adjoint_rank = e
     end if
-    allocate(this%quadratic(r))
+    allocate(this%operators%quadratic(r))
     do i = 1, r
-       call this%quadratic(i)%init(r,r)
-       this%quadratic(i)%x = quad_local(i)%x
+       call this%operators%quadratic(i)%init(r,r)
+       this%operators%quadratic(i)%x = quad_local(i)%x
     end do
-    call this%viscous_constant%init(r); call this%viscous_linear%init(r)
-    call this%viscous_quadratic%init(r,r); this%viscous_constant%x = 0.0_rp
-    this%viscous_linear%x = 0.0_rp; this%viscous_quadratic%x = 0.0_rp
+    call this%operators%viscous_constant%init(r); call this%operators%viscous_linear%init(r)
+    call this%operators%viscous_quadratic%init(r,r); this%operators%viscous_constant%x = 0.0_rp
+    this%operators%viscous_linear%x = 0.0_rp; this%operators%viscous_quadratic%x = 0.0_rp
     ! Project Neko's canonical initial condition after subtracting the same
     ! spatial lift used to homogenise the streamed POD snapshots.  The fields
     ! are read from the reset Neko case itself rather than from a cached lift
@@ -4662,11 +4574,11 @@ contains
     end if
     call rom_reduce_buffer(rhs_local%x)
     call this%initial_state%init(r)
-    call this%rom%init(this%mass, this%fixed_constant, this%fixed_linear, &
-         this%quadratic, this%fixed_implicit)
-    this%rom%mass%x = this%trial_mass%x
+    call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
+         this%operators%quadratic, this%operators%fixed_implicit)
+    this%rom%mass%x = this%operators%trial_mass%x
     call this%rom%solve_mass(rhs_local, this%initial_state)
-    this%rom%mass%x = this%mass%x
+    this%rom%mass%x = this%operators%mass%x
     if (this%urans_closure_enabled .and. &
          allocated(this%urans_closure_fields)) &
          call rom_problem_assemble_urans_closure(this)
@@ -4850,7 +4762,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     integer :: n
-    this%scalar_mixing_cache_valid = .false.
+    this%operators%scalar_mixing_cache_valid = .false.
     n = simulation%fluid%u%dof%size()
     call get_zone_mask(this%viscous_mask_name, n, this%viscous_mask)
     call get_zone_mask(this%brinkman_mask_name, n, this%brinkman_mask)
@@ -4883,41 +4795,41 @@ contains
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp) :: timer_start
 
-    this%scalar_transport_cache_valid = .false.
-    this%scalar_transport_cache_forward_rank = 0
-    this%scalar_transport_cache_adjoint_rank = 0
-    this%scalar_transport_cache_build_seconds = 0.0_rp
-    call this%scalar_mass_cache%free()
-    call this%scalar_adjoint_mass_cache%free()
-    call this%scalar_diffusion_cache%free()
-    call this%scalar_adjoint_diffusion_cache%free()
-    call this%scalar_diffusion_lift_cache%free()
-    call this%scalar_adjoint_diffusion_lift_cache%free()
+    this%operators%scalar_transport_cache_valid = .false.
+    this%operators%scalar_transport_cache_forward_rank = 0
+    this%operators%scalar_transport_cache_adjoint_rank = 0
+    this%operators%scalar_transport_cache_build_seconds = 0.0_rp
+    call this%operators%scalar_mass_cache%free()
+    call this%operators%scalar_adjoint_mass_cache%free()
+    call this%operators%scalar_diffusion_cache%free()
+    call this%operators%scalar_adjoint_diffusion_cache%free()
+    call this%operators%scalar_diffusion_lift_cache%free()
+    call this%operators%scalar_adjoint_diffusion_lift_cache%free()
     if (.not. this%has_scalar .or. .not. this%basis_transform_adaptive .or. &
          NEKO_BCKND_DEVICE /= 0) return
 
     timer_start = real(MPI_WTIME(), rp)
     call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
-         this%basis%scalar_modes, this%basis%scalar_modes, this%scalar_mass_cache)
+         this%basis%scalar_modes, this%basis%scalar_modes, this%operators%scalar_mass_cache)
     call rom_assemble_scalar_diffusion_petrov(this%weights, &
          this%basis%scalar_metric_weight, this%scalar_diffusivity, &
          this%basis%scalar_gradients, this%basis%scalar_gradients, &
-         this%lift%scalar_gradient_vectors, this%scalar_diffusion_cache, &
-         this%scalar_diffusion_lift_cache)
+         this%lift%scalar_gradient_vectors, this%operators%scalar_diffusion_cache, &
+         this%operators%scalar_diffusion_lift_cache)
     if (this%forward_constrained_enriched) then
        call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
             this%basis%test_scalar_modes, this%basis%test_scalar_modes, &
-            this%scalar_adjoint_mass_cache)
+            this%operators%scalar_adjoint_mass_cache)
        call rom_assemble_scalar_diffusion_petrov(this%weights, &
             this%basis%scalar_metric_weight, this%scalar_diffusivity, &
             this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
-            this%lift%scalar_gradient_vectors, this%scalar_adjoint_diffusion_cache, &
-            this%scalar_adjoint_diffusion_lift_cache)
-       this%scalar_transport_cache_adjoint_rank = size(this%basis%test_scalar_modes)
+            this%lift%scalar_gradient_vectors, this%operators%scalar_adjoint_diffusion_cache, &
+            this%operators%scalar_adjoint_diffusion_lift_cache)
+       this%operators%scalar_transport_cache_adjoint_rank = size(this%basis%test_scalar_modes)
     end if
-    this%scalar_transport_cache_forward_rank = size(this%basis%scalar_modes)
-    this%scalar_transport_cache_valid = .true.
-    this%scalar_transport_cache_build_seconds = &
+    this%operators%scalar_transport_cache_forward_rank = size(this%basis%scalar_modes)
+    this%operators%scalar_transport_cache_valid = .true.
+    this%operators%scalar_transport_cache_build_seconds = &
          real(MPI_WTIME(), rp) - timer_start
   end subroutine rom_problem_build_scalar_transport_cache
 
@@ -4946,76 +4858,76 @@ contains
     real(kind=rp) :: timer_start
     logical :: reuse_scalar
     timer_start = real(MPI_WTIME(),rp)
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         this%scalar_mixing_cache_valid .and. &
-         this%scalar_mixing_cache_forward_rank == r .and. &
-         this%scalar_mixing_cache_adjoint_rank == merge(this%basis%test_basis%n_modes, 0, &
+         this%operators%scalar_mixing_cache_valid .and. &
+         this%operators%scalar_mixing_cache_forward_rank == r .and. &
+         this%operators%scalar_mixing_cache_adjoint_rank == merge(this%basis%test_basis%n_modes, 0, &
          this%forward_constrained_enriched)
-    this%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
-    call this%viscous_constant%init(1)
-    call this%viscous_linear%init(r)
-    call this%viscous_quadratic%init(r,r)
-    this%viscous_constant%x = 0.0_rp
-    this%viscous_linear%x = 0.0_rp
-    this%viscous_quadratic%x = 0.0_rp
+    this%operators%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
+    call this%operators%viscous_constant%init(1)
+    call this%operators%viscous_linear%init(r)
+    call this%operators%viscous_quadratic%init(r,r)
+    this%operators%viscous_constant%x = 0.0_rp
+    this%operators%viscous_linear%x = 0.0_rp
+    this%operators%viscous_quadratic%x = 0.0_rp
     if (.not. reuse_scalar) then
-       call this%scalar_mixing_constant%free()
-       call this%scalar_mixing_linear%free()
-       call this%scalar_mixing_quadratic%free()
-       call this%scalar_mixing_constant%init(1)
-       call this%scalar_mixing_linear%init(r)
-       call this%scalar_mixing_quadratic%init(r,r)
-       this%scalar_mixing_constant%x = 0.0_rp
-       this%scalar_mixing_linear%x = 0.0_rp
-       this%scalar_mixing_quadratic%x = 0.0_rp
+       call this%operators%scalar_mixing_constant%free()
+       call this%operators%scalar_mixing_linear%free()
+       call this%operators%scalar_mixing_quadratic%free()
+       call this%operators%scalar_mixing_constant%init(1)
+       call this%operators%scalar_mixing_linear%init(r)
+       call this%operators%scalar_mixing_quadratic%init(r,r)
+       this%operators%scalar_mixing_constant%x = 0.0_rp
+       this%operators%scalar_mixing_linear%x = 0.0_rp
+       this%operators%scalar_mixing_quadratic%x = 0.0_rp
     end if
     if (this%has_viscous) then
        call rom_assemble_viscous_terms(this%weights, this%viscous_mask, &
             this%viscosity, this%basis%velocity_gradients, this%lift%gradient_vectors, &
-            this%viscous_constant, this%viscous_linear, this%viscous_quadratic)
+            this%operators%viscous_constant, this%operators%viscous_linear, this%operators%viscous_quadratic)
     end if
     if (this%has_scalar_mixing .and. .not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(this%weights, this%scalar_mixing_mask, &
             this%lift%scalar_vector, this%basis%scalar_modes, this%scalar_reference_value, &
-            this%scalar_mixing_constant, this%scalar_mixing_linear, &
-            this%scalar_mixing_quadratic)
+            this%operators%scalar_mixing_constant, this%operators%scalar_mixing_linear, &
+            this%operators%scalar_mixing_quadratic)
     end if
     if (this%forward_constrained_enriched) then
-       call this%enriched_viscous_linear%free()
-       call this%enriched_viscous_cross%free()
-       call this%enriched_viscous_linear%init(this%basis%test_basis%n_modes)
-       call this%enriched_viscous_cross%init(this%basis%test_basis%n_modes, &
-            this%mass%get_nrows())
+       call this%operators%enriched_viscous_linear%free()
+       call this%operators%enriched_viscous_cross%free()
+       call this%operators%enriched_viscous_linear%init(this%basis%test_basis%n_modes)
+       call this%operators%enriched_viscous_cross%init(this%basis%test_basis%n_modes, &
+            this%operators%mass%get_nrows())
        if (.not. reuse_scalar) then
-          call this%enriched_scalar_mixing_linear%free()
-          call this%enriched_scalar_mixing_cross%free()
-          call this%enriched_scalar_mixing_linear%init(this%basis%test_basis%n_modes)
-          call this%enriched_scalar_mixing_cross%init(this%basis%test_basis%n_modes, &
-               this%mass%get_nrows())
+          call this%operators%enriched_scalar_mixing_linear%free()
+          call this%operators%enriched_scalar_mixing_cross%free()
+          call this%operators%enriched_scalar_mixing_linear%init(this%basis%test_basis%n_modes)
+          call this%operators%enriched_scalar_mixing_cross%init(this%basis%test_basis%n_modes, &
+               this%operators%mass%get_nrows())
        end if
        if (this%has_viscous) then
           call rom_assemble_viscous_cross_terms(this%weights, this%viscous_mask, &
                this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
-               this%lift%gradient_vectors, this%enriched_viscous_linear, &
-               this%enriched_viscous_cross)
+               this%lift%gradient_vectors, this%operators%enriched_viscous_linear, &
+               this%operators%enriched_viscous_cross)
        else
-          this%enriched_viscous_linear%x = 0.0_rp
-          this%enriched_viscous_cross%x = 0.0_rp
+          this%operators%enriched_viscous_linear%x = 0.0_rp
+          this%operators%enriched_viscous_cross%x = 0.0_rp
        end if
        if (this%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(this%weights, &
                this%scalar_mixing_mask, this%lift%scalar_vector, this%basis%scalar_modes, &
                this%basis%test_scalar_modes, this%scalar_reference_value, &
-               this%enriched_scalar_mixing_linear, this%enriched_scalar_mixing_cross)
+               this%operators%enriched_scalar_mixing_linear, this%operators%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
-          this%enriched_scalar_mixing_linear%x = 0.0_rp
-          this%enriched_scalar_mixing_cross%x = 0.0_rp
+          this%operators%enriched_scalar_mixing_linear%x = 0.0_rp
+          this%operators%enriched_scalar_mixing_cross%x = 0.0_rp
        end if
     end if
-    this%scalar_mixing_cache_valid = NEKO_BCKND_DEVICE .eq. 0
-    this%scalar_mixing_cache_forward_rank = r
-    this%scalar_mixing_cache_adjoint_rank = merge(this%basis%test_basis%n_modes, 0, &
+    this%operators%scalar_mixing_cache_valid = NEKO_BCKND_DEVICE .eq. 0
+    this%operators%scalar_mixing_cache_forward_rank = r
+    this%operators%scalar_mixing_cache_adjoint_rank = merge(this%basis%test_basis%n_modes, 0, &
          this%forward_constrained_enriched)
     ! rom_assemble_viscous_terms is globally assembled through vector_glsc3.
     this%objective_operator_assembly_seconds = &
@@ -5106,8 +5018,8 @@ contains
     end if
     if (offset_a + na > size(this%basis%test_velocity_modes,2)) call neko_error( &
          'ROM family cross-mass indices exceed the active test dictionary')
-    call this%family_cross_mass%free()
-    call this%family_cross_mass%init(nf,na)
+    call this%operators%family_cross_mass%free()
+    call this%operators%family_cross_mass%init(nf,na)
     allocate(local(nf*na)); local = 0.0_rp
     do j = 1, na
        do i = 1, nf
@@ -5124,7 +5036,7 @@ contains
        end do
     end do
     if (NEKO_BCKND_DEVICE .eq. 0) call rom_reduce_buffer(local)
-    this%family_cross_mass%x = reshape(local, [nf,na])
+    this%operators%family_cross_mass%x = reshape(local, [nf,na])
     deallocate(local)
   end subroutine rom_problem_assemble_family_cross_mass
 
@@ -5312,7 +5224,7 @@ contains
        call rom_problem_reassemble_adaptive_operators(this)
        call rom_problem_assemble_objective_operators(this)
     end if
-    r = this%mass%get_nrows()
+    r = this%operators%mass%get_nrows()
     call neko_scratch_registry%request_matrix(local, local_index, r, r, .true.)
     call neko_scratch_registry%request_vector(local_lift, local_lift_index, r, .true.)
     timer_start = real(MPI_WTIME(),rp)
@@ -5401,7 +5313,7 @@ contains
     if (this%petrov_galerkin) call neko_error( &
          'adaptive algebraic reassembly does not support Petrov forward dynamics')
     ! All candidate velocity modes and their gradients may have changed.
-    this%projected_tensor_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
     n = this%weights%size()
     r = size(this%basis%velocity_modes, 2)
     e = size(this%basis%test_velocity_modes, 2)
@@ -5409,25 +5321,25 @@ contains
     use_scalar_cache = .false.
     use_scalar_adjoint_cache = .false.
     if (this%has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
-         this%scalar_transport_cache_valid) then
+         this%operators%scalar_transport_cache_valid) then
        if (allocated(this%basis%scalar_modes)) then
-          if (this%scalar_transport_cache_forward_rank == size(this%basis%scalar_modes)) &
+          if (this%operators%scalar_transport_cache_forward_rank == size(this%basis%scalar_modes)) &
                use_scalar_cache = .true.
        end if
     end if
     if (use_scalar_cache .and. this%forward_constrained_enriched) then
        if (allocated(this%basis%test_scalar_modes)) then
-          if (this%scalar_transport_cache_adjoint_rank == size(this%basis%test_scalar_modes)) &
+          if (this%operators%scalar_transport_cache_adjoint_rank == size(this%basis%test_scalar_modes)) &
                use_scalar_adjoint_cache = .true.
        end if
     end if
 
-    call this%mass%free(); call this%trial_mass%free()
-    call this%fixed_linear%free(); call this%fixed_implicit%free()
-    call this%fixed_constant%free()
-    if (allocated(this%quadratic)) then
-       do i = 1, size(this%quadratic); call this%quadratic(i)%free(); end do
-       deallocate(this%quadratic)
+    call this%operators%mass%free(); call this%operators%trial_mass%free()
+    call this%operators%fixed_linear%free(); call this%operators%fixed_implicit%free()
+    call this%operators%fixed_constant%free()
+    if (allocated(this%operators%quadratic)) then
+       do i = 1, size(this%operators%quadratic); call this%operators%quadratic(i)%free(); end do
+       deallocate(this%operators%quadratic)
     end if
     call neko_scratch_registry%request_matrix(mass_local, mass_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_index, r, r, .true.)
@@ -5440,7 +5352,7 @@ contains
     if (this%has_scalar) then
        if (use_scalar_cache) then
           call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
-          trial_mass_local%x = trial_mass_local%x + this%scalar_mass_cache%x
+          trial_mass_local%x = trial_mass_local%x + this%operators%scalar_mass_cache%x
        else
           call rom_assemble_mass_coupled(this%weights, this%basis%velocity_modes, &
                this%basis%scalar_modes, this%basis%scalar_metric_weight, trial_mass_local)
@@ -5463,33 +5375,24 @@ contains
          'adaptive ROM candidate mass matrix is singular')
     this%adaptive_mass_condition = mass_singular(1) / mass_singular(r)
     deallocate(mass_svd, mass_singular, mass_u, mass_vt, mass_work)
-    call rom_assemble_lift_convection(this%weights, this%basis%velocity_modes, &
-         this%basis%velocity_gradients, this%lift%velocity_vectors, this%lift%gradient_vectors, &
-         linear_local, constant_local)
-    call rom_assemble_diffusion(this%weights, nu, this%basis%velocity_gradients, &
-         implicit_local, this%lift%gradient_vectors, constant_local)
-    call rom_assemble_convection(this%weights, this%basis%velocity_modes, &
-         this%basis%velocity_gradients, quad_local)
-    do i = 1, r; quad_local(i)%x = -quad_local(i)%x; end do
-
     if (this%has_scalar) then
-       if (use_scalar_cache) then
-          call rom_assemble_scalar_transport_petrov(this%weights, &
-               this%basis%scalar_metric_weight, this%basis%velocity_modes, this%basis%scalar_modes, &
-               this%basis%velocity_gradients, this%basis%scalar_gradients, this%basis%scalar_modes, &
-               this%basis%scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
-               this%lift%scalar_gradient_vectors, this%scalar_diffusivity, linear_local, &
-               constant_local, quad_local, implicit_local, include_diffusion=.false.)
-          implicit_local%x = implicit_local%x + this%scalar_diffusion_cache%x
-          constant_local%x = constant_local%x + this%scalar_diffusion_lift_cache%x
-          this%scalar_transport_cache_hit = 1.0_rp
-       else
-          call rom_assemble_scalar_transport(this%weights, this%basis%scalar_metric_weight, &
-               this%basis%velocity_modes, this%basis%scalar_modes, this%basis%velocity_gradients, &
-               this%basis%scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
-               this%lift%scalar_gradient_vectors, this%scalar_diffusivity, linear_local, &
-               constant_local, quad_local, implicit_local)
-       end if
+       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, .false., .false., .true., linear_local, &
+            constant_local, implicit_local, quad_local, &
+            scalar_metric_weight=this%basis%scalar_metric_weight, &
+            scalar_modes=this%basis%scalar_modes, scalar_gradients=this%basis%scalar_gradients, &
+            test_scalar_modes=this%basis%test_scalar_modes, &
+            test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+            scalar_diffusivity=this%scalar_diffusivity, reuse_scalar_cache=use_scalar_cache)
+    else
+       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
+            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
+            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
+            this%lift%gradient_vectors, nu, .false., .false., .true., linear_local, &
+            constant_local, implicit_local, quad_local)
     end if
     this%forward_local_operator_assembly_seconds = &
          this%forward_local_operator_assembly_seconds + &
@@ -5504,7 +5407,7 @@ contains
        if (this%has_scalar) then
           if (use_scalar_adjoint_cache) then
              call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
-             e_mass_local%x = e_mass_local%x + this%scalar_adjoint_mass_cache%x
+             e_mass_local%x = e_mass_local%x + this%operators%scalar_adjoint_mass_cache%x
           else
              call rom_assemble_mass_coupled(this%weights, this%basis%test_velocity_modes, &
                   this%basis%test_scalar_modes, this%basis%scalar_metric_weight, e_mass_local)
@@ -5512,63 +5415,49 @@ contains
        else
           call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
        end if
-       call rom_assemble_lift_convection_petrov(this%weights, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
-            this%lift%gradient_vectors, e_linear_local, e_constant_local)
-       call rom_assemble_diffusion_petrov(this%weights, nu, this%basis%test_velocity_gradients, &
-            this%basis%test_velocity_gradients, e_implicit_local, this%lift%gradient_vectors, &
-            e_constant_local)
        if (this%has_scalar) then
-          if (use_scalar_adjoint_cache) then
-             call rom_assemble_scalar_transport_petrov(this%weights, &
-                  this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
-                  this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
-                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
-                  this%basis%test_scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
-                  this%lift%scalar_gradient_vectors, this%scalar_diffusivity, e_linear_local, &
-                  e_constant_local, implicit_linear=e_implicit_local, &
-                  include_diffusion=.false.)
-             e_implicit_local%x = e_implicit_local%x + &
-                  this%scalar_adjoint_diffusion_cache%x
-             e_constant_local%x = e_constant_local%x + &
-                  this%scalar_adjoint_diffusion_lift_cache%x
-             this%scalar_transport_cache_hit = 1.0_rp
-          else
-             call rom_assemble_scalar_transport_petrov(this%weights, &
-                  this%basis%scalar_metric_weight, this%basis%test_velocity_modes, &
-                  this%basis%test_scalar_modes, this%basis%test_velocity_gradients, &
-                  this%basis%test_scalar_gradients, this%basis%test_scalar_modes, &
-                  this%basis%test_scalar_gradients, this%lift%velocity_vectors, this%lift%scalar_vector, &
-                  this%lift%scalar_gradient_vectors, this%scalar_diffusivity, &
-                  e_linear_local, e_constant_local, implicit_linear=e_implicit_local)
-          end if
+          call this%operators%assemble_test_spatial(this%weights, &
+               this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
+               this%lift%velocity_vectors, this%lift%gradient_vectors, nu, .false., &
+               e_linear_local, e_constant_local, e_implicit_local, &
+               scalar_metric_weight=this%basis%scalar_metric_weight, &
+               test_scalar_modes=this%basis%test_scalar_modes, &
+               test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
+               lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
+               scalar_diffusivity=this%scalar_diffusivity, &
+               reuse_scalar_cache=use_scalar_adjoint_cache)
+       else
+          call this%operators%assemble_test_spatial(this%weights, &
+               this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
+               this%lift%velocity_vectors, this%lift%gradient_vectors, nu, .false., &
+               e_linear_local, e_constant_local, e_implicit_local)
        end if
        this%adjoint_local_operator_assembly_seconds = &
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
-       call this%enriched_mass%free()
-       call this%enriched_fixed_linear%free()
-       call this%enriched_fixed_implicit%free()
-       call this%enriched_mass%init(e,e)
-       call this%enriched_fixed_linear%init(e,e)
-       call this%enriched_fixed_implicit%init(e,e)
-       this%enriched_mass%x = e_mass_local%x
-       this%enriched_fixed_linear%x = e_linear_local%x
-       this%enriched_fixed_implicit%x = e_implicit_local%x
+       call this%operators%enriched_mass%free()
+       call this%operators%enriched_fixed_linear%free()
+       call this%operators%enriched_fixed_implicit%free()
+       call this%operators%enriched_mass%init(e,e)
+       call this%operators%enriched_fixed_linear%init(e,e)
+       call this%operators%enriched_fixed_implicit%init(e,e)
+       this%operators%enriched_mass%x = e_mass_local%x
+       this%operators%enriched_fixed_linear%x = e_linear_local%x
+       this%operators%enriched_fixed_implicit%x = e_implicit_local%x
        this%basis%enriched_adjoint_rank = e
     end if
 
-    call this%mass%init(r,r); call this%trial_mass%init(r,r)
-    call this%fixed_linear%init(r,r); call this%fixed_implicit%init(r,r)
-    call this%fixed_constant%init(r)
-    this%mass%x = mass_local%x; this%trial_mass%x = trial_mass_local%x
-    this%fixed_linear%x = linear_local%x
-    this%fixed_implicit%x = implicit_local%x
-    this%fixed_constant%x = constant_local%x
-    allocate(this%quadratic(r))
+    call this%operators%mass%init(r,r); call this%operators%trial_mass%init(r,r)
+    call this%operators%fixed_linear%init(r,r); call this%operators%fixed_implicit%init(r,r)
+    call this%operators%fixed_constant%init(r)
+    this%operators%mass%x = mass_local%x; this%operators%trial_mass%x = trial_mass_local%x
+    this%operators%fixed_linear%x = linear_local%x
+    this%operators%fixed_implicit%x = implicit_local%x
+    this%operators%fixed_constant%x = constant_local%x
+    allocate(this%operators%quadratic(r))
     do i = 1, r
-       call this%quadratic(i)%init(r,r)
-       this%quadratic(i)%x = quad_local(i)%x
+       call this%operators%quadratic(i)%init(r,r)
+       this%operators%quadratic(i)%x = quad_local(i)%x
     end do
 
     ! Reproject the canonical Neko initial state using the candidate Gram
@@ -5608,11 +5497,11 @@ contains
     call rom_reduce_buffer(rhs_local%x)
     call this%initial_state%free(); call this%initial_state%init(r)
     call this%rom%free()
-    call this%rom%init(this%mass, this%fixed_constant, this%fixed_linear, &
-         this%quadratic, this%fixed_implicit)
-    this%rom%mass%x = this%trial_mass%x
+    call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
+         this%operators%quadratic, this%operators%fixed_implicit)
+    this%rom%mass%x = this%operators%trial_mass%x
     call this%rom%solve_mass(rhs_local, this%initial_state)
-    this%rom%mass%x = this%mass%x
+    this%rom%mass%x = this%operators%mass%x
     this%initial_state_projection_seconds = this%initial_state_projection_seconds + &
          real(MPI_WTIME(),rp) - timer_start
 
@@ -6121,13 +6010,13 @@ contains
          'physical adjoint conversion received an empty coefficient trajectory')
     allocate(system(n,n), rhs(n,nrhs), pivots(n), coefficients(n,nrhs))
     if (test_space .and. this%forward_constrained_enriched) then
-       if (this%enriched_mass%get_nrows() /= n) call neko_error( &
+       if (this%operators%enriched_mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active test mass')
-       system = transpose(this%enriched_mass%x)
+       system = transpose(this%operators%enriched_mass%x)
     else
-       if (this%mass%get_nrows() /= n) call neko_error( &
+       if (this%operators%mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active trial mass')
-       system = transpose(this%mass%x)
+       system = transpose(this%operators%mass%x)
     end if
     rhs = covectors
     call dgesv(n, nrhs, system, n, pivots, rhs, n, info)
@@ -6196,7 +6085,7 @@ contains
     if (use_test) then
        if (r > this%basis%test_basis%n_modes) call neko_error( &
             'ROM adjoint coefficient count exceeds the enriched basis')
-    else if (r /= this%mass%get_nrows()) then
+    else if (r /= this%operators%mass%get_nrows()) then
        call neko_error('ROM trajectory coefficient count does not match the retained basis')
     end if
     call neko_scratch_registry%request_vector(reconstruction, &
@@ -6242,7 +6131,7 @@ contains
     if (use_test) then
        if (r > this%basis%test_basis%n_modes) call neko_error( &
             'ROM adjoint scalar coefficient count exceeds the enriched basis')
-    else if (r /= this%mass%get_nrows()) then
+    else if (r /= this%operators%mass%get_nrows()) then
        call neko_error('ROM scalar coefficient count does not match the retained basis')
     end if
     call neko_scratch_registry%request_vector(reconstruction, &
@@ -6348,8 +6237,8 @@ contains
     logical :: found
     character(len=256) :: diagnostic_message
 
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_projected_tensor()
+    this%operators%scalar_mixing_cache_valid = .false.
     if (.not. this%basis_transform_adaptive) return
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
@@ -6623,21 +6512,7 @@ contains
     this%eddy_viscosity_fit_error = -1.0_rp
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
-    if (allocated(this%projected_convection_cache)) then
-       do i = 1, size(this%projected_convection_cache)
-          call this%projected_convection_cache(i)%free()
-       end do
-       deallocate(this%projected_convection_cache)
-    end if
-    this%projected_tensor_cache_valid = .false.
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_transport_cache_valid = .false.
-    call this%scalar_mass_cache%free()
-    call this%scalar_adjoint_mass_cache%free()
-    call this%scalar_diffusion_cache%free()
-    call this%scalar_adjoint_diffusion_cache%free()
-    call this%scalar_diffusion_lift_cache%free()
-    call this%scalar_adjoint_diffusion_lift_cache%free()
+    call this%operators%free()
     call this%weights%free(); call this%viscous_mask%free()
     call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
     call this%volume_mask%free()
@@ -6646,26 +6521,8 @@ contains
     call this%basis%free_working_scalar()
     call this%scalar_diffusivity%free()
     call this%lift%free_scalar_staging()
-    call this%mass%free(); call this%trial_mass%free(); call this%fixed_constant%free()
-    call this%fixed_linear%free(); call this%fixed_implicit%free()
-    call this%enriched_mass%free(); call this%enriched_fixed_linear%free()
-    call this%family_cross_mass%free()
-    call this%enriched_fixed_implicit%free()
-    call this%candidate_enriched_brinkman%free()
     call this%enriched_adjoint_model%free()
-    if (allocated(this%quadratic)) then
-       do i = 1, size(this%quadratic); call this%quadratic(i)%free(); end do
-       deallocate(this%quadratic)
-    end if
-    call this%viscous_constant%free(); call this%viscous_linear%free()
-    call this%viscous_quadratic%free(); call this%initial_state%free()
-    call this%enriched_viscous_linear%free(); call this%enriched_viscous_cross%free()
-    call this%enriched_scalar_mixing_linear%free()
-    call this%enriched_scalar_mixing_cross%free()
-    call this%candidate_objective_enriched_lift%free()
-    call this%candidate_objective_enriched_cross%free()
-    call this%scalar_mixing_constant%free(); call this%scalar_mixing_linear%free()
-    call this%scalar_mixing_quadratic%free()
+    call this%initial_state%free()
     call this%basis%free_working_metadata(preserve_family_indices=preserve_indices)
   end subroutine rom_problem_free_arrays
 

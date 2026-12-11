@@ -1,0 +1,408 @@
+!> Owned host-side reduced operators and their local spatial-assembly caches.
+!!
+!! Spatial vectors and their metric/lift remain owned by rom_basis_t,
+!! rom_overintegration_t and rom_lift_t.  This owner holds coefficient-space
+!! blocks and cache state only.  The projected tensor uses axes
+!! (forward mode, adjoint perturbation, adjoint test row), stored as one
+!! adjoint-rank square matrix for each forward mode.
+module rom_operators
+  use num_types, only: rp, i8
+  use matrix, only: matrix_t
+  use vector, only: vector_t
+  use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
+       rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
+       rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
+       rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov
+  use rom_overintegration, only: rom_overintegration_t
+  implicit none
+  private
+
+  public :: rom_operators_t
+
+  type :: rom_operators_t
+     ! Fixed forward and physical test-space model blocks.
+     type(matrix_t) :: mass, trial_mass, fixed_linear, fixed_implicit
+     type(matrix_t) :: enriched_mass, enriched_fixed_linear, enriched_fixed_implicit
+     type(matrix_t) :: family_cross_mass
+     type(vector_t) :: fixed_constant
+     type(matrix_t), allocatable :: quadratic(:)
+
+     ! Design-dependent Brinkman blocks and their separate objective forms.
+     type(matrix_t) :: candidate_brinkman, candidate_objective_brinkman
+     type(vector_t) :: candidate_brinkman_lift, candidate_objective_lift
+     real(kind=rp) :: candidate_objective_constant = 0.0_rp
+     type(matrix_t) :: candidate_enriched_brinkman
+     type(vector_t) :: candidate_objective_enriched_lift
+     type(matrix_t) :: candidate_objective_enriched_cross
+
+     ! Reduced objective blocks retain their physical contributions separately.
+     type(vector_t) :: viscous_constant, viscous_linear
+     type(matrix_t) :: viscous_quadratic
+     type(vector_t) :: scalar_mixing_constant, scalar_mixing_linear
+     type(matrix_t) :: scalar_mixing_quadratic
+     type(vector_t) :: enriched_viscous_linear
+     type(matrix_t) :: enriched_viscous_cross
+     type(vector_t) :: enriched_scalar_mixing_linear
+     type(matrix_t) :: enriched_scalar_mixing_cross
+
+     ! Cache hit counters are part of the performance snapshot.
+     real(kind=rp) :: projected_tensor_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_mixing_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_transport_cache_hit = 0.0_rp
+     real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
+
+     ! Cache keys are private to the operator owner.  A cache hit is legal only
+     ! for the same ordered basis values and storage, ranks, and original
+     ! backend/dealias eligibility.
+     logical, private :: projected_tensor_cache_valid = .false.
+     integer, private :: projected_tensor_cache_forward_rank = 0
+     integer, private :: projected_tensor_cache_adjoint_rank = 0
+     integer(i8), private :: projected_tensor_cache_basis_value_revision = -1_i8
+     integer(i8), private :: projected_tensor_cache_basis_storage_revision = -1_i8
+     type(matrix_t), allocatable, private :: projected_convection_cache(:)
+
+     logical :: scalar_mixing_cache_valid = .false.
+     integer :: scalar_mixing_cache_forward_rank = 0
+     integer :: scalar_mixing_cache_adjoint_rank = 0
+     logical :: scalar_transport_cache_valid = .false.
+     integer :: scalar_transport_cache_forward_rank = 0
+     integer :: scalar_transport_cache_adjoint_rank = 0
+     type(matrix_t) :: scalar_mass_cache, scalar_adjoint_mass_cache
+     type(matrix_t) :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
+     type(vector_t) :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
+   contains
+     procedure :: invalidate_projected_tensor => &
+          rom_operators_invalidate_projected_tensor
+     procedure :: can_reuse_projected_tensor => &
+          rom_operators_can_reuse_projected_tensor
+     procedure :: copy_projected_tensor => rom_operators_copy_projected_tensor
+     procedure :: store_projected_tensor => rom_operators_store_projected_tensor
+     procedure :: assemble_forward_spatial => rom_operators_assemble_forward_spatial
+     procedure :: assemble_test_spatial => rom_operators_assemble_test_spatial
+     procedure :: free => rom_operators_free
+  end type rom_operators_t
+
+contains
+
+  !> Assemble the common forward spatial contributions for fixed and adapted
+  !! bases. All spatial inputs are borrowed from their explicit owners; this
+  !! routine owns only the reduced blocks passed by the caller and cache state.
+  !! The optional overintegration object supplies GL advection data while
+  !! scalar diffusion deliberately remains on the GLL rule.
+  subroutine rom_operators_assemble_forward_spatial(this, weights, velocity_modes, &
+       velocity_gradients, test_velocity_modes, test_velocity_gradients, lift_velocity, &
+       lift_gradient, nu, petrov, dealias, include_velocity_diffusion, linear, constant, &
+       implicit_linear, quadratic, scalar_metric_weight, scalar_modes, scalar_gradients, &
+       test_scalar_modes, test_scalar_gradients, lift_scalar, lift_scalar_gradient, &
+       scalar_diffusivity, overintegration, reuse_scalar_cache)
+    class(rom_operators_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, velocity_modes(:,:), velocity_gradients(:,:,:)
+    type(vector_t), intent(in) :: test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
+    type(vector_t), intent(in) :: lift_velocity(:), lift_gradient(:,:)
+    real(kind=rp), intent(in) :: nu
+    logical, intent(in) :: petrov, dealias, include_velocity_diffusion
+    type(matrix_t), intent(inout) :: linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(inout) :: constant
+    real(kind=rp), intent(in), optional :: scalar_metric_weight
+    type(vector_t), intent(in), optional :: scalar_modes(:), scalar_gradients(:,:)
+    type(vector_t), intent(in), optional :: test_scalar_modes(:), test_scalar_gradients(:,:)
+    type(vector_t), intent(in), optional :: lift_scalar, lift_scalar_gradient(:), scalar_diffusivity
+    type(rom_overintegration_t), intent(in), optional :: overintegration
+    logical, intent(in), optional :: reuse_scalar_cache
+    type(matrix_t) :: scalar_gll_diffusion
+    type(vector_t) :: scalar_gll_lift
+    logical :: use_cache
+    integer :: r, i
+
+    r = size(velocity_modes,2)
+    if (dealias) then
+       if (.not. present(overintegration)) error stop 'ROM GL assembly data missing'
+       call rom_assemble_lift_convection_petrov(overintegration%weights, &
+            overintegration%velocity_modes, overintegration%velocity_gradients, &
+            overintegration%velocity_modes, overintegration%lift_velocity, &
+            overintegration%lift_gradients, linear, constant)
+       if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+            velocity_gradients, implicit_linear, lift_gradient, constant)
+       call rom_assemble_convection_petrov(overintegration%weights, &
+            overintegration%velocity_modes, overintegration%velocity_modes, &
+            overintegration%velocity_gradients, quadratic)
+    else if (petrov) then
+       call rom_assemble_lift_convection_petrov(weights, velocity_modes, velocity_gradients, &
+            test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
+       if (include_velocity_diffusion) call rom_assemble_diffusion_petrov(weights, nu, &
+            test_velocity_gradients, velocity_gradients, implicit_linear, lift_gradient, constant)
+       call rom_assemble_convection_petrov(weights, test_velocity_modes, velocity_modes, &
+            velocity_gradients, quadratic)
+    else
+       call rom_assemble_lift_convection(weights, velocity_modes, velocity_gradients, &
+            lift_velocity, lift_gradient, linear, constant)
+       if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+            velocity_gradients, implicit_linear, lift_gradient, constant)
+       call rom_assemble_convection(weights, velocity_modes, velocity_gradients, quadratic)
+    end if
+    do i = 1, r
+       quadratic(i)%x = -quadratic(i)%x
+    end do
+
+    if (.not. present(scalar_modes)) return
+    if (.not. present(scalar_metric_weight) .or. .not. present(scalar_gradients) .or. &
+         .not. present(test_scalar_modes) .or. .not. present(test_scalar_gradients) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradient) .or. &
+         .not. present(scalar_diffusivity)) &
+         error stop 'incomplete ROM scalar assembly inputs'
+    use_cache = .false.
+    if (present(reuse_scalar_cache)) use_cache = reuse_scalar_cache
+    if (dealias) then
+       call rom_assemble_scalar_diffusion_petrov(weights, scalar_metric_weight, scalar_diffusivity, &
+            scalar_gradients, scalar_gradients, lift_scalar_gradient, &
+            scalar_gll_diffusion, scalar_gll_lift)
+       implicit_linear%x = implicit_linear%x + scalar_gll_diffusion%x
+       constant%x = constant%x + scalar_gll_lift%x
+       call scalar_gll_diffusion%free(); call scalar_gll_lift%free()
+       call rom_assemble_scalar_transport_petrov(overintegration%weights, scalar_metric_weight, &
+            overintegration%velocity_modes, overintegration%scalar_modes, &
+            overintegration%velocity_gradients, overintegration%scalar_gradients, &
+            overintegration%scalar_modes, overintegration%scalar_gradients, &
+            overintegration%lift_velocity, overintegration%scalar_lift, &
+            overintegration%scalar_lift_gradients, overintegration%weights, linear, constant, &
+            quadratic, implicit_linear, include_diffusion=.false.)
+    else if (use_cache) then
+       call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, velocity_modes, &
+            scalar_modes, velocity_gradients, scalar_gradients, scalar_modes, &
+            scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, &
+            scalar_diffusivity, linear, constant, quadratic, implicit_linear, include_diffusion=.false.)
+       implicit_linear%x = implicit_linear%x + this%scalar_diffusion_cache%x
+       constant%x = constant%x + this%scalar_diffusion_lift_cache%x
+       this%scalar_transport_cache_hit = 1.0_rp
+    else if (petrov) then
+       call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, velocity_modes, &
+            scalar_modes, velocity_gradients, scalar_gradients, test_scalar_modes, &
+            test_scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, &
+            scalar_diffusivity, linear, constant, quadratic, implicit_linear)
+    else
+       call rom_assemble_scalar_transport(weights, scalar_metric_weight, velocity_modes, &
+            scalar_modes, velocity_gradients, scalar_gradients, lift_velocity, lift_scalar, &
+            lift_scalar_gradient, scalar_diffusivity, linear, constant, quadratic, implicit_linear)
+    end if
+  end subroutine rom_operators_assemble_forward_spatial
+
+  !> Assemble the self-space tangent used by constrained enriched test modes.
+  !! Its test axis is independent of the forward trial axis; the explicit
+  !! selections here prevent accidental FF/EE axis substitution.
+  subroutine rom_operators_assemble_test_spatial(this, weights, test_velocity_modes, &
+       test_velocity_gradients, lift_velocity, lift_gradient, nu, dealias, linear, &
+       constant, implicit_linear, scalar_metric_weight, test_scalar_modes, &
+       test_scalar_gradients, lift_scalar, lift_scalar_gradient, scalar_diffusivity, &
+       overintegration, reuse_scalar_cache, velocity_terms)
+    class(rom_operators_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
+    type(vector_t), intent(in) :: lift_velocity(:), lift_gradient(:,:)
+    real(kind=rp), intent(in) :: nu
+    logical, intent(in) :: dealias
+    type(matrix_t), intent(inout) :: linear, implicit_linear
+    type(vector_t), intent(inout) :: constant
+    real(kind=rp), intent(in), optional :: scalar_metric_weight
+    type(vector_t), intent(in), optional :: test_scalar_modes(:), test_scalar_gradients(:,:)
+    type(vector_t), intent(in), optional :: lift_scalar, lift_scalar_gradient(:), scalar_diffusivity
+    type(rom_overintegration_t), intent(in), optional :: overintegration
+    logical, intent(in), optional :: reuse_scalar_cache
+    logical, intent(in), optional :: velocity_terms
+    type(matrix_t) :: scalar_gll_diffusion
+    type(vector_t) :: scalar_gll_lift
+    logical :: use_cache, assemble_velocity
+
+    assemble_velocity = .true.
+    if (present(velocity_terms)) assemble_velocity = velocity_terms
+    if (assemble_velocity) then
+       if (dealias) then
+          if (.not. present(overintegration)) error stop 'ROM GL test assembly data missing'
+          call rom_assemble_lift_convection_petrov(overintegration%weights, &
+               overintegration%test_velocity_modes, overintegration%test_velocity_gradients, &
+               overintegration%test_velocity_modes, overintegration%lift_velocity, &
+               overintegration%lift_gradients, linear, constant)
+       else
+          call rom_assemble_lift_convection_petrov(weights, test_velocity_modes, &
+               test_velocity_gradients, test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
+       end if
+       call rom_assemble_diffusion_petrov(weights, nu, test_velocity_gradients, &
+            test_velocity_gradients, implicit_linear, lift_gradient, constant)
+    end if
+    if (.not. present(test_scalar_modes)) return
+    if (.not. present(scalar_metric_weight) .or. .not. present(test_scalar_gradients) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradient) .or. &
+         .not. present(scalar_diffusivity)) &
+         error stop 'incomplete ROM enriched scalar assembly inputs'
+    use_cache = .false.
+    if (present(reuse_scalar_cache)) use_cache = reuse_scalar_cache
+    if (dealias) then
+       call rom_assemble_scalar_diffusion_petrov(weights, scalar_metric_weight, scalar_diffusivity, &
+            test_scalar_gradients, test_scalar_gradients, lift_scalar_gradient, &
+            scalar_gll_diffusion, scalar_gll_lift)
+       implicit_linear%x = implicit_linear%x + scalar_gll_diffusion%x
+       constant%x = constant%x + scalar_gll_lift%x
+       call scalar_gll_diffusion%free(); call scalar_gll_lift%free()
+       call rom_assemble_scalar_transport_petrov(overintegration%weights, scalar_metric_weight, &
+            overintegration%test_velocity_modes, overintegration%test_scalar_modes, &
+            overintegration%test_velocity_gradients, overintegration%test_scalar_gradients, &
+            overintegration%test_scalar_modes, overintegration%test_scalar_gradients, &
+            overintegration%lift_velocity, overintegration%scalar_lift, &
+            overintegration%scalar_lift_gradients, overintegration%weights, linear, constant, &
+            implicit_linear=implicit_linear, include_diffusion=.false.)
+    else if (use_cache) then
+       call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, test_velocity_modes, &
+            test_scalar_modes, test_velocity_gradients, test_scalar_gradients, test_scalar_modes, &
+            test_scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, scalar_diffusivity, &
+            linear, constant, implicit_linear=implicit_linear, include_diffusion=.false.)
+       implicit_linear%x = implicit_linear%x + this%scalar_adjoint_diffusion_cache%x
+       constant%x = constant%x + this%scalar_adjoint_diffusion_lift_cache%x
+       this%scalar_transport_cache_hit = 1.0_rp
+    else
+       call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, test_velocity_modes, &
+            test_scalar_modes, test_velocity_gradients, test_scalar_gradients, test_scalar_modes, &
+            test_scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, scalar_diffusivity, &
+            linear, constant, implicit_linear=implicit_linear)
+    end if
+  end subroutine rom_operators_assemble_test_spatial
+
+  subroutine rom_operators_invalidate_projected_tensor(this)
+    class(rom_operators_t), intent(inout) :: this
+    this%projected_tensor_cache_valid = .false.
+  end subroutine rom_operators_invalidate_projected_tensor
+
+  !> Check the production reuse predicate without inspecting spatial fields.
+  !!
+  !! This exact predicate is also available to focused cache-key diagnostics;
+  !! callers supply the authoritative basis revisions and existing eligibility
+  !! choices rather than fabricating a separate test-only key path.
+  logical function rom_operators_can_reuse_projected_tensor(this, forward_rank, &
+       adjoint_rank, basis_value_revision, basis_storage_revision, adaptive, &
+       dealias, device_backend)
+    class(rom_operators_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank, device_backend
+    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    logical, intent(in) :: adaptive, dealias
+
+    rom_operators_can_reuse_projected_tensor = this%projected_tensor_cache_valid .and. &
+         .not. adaptive .and. (device_backend == 0 .or. dealias) .and. &
+         this%projected_tensor_cache_forward_rank == forward_rank .and. &
+         this%projected_tensor_cache_adjoint_rank == adjoint_rank .and. &
+         this%projected_tensor_cache_basis_value_revision == basis_value_revision .and. &
+         this%projected_tensor_cache_basis_storage_revision == basis_storage_revision
+    if (.not. rom_operators_can_reuse_projected_tensor) return
+    if (allocated(this%projected_convection_cache)) then
+       rom_operators_can_reuse_projected_tensor = &
+            size(this%projected_convection_cache) == forward_rank
+    else
+       rom_operators_can_reuse_projected_tensor = .false.
+    end if
+  end function rom_operators_can_reuse_projected_tensor
+
+  subroutine rom_operators_copy_projected_tensor(this, tensor)
+    class(rom_operators_t), intent(in) :: this
+    type(matrix_t), intent(inout) :: tensor(:)
+    integer :: k
+    if (.not. allocated(this%projected_convection_cache)) &
+         error stop 'ROM projected tensor cache is not allocated'
+    if (size(tensor) /= size(this%projected_convection_cache)) &
+         error stop 'ROM projected tensor cache copy shape mismatch'
+    do k = 1, size(tensor)
+       tensor(k)%x = this%projected_convection_cache(k)%x
+    end do
+  end subroutine rom_operators_copy_projected_tensor
+
+  subroutine rom_operators_store_projected_tensor(this, tensor, forward_rank, &
+       adjoint_rank, basis_value_revision, basis_storage_revision)
+    class(rom_operators_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: tensor(:)
+    integer, intent(in) :: forward_rank, adjoint_rank
+    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    integer :: k
+    if (size(tensor) /= forward_rank) &
+         error stop 'ROM projected tensor cache storage shape mismatch'
+    if (allocated(this%projected_convection_cache)) then
+       do k = 1, size(this%projected_convection_cache)
+          call this%projected_convection_cache(k)%free()
+       end do
+       deallocate(this%projected_convection_cache)
+    end if
+    allocate(this%projected_convection_cache(forward_rank))
+    do k = 1, forward_rank
+       if (tensor(k)%get_nrows() /= adjoint_rank .or. &
+            tensor(k)%get_ncols() /= adjoint_rank) &
+            error stop 'ROM projected tensor cache matrix shape mismatch'
+       call this%projected_convection_cache(k)%init(adjoint_rank, adjoint_rank)
+       this%projected_convection_cache(k)%x = tensor(k)%x
+    end do
+    this%projected_tensor_cache_forward_rank = forward_rank
+    this%projected_tensor_cache_adjoint_rank = adjoint_rank
+    this%projected_tensor_cache_basis_value_revision = basis_value_revision
+    this%projected_tensor_cache_basis_storage_revision = basis_storage_revision
+    this%projected_tensor_cache_valid = .true.
+  end subroutine rom_operators_store_projected_tensor
+
+  subroutine rom_operators_free(this)
+    class(rom_operators_t), intent(inout) :: this
+    integer :: i
+    call this%invalidate_projected_tensor()
+    if (allocated(this%projected_convection_cache)) then
+       do i = 1, size(this%projected_convection_cache)
+          call this%projected_convection_cache(i)%free()
+       end do
+       deallocate(this%projected_convection_cache)
+    end if
+    this%projected_tensor_cache_forward_rank = 0
+    this%projected_tensor_cache_adjoint_rank = 0
+    this%projected_tensor_cache_basis_value_revision = -1_i8
+    this%projected_tensor_cache_basis_storage_revision = -1_i8
+    this%projected_tensor_cache_hit = 0.0_rp
+    this%scalar_mixing_cache_valid = .false.
+    this%scalar_mixing_cache_forward_rank = 0
+    this%scalar_mixing_cache_adjoint_rank = 0
+    this%scalar_mixing_cache_hit = 0.0_rp
+    this%scalar_transport_cache_valid = .false.
+    this%scalar_transport_cache_forward_rank = 0
+    this%scalar_transport_cache_adjoint_rank = 0
+    this%scalar_transport_cache_hit = 0.0_rp
+    this%scalar_transport_cache_build_seconds = 0.0_rp
+    call this%scalar_mass_cache%free()
+    call this%scalar_adjoint_mass_cache%free()
+    call this%scalar_diffusion_cache%free()
+    call this%scalar_adjoint_diffusion_cache%free()
+    call this%scalar_diffusion_lift_cache%free()
+    call this%scalar_adjoint_diffusion_lift_cache%free()
+    call this%mass%free()
+    call this%trial_mass%free()
+    call this%fixed_linear%free()
+    call this%fixed_implicit%free()
+    call this%enriched_mass%free()
+    call this%enriched_fixed_linear%free()
+    call this%enriched_fixed_implicit%free()
+    call this%family_cross_mass%free()
+    call this%fixed_constant%free()
+    if (allocated(this%quadratic)) then
+       do i = 1, size(this%quadratic)
+          call this%quadratic(i)%free()
+       end do
+       deallocate(this%quadratic)
+    end if
+    call this%candidate_brinkman%free()
+    call this%candidate_objective_brinkman%free()
+    call this%candidate_brinkman_lift%free()
+    call this%candidate_objective_lift%free()
+    this%candidate_objective_constant = 0.0_rp
+    call this%candidate_enriched_brinkman%free()
+    call this%candidate_objective_enriched_lift%free()
+    call this%candidate_objective_enriched_cross%free()
+    call this%viscous_constant%free()
+    call this%viscous_linear%free()
+    call this%viscous_quadratic%free()
+    call this%scalar_mixing_constant%free()
+    call this%scalar_mixing_linear%free()
+    call this%scalar_mixing_quadratic%free()
+    call this%enriched_viscous_linear%free()
+    call this%enriched_viscous_cross%free()
+    call this%enriched_scalar_mixing_linear%free()
+    call this%enriched_scalar_mixing_cross%free()
+  end subroutine rom_operators_free
+
+end module rom_operators
