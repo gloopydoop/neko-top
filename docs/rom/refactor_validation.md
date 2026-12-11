@@ -727,7 +727,60 @@ within the 300-second cap; it is not comparison evidence. A shortened 10-step
 probe failed earlier because E:E adjoint POD had no snapshots. Mark full
 production URANS handoff equivalence **UNVERIFIED**. These fixture limits do
 not change the focused ownership result. Eddy-viscosity, memory, spatial-POD
-closure ownership, functional reuse, G6 review, and GPU/HIP remain open.
+closure ownership, functional reuse, G6, and GPU/HIP remain open.
+
+## P6 boundary review and URANS streamed-field projection rerun
+
+The focused independent P6 review found no blocking ownership, numerical
+extraction, native objective/window, or native constraint defect. P6/G6 remains
+partial: full production closure fitting, constrained optimizer equivalence,
+and GPU/HIP behavior are not established. The review reran the memory owner,
+spatial owner, and objective-weight diagnostics successfully.
+
+The knot ownership hazard is fixed in `rom_urans_closure_project`: it copies
+the received knot times before `init_reduced` replaces the destination's
+owned array. The focused `ROM_rugby_ball_urans_closure_owner_diagnostic`
+populates the owner's received-field storage, invokes the production `project`
+path and checks every knot time, reduced operator and lift against the existing
+assembly kernels. A rerun against the integrated source reports exactly zero
+error for all three quantities. The first rerun attempt omitted the required
+case mesh from its scratch directory and stopped before the test; the corrected
+run used a copied `ROM_low_Re_mini` case and mesh under `/tmp` and passed.
+
+## P7A shared LAPACK dense solves
+
+The handwritten reduced LU factorization and vector/transpose/multiple-RHS
+solves now use `lapack_interfaces` generic GETRF/GETRS wrappers for `sp` and
+`dp`. The linked Neko reports `rp=dp`; the configured system LAPACK uses the
+default LP64 integer ABI. Factors and pivots remain owned by the existing BDF1
+cache, which continues to key them by model revision and `dt`. GETRS handles
+normal, transpose and all matrix right-hand sides from one factorization. The
+legacy absolute pivot cutoff and non-finite-input rejection remain.
+
+Focused CPU evidence: the dense diagnostic passes pivot-requiring nonsymmetric
+forward/transpose solves with zero error, multi-RHS with max error
+`8.88e-16`, direct forward/transpose solves with zero error, and the existing
+nonsymmetric quadratic derivative check (`1.20e-11`). Singular and
+sub-epsilon pivot probes exit through the expected rejection. The factor-cache
+revision/`dt` invalidation diagnostic passes. The time-varying BDF1/adjoint
+diagnostic passes (`6.92e-11` FD gradient relative error,
+`1.90e-11` state-dot relative error, quadratic Taylor decrease).
+
+The fresh 2+2-rank CPU MPMD run used the same `ROM_low_Re_mini` case and mesh as
+the P6 comparison, completed with `Normal end`, and retained the validation
+pass decision. Relative path inventories match (103 non-log/non-input files).
+Stable CSV numeric differences are at or below `5.92e-13`; reduced-system
+trajectory differences are at most `5.56e-16`; checkpoint design differs by
+`4.44e-16`; the POD basis relative norm difference is `1.29e-12` (largest
+absolute entry difference `2.45e-10`). Timing and expected floating-point text
+differences mean files are not byte-identical. `rom_validation.csv` retains the
+same objectives and pass flag, with gradient-error difference `3.30e-16`.
+The logged Neko total was `187.3291 s`, versus `184.7874 s` for the preceding
+P6 run; this is an uncontrolled whole-run measurement dominated by SEM/MPMD
+work, so it establishes no dense-kernel speedup. No GPU/HIP or `qp` build was
+tested. The independent focused review passed for the linked CPU `dp` ABI.
+Artifacts: `/tmp/neko-top-p7a-candidate/`,
+`/tmp/neko-top-p7a-timevarying.log`, and `/tmp/neko-top-p7a-near-singular.log`.
 
 ## P6B native objective reuse (focused CPU scope)
 

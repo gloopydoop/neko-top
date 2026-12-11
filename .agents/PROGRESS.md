@@ -1,21 +1,17 @@
-# Resume pointer
+# Refactor progress
 
-State: ACTIVE. Current integrated source: `68d515e` on `ROM_REFACTOR_LUNA`; frozen baseline source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Test runs/builds are isolated under `/tmp`; the older sibling `neko-top-pod-restack` checkout remains unmodified.
+State: ACTIVE. Branch `ROM_REFACTOR_LUNA`; integrated source before P7A: `5e24fb5`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
-## Status
+## Gate status
 
-- P1A/P1B/P1C and P2A/P2B/P2C implementation slices are integrated. P1 acceptance and the exercised CPU G1 scope passed.
-- G2 is **partially verified, not a complete scientific pass**. The reviewed implementation slices show no candidate regression in exercised configurations. E:E CPU baseline comparison passes. F:F validation failure and F:A/F:E admissibility warnings reproduce on baseline; preserve them as known baseline scientific issues. Projection-transpose and cotangent discrepancies also reproduce on baseline and remain unresolved.
-- The projected-cache revision key is implemented. Its mismatch predicate and broader lifecycle coverage are unverified; explicit invalidation remains in place. GPU/HIP and broad configuration coverage are unverified.
-- P3A–P3B / G3 are integrated and pass within the representative CPU E:E/URANS case: stable outputs, reduced-system export and logical checkpoint match the G1 reference. The first differential exposed and corrected Q sign ordering; see `docs/rom/refactor_validation.md`. The reference's direct-POD warnings remain unresolved baseline scientific issues.
-- G2 remains partially verified, not a scientific pass. Keep conservative explicit cache invalidations.
-- P4A–P4C are integrated. Focused ownership, adjoint, closure and exact/projected sensitivity diagnostics pass. P4B/P4C independent boundary review found no arithmetic or ownership defect; the sensitivity diagnostic is now included in the aggregate target. The HDF5-enabled 2+2-rank E:E baseline comparison matches stable outputs, exports and checkpoint. Current E:E and F:E CPU comparisons match stable outputs, reduced-system exports and logical checkpoints; the F:E projection warnings reproduce. G4 remains partial pending full mapped-gradient/covector and refresh-lifecycle coverage. GPU/HIP remain unverified.
-- P5A is integrated at `db9934d`: none/algebraic basis operations use the runtime transform interface, with projected retaining its existing spatial pressure projection. The transform JVP/VJP contract diagnostic passes (relative error `3.4694e-18`); the adaptive CPU smoke completes with eight modes. Its experimental algebraic-sensitivity warning remains, so this is not scientific validation. Root restored the missing unsteady-driver parameter check and made the smoke explicitly disable dealiasing and URANS closure. P5B is integrated at `56c7c77`: common transform operations cover none/algebraic/projected/vector-potential alternatives; the vector-potential alternative owns its native cache and exact-dedup maps. Focused CPU transform, VP wrapper, repeated prepare/free, and adaptive smoke checks pass. The E:E frozen-source repeat places observed output spread within baseline run-to-run variability. G5 remains UNVERIFIED; G2 stays partial and conservative explicit cache invalidation remains.
+- G0/G1: PASS for the available representative CPU scope.
+- G2: PARTIAL. The F:F validation failure, F:A/F:E admissibility warnings, projection-transpose and cotangent discrepancies reproduce on baseline and remain unresolved scientific issues. Explicit cache invalidation stays conservative.
+- G3: PASS within exercised CPU E:E scope.
+- G4/G5: PARTIAL/UNVERIFIED; see validation record for precise coverage. GPU/HIP remains untested.
+- P6/G6: integrated closure/objective/constraint ownership work received an independent review with no blocking defect. G6 remains PARTIAL because production closure fits and constrained optimizer equivalence are unverified. URANS knot-alias fix and actual `project`-path diagnostic pass with zero time/operator/lift errors.
+- P7A: LAPACK GETRF/GETRS replacement is implemented in the working tree. Dense pivot/transpose/multiple-RHS, singularity, cache invalidation, time-varying BDF1/adjoint checks pass. The fresh 2+2-rank CPU run completed normally and retained the validation decision; numeric differences are at roundoff scale. Independent review passed for linked CPU `dp`. P7A/G7 performance coverage is limited to end-to-end timings; no speedup is claimed.
+- P7B/P7C and P8/G8 remain open. No GPU/HIP claims.
 
-## Next work
+## Next actions
 
-P6A URANS ownership is integrated at `6ab6477`, with the alias/lifecycle fix and actual field-to-reduced projection test at `94800cb`. Focused CPU tests pass; full production MPMD URANS handoff remains unverified. Continue the other closure owners and P6B functional/constraint reuse as coherent components. G2 remains partial; G4 and G5 remain unverified. Preserve the F:E CPU equivalence evidence and known admissibility warning. Preserve known baseline scientific failures and do not seek a new F:F fixture solely for G2.
-
-P6B is in progress. ROM objective definitions and constraint evaluations reuse initialized native `problem_t` objects; ROM/FOM time-window membership shares the native functional endpoint rule with dp/rp precision preserved. Focused one-rank CPU definition/adapter, native volume constraint, and time-window diagnostics pass. The temporal-memory owner holds fit configuration/operators, SVD/ridge regression and temporary evidence; synthetic history/no-history fits pass. The eddy-viscosity owner supplies implicit-block and objective-energy contributions. The spatial-POD owner holds the weighted SVD fit, forward-family operator and diagnostics; manufactured fit/output passes. A fresh-source 100-step E:E CPU comparison matches all 104 stable output paths/values, reduced-system export and logical checkpoint against G1 baseline. Full streamed-reference closure fits, production constrained-case equivalence, G6 review and GPU/HIP remain open.
-
-Key evidence: `docs/rom/refactor_validation.md`; architecture and known limitations: `.agents/DECISIONS.md` entries D022–D036. Do not repeat Phase 0 or search for an F:F fixture solely to close G2.
+Record P7A evidence and integrate the reviewed slice. Then implement the next coherent native contraction/allocation component in P7B, verify CPU semantics, and keep G2/G4/G5/G6 limitations visible. Full gate details and numerical evidence are in `docs/rom/refactor_validation.md`; architecture decisions are in `.agents/DECISIONS.md`.

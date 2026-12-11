@@ -67,6 +67,14 @@ add_test(NAME rom_dense_algebra_shape_rejection
     COMMAND rom_dense_algebra_diagnostic --bad-objective-shape)
 set_tests_properties(rom_dense_algebra_shape_rejection PROPERTIES
     LABELS "unit;rom" TIMEOUT 30 WILL_FAIL TRUE)
+add_test(NAME rom_dense_algebra_singular_rejection
+    COMMAND rom_dense_algebra_diagnostic --singular-factorization)
+set_tests_properties(rom_dense_algebra_singular_rejection PROPERTIES
+    LABELS "unit;rom" TIMEOUT 30 WILL_FAIL TRUE)
+add_test(NAME rom_dense_algebra_near_singular_rejection
+    COMMAND rom_dense_algebra_diagnostic --near-singular-factorization)
+set_tests_properties(rom_dense_algebra_near_singular_rejection PROPERTIES
+    LABELS "unit;rom" TIMEOUT 30 WILL_FAIL TRUE)
 add_dependencies(Tests rom_dense_algebra_diagnostic)
 
 # ============================================================================ #
