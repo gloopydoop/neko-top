@@ -744,8 +744,19 @@ objective diagnostics passed. One-rank `ROM_rugby_ball_objective_definition_diag
 exercised the actual `rom_problem%init_from_json` adapter and reported
 `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The one-rank
 `ROM_rugby_ball_objective_weight_diagnostic` passed its existing raw-objective
-checks plus exact and just-outside window endpoint checks. No full MPMD
-comparison was run for the objective adapter. A `rom_memory_closure_t` owner
+checks plus exact and just-outside window endpoint checks. A current-source
+2+2-rank E:E `ROM_low_Re_mini` run then completed the representative 100-step
+CPU comparison. Compared with the frozen G1 baseline output, all 104
+non-log/non-input output paths match; all stable CSV values, the 53-file
+reduced-system export, and logical checkpoint objects match. Timing fields
+were excluded from comparison. `rom_validation.csv` is byte-identical
+(SHA-256 `18e29720e6d04980159ce6dfe2d18ee54b2cecf4a8c4b76515dc2774cd85ae2d`)
+and both runs report validation passed. Candidate output is
+`/tmp/neko-top-p6-cpu-differential-candidate/`; baseline output is
+`/tmp/neko-top-g1-rommini-100step-baseline/`. This case is unconstrained and
+has memory/spatial/URANS closure fitting disabled.
+
+A `rom_memory_closure_t` owner
 now retains the calibrated explicit/history operators and performs the
 unchanged BDF1 defect fit; `rom_problem` coordinates reference recovery and
 diagnostic export. The one-rank `ROM_rugby_ball_memory_closure_owner_diagnostic`
@@ -767,6 +778,6 @@ linear contribution, and writes the established three spatial fit CSV files.
 ROM optimizer constraint evaluation now delegates to the initialized native
 `problem_t` constraint list and its existing raw sensitivity getters. The
 objective-definition diagnostic adds a native volume constraint and exercises
-that value/sensitivity path. Production ROM/FOM constraint equivalence was
-not separately compared. Full streamed-reference closure fits, G6 review, and
-GPU/HIP remain open.
+that value/sensitivity path. The E:E mini case has no production volume
+constraint, so constrained optimizer equivalence remains unverified. Full
+streamed-reference closure fits, G6 review, and GPU/HIP remain open.
