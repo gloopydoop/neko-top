@@ -880,12 +880,17 @@ weighted tensor contract and derivative ownership semantics.
 The Release CPU diagnostic uses `n=203401` local values (the mini-case local
 DOF count), `r=e=16`, and compares production dispatch with the existing
 local-contraction oracle. Relative tensor error is `8.760385e-15`, maximum
-absolute error `6.957634e-11`; independent 1/2-rank checks pass. The one-rank
-focused mean was `5.465555 s` for local contractions and `1.061642 s` for the
-panel path (about `5.15x`). This measures the projected tensor kernel, not
-end-to-end case performance. Distinct test/trial ranks and a real case remain
-untested. GPU/HIP and other precision execution remain unverified; G7 is
-partial. Evidence: `/tmp/neko-top-p7c-blocked-projection-mini-dofs.log`.
+absolute error `6.957634e-11`; independent 1/2-rank checks pass. The latest
+one-rank focused mean was `5.361394 s` for local contractions and `1.074482 s`
+for the panel path (about `4.99x`). This measures the projected tensor kernel,
+not end-to-end case performance. A separate rectangular production-dispatch
+test uses `n=4096,e=17,r=16`; relative error is `1.935891e-15` at both one and
+two ranks (max absolute errors `1.59e-11` and `3.18e-11`). Its direct array
+oracle uses independent test/trial fields and reproduces the `(test,advect,
+state)` tensor order before the packed MPI sum. A real case entering this
+large-rank path remains untested. GPU/HIP and other precision execution remain
+unverified; G7 is partial. Evidence: `/tmp/neko-top-p8-rectangular-run.log`,
+`/tmp/neko-top-p8-rectangular-2rank.log` and the earlier mini-DOF log.
 
 ## P8 integrated CPU build and focused checks
 
@@ -897,15 +902,16 @@ each executable a private Fortran module directory; previously its shared
 directional diagnostic was updated to follow P5B's transform-owned members
 and now compiles with the integrated API. Logs:
 `/tmp/neko-top-p8-integrated-core-build.log`,
-`/tmp/neko-top-p8-parallel-diagnostics-build.log`.
+`/tmp/neko-top-p8-parallel-diagnostics-build.log`, and the post-rectangular
+rebuild `/tmp/neko-top-p8-rectangular-fullbuild.log`.
 
 Focused 1-rank CPU runs pass for operator-cache revision, reduced BDF1 adjoint,
 basis-transform contract, scalar transport/diffusion/cross-transport,
 blocked convection projection, nonorthogonal dictionary, memory closure owner
 and spatial closure owner. The time-varying closure/BDF1 diagnostic passes on
 one and two ranks. The blocked projection reports relative error
-`8.760385e-15`; the latest mean timings are `5.368082 s` local and
-`1.063565 s` blocked. Corresponding logs are `/tmp/neko-top-p8-ROM_rugby_ball_*`
+`8.760385e-15`; the latest mean timings are `5.361394 s` local and
+`1.074482 s` blocked. Corresponding logs are `/tmp/neko-top-p8-ROM_rugby_ball_*`
 and `/tmp/neko-top-p7c-bdf1-{1rank,2rank}.log`. `ctest -N` reports zero
 registered tests; several integration diagnostics require explicit CASE and
 streamed-data arguments and were not invoked without their fixtures.
@@ -933,4 +939,6 @@ CASE-driven refresh/closure/vector-potential alternatives, unsupported-config
 matrix, output-toggle matrix, GPU/HIP builds and HPC performance remain
 unverified. G2/G6/G7 remain partial for the baseline defects and coverage gaps
 listed above; no scientific tolerance or reference changed. Independent P8
-review found no blocking integration defect; G8 remains partial.
+review found no blocking integration defect. The independent rectangular P7C
+test review passed at one and two ranks; G8 remains partial because alternate
+case configurations and GPU/HIP/HPC coverage remain unverified.

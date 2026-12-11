@@ -13,7 +13,8 @@ module rom_array_test_adapters
        rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
        rom_assemble_lift_convection, rom_assemble_diffusion, rom_assemble_convection, &
        rom_assemble_scalar_transport, rom_assemble_scalar_diffusion_petrov, &
-       rom_assemble_scalar_transport_cross_petrov, rom_glsc3_local, &
+       rom_assemble_scalar_transport_cross_petrov, &
+       rom_assemble_convection_petrov, rom_glsc3_local, &
        rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_quadratic, &
        rom_assemble_brinkman_objective, rom_viscous_value, rom_brinkman_value, &
@@ -38,6 +39,8 @@ module rom_array_test_adapters
   public :: test_assemble_scalar_transport_cross_petrov
   public :: test_assemble_convection_blocked_mxm
   public :: test_assemble_convection_local
+  public :: test_assemble_convection_petrov
+  public :: test_assemble_convection_local_petrov
 
 contains
 
@@ -578,6 +581,99 @@ contains
     do i=1,r; call result(i)%free(); end do
     deallocate(m,g,result); call w%free()
   end subroutine test_assemble_convection
+
+  !> Array adapter for unequal-rank Petrov convection spaces.
+  subroutine test_assemble_convection_petrov(weights, test_modes, trial_modes, &
+       gradients, quadratic)
+    real(kind=rp), intent(in) :: weights(:), test_modes(:, :, :)
+    real(kind=rp), intent(in) :: trial_modes(:, :, :), gradients(:, :, :, :)
+    real(kind=rp), intent(out) :: quadratic(:, :, :)
+    type(vector_t) :: w
+    type(vector_t), allocatable :: test(:, :), trial(:, :), g(:, :, :)
+    type(matrix_t), allocatable :: result(:)
+    integer :: n, nt, nr, i, j, d
+
+    n = size(weights); nt = size(test_modes,3); nr = size(trial_modes,3)
+    if (size(test_modes,1) /= n .or. size(trial_modes,1) /= n .or. &
+         any(shape(quadratic) /= [nt,nr,nr])) &
+         error stop 'Rectangular convection adapter shape mismatch'
+    call w%init(n); w = weights
+    allocate(test(3,nt),trial(3,nr),g(3,nr,3),result(nt))
+    do j = 1, nt
+       do i = 1, 3
+          call test(i,j)%init(n); test(i,j) = test_modes(:,i,j)
+       end do
+    end do
+    do j = 1, nr
+       do i = 1, 3
+          call trial(i,j)%init(n); trial(i,j) = trial_modes(:,i,j)
+          do d = 1, 3
+             call g(i,j,d)%init(n); g(i,j,d) = gradients(:,i,j,d)
+          end do
+       end do
+    end do
+    call rom_assemble_convection_petrov(w,test,trial,g,result)
+    do i = 1, nt; quadratic(i,:,:) = result(i)%x; end do
+    do j = 1, nt; do i = 1, 3; call test(i,j)%free(); end do; end do
+    do j = 1, nr; do i = 1, 3
+       do d = 1, 3; call g(i,j,d)%free(); end do
+       call trial(i,j)%free()
+    end do; end do
+    do i = 1, nt; call result(i)%free(); end do
+    deallocate(test,trial,g,result); call w%free()
+  end subroutine test_assemble_convection_petrov
+
+  !> Direct local-array oracle for unequal-rank Petrov convection projection.
+  subroutine test_assemble_convection_local_petrov(weights, test_modes, &
+       trial_modes, gradients, quadratic)
+    real(kind=rp), intent(in) :: weights(:), test_modes(:, :, :)
+    real(kind=rp), intent(in) :: trial_modes(:, :, :), gradients(:, :, :, :)
+    real(kind=rp), intent(out) :: quadratic(:, :, :)
+    real(kind=rp), allocatable :: local_tensor(:, :, :), packed(:)
+    real(kind=rp) :: value, pointwise
+    integer :: n, nt, nr, test, advect, state, field, component, point, index
+
+    n = size(weights); nt = size(test_modes,3); nr = size(trial_modes,3)
+    if (size(test_modes,1) /= n .or. size(trial_modes,1) /= n .or. &
+         any(shape(quadratic) /= [nt,nr,nr])) &
+         error stop 'Rectangular convection oracle shape mismatch'
+    allocate(local_tensor(nt,nr,nr),packed(nt*nr*nr))
+    local_tensor = 0.0_rp
+    do test = 1, nt
+       do state = 1, nr
+          do advect = 1, nr
+             do field = 1, 3
+                value = 0.0_rp
+                do point = 1, n
+                   pointwise = 0.0_rp
+                   do component = 1, 3
+                      pointwise = pointwise + &
+                           trial_modes(point,component,advect) * &
+                           gradients(point,field,state,component)
+                   end do
+                   value = value + weights(point) * &
+                        test_modes(point,field,test) * pointwise
+                end do
+                local_tensor(test,advect,state) = &
+                     local_tensor(test,advect,state) + value
+             end do
+          end do
+       end do
+    end do
+    index = 0
+    do test = 1, nt; do state = 1, nr; do advect = 1, nr
+       index = index + 1
+       packed(index) = local_tensor(test,advect,state)
+    end do; end do; end do
+    call rom_reduce_buffer(packed)
+    index = 0
+    do test = 1, nt; do state = 1, nr; do advect = 1, nr
+       index = index + 1
+       local_tensor(test,advect,state) = packed(index)
+    end do; end do; end do
+    quadratic = local_tensor
+    deallocate(local_tensor,packed)
+  end subroutine test_assemble_convection_local_petrov
 
   !> Temporary oracle for the pre-P7C host-local convection assembly.
   subroutine test_assemble_convection_local(weights, modes, gradients, quadratic)
