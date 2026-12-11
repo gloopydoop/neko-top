@@ -200,6 +200,9 @@ module problem
      !> Return the sensitivity of the constraints.
      procedure, pass(this), public :: get_constraint_sensitivities => &
           problem_get_constraint_sensitivities
+     !> Update and return native constraint values and raw sensitivities.
+     procedure, pass(this), public :: evaluate_constraints => &
+          problem_evaluate_constraints
 
      !> Return the number of objectives.
      procedure, pass(this) :: get_n_objectives => problem_get_num_objectives
@@ -699,6 +702,24 @@ contains
        call this%constraint_list(i)%constraint%update_value(design)
     end do
   end subroutine problem_update_constraints
+
+  !> Evaluate the native constraint objects for one design and retrieve their
+  !! values and raw sensitivities using the standard host/device contracts.
+  subroutine problem_evaluate_constraints(this, design, values, sensitivities)
+    class(problem_t), intent(inout) :: this
+    class(design_t), intent(in) :: design
+    type(vector_t), intent(inout) :: values
+    type(matrix_t), intent(inout) :: sensitivities
+
+    if (values%size() /= this%n_constraints .or. &
+         sensitivities%get_nrows() /= this%n_constraints .or. &
+         sensitivities%get_ncols() /= this%n_design) &
+         call neko_error('constraint evaluation output shape mismatch')
+    call this%update_constraints(design)
+    call this%update_constraint_sensitivities(design)
+    call this%get_constraint_values(values)
+    call this%get_constraint_sensitivities(sensitivities)
+  end subroutine problem_evaluate_constraints
 
   !> Update the sensitivity of the objectives.
   !!

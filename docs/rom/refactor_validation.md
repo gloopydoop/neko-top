@@ -759,5 +759,14 @@ blocks and compute homogeneous viscous objective energy for both ROM model
 variants. Focused one-rank checks pass for matrix and energy contributions,
 including the disabled case. Calibration still uses `rom_problem`'s streamed
 reference/model search because it coordinates the ROM trajectory and fit
-window. Native volume-constraint reuse, spatial-POD closure ownership, G6
-review, and GPU/HIP remain open.
+window. The weighted spatial POD fit, operator and fit diagnostics are now
+owned together by `rom_spatial_closure_t`; ROM retains the recovery and
+spatial snapshot assembly coordination. Its focused one-rank CPU diagnostic
+recovers a manufactured forward-family operator exactly, checks the model
+linear contribution, and writes the established three spatial fit CSV files.
+ROM optimizer constraint evaluation now delegates to the initialized native
+`problem_t` constraint list and its existing raw sensitivity getters. The
+objective-definition diagnostic adds a native volume constraint and exercises
+that value/sensitivity path. Production ROM/FOM constraint equivalence was
+not separately compared. Full streamed-reference closure fits, G6 review, and
+GPU/HIP remain open.

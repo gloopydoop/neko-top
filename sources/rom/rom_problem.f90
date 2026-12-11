@@ -19,7 +19,7 @@ module rom_problem
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
-       rom_eddy_viscosity_closure_t
+       rom_eddy_viscosity_closure_t, rom_spatial_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
@@ -165,9 +165,9 @@ module rom_problem
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
      type(rom_memory_closure_t) :: memory_closure
      type(rom_eddy_viscosity_closure_t) :: eddy_viscosity
+     type(rom_spatial_closure_t) :: spatial_closure
      logical :: spatial_closure_enabled = .false.
      logical :: spatial_closure_fd_check = .false.
-     real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: petrov_galerkin = .false.
@@ -423,7 +423,7 @@ contains
     this%memory_closure%relative_ridge = config%memory_closure_relative_ridge
     this%spatial_closure_enabled = config%spatial_closure_enabled
     this%spatial_closure_fd_check = config%spatial_closure_fd_check
-    this%spatial_closure_relative_cutoff = config%spatial_closure_relative_cutoff
+    this%spatial_closure%relative_cutoff = config%spatial_closure_relative_cutoff
     this%formulation = trim(config%formulation)
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
@@ -1222,203 +1222,6 @@ contains
     view%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_bind_export_view
 
-  !> Weighted least-squares fit of projected spatial transport residuals.
-  !! `coefficients` and `targets` are (ROM rank, sample) matrices, with targets
-  !! assembled from native convection/scalar transport operators only.
-  subroutine rom_problem_fit_spatial_matrix(this, times, coefficients, targets, &
-       diffusion, linear, other_diffusion, other_scalar_diffusion)
-    class(rom_problem_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: times(:), coefficients(:, :), targets(:, :)
-    type(matrix_t), intent(in) :: diffusion
-    type(matrix_t), intent(inout) :: linear
-    real(kind=rp), intent(in) :: other_diffusion(:, :), other_scalar_diffusion(:, :)
-    real(kind=rp), allocatable :: quadrature(:), xw(:, :), cw(:, :), singular(:)
-    real(kind=rp), allocatable :: u(:, :), vt(:, :), work(:), eigen_work(:), operator(:, :)
-    real(kind=rp), allocatable :: symmetric(:, :), antisymmetric(:, :), eigenvalues(:)
-    real(kind=rp), allocatable :: predicted(:, :), residual(:, :), temp(:)
-    real(kind=rp) :: cutoff, relative_cutoff, sigma_max, condition, norm_res, norm_target
-    real(kind=rp) :: relative_residual, anti_norm, actual_energy, predicted_energy
-    real(kind=rp) :: other_diffusion_norm, other_scalar_diffusion_norm
-    real(kind=rp) :: cosine, scale, norm_a, norm_d, dot_ad, query
-    integer :: r, rf, nt, i, j, k, retained, info, lwork, unit, a_unit, ierr, outer_id
-    integer, allocatable :: f_indices(:)
-    character(len=256) :: filename, a_filename, message
-
-    r = size(coefficients,1); nt = size(times)
-    if (r < 1 .or. nt < r .or. size(coefficients,2) /= nt .or. &
-         any(shape(targets) /= shape(coefficients)) .or. &
-         any(shape(other_diffusion) /= shape(coefficients)) .or. &
-         any(shape(other_scalar_diffusion) /= shape(coefficients)) .or. &
-         linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
-         diffusion%get_nrows() /= r .or. diffusion%get_ncols() /= r) &
-         call neko_error('spatial POD closure fit received inconsistent dimensions')
-    if (any(.not. ieee_is_finite(times)) .or. any(times(2:nt) <= times(1:nt-1))) &
-         call neko_error('spatial POD closure fit times must be finite and increasing')
-    ! Fit only the forward-family block. The adjoint-family directions of
-    ! an enriched dictionary are not reliably excited by forward POD data.
-    ! Keep the full Galerkin operator, with all other closure blocks zero.
-    if (.not. allocated(this%basis%forward_family_indices)) call neko_error( &
-         'spatial POD closure requires forward-family indices')
-    f_indices = this%basis%forward_family_indices
-    rf = size(f_indices)
-    if (rf < 1 .or. rf > r .or. any(f_indices < 1) .or. any(f_indices > r)) &
-         call neko_error('spatial POD closure has invalid forward-family indices')
-    do i = 1, rf
-       if (count(f_indices == f_indices(i)) /= 1) call neko_error( &
-            'spatial POD closure has duplicate forward-family indices')
-    end do
-    allocate(quadrature(nt), xw(rf,nt), cw(rf,nt), singular(rf), u(rf,rf), vt(rf,nt))
-    quadrature(1) = 0.5_rp*(times(2)-times(1))
-    quadrature(nt) = 0.5_rp*(times(nt)-times(nt-1))
-    do i = 2, nt-1
-       quadrature(i) = 0.5_rp*(times(i+1)-times(i-1))
-    end do
-    quadrature = quadrature / sum(quadrature)
-    other_diffusion_norm = sqrt(sum(other_diffusion**2*spread(quadrature,1,r)))
-    other_scalar_diffusion_norm = sqrt(sum(other_scalar_diffusion**2*spread(quadrature,1,r)))
-    do i = 1, nt
-       xw(:,i) = sqrt(quadrature(i))*coefficients(f_indices,i)
-       cw(:,i) = sqrt(quadrature(i))*targets(f_indices,i)
-    end do
-    lwork = -1
-    allocate(work(1))
-    call dgesvd('A','S',rf,nt,xw,rf,singular,u,rf,vt,rf,work,lwork,info)
-    if (info /= 0 .or. .not. ieee_is_finite(work(1))) call neko_error( &
-         'spatial POD closure SVD workspace query failed')
-    lwork = max(1, ceiling(work(1)))
-    deallocate(work); allocate(work(lwork))
-    call dgesvd('A','S',rf,nt,xw,rf,singular,u,rf,vt,rf,work,lwork,info)
-    if (info /= 0) call neko_error('spatial POD closure weighted SVD failed')
-    relative_cutoff = this%spatial_closure_relative_cutoff
-    if (relative_cutoff == 0.0_rp) relative_cutoff = epsilon(1.0_rp)*real(max(rf,nt),rp)
-    sigma_max = singular(1); cutoff = relative_cutoff*sigma_max
-    retained = count(singular > cutoff)
-    if (retained < 1) call neko_error('spatial POD closure coefficient matrix has zero rank')
-    condition = singular(1)/singular(retained)
-    allocate(operator(r,r),temp(rf)); operator = 0.0_rp
-    do k = 1, retained
-       temp = matmul(cw,vt(k,:))/singular(k)
-       do j = 1, rf
-          operator(f_indices,f_indices(j)) = &
-               operator(f_indices,f_indices(j)) + temp*u(j,k)
-       end do
-    end do
-    allocate(predicted(r,nt),residual(r,nt))
-    predicted = matmul(operator,coefficients)
-    residual = targets-predicted
-    norm_res = sqrt(sum(residual**2*spread(quadrature,1,r)))
-    norm_target = sqrt(sum(targets**2*spread(quadrature,1,r)))
-    relative_residual = norm_res
-    if (norm_target > 0.0_rp) relative_residual = norm_res/norm_target
-    allocate(symmetric(r,r),antisymmetric(r,r),eigenvalues(r))
-    symmetric = 0.5_rp*(operator+transpose(operator))
-    antisymmetric = 0.5_rp*(operator-transpose(operator))
-    anti_norm = sqrt(sum(antisymmetric**2))
-    ! Compare the fitted symmetric operator to molecular diffusion before
-    ! DSYEV overwrites its input matrix with eigenvectors.
-    norm_a = sqrt(sum(symmetric**2))
-    norm_d = sqrt(sum((0.5_rp*(diffusion%x+transpose(diffusion%x)))**2))
-    dot_ad = sum(symmetric*0.5_rp*(diffusion%x+transpose(diffusion%x)))
-    cosine = 0.0_rp; scale = 0.0_rp
-    if (norm_a*norm_d > 0.0_rp) cosine = dot_ad/(norm_a*norm_d)
-    if (norm_d > 0.0_rp) scale = dot_ad/(norm_d*norm_d)
-    allocate(eigen_work(max(1,3*r-1)))
-    call dsyev('N','U',r,symmetric,r,eigenvalues,eigen_work,size(eigen_work),info)
-    if (info /= 0) call neko_error('spatial POD closure symmetric eigensolve failed')
-    actual_energy = 0.0_rp; predicted_energy = 0.0_rp
-    do i = 1, nt
-       actual_energy = actual_energy + quadrature(i)* &
-            dot_product(coefficients(:,i),targets(:,i))
-       predicted_energy = predicted_energy + quadrature(i)* &
-            dot_product(coefficients(:,i),predicted(:,i))
-    end do
-    linear%x = linear%x+operator
-    write(message,'(A,I0,A,I0)') 'Retained SVD rank : ',retained,' / ',rf
-    call neko_log%message(trim(message))
-    write(message,'(A,ES13.5)') 'Fit condition     : ',condition
-    call neko_log%message(trim(message))
-    write(message,'(A,ES13.5)') 'Relative residual : ',relative_residual
-    call neko_log%message(trim(message))
-    outer_id = max(0,this%output%get_outer_iteration())
-    write(filename,'("rom_spatial_closure_outer_",I4.4,".csv")') outer_id
-    if (pe_rank == 0) then
-    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ierr)
-    if (ierr == 0) then
-       write(unit,'(A)') 'record,index,value'
-       write(unit,'(A,I0)') 'sample_count,0,',nt
-       write(unit,'(A,I0)') 'coefficient_rank,0,',rf
-       write(unit,'(A,I0)') 'rom_rank,0,',r
-       write(unit,'(A,I0)') 'retained_svd_rank,0,',retained
-       write(unit,'(A,ES24.16)') 'relative_cutoff,0,',relative_cutoff
-       write(unit,'(A,ES24.16)') 'absolute_cutoff,0,',cutoff
-       write(unit,'(A,ES24.16)') 'retained_condition_number,0,',condition
-       write(unit,'(A,ES24.16)') 'weighted_residual_norm,0,',norm_res
-       write(unit,'(A,ES24.16)') 'relative_residual,0,',relative_residual
-       write(unit,'(A,ES24.16)') 'omitted_molecular_velocity_diffusion_residual_norm,0,', &
-            other_diffusion_norm
-       write(unit,'(A,ES24.16)') 'omitted_molecular_scalar_diffusion_residual_norm,0,', &
-            other_scalar_diffusion_norm
-       write(unit,'(A,ES24.16)') 'antisymmetric_frobenius_norm,0,',anti_norm
-       write(unit,'(A,ES24.16)') 'energy_transfer_actual,0,',actual_energy
-       write(unit,'(A,ES24.16)') 'energy_transfer_predicted,0,',predicted_energy
-       write(unit,'(A,ES24.16)') 'diffusion_similarity_cosine,0,',cosine
-       write(unit,'(A,ES24.16)') 'diffusion_similarity_scale,0,',scale
-       do i = 1, rf
-          write(unit,'(A,I0,A,ES24.16)') 'singular_value,',i,',',singular(i)
-       end do
-       do i = 1, r
-          write(unit,'(A,I0,A,ES24.16)') 'symmetric_eigenvalue,',i,',',eigenvalues(i)
-       end do
-       close(unit)
-    else
-       call neko_error('could not write spatial POD closure diagnostics')
-    end if
-    write(a_filename,'("rom_spatial_closure_A_outer_",I4.4,".csv")') outer_id
-    open(newunit=a_unit,file=trim(a_filename),status='replace',action='write',iostat=ierr)
-    if (ierr == 0) then
-       write(a_unit,'(A)') 'row,column,value'
-       do i = 1, r
-          do j = 1, r
-             write(a_unit,'(I0,A,I0,A,ES24.16)') i,',',j,',',operator(i,j)
-          end do
-       end do
-       close(a_unit)
-    else
-       call neko_error('could not write spatial POD closure matrix')
-    end if
-    ! Export projected training coefficients and spatial targets before mass inversion.
-    write(filename,'("rom_spatial_closure_samples_outer_",I4.4,".csv")') outer_id
-    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ierr)
-    if (ierr /= 0) call neko_error('could not write spatial POD closure samples')
-    write(unit,'(A)',advance='no') 'time,weight'
-    do j = 1, r
-       write(unit,'(A,I0)',advance='no') ',a_',j
-    end do
-    do j = 1, r
-       write(unit,'(A,I0)',advance='no') ',C_',j
-    end do
-    do j = 1, r
-       write(unit,'(A,I0)',advance='no') ',R_',j
-    end do
-    write(unit,'(A)') ''
-    do i = 1, nt
-       write(unit,'(ES24.16,A,ES24.16)',advance='no') times(i),',',quadrature(i)
-       do j = 1, r
-          write(unit,'(A,ES24.16)',advance='no') ',',coefficients(j,i)
-       end do
-       do j = 1, r
-          write(unit,'(A,ES24.16)',advance='no') ',',targets(j,i)
-       end do
-       do j = 1, r
-          write(unit,'(A,ES24.16)',advance='no') ',',residual(j,i)
-       end do
-       write(unit,'(A)') ''
-    end do
-    close(unit)
-    end if
-    deallocate(quadrature,xw,cw,singular,u,vt,work,eigen_work,operator,temp,predicted, &
-         residual,symmetric,antisymmetric,eigenvalues)
-  end subroutine rom_problem_fit_spatial_matrix
 
   !> Differentiate a GLL vector using the same physical-gradient path as
   !! ordinary fixed-basis Galerkin assembly (not the weighted GL opgrad).
@@ -1699,8 +1502,9 @@ contains
     end do
     samples_done = real(MPI_WTIME(),rp)
     if (any(.not. ieee_is_finite(targets))) call neko_error('nonfinite spatial closure targets')
-    call rom_problem_fit_spatial_matrix(this,times,reduced_coefficients,targets, &
-         diffusion,linear,other_diffusion,other_scalar_diffusion)
+    call this%spatial_closure%fit(times,reduced_coefficients,targets, diffusion,linear, &
+         other_diffusion,other_scalar_diffusion,this%basis%forward_family_indices, &
+         pe_rank==0,max(0,this%output%get_outer_iteration()))
     write(message,'(A,F12.4)') 'Projection (s)    : ',linear_done-started
     call neko_log%message(trim(message))
     write(message,'(A,F12.4)') 'Snapshots (s)     : ',samples_done-linear_done
@@ -5820,6 +5624,7 @@ contains
 
     call this%convection_gl%free()
     call this%memory_closure%free()
+    call this%spatial_closure%free()
     this%eddy_viscosity%calibrated = .false.
     this%eddy_viscosity%ratio = 0.0_rp
     this%eddy_viscosity%fit_error = -1.0_rp

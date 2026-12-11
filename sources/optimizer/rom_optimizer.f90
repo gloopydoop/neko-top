@@ -621,8 +621,9 @@ contains
     if (this%unconstrained_problem) then
        fval = -1.0_rp
        dfdx = 0.0_rp
+       if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
     else
-       call this%rom_problem%compute_volume_constraint(design, fval%x(1), dfdx)
+       call problem%evaluate_constraints(design, fval, dfdx)
     end if
     timer_start = real(MPI_WTIME(), rp)
     call this%rom_problem%project_density(design, density, df0dx)
@@ -632,9 +633,6 @@ contains
     call rom_optimizer_check_finite_vector('initial ROM constraint', fval%x)
     call rom_optimizer_check_finite_vector('initial ROM objective sensitivity', df0dx%x)
     call rom_optimizer_check_finite_matrix('initial ROM constraint sensitivity', dfdx%x)
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
-    end if
     ! A zero-inner-step URANS run is the reference ROM evaluation. Exercise
     ! its assembled, frozen-closure design derivative before writing the
     ! reference outputs; no MMA update or full-order probe is involved.
@@ -830,8 +828,9 @@ contains
        if (this%unconstrained_problem) then
           fval = -1.0_rp
           dfdx = 0.0_rp
+          if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
        else
-          call this%rom_problem%compute_volume_constraint(design, fval%x(1), dfdx)
+          call problem%evaluate_constraints(design, fval, dfdx)
        end if
        timer_start = real(MPI_WTIME(), rp)
        call this%rom_problem%project_density(design, density, df0dx)
@@ -841,7 +840,6 @@ contains
        call rom_optimizer_check_finite_vector('ROM constraint', fval%x)
        call rom_optimizer_check_finite_vector('ROM objective sensitivity', df0dx%x)
        call rom_optimizer_check_finite_matrix('ROM constraint sensitivity', dfdx%x)
-       if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
        call this%mma%KKT(x, df0dx, fval, dfdx)
 
        call vector_sub3(dx, x, xold)

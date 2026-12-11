@@ -9,16 +9,24 @@ program rom_objective_definition_diagnostic
   use design, only: design_t, design_factory
   use simulation_m, only: simulation_t
   use problem, only: problem_t
+  use constraint, only: constraint_t
+  use volume_constraint, only: volume_constraint_t
+  use vector, only: vector_t
+  use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
   use user, only: user_setup
   use utils, only: neko_error
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
   type(json_file) :: parameters, design_parameters, item
   type(simulation_t) :: simulation
   type(problem_t) :: problem
   type(rom_problem_t) :: rom_problem
+  class(constraint_t), allocatable :: volume_constraint
+  type(vector_t) :: constraint_values
+  type(matrix_t) :: constraint_sensitivities
   class(design_t), allocatable :: design
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: expected_kind, expected_mask
@@ -65,6 +73,21 @@ program rom_objective_definition_diagnostic
           call neko_error('ROM objective definition differs from native objective')
   end do
 
+  ! Exercise native constraint evaluation and its raw sensitivity contract.
+  allocate(volume_constraint_t::volume_constraint)
+  select type (constraint => volume_constraint)
+  type is (volume_constraint_t)
+     call constraint%init_from_components(design, simulation, &
+          'ROM diagnostic volume','',.true.,0.5_rp)
+  end select
+  call problem%add_constraint(volume_constraint)
+  call constraint_values%init(1)
+  call constraint_sensitivities%init(1,design%size())
+  call problem%evaluate_constraints(design,constraint_values,constraint_sensitivities)
+  if (.not. ieee_is_finite(constraint_values%x(1)) .or. &
+       any(.not. ieee_is_finite(constraint_sensitivities%x))) &
+       call neko_error('native constraint evaluation returned nonfinite data')
+
   ! Exercise the production adapter that populates ROM objective configuration.
   call rom_problem%init_from_json(parameters, problem)
   if (.not. rom_problem%has_viscous .or. .not. rom_problem%has_brinkman .or. &
@@ -72,6 +95,8 @@ program rom_objective_definition_diagnostic
        rom_problem%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
   call rom_problem%free()
+  call constraint_values%free()
+  call constraint_sensitivities%free()
 
   write(*,'(A,I0)') 'NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED ', n_objectives
   call problem%free()
