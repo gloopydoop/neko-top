@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `9128452` (gradient diagnostic closure setup). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `9128452` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -133,3 +133,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `b3233d4`: use automatic descriptors for enriched projected Jacobian slices; preserve conditional matrix allocation. CPU build and exact BDF1/nonorthogonal regressions pass. Projected production runtime remains unverified. With streamed URANS disabled in-memory, the manufactured gradient harness reaches finite differences but fails its production map-pullback gate; see the new validation entry. No equation or cache policy changed.
 
 - Diagnostic follow-up, commit `9128452`: disable streamed URANS in the standalone manufactured gradient harness (no Python peer exists). It reaches finite differences but fails the existing map-pullback gate; mapped-density error is `1.107e-7` at `1e-6`. Projection warnings remain; this is not a pass and no tolerance/formula changed.
+
+- Integration follow-up at `9128452`: CPU `ROM_low_Re_mini` plus the complete `ROM_rugby_ball_diagnostics` aggregate build successfully after CMake/source and diagnostic migrations. The aggregate target was compiled, not run as a suite.
