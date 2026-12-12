@@ -72,27 +72,66 @@ contains
     type(vector_t), intent(in) :: constant
     type(matrix_t), intent(in) :: quadratic(:)
     type(matrix_t), intent(in), optional :: implicit_linear
-    integer :: i
+    integer :: i, n_state
+    logical :: reuse_storage
 
-    call this%free()
-    this%revision = rom_model_next_revision()
-    this%n_state = constant%size()
-    if (mass%get_nrows() /= this%n_state .or. mass%get_ncols() /= this%n_state) &
+    n_state = constant%size()
+    if (n_state < 1 .or. mass%get_nrows() /= n_state .or. &
+         mass%get_ncols() /= n_state) &
          error stop 'ROM mass has the wrong shape'
-    if (linear%get_nrows() /= this%n_state .or. linear%get_ncols() /= this%n_state) &
+    if (linear%get_nrows() /= n_state .or. linear%get_ncols() /= n_state) &
          error stop 'ROM linear operator has the wrong shape'
-    if (size(quadratic) /= this%n_state) error stop 'ROM quadratic operator has the wrong shape'
-    do i = 1, this%n_state
-       if (quadratic(i)%get_nrows() /= this%n_state .or. &
-            quadratic(i)%get_ncols() /= this%n_state) then
+    if (size(quadratic) /= n_state) error stop 'ROM quadratic operator has the wrong shape'
+    do i = 1, n_state
+       if (quadratic(i)%get_nrows() /= n_state .or. &
+            quadratic(i)%get_ncols() /= n_state) then
           error stop 'ROM quadratic operator has the wrong shape'
        end if
     end do
+    if (present(implicit_linear)) then
+       if (implicit_linear%get_nrows() /= n_state .or. &
+            implicit_linear%get_ncols() /= n_state) &
+            error stop 'ROM implicit linear operator has the wrong shape'
+    end if
 
-    call this%mass%init(this%n_state, this%n_state)
-    call this%linear%init(this%n_state, this%n_state)
-    call this%implicit_linear%init(this%n_state, this%n_state)
-    call this%constant%init(this%n_state)
+    reuse_storage = this%n_state == n_state
+    if (reuse_storage) then
+       reuse_storage = this%mass%get_nrows() == n_state .and. &
+            this%mass%get_ncols() == n_state .and. &
+            this%linear%get_nrows() == n_state .and. &
+            this%linear%get_ncols() == n_state .and. &
+            this%implicit_linear%get_nrows() == n_state .and. &
+            this%implicit_linear%get_ncols() == n_state .and. &
+            this%constant%size() == n_state .and. allocated(this%quadratic)
+    end if
+    if (reuse_storage) then
+       reuse_storage = size(this%quadratic) == n_state
+       if (reuse_storage) then
+          do i = 1,n_state
+             if (this%quadratic(i)%get_nrows() /= n_state .or. &
+                  this%quadratic(i)%get_ncols() /= n_state) then
+                reuse_storage = .false.
+                exit
+             end if
+          end do
+       end if
+    end if
+    if (reuse_storage) then
+       call this%memory_closure%clear_runtime()
+    else
+       call this%free()
+    end if
+    this%revision = rom_model_next_revision()
+    this%n_state = n_state
+
+    if (this%mass%get_nrows() /= n_state .or. this%mass%get_ncols() /= n_state) &
+         call this%mass%init(n_state,n_state)
+    if (this%linear%get_nrows() /= n_state .or. this%linear%get_ncols() /= n_state) &
+         call this%linear%init(n_state,n_state)
+    if (this%implicit_linear%get_nrows() /= n_state .or. &
+         this%implicit_linear%get_ncols() /= n_state) &
+         call this%implicit_linear%init(n_state,n_state)
+    if (this%constant%size() /= n_state) call this%constant%init(n_state)
     ! Reduced dense algebra is intentionally host-owned.  Copy the host
     ! mirrors explicitly; container assignment would copy device mirrors on
     ! accelerator builds even though assembly returns scalar host entries.
@@ -101,16 +140,14 @@ contains
     this%constant%x = constant%x
     this%implicit_linear%x = 0.0_rp
     if (present(implicit_linear)) then
-       if (implicit_linear%get_nrows() /= this%n_state .or. &
-            implicit_linear%get_ncols() /= this%n_state) then
-          error stop 'ROM implicit linear operator has the wrong shape'
-       end if
        this%implicit_linear%x = implicit_linear%x
     end if
 
-    allocate(this%quadratic(this%n_state))
-    do i = 1, this%n_state
-       call this%quadratic(i)%init(this%n_state, this%n_state)
+    if (.not. allocated(this%quadratic)) allocate(this%quadratic(n_state))
+    do i = 1, n_state
+       if (this%quadratic(i)%get_nrows() /= n_state .or. &
+            this%quadratic(i)%get_ncols() /= n_state) &
+            call this%quadratic(i)%init(n_state,n_state)
        this%quadratic(i)%x = quadratic(i)%x
     end do
   end subroutine rom_model_init

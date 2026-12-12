@@ -57,6 +57,10 @@ effective across optimizer evaluations.
 Adaptive mode-value and mode-gradient cotangent storage is now owned by a
 shape-aware sensitivity workspace and reused across same-rank evaluations;
 its targeted CPU smoke and lifecycle diagnostic pass.
+`rom_model_t` likewise retains same-rank reduced operator storage, clears
+runtime memory state and advances revisions, with rank changes rebuilding its
+containers. Nonorthogonal, adaptive, URANS BDF1/adjoint and memory-closure CPU
+diagnostics pass.
 
 ## First unfinished package
 

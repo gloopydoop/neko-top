@@ -5,10 +5,12 @@ program rom_operator_cache_revision_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
+  use rom_model, only: rom_model_t
   use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
   implicit none
 
   type(rom_operators_t) :: operators
+  type(rom_model_t) :: model
   type(rom_adaptive_mode_cotangent_workspace_t) :: mode_cotangent_workspace
   type(rom_basis_t) :: basis
   type(matrix_t) :: assembled(2), copied(2)
@@ -26,7 +28,7 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   real(kind=rp), allocatable :: retained_modes(:,:)
   real(kind=rp), allocatable :: selected_modes(:,:)
-  integer(kind=i8) :: value_revision, storage_revision
+  integer(kind=i8) :: value_revision, storage_revision, model_revision
   integer :: i, metric_rank, forward_rank, adjoint_rank, enriched_rank
   integer :: retained_rank
   logical :: shared_trial_test_modes
@@ -150,6 +152,7 @@ program rom_operator_cache_revision_diagnostic
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
   call operators%set_enriched_blocks(mass_local,linear_local,implicit_local)
+  call model%init(mass_local,constant_local,linear_local,quadratic_local,implicit_local)
   call operators%prepare_candidate_blocks(2,1,.true.)
   operators%candidate_brinkman%x = 3.0_rp
   operators%candidate_objective_brinkman%x = 4.0_rp
@@ -261,9 +264,16 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM basis active mode materialization changed equal-space storage or values'
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()
+  model_revision = model%revision
   mass_local%x = 8.0_rp
+  linear_local%x = 9.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
+  call model%init(mass_local,constant_local,linear_local,quadratic_local,implicit_local)
+  if (model%revision == model_revision .or. any(model%mass%x /= mass_local%x) .or. &
+       any(model%linear%x /= linear_local%x) .or. &
+       any(model%quadratic(2)%x /= quadratic_local(2)%x)) &
+       error stop 'ROM model same-rank replacement retained stale operators'
   if (any(operators%mass%x /= mass_local%x)) &
        error stop 'ROM forward block replacement retained stale storage'
   call changed_mass%init(1,1); call changed_trial%init(1,1)
@@ -276,6 +286,8 @@ program rom_operator_cache_revision_diagnostic
   call operators%set_forward_blocks(changed_mass,changed_trial,changed_linear, &
        changed_implicit,changed_constant,changed_quadratic)
   call operators%set_enriched_blocks(changed_mass,changed_linear,changed_implicit)
+  call model%init(changed_mass,changed_constant,changed_linear,changed_quadratic, &
+       changed_implicit)
   if (operators%mass%get_nrows() /= 1 .or. &
        operators%trial_mass%get_nrows() /= 1 .or. &
        operators%fixed_linear%get_nrows() /= 1 .or. &
@@ -287,7 +299,13 @@ program rom_operator_cache_revision_diagnostic
        operators%enriched_fixed_linear%get_nrows() /= 1 .or. &
        any(operators%enriched_fixed_implicit%x /= changed_implicit%x)) &
        error stop 'ROM forward block rank change did not rebuild storage'
+  if (model%n_state /= 1 .or. model%mass%get_nrows() /= 1 .or. &
+       model%quadratic(1)%get_nrows() /= 1 .or. &
+       any(model%mass%x /= changed_mass%x) .or. &
+       any(model%quadratic(1)%x /= changed_quadratic(1)%x)) &
+       error stop 'ROM model rank change did not rebuild storage'
 
+  call model%free()
   call operators%free()
   call basis%free()
   call mass_local%free(); call trial_local%free(); call linear_local%free()

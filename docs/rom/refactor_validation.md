@@ -2111,3 +2111,17 @@ rank-change rebuild and repeated free lifecycle. No cotangent formula or
 cotangent formula changed. Workspace reset uses Neko `vector_cfill` so the
 host and device mirrors follow the same zeroing contract; GPU runtime remains
 unverified.
+
+## Reduced model operator storage reuse
+
+`rom_model_t%init` now retains its mass, linear, implicit and quadratic dense
+containers when the state rank is unchanged, replaces their values, clears
+runtime memory-closure state and advances the model revision. Shape changes
+rebuild all model arrays. The one-rank operator/cache diagnostic passes same
+rank replacement and 2-to-1 shape checks. The nonorthogonal BDF1/objective/
+sensitivity regression passes at `1.11e-16`/`1.73e-18`/`1.08e-19` with FD
+error `3.06e-13`; the adaptive smoke retains objective `1.88349396E+01`.
+The URANS BDF1/adjoint diagnostic exits 0 with FD error `6.92e-11`, state-dot
+error `1.90e-11` and Taylor residuals from `2.07e-10` to `3.24e-12`. The memory
+closure owner diagnostic also passes. Model equations, closure state reset,
+and host/device ownership are unchanged.
