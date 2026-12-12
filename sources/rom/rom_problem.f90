@@ -73,7 +73,7 @@ module rom_problem
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
        vector_add2s2, vector_cmult, vector_cmult2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
-       vector_glmin, vector_invcol2, vector_col2
+       vector_invcol2, vector_col2
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
   use device_math, only: device_copy
   use neko_ext, only: field_to_vector, vector_to_field
@@ -4331,8 +4331,6 @@ contains
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: diagnostic_field_indices(8)
     integer :: n, r, e, i, c, d
-    real(kind=rp) :: reference_difference_norm
-    real(kind=rp) :: candidate_D_min, candidate_D_max
     real(kind=rp) :: divergence_norm, velocity_norm
     real(kind=rp) :: weak_norm, boundary_norm
     real(kind=rp) :: timer_start
@@ -4360,29 +4358,18 @@ contains
          call neko_scratch_registry%request_vector(transform_factor, &
          transform_factor_index, n, .true.)
     timer_start = real(MPI_WTIME(),rp)
-    call vector_copy(candidate_D, mapped)
-    call vector_cmult(candidate_D, this%basis_transform_tau)
-    call vector_cadd(candidate_D, 1.0_rp)
-    candidate_D_min = vector_glmin(candidate_D)
-    candidate_D_max = vector_glmax(candidate_D)
-    if (.not. (candidate_D_min > 0.0_rp) .or. .not. (candidate_D_max < huge(1.0_rp))) then
-       call neko_error('design-dependent ROM produced an invalid D=1+tau*chi field')
-    end if
-    call vector_copy(ratio, this%basis_transformer%reference_D)
-    call vector_invcol2(ratio, candidate_D)
     if (this%basis_transform == 'vector_potential') then
-       call vector_copy(transform_factor, ratio)
-       call vector_cadd(transform_factor, -1.0_rp)
+       call this%basis_transformer%prepare_candidate_design(mapped, &
+            this%basis_transform_tau,candidate_D,ratio,reference_difference, &
+            project_candidate,transform_factor)
        do c = 1, 3
           call potential_correction(c)%init(n)
        end do
+    else
+       call this%basis_transformer%prepare_candidate_design(mapped, &
+            this%basis_transform_tau,candidate_D,ratio,reference_difference, &
+            project_candidate)
     end if
-    call vector_copy(reference_difference, candidate_D)
-    call vector_add2s2(reference_difference, this%basis_transformer%reference_D, -1.0_rp)
-    call vector_absval(reference_difference)
-    reference_difference_norm = vector_glmax(reference_difference)
-    project_candidate = reference_difference_norm > &
-         100.0_rp * epsilon(1.0_rp) * max(1.0_rp, vector_glmax(candidate_D))
 
     timer_start = real(MPI_WTIME(),rp)
     call neko_scratch_registry%request_field(field, field_index, &

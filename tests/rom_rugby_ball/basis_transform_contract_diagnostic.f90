@@ -12,9 +12,12 @@ program basis_transform_contract_diagnostic
   type(vector_t) :: reference_mode, reference_D, candidate_D, inverse_D2
   type(vector_t) :: factor, active, active_again, direction, cotangent, weights
   type(vector_t) :: work_a, work_b, total, density
+  type(vector_t) :: mapped, ratio, reference_difference
+  type(vector_t) :: vector_potential_factor
   real(kind=rp) :: frozen_reference(n)
   real(kind=rp) :: tau, lhs, rhs, scale, error_value
   integer :: i
+  logical :: project_candidate
 
   call neko_init()
   tau = 0.7_rp
@@ -24,6 +27,8 @@ program basis_transform_contract_diagnostic
   call active%init(n); call active_again%init(n); call direction%init(n)
   call cotangent%init(n); call weights%init(n)
   call work_a%init(n); call work_b%init(n); call total%init(n); call density%init(n)
+  call mapped%init(n); call ratio%init(n); call reference_difference%init(n)
+  call vector_potential_factor%init(n)
   do i = 1, n
      reference_mode%x(i) = 0.2_rp + 0.11_rp * i
      reference_D%x(i) = 0.8_rp + 0.06_rp * i
@@ -35,6 +40,16 @@ program basis_transform_contract_diagnostic
   frozen_reference = reference_mode%x
   inverse_D2%x = tau / candidate_D%x**2
   factor%x = reference_D%x / candidate_D%x
+  mapped%x = (candidate_D%x-1.0_rp)/tau
+  call transform%set_reference_design_vector(reference_D)
+  call transform%prepare_candidate_design(mapped,tau,candidate_D,ratio, &
+       reference_difference,project_candidate,vector_potential_factor)
+  if (.not. project_candidate .or. &
+       maxval(abs(candidate_D%x-(1.0_rp+tau*mapped%x))) > 10.0_rp*epsilon(1.0_rp) .or. &
+       maxval(abs(ratio%x-reference_D%x/candidate_D%x)) > 10.0_rp*epsilon(1.0_rp) .or. &
+       maxval(abs(vector_potential_factor%x-(ratio%x-1.0_rp))) > &
+       10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Basis transform candidate design factors changed')
   call transform%apply(reference_mode, factor, active)
   if (any(active%x /= reference_mode%x * factor%x) .or. &
        any(reference_mode%x /= frozen_reference)) &
@@ -45,7 +60,6 @@ program basis_transform_contract_diagnostic
   lhs = sum(cotangent%x * &
        (-reference_D%x * reference_mode%x * inverse_D2%x * direction%x))
   density%x = 0.0_rp
-  call transform%set_reference_design_vector(reference_D)
   call transform%pullback(reference_mode, cotangent, inverse_D2, weights, &
        work_a, work_b, total, density, .true.)
   rhs = sum(weights%x * density%x * direction%x)
@@ -82,6 +96,8 @@ program basis_transform_contract_diagnostic
   call inverse_D2%free(); call factor%free(); call active%free(); call active_again%free()
   call direction%free(); call cotangent%free(); call weights%free()
   call work_a%free(); call work_b%free(); call total%free(); call density%free()
+  call mapped%free(); call ratio%free(); call reference_difference%free()
+  call vector_potential_factor%free()
   call neko_finalize()
   write(*,'(A,ES12.4)') 'Algebraic transform JVP/VJP relative error=', error_value
 end program basis_transform_contract_diagnostic
