@@ -2354,3 +2354,25 @@ exits 0. This verifies compilation of the mini app and complete diagnostic
 aggregate after the retained reduction workspaces and memory/eddy closure
 ownership changes. The aggregate target is compile evidence only; focused
 runtime evidence and still-open gates are listed separately.
+
+## Equal and independent trial/test storage selection (`63187db`)
+
+Active trial/test vector-table sharing is now keyed to the basis owner's
+`aliases_trial` selection rather than backend or rank equality alone. Equal
+Galerkin dictionaries share active vectors and gradients on host or device;
+independent same-rank test dictionaries remain separate and are materialized
+from their own selected rows. The CPU lifecycle diagnostic checks equal-space
+aliasing and an independent equal-rank test mode. The nonorthogonal F:A
+regression passes with trajectory/objective/sensitivity errors
+`1.1102e-16`/`1.7347e-18`/`1.0842e-19` and finite-difference error
+`3.0570e-13`. GPU runtime remains unverified.
+
+At source `63187db`, the Release CPU aggregate also exits 0:
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+```
+
+This compiles the mini app and complete diagnostic aggregate after the basis
+selection update; it does not execute the aggregate as a suite.
