@@ -1622,3 +1622,13 @@ The expanded CPU transform contract checks both factors and retains the
 algebraic JVP/VJP error `3.47e-18`; the nonorthogonal BDF1/objective/sensitivity
 regression passes. The implementation preserves Neko's vector helper order,
 and the problem driver no longer assembles these transform-specific factors.
+
+## Basis transform operation boundary
+
+Route adaptive reference-size queries, candidate design preparation, pullback
+factor preparation and velocity-column pullback through `rom_basis_t`
+operations. The adaptive problem driver now works through the basis contract
+instead of reaching into the selected transform object. CPU app, transform
+contract and basis/cache lifecycle diagnostics build; both focused diagnostics
+pass, including the `3.47e-18` algebraic JVP/VJP check. This change only
+clarifies ownership and does not change transform equations or scratch lifetime.
