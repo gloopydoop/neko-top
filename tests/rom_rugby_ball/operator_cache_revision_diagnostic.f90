@@ -19,6 +19,7 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   integer(kind=i8) :: value_revision, storage_revision
   integer :: i, metric_rank, forward_rank, adjoint_rank, enriched_rank
+  logical :: shared_trial_test_modes
   real(kind=rp) :: metric_condition
 
   call neko_init()
@@ -145,6 +146,12 @@ program rom_operator_cache_revision_diagnostic
        size(basis%pod_overlap_forward,1) /= 2 .or. &
        size(basis%pod_overlap_adjoint,1) /= 2) &
        error stop 'ROM constrained family owner changed independent F/A composition'
+  call basis%materialize_active_modes(2,.false.,.false.,.false.,shared_trial_test_modes)
+  if (.not. shared_trial_test_modes .or. &
+       .not. associated(basis%test_velocity_modes,basis%velocity_modes) .or. &
+       any(basis%velocity_modes(1,1)%x /= [1.0_rp,0.0_rp]) .or. &
+       any(basis%velocity_modes(2,1)%x /= [0.0_rp,0.0_rp])) &
+       error stop 'ROM basis active mode materialization changed equal-space storage or values'
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()
   mass_local%x = 8.0_rp

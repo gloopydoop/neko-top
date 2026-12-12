@@ -16,6 +16,7 @@ module rom_basis
        rom_assemble_cross_mass, rom_glsc3_local, rom_reduce_buffer
   use neko_ext, only: vector_to_field, field_to_vector
   use vector_math, only: vector_copy, vector_add2s2, vector_glsc3
+  use device, only: HOST_TO_DEVICE
   use scratch_registry, only: neko_scratch_registry
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
@@ -160,6 +161,8 @@ module rom_basis
           rom_basis_set_family_provenance
      procedure, pass(this) :: install_constrained_families => &
           rom_basis_install_constrained_families
+     procedure, pass(this) :: materialize_active_modes => &
+          rom_basis_materialize_active_modes
      procedure, pass(this) :: append_family_columns => &
           rom_basis_append_family_columns
      procedure, pass(this) :: configure_transform => &
@@ -567,6 +570,123 @@ contains
     end if
     call this%mark_active_storage_changed()
   end subroutine rom_basis_set_mode_representations
+
+  !> Materialize role-specific backend vectors from the retained host maps.
+  !! The basis owns active vector storage, including the equal-space alias
+  !! decision and host-to-device publication. Lift staging remains external.
+  subroutine rom_basis_materialize_active_modes(this, n, has_scalar, &
+       petrov_galerkin, forward_constrained_enriched, shared_trial_test_modes)
+    class(rom_basis_t), intent(inout) :: this
+    integer, intent(in) :: n
+    logical, intent(in) :: has_scalar, petrov_galerkin
+    logical, intent(in) :: forward_constrained_enriched
+    logical, intent(out) :: shared_trial_test_modes
+    integer :: r, e, i, c, offset
+
+    r = this%n_modes
+    e = this%test_basis%n_modes
+    if (n < 1 .or. r < 1 .or. e < 1 .or. &
+         this%n_rows /= n*merge(4,3,has_scalar) .or. &
+         this%test_basis%n_rows /= this%n_rows) call neko_error( &
+         'ROM active mode materialization received inconsistent dictionary dimensions')
+    shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
+         .not. petrov_galerkin .and. .not. forward_constrained_enriched .and. e == r
+    call this%free_working_velocity()
+    call this%free_working_scalar()
+    allocate(this%velocity_modes(3,r))
+    if (shared_trial_test_modes) then
+       this%test_velocity_modes => this%velocity_modes
+    else
+       allocate(this%test_velocity_modes(3,e))
+    end if
+    do i = 1,r
+       do c = 1,3
+          call this%velocity_modes(c,i)%init(n)
+          if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) &
+               call this%test_velocity_modes(c,i)%init(n)
+       end do
+    end do
+    if (forward_constrained_enriched) then
+       do i = 1,e
+          do c = 1,3
+             call this%test_velocity_modes(c,i)%init(n)
+          end do
+       end do
+    end if
+    if (has_scalar) then
+       allocate(this%scalar_modes(r))
+       if (shared_trial_test_modes) then
+          this%test_scalar_modes => this%scalar_modes
+       else
+          allocate(this%test_scalar_modes(e))
+       end if
+       do i = 1,r
+          call this%scalar_modes(i)%init(n)
+          if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) &
+               call this%test_scalar_modes(i)%init(n)
+       end do
+       if (forward_constrained_enriched) then
+          do i = 1,e
+             call this%test_scalar_modes(i)%init(n)
+          end do
+       end if
+    end if
+
+    do i = 1,r
+       do c = 1,3
+          offset = (c-1)*n
+          this%velocity_modes(c,i)%x = this%modes%x(offset+1:offset+n,i)
+          if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) then
+             if (petrov_galerkin) then
+                call this%copy_test_rows(i,offset+1,offset+n, &
+                     this%test_velocity_modes(c,i)%x)
+             else
+                this%test_velocity_modes(c,i)%x = this%velocity_modes(c,i)%x
+             end if
+          end if
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call this%velocity_modes(c,i)%copy_from(HOST_TO_DEVICE,sync=.true.)
+             if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) &
+                  call this%test_velocity_modes(c,i)%copy_from(HOST_TO_DEVICE,sync=.true.)
+          end if
+       end do
+    end do
+    if (forward_constrained_enriched) then
+       do i = 1,e
+          do c = 1,3
+             offset = (c-1)*n
+             call this%copy_test_rows(i,offset+1,offset+n,this%test_velocity_modes(c,i)%x)
+             if (NEKO_BCKND_DEVICE .eq. 1) call this%test_velocity_modes(c,i)%copy_from( &
+                  HOST_TO_DEVICE,sync=.true.)
+          end do
+       end do
+    end if
+    if (has_scalar) then
+       do i = 1,r
+          this%scalar_modes(i)%x = this%modes%x(3*n+1:4*n,i)
+          if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) then
+             if (petrov_galerkin) then
+                call this%copy_test_rows(i,3*n+1,4*n,this%test_scalar_modes(i)%x)
+             else
+                this%test_scalar_modes(i)%x = this%scalar_modes(i)%x
+             end if
+          end if
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call this%scalar_modes(i)%copy_from(HOST_TO_DEVICE,sync=.true.)
+             if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) &
+                  call this%test_scalar_modes(i)%copy_from(HOST_TO_DEVICE,sync=.true.)
+          end if
+       end do
+       if (forward_constrained_enriched) then
+          do i = 1,e
+             call this%copy_test_rows(i,3*n+1,4*n,this%test_scalar_modes(i)%x)
+             if (NEKO_BCKND_DEVICE .eq. 1) call this%test_scalar_modes(i)%copy_from( &
+                  HOST_TO_DEVICE,sync=.true.)
+          end do
+       end if
+    end if
+    call this%mark_active_storage_changed()
+  end subroutine rom_basis_materialize_active_modes
 
   !> Copy a row interval from the selected test dictionary into caller storage.
   !! An aliased equal-space representation has no second spatial allocation.

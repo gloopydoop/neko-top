@@ -2090,7 +2090,7 @@ contains
   subroutine rom_problem_assemble_fixed(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: n, r, e, i, c, d, offset
+    integer :: n, r, e, i
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t), allocatable :: quad_local(:)
@@ -2121,119 +2121,16 @@ contains
        e = this%basis%test_basis%n_modes
     end if
     if (r < 1) call neko_error('ROM basis contains no retained trial/test modes')
-    ! In the equal-space Galerkin paths, test modes are explicitly copied from
-    ! the trial modes above. Reuse their derivatives rather than applying the
-    ! same native SEM grad operator a second time. Mixed/enriched spaces are
-    ! left independent unless identity is guaranteed by that construction.
-    shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
-         .not. this%petrov_galerkin .and. &
-         .not. this%forward_constrained_enriched .and. e == r
     call this%weights%init(n)
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call device_copy(this%weights%x_d, simulation%fluid%c_Xh%B_d, n)
     else
        this%weights%x = reshape(simulation%fluid%c_Xh%B, [n])
     end if
-    allocate(this%basis%velocity_modes(3,r))
-    if (shared_trial_test_modes) then
-       this%basis%test_velocity_modes => this%basis%velocity_modes
-    else
-       allocate(this%basis%test_velocity_modes(3,e))
-    end if
-    do i = 1, r
-       do c = 1, 3
-          call this%basis%velocity_modes(c,i)%init(n)
-          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
-             call this%basis%test_velocity_modes(c,i)%init(n)
-          end if
-       end do
-    end do
-    if (this%forward_constrained_enriched) then
-       do i = 1, e
-          do c = 1, 3
-             call this%basis%test_velocity_modes(c,i)%init(n)
-          end do
-       end do
-    end if
-    if (this%has_scalar) then
-       allocate(this%basis%scalar_modes(r))
-       if (shared_trial_test_modes) then
-          this%basis%test_scalar_modes => this%basis%scalar_modes
-       else
-          allocate(this%basis%test_scalar_modes(e))
-       end if
-       do i = 1, r
-          call this%basis%scalar_modes(i)%init(n)
-          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) &
-               call this%basis%test_scalar_modes(i)%init(n)
-       end do
-       if (this%forward_constrained_enriched) then
-          do i = 1, e
-             call this%basis%test_scalar_modes(i)%init(n)
-          end do
-       end if
-       call this%lift%refresh_scalar_staging()
-    end if
+    if (this%has_scalar) call this%lift%refresh_scalar_staging()
     call this%lift%refresh_velocity_staging()
-    do i = 1, r
-       do c = 1, 3
-          offset = (c - 1) * n
-          this%basis%velocity_modes(c, i)%x = &
-               this%basis%modes%x(offset + 1:offset + n, i)
-          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
-             if (this%petrov_galerkin) then
-                call this%basis%copy_test_rows(i, offset + 1, offset + n, &
-                     this%basis%test_velocity_modes(c, i)%x)
-             else
-                this%basis%test_velocity_modes(c, i)%x = this%basis%velocity_modes(c, i)%x
-             end if
-          end if
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call this%basis%velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
-                call this%basis%test_velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             end if
-          end if
-       end do
-    end do
-    if (this%forward_constrained_enriched) then
-       do i = 1, e
-          do c = 1, 3
-             offset = (c - 1) * n
-             call this%basis%copy_test_rows(i, offset + 1, offset + n, &
-                  this%basis%test_velocity_modes(c,i)%x)
-             if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_velocity_modes(c,i)%copy_from( &
-                  HOST_TO_DEVICE, sync = .true.)
-          end do
-       end do
-    end if
-    if (this%has_scalar) then
-       do i = 1, r
-          this%basis%scalar_modes(i)%x = this%basis%modes%x(3*n+1:4*n, i)
-          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
-             if (this%petrov_galerkin) then
-                call this%basis%copy_test_rows(i, 3*n+1, 4*n, &
-                     this%basis%test_scalar_modes(i)%x)
-             else
-                this%basis%test_scalar_modes(i)%x = this%basis%scalar_modes(i)%x
-             end if
-          end if
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call this%basis%scalar_modes(i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) &
-                  call this%basis%test_scalar_modes(i)%copy_from( &
-                  HOST_TO_DEVICE, sync = .true.)
-          end if
-       end do
-       if (this%forward_constrained_enriched) then
-          do i = 1, e
-             call this%basis%copy_test_rows(i, 3*n+1, 4*n, &
-                  this%basis%test_scalar_modes(i)%x)
-             if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_scalar_modes(i)%copy_from( &
-                  HOST_TO_DEVICE, sync = .true.)
-          end do
-       end if
-    end if
+    call this%basis%materialize_active_modes(n,this%has_scalar,this%petrov_galerkin, &
+         this%forward_constrained_enriched,shared_trial_test_modes)
 
     ! Diagnose the active cross mass before any gradients or reduced operators
     ! are formed.  The diagnostic preserves the original family coordinates.
