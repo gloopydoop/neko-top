@@ -278,6 +278,10 @@ program rom_operator_cache_revision_diagnostic
        any(basis%velocity_modes(1,1)%x /= [1.0_rp,0.0_rp]) .or. &
        any(basis%velocity_modes(2,1)%x /= [0.0_rp,0.0_rp])) &
        error stop 'ROM basis active mode materialization changed equal-space storage or values'
+  call basis%save_reference(2)
+  if (.not. basis%reference_test_uses_trial .or. &
+       allocated(basis%reference_test_velocity_modes)) &
+       error stop 'ROM equal-space reference snapshot duplicated test modes'
   allocate(independent_trial(6,2),independent_test(6,2))
   independent_trial = 0.0_rp
   independent_trial(1,1) = 1.0_rp; independent_trial(2,2) = 1.0_rp
@@ -291,6 +295,10 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM independent equal-rank active mode tables were aliased'
   if (any(basis%test_velocity_modes(3,1)%x /= [1.0_rp,0.0_rp])) &
        error stop 'ROM independent equal-rank test values were not preserved'
+  call basis%save_reference(2)
+  if (basis%reference_test_uses_trial .or. &
+       .not. allocated(basis%reference_test_velocity_modes)) &
+       error stop 'ROM independent test reference storage was incorrectly shared'
   deallocate(independent_trial,independent_test)
   call basis%free_working()
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)

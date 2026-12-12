@@ -2376,3 +2376,21 @@ cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
 
 This compiles the mini app and complete diagnostic aggregate after the basis
 selection update; it does not execute the aggregate as a suite.
+
+## Shared immutable trial/test reference snapshots (working tree after `63187db`)
+
+When active trial and test mode arrays are the same ordered representation,
+`rom_basis_t%save_reference` now stores one immutable mode snapshot and marks
+the test reference as using that snapshot. A distinct test representation,
+even with the same rank, still receives its own snapshot. Adaptive transform
+reapplication and vector-potential reference preparation select the shared or
+separate snapshot through this basis-owned state; transform call options and
+math are unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeeds. The focused basis/operator
+lifecycle diagnostic checks both shared and independent reference storage and
+exits 0. The nonorthogonal F:A regression exits 0 with trajectory/objective/
+exact-sensitivity errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and maximum
+BDF1 sensitivity finite-difference error `3.0570e-13`. GPU execution remains
+unverified; no performance claim is made.

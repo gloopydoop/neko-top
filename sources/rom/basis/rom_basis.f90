@@ -113,6 +113,7 @@ module rom_basis
      type(vector_t), allocatable :: reference_velocity_modes(:, :)
      type(vector_t), allocatable :: reference_test_velocity_modes(:, :)
      type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
+     logical :: reference_test_uses_trial = .false.
      logical :: reference_modes_saved = .false.
      class(rom_basis_transform_t), allocatable :: transformer
      ! Reused spatial curl output for vector-potential mode updates.
@@ -453,21 +454,38 @@ contains
                admissibility_tolerance,project_trial,u,v,w,this%transform_correction_work)
        end if
     end do
-    if (allocated(this%reference_test_velocity_modes)) then
-       e = size(this%reference_test_velocity_modes,2)
+    if (allocated(this%reference_test_velocity_modes) .or. &
+         this%reference_test_uses_trial) then
+       e = r
+       if (.not. this%reference_test_uses_trial) &
+            e = size(this%reference_test_velocity_modes,2)
        if (size(this%test_velocity_modes,2) /= e) call neko_error( &
             'adaptive basis test transform rank mismatch')
        do i = 1,e
           if (present(transform_factor)) then
-             call this%transformer%apply_velocity_column(fluid, &
-                  this%reference_test_velocity_modes(:,i),transform_factor, &
-                  this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
-                  u,v,w,this%transform_correction_work,mode_index=i,test_mode=.true.)
+             if (this%reference_test_uses_trial) then
+                call this%transformer%apply_velocity_column(fluid, &
+                     this%reference_velocity_modes(:,i),transform_factor, &
+                     this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                     u,v,w,this%transform_correction_work,mode_index=i,test_mode=.true.)
+             else
+                call this%transformer%apply_velocity_column(fluid, &
+                     this%reference_test_velocity_modes(:,i),transform_factor, &
+                     this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                     u,v,w,this%transform_correction_work,mode_index=i,test_mode=.true.)
+             end if
           else
-             call this%transformer%apply_velocity_column(fluid, &
-                  this%reference_test_velocity_modes(:,i),ratio, &
-                  this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
-                  u,v,w,this%transform_correction_work)
+             if (this%reference_test_uses_trial) then
+                call this%transformer%apply_velocity_column(fluid, &
+                     this%reference_velocity_modes(:,i),ratio, &
+                     this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                     u,v,w,this%transform_correction_work)
+             else
+                call this%transformer%apply_velocity_column(fluid, &
+                     this%reference_test_velocity_modes(:,i),ratio, &
+                     this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                     u,v,w,this%transform_correction_work)
+             end if
           end if
        end do
     else
@@ -947,9 +965,17 @@ contains
     type is (rom_vector_potential_basis_transform_t)
        if (.not. present(fluid)) call neko_error( &
             'vector-potential reference capture requires a Pn/Pn fluid')
-       if (present(fluid)) call transformer%prepare_reference(fluid, &
-            this%reference_velocity_modes, this%reference_test_velocity_modes, &
-            weights, construction_seconds, solve_count)
+       if (present(fluid)) then
+          if (this%reference_test_uses_trial) then
+             call transformer%prepare_reference(fluid, &
+                  this%reference_velocity_modes,this%reference_velocity_modes, &
+                  weights,construction_seconds,solve_count)
+          else
+             call transformer%prepare_reference(fluid, &
+                  this%reference_velocity_modes,this%reference_test_velocity_modes, &
+                  weights,construction_seconds,solve_count)
+          end if
+       end if
     class default
        continue
     end select
@@ -1196,7 +1222,10 @@ contains
          call neko_error('ROM reference capture dimensions are invalid')
     call this%free_reference()
     allocate(this%reference_velocity_modes(3, r))
-    allocate(this%reference_test_velocity_modes(3, e))
+    this%reference_test_uses_trial = &
+         associated(this%test_velocity_modes,this%velocity_modes) .and. e == r
+    if (.not. this%reference_test_uses_trial) &
+         allocate(this%reference_test_velocity_modes(3,e))
     do i = 1, r
        do c = 1, 3
           call this%reference_velocity_modes(c, i)%init(n)
@@ -1204,13 +1233,15 @@ contains
                this%velocity_modes(c, i))
        end do
     end do
-    do i = 1, e
-       do c = 1, 3
-          call this%reference_test_velocity_modes(c, i)%init(n)
-          call vector_copy(this%reference_test_velocity_modes(c, i), &
-               this%test_velocity_modes(c, i))
+    if (.not. this%reference_test_uses_trial) then
+       do i = 1, e
+          do c = 1, 3
+             call this%reference_test_velocity_modes(c, i)%init(n)
+             call vector_copy(this%reference_test_velocity_modes(c, i), &
+                  this%test_velocity_modes(c, i))
+          end do
        end do
-    end do
+    end if
     this%reference_modes_saved = .true.
   end subroutine rom_basis_save_reference
 
@@ -1799,6 +1830,7 @@ contains
        end do
        deallocate(this%reference_velocity_gradients)
     end if
+    this%reference_test_uses_trial = .false.
     this%reference_modes_saved = .false.
   end subroutine rom_basis_free_reference
 
