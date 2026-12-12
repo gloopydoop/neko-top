@@ -92,6 +92,7 @@ module rom_operators
           rom_operators_invalidate_scalar_transport_cache
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
+     procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
@@ -242,6 +243,45 @@ contains
     this%enriched_fixed_linear%x = linear%x
     this%enriched_fixed_implicit%x = implicit_linear%x
   end subroutine rom_operators_set_enriched_blocks
+
+  !> Prepare design-dependent Brinkman/objective blocks for one candidate.
+  !! Same-shape dense allocations persist across optimizer evaluations; values
+  !! are reset before the candidate's spatial contractions are assembled.
+  subroutine rom_operators_prepare_candidate_blocks(this, forward_rank, &
+       enriched_rank, use_enriched)
+    class(rom_operators_t), intent(inout) :: this
+    integer, intent(in) :: forward_rank, enriched_rank
+    logical, intent(in) :: use_enriched
+
+    if (forward_rank < 1 .or. (use_enriched .and. enriched_rank < 1)) &
+         call neko_error('invalid ROM candidate operator ranks')
+    call rom_operators_ensure_matrix(this%candidate_brinkman, &
+         forward_rank,forward_rank)
+    call rom_operators_ensure_matrix(this%candidate_objective_brinkman, &
+         forward_rank,forward_rank)
+    this%candidate_brinkman%x = 0.0_rp
+    this%candidate_objective_brinkman%x = 0.0_rp
+    call this%candidate_brinkman_lift%init(forward_rank)
+    call this%candidate_objective_lift%init(forward_rank)
+    this%candidate_objective_constant = 0.0_rp
+    if (use_enriched) then
+       call rom_operators_ensure_matrix(this%candidate_enriched_brinkman, &
+            enriched_rank,enriched_rank)
+       call rom_operators_ensure_matrix(this%candidate_objective_enriched_cross, &
+            enriched_rank,forward_rank)
+       this%candidate_enriched_brinkman%x = 0.0_rp
+       this%candidate_objective_enriched_cross%x = 0.0_rp
+       call this%candidate_objective_enriched_lift%init(enriched_rank)
+    end if
+  end subroutine rom_operators_prepare_candidate_blocks
+
+  !> Allocate a reduced matrix only when its required shape changes.
+  subroutine rom_operators_ensure_matrix(matrix, nrows, ncols)
+    type(matrix_t), intent(inout) :: matrix
+    integer, intent(in) :: nrows, ncols
+    if (matrix%get_nrows() /= nrows .or. matrix%get_ncols() /= ncols) &
+         call matrix%init(nrows,ncols)
+  end subroutine rom_operators_ensure_matrix
 
   !> Add the molecular full-stress diffusion block to local reduced operators.
   !! The supplied basis gradients and lift remain owned by the basis/lift;

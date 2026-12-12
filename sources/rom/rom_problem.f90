@@ -885,15 +885,8 @@ contains
     r = this%operators%mass%get_nrows()
     e = r
     if (this%forward_constrained_enriched) e = this%basis%enriched_adjoint_rank
-    call this%operators%candidate_brinkman%init(r,r)
-    call this%operators%candidate_brinkman_lift%init(r)
-    call this%operators%candidate_objective_brinkman%init(r,r)
-    call this%operators%candidate_objective_lift%init(r)
-    if (this%forward_constrained_enriched) then
-       call this%operators%candidate_enriched_brinkman%init(e,e)
-       call this%operators%candidate_objective_enriched_cross%init(e,r)
-       call this%operators%candidate_objective_enriched_lift%init(e)
-    end if
+    call this%operators%prepare_candidate_blocks(r,e, &
+         this%forward_constrained_enriched)
     if (need_constraint) then
        call rom_problem_assemble_candidate(this, design, this%operators%candidate_brinkman, &
             this%operators%candidate_brinkman_lift, this%operators%candidate_objective_brinkman, &

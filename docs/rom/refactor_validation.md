@@ -2015,3 +2015,17 @@ recovery and time-scheme compatibility checks, which need the whole selected
 configuration. The integrated Release CPU `neko-top` target and objective
 definition diagnostic build; the one-rank diagnostic exits 0 with
 `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+
+## Candidate operator block ownership
+
+`rom_operators_t%prepare_candidate_blocks` now owns shape-aware preparation and
+zeroing of forward/enriched Brinkman and objective blocks for each design
+candidate. The operator ownership diagnostic verifies prior candidate values
+are cleared at the same rank and forward/enriched shapes rebuild after a rank
+change. The adaptive smoke exits 0 with objective `1.88349396E+01`; the
+experimental algebraic scientific limitation is unchanged.
+
+The focused closure owner diagnostics also pass on CPU: `MEMORY_CLOSURE_OWNER_PASSED`,
+`SPATIAL_CLOSURE_OWNER_PASSED`, and URANS knot projection errors are exactly
+zero. These exercise component mathematics, not streamed production closure
+fitting or full optimizer equivalence.

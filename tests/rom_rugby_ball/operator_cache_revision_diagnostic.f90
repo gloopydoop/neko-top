@@ -124,6 +124,22 @@ program rom_operator_cache_revision_diagnostic
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
   call operators%set_enriched_blocks(mass_local,linear_local,implicit_local)
+  call operators%prepare_candidate_blocks(2,1,.true.)
+  operators%candidate_brinkman%x = 3.0_rp
+  operators%candidate_objective_brinkman%x = 4.0_rp
+  operators%candidate_objective_enriched_cross%x = 5.0_rp
+  call operators%prepare_candidate_blocks(2,1,.true.)
+  if (any(operators%candidate_brinkman%x /= 0.0_rp) .or. &
+       any(operators%candidate_objective_brinkman%x /= 0.0_rp) .or. &
+       any(operators%candidate_objective_enriched_cross%x /= 0.0_rp) .or. &
+       any(operators%candidate_brinkman_lift%x /= 0.0_rp) .or. &
+       operators%candidate_objective_constant /= 0.0_rp) &
+       error stop 'ROM candidate block preparation retained prior values'
+  call operators%prepare_candidate_blocks(1,1,.true.)
+  if (operators%candidate_brinkman%get_nrows() /= 1 .or. &
+       operators%candidate_objective_enriched_cross%get_nrows() /= 1 .or. &
+       operators%candidate_objective_enriched_cross%get_ncols() /= 1) &
+       error stop 'ROM candidate block rank change did not rebuild shapes'
   if (any(operators%mass%x /= mass_local%x) .or. &
        any(operators%trial_mass%x /= trial_local%x) .or. &
        any(operators%fixed_linear%x /= linear_local%x) .or. &
