@@ -51,8 +51,7 @@ module rom_problem
        rom_assemble_diffusion_petrov, rom_assemble_convection_petrov, &
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
-       rom_snapshot_projector_t, &
-       rom_glsc3_local, rom_reduce_buffer
+       rom_snapshot_projector_t
   use rom_objectives, only: rom_assemble_viscous_terms, &
        rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
@@ -3068,9 +3067,7 @@ contains
   !! host reduction. Existing vector_glsc3 remains the device-global kernel.
   subroutine rom_problem_assemble_family_cross_mass(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: nf, na, offset_a, i, j, c, n, index
-    real(kind=rp), allocatable :: local(:)
-    real(kind=rp) :: value
+    integer :: nf, na, offset_a
 
     nf = this%basis%dictionary_n_forward
     na = this%basis%dictionary_n_adjoint
@@ -3084,28 +3081,8 @@ contains
     else
        offset_a = nf
     end if
-    if (offset_a + na > size(this%basis%test_velocity_modes,2)) call neko_error( &
-         'ROM family cross-mass indices exceed the active test dictionary')
-    call this%operators%family_cross_mass%free()
-    call this%operators%family_cross_mass%init(nf,na)
-    allocate(local(nf*na)); local = 0.0_rp
-    do j = 1, na
-       do i = 1, nf
-          value = 0.0_rp
-          do c = 1, 3
-             value = value + rom_glsc3_local(this%basis%velocity_modes(c,i), &
-                  this%weights, this%basis%test_velocity_modes(c,offset_a+j))
-          end do
-          if (this%has_scalar) value = value + this%basis%scalar_metric_weight * &
-               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, &
-               this%basis%test_scalar_modes(offset_a+j))
-          index = i + (j-1)*nf
-          local(index) = value
-       end do
-    end do
-    if (NEKO_BCKND_DEVICE .eq. 0) call rom_reduce_buffer(local)
-    this%operators%family_cross_mass%x = reshape(local, [nf,na])
-    deallocate(local)
+    call this%basis%compute_family_cross_mass(this%weights,offset_a, &
+         this%operators%family_cross_mass)
   end subroutine rom_problem_assemble_family_cross_mass
 
   !> Report the numerical rank/condition of an active enriched Gram matrix.

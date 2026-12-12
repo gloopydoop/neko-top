@@ -150,6 +150,8 @@ module rom_basis
           rom_basis_apply_adaptive_velocity
      procedure, pass(this) :: compute_pod_overlaps => &
           rom_basis_compute_pod_overlaps
+     procedure, pass(this) :: compute_family_cross_mass => &
+          rom_basis_compute_family_cross_mass
      procedure, pass(this) :: set_family_provenance => &
           rom_basis_set_family_provenance
   end type rom_basis_t
@@ -249,6 +251,54 @@ contains
     this%pod_overlap_adjoint = reshape(local_adjoint,shape(this%pod_overlap_adjoint))
     deallocate(local_forward,local_adjoint)
   end subroutine rom_basis_compute_pod_overlaps
+
+  !> Assemble the preserved F-to-A cross metric for diagnostic/export use.
+  !! The coefficient matrix remains owned by the operator component; family
+  !! ordering and the local/global contraction contract belong to the basis.
+  subroutine rom_basis_compute_family_cross_mass(this, weights, offset_a, cross_mass)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    integer, intent(in) :: offset_a
+    type(matrix_t), intent(inout) :: cross_mass
+    real(kind=rp), allocatable :: local(:)
+    real(kind=rp) :: value
+    integer :: nf, na, i, j, c, index
+
+    if (.not. allocated(this%forward_family_indices) .or. &
+         .not. allocated(this%adjoint_family_indices)) return
+    nf = this%dictionary_n_forward
+    na = this%dictionary_n_adjoint
+    if (nf < 1 .or. na < 1) return
+    if (offset_a < 0) call neko_error('ROM family cross metric offset is negative')
+    if (.not. associated(this%velocity_modes) .or. &
+         .not. associated(this%test_velocity_modes)) call neko_error( &
+         'ROM family cross metric requested before trial/test modes were loaded')
+    if (offset_a+na > size(this%test_velocity_modes,2) .or. &
+         nf > size(this%velocity_modes,2)) call neko_error( &
+         'ROM family cross-mass indices exceed the active test dictionary')
+    if (associated(this%scalar_modes) .neqv. associated(this%test_scalar_modes)) &
+         call neko_error('ROM family cross metric has inconsistent scalar role storage')
+    call cross_mass%free()
+    call cross_mass%init(nf,na)
+    allocate(local(nf*na)); local = 0.0_rp
+    do j = 1,na
+       do i = 1,nf
+          value = 0.0_rp
+          do c = 1,3
+             value = value + rom_glsc3_local(this%velocity_modes(c,i),weights, &
+                  this%test_velocity_modes(c,offset_a+j))
+          end do
+          if (associated(this%scalar_modes)) value = value + &
+               this%scalar_metric_weight*rom_glsc3_local(this%scalar_modes(i),weights, &
+               this%test_scalar_modes(offset_a+j))
+          index = i+(j-1)*nf
+          local(index) = value
+       end do
+    end do
+    if (NEKO_BCKND_DEVICE .eq. 0) call rom_reduce_buffer(local)
+    cross_mass%x = reshape(local,[nf,na])
+    deallocate(local)
+  end subroutine rom_basis_compute_family_cross_mass
 
   !> Apply the candidate spatial transform to trial and test velocity modes.
   !! Independent constrained test references are transformed with their own

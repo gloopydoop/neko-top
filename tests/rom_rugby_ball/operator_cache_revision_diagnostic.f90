@@ -11,6 +11,7 @@ program rom_operator_cache_revision_diagnostic
   type(rom_basis_t) :: basis
   type(matrix_t) :: assembled(2), copied(2)
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
+  type(matrix_t) :: family_cross
   type(vector_t) :: constant_local
   type(vector_t) :: metric_weights
   integer(kind=i8) :: value_revision, storage_revision
@@ -107,6 +108,12 @@ program rom_operator_cache_revision_diagnostic
   if (basis%cross_mass_retained_rank /= 2 .or. &
        abs(basis%cross_mass_condition-1.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
        error stop 'ROM basis Petrov cross metric diagnostics changed'
+  call basis%set_family_provenance(1,1,2,.false.)
+  call basis%compute_family_cross_mass(metric_weights,1,family_cross)
+  if (family_cross%get_nrows() /= 1 .or. family_cross%get_ncols() /= 1 .or. &
+       abs(family_cross%x(1,1)) > 10.0_rp*epsilon(1.0_rp)) &
+       error stop 'ROM basis family cross mass changed'
+  call family_cross%free()
   call metric_weights%free()
   mass_local%x = 8.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
