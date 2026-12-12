@@ -1277,3 +1277,21 @@ Checks: CPU mini-app and memory/spatial/URANS closure owner diagnostic targets
 build. Memory and spatial manufactured diagnostics pass with residuals
 `3.88e-16` and `0`; the URANS owner projection diagnostic passes with three
 zero errors.
+
+
+## Molecular full-stress operator ownership (`ceaebd1`)
+
+Move physical symmetric-strain construction and the reduced molecular
+full-stress implicit/lift contributions from `rom_problem` into
+`rom_operators_t`. The method reuses existing strain and URANS closure
+assembly kernels, replaces the implicit molecular block as before, and
+subtracts the lift contribution from the constant.
+
+Checks: `ROM_low_Re_mini` and the URANS closure owner diagnostic build. The
+owner diagnostic compares the new method against direct strain/kernel assembly
+and passes; knot projection errors remain zero.
+
+A build of `ROM_rugby_ball_urans_deviatoric_ax_diagnostic` is unavailable with
+the linked Neko checkout because it does not export
+`adjoint_fluid_pnpn::ax_helm_deviatoric_t`; this is recorded as an existing
+diagnostic API mismatch and was not changed as part of this package.
