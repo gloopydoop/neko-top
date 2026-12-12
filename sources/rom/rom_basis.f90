@@ -1,11 +1,8 @@
 !> Owned ROM basis storage and its current role-specific representations.
 !!
-!! This is the first staged ownership boundary for the ROM basis.  The host
-!! trial matrix is the dictionary storage consumed by existing projection and
-!! export paths.  The test matrix and device-ready vectors remain separately
-!! materialised where the current formulation projects or restricts their
-!! roles independently.  Later basis work can replace these representations
-!! with selections after the consumers accept an explicit owner/index API.
+!! The host trial matrix is the dictionary storage consumed by existing
+!! projection and export paths. Equal-space working roles can select the same
+!! vector tables; independently projected roles remain separately materialised.
 module rom_basis
   use matrix, only: matrix_t
   use vector, only: vector_t
@@ -36,9 +33,9 @@ module rom_basis
   !> Owns the spatial basis data, role-specific working arrays and provenance.
   !!
   !! `modes` stores the retained forward/trial dictionary. `test_basis` stores
-  !! the existing test selection. Equal-space paths currently copy into test
-  !! mode vectors in order to preserve backend and gradient-cache behaviour.
-  !! Forward-constrained-enriched and Petrov paths retain separate test storage
+  !! the existing test selection. Equal-space paths share active vector tables
+  !! when construction guarantees identical values. Forward-constrained-enriched
+  !! and Petrov paths retain separate test storage
   !! because their boundary projection applies BCs to a distinct test role and
   !! their family selection can differ from the trial role.
   type :: rom_basis_t
@@ -82,14 +79,17 @@ module rom_basis
      real(kind=rp), allocatable :: cross_mass_singular_values(:)
 
      ! Active host/device mode mirrors and their already-computed gradients.
-     type(vector_t), allocatable :: velocity_modes(:, :)
-     type(vector_t), allocatable :: velocity_gradients(:, :, :)
-     type(vector_t), allocatable :: test_velocity_modes(:, :)
-     type(vector_t), allocatable :: test_velocity_gradients(:, :, :)
-     type(vector_t), allocatable :: scalar_modes(:)
-     type(vector_t), allocatable :: scalar_gradients(:, :)
-     type(vector_t), allocatable :: test_scalar_modes(:)
-     type(vector_t), allocatable :: test_scalar_gradients(:, :)
+     ! Pointer tables allow an equal-space test role to select the same vector
+     ! objects as its trial role. Independently projected/enriched roles own
+     ! separately allocated tables.
+     type(vector_t), pointer :: velocity_modes(:, :) => null()
+     type(vector_t), pointer :: velocity_gradients(:, :, :) => null()
+     type(vector_t), pointer :: test_velocity_modes(:, :) => null()
+     type(vector_t), pointer :: test_velocity_gradients(:, :, :) => null()
+     type(vector_t), pointer :: scalar_modes(:) => null()
+     type(vector_t), pointer :: scalar_gradients(:, :) => null()
+     type(vector_t), pointer :: test_scalar_modes(:) => null()
+     type(vector_t), pointer :: test_scalar_gradients(:, :) => null()
 
      ! Outer-reference mode data used by the current adaptive transformation.
      type(vector_t), allocatable :: reference_velocity_modes(:, :)
@@ -125,8 +125,8 @@ contains
     integer, intent(in) :: n
     integer :: r, e, c, i
 
-    if (.not. allocated(this%velocity_modes) .or. &
-         .not. allocated(this%test_velocity_modes)) &
+    if (.not. associated(this%velocity_modes) .or. &
+         .not. associated(this%test_velocity_modes)) &
          call neko_error('ROM reference capture requires active trial and test modes')
     r = size(this%velocity_modes, 2)
     e = size(this%test_velocity_modes, 2)
@@ -185,13 +185,13 @@ contains
     logical :: has_scalar
     logical :: storage_changed
 
-    if (.not. allocated(this%velocity_modes) .or. &
-         .not. allocated(this%test_velocity_modes)) &
+    if (.not. associated(this%velocity_modes) .or. &
+         .not. associated(this%test_velocity_modes)) &
          call neko_error('ROM basis gradients require active velocity modes')
     n = this%velocity_modes(1,1)%size()
     r = size(this%velocity_modes,2)
     e = size(this%test_velocity_modes,2)
-    has_scalar = allocated(this%scalar_modes)
+    has_scalar = associated(this%scalar_modes)
     if (n < 1 .or. r < 1 .or. e < 1 .or. &
          size(this%velocity_modes,1) /= 3 .or. &
          size(this%test_velocity_modes,1) /= 3) &
@@ -202,7 +202,7 @@ contains
          call neko_error('ROM basis scalar dofmap/mode mismatch')
     storage_changed = .false.
 
-    if (.not. allocated(this%velocity_gradients)) then
+    if (.not. associated(this%velocity_gradients)) then
        allocate(this%velocity_gradients(3,r,3))
        storage_changed = .true.
        do i = 1, r
@@ -217,7 +217,10 @@ contains
          size(this%velocity_gradients,3) /= 3) then
        call neko_error('ROM trial gradient storage has stale dimensions')
     end if
-    if (.not. allocated(this%test_velocity_gradients)) then
+    if (share_trial_test .and. associated(this%test_velocity_modes, this%velocity_modes)) then
+       if (.not. associated(this%test_velocity_gradients)) &
+            this%test_velocity_gradients => this%velocity_gradients
+    else if (.not. associated(this%test_velocity_gradients)) then
        allocate(this%test_velocity_gradients(3,e,3))
        storage_changed = .true.
        do i = 1, e
@@ -233,7 +236,7 @@ contains
        call neko_error('ROM test gradient storage has stale dimensions')
     end if
     if (has_scalar) then
-       if (.not. allocated(this%scalar_gradients)) then
+       if (.not. associated(this%scalar_gradients)) then
           allocate(this%scalar_gradients(r,3))
           storage_changed = .true.
           do i = 1, r
@@ -245,7 +248,10 @@ contains
             size(this%scalar_gradients,2) /= 3) then
           call neko_error('ROM scalar gradient storage has stale dimensions')
        end if
-       if (.not. allocated(this%test_scalar_gradients)) then
+       if (share_trial_test .and. associated(this%test_scalar_modes, this%scalar_modes)) then
+          if (.not. associated(this%test_scalar_gradients)) &
+               this%test_scalar_gradients => this%scalar_gradients
+       else if (.not. associated(this%test_scalar_gradients)) then
           allocate(this%test_scalar_gradients(e,3))
           storage_changed = .true.
           do i = 1, e
@@ -290,6 +296,7 @@ contains
        end do
     end do
     do i = 1, e
+       if (associated(this%test_velocity_gradients, this%velocity_gradients)) exit
        if (share_trial_test .and. i <= r) then
           do c = 1, 3
              do d = 1, 3
@@ -326,6 +333,7 @@ contains
           call field_to_vector(this%scalar_gradients(i,3),scalar_gz)
        end do
        do i = 1, e
+          if (associated(this%test_scalar_gradients, this%scalar_gradients)) exit
           if (share_trial_test .and. i <= r) then
              do d = 1, 3
                 call vector_copy(this%test_scalar_gradients(i,d), &
@@ -358,7 +366,7 @@ contains
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: weights
     type(matrix_t), intent(inout) :: mass
-    if (allocated(this%scalar_modes)) then
+    if (associated(this%scalar_modes)) then
        call rom_assemble_mass_coupled(weights,this%velocity_modes,this%scalar_modes, &
             this%scalar_metric_weight,mass)
     else
@@ -371,7 +379,7 @@ contains
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: weights
     type(matrix_t), intent(inout) :: mass
-    if (allocated(this%test_scalar_modes)) then
+    if (associated(this%test_scalar_modes)) then
        call rom_assemble_mass_coupled(weights,this%test_velocity_modes, &
             this%test_scalar_modes,this%scalar_metric_weight,mass)
     else
@@ -384,9 +392,9 @@ contains
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: weights
     type(matrix_t), intent(inout) :: mass
-    if (allocated(this%scalar_modes) .neqv. allocated(this%test_scalar_modes)) &
+    if (associated(this%scalar_modes) .neqv. associated(this%test_scalar_modes)) &
          call neko_error('ROM cross metric scalar trial/test roles do not match')
-    if (allocated(this%scalar_modes)) then
+    if (associated(this%scalar_modes)) then
        call rom_assemble_cross_mass(weights,this%velocity_modes, &
             this%test_velocity_modes,mass,this%scalar_modes, &
             this%test_scalar_modes,this%scalar_metric_weight)
@@ -411,20 +419,26 @@ contains
     integer :: i, j, k
     logical :: storage_changed
 
-    storage_changed = allocated(this%velocity_modes) .or. &
-         allocated(this%velocity_gradients) .or. &
-         allocated(this%test_velocity_modes) .or. &
-         allocated(this%test_velocity_gradients)
+    storage_changed = associated(this%velocity_modes) .or. &
+         associated(this%velocity_gradients) .or. &
+         associated(this%test_velocity_modes) .or. &
+         associated(this%test_velocity_gradients)
 
-    if (allocated(this%velocity_modes)) then
+    if (associated(this%test_velocity_modes, this%velocity_modes)) &
+         nullify(this%test_velocity_modes)
+    if (associated(this%test_velocity_gradients, this%velocity_gradients)) &
+         nullify(this%test_velocity_gradients)
+
+    if (associated(this%velocity_modes)) then
        do i = 1, size(this%velocity_modes, 1)
           do j = 1, size(this%velocity_modes, 2)
              call this%velocity_modes(i, j)%free()
           end do
        end do
        deallocate(this%velocity_modes)
+       nullify(this%velocity_modes)
     end if
-    if (allocated(this%velocity_gradients)) then
+    if (associated(this%velocity_gradients)) then
        do i = 1, size(this%velocity_gradients, 1)
           do j = 1, size(this%velocity_gradients, 2)
              do k = 1, size(this%velocity_gradients, 3)
@@ -433,16 +447,18 @@ contains
           end do
        end do
        deallocate(this%velocity_gradients)
+       nullify(this%velocity_gradients)
     end if
-    if (allocated(this%test_velocity_modes)) then
+    if (associated(this%test_velocity_modes)) then
        do i = 1, size(this%test_velocity_modes, 1)
           do j = 1, size(this%test_velocity_modes, 2)
              call this%test_velocity_modes(i, j)%free()
           end do
        end do
        deallocate(this%test_velocity_modes)
+       nullify(this%test_velocity_modes)
     end if
-    if (allocated(this%test_velocity_gradients)) then
+    if (associated(this%test_velocity_gradients)) then
        do i = 1, size(this%test_velocity_gradients, 1)
           do j = 1, size(this%test_velocity_gradients, 2)
              do k = 1, size(this%test_velocity_gradients, 3)
@@ -451,6 +467,7 @@ contains
           end do
        end do
        deallocate(this%test_velocity_gradients)
+       nullify(this%test_velocity_gradients)
     end if
     if (storage_changed) call this%mark_active_storage_changed()
   end subroutine rom_basis_free_working_velocity
@@ -461,12 +478,17 @@ contains
     integer :: i, j
     logical :: storage_changed
 
-    storage_changed = allocated(this%scalar_modes) .or. &
-         allocated(this%scalar_gradients) .or. &
-         allocated(this%test_scalar_modes) .or. &
-         allocated(this%test_scalar_gradients)
+    storage_changed = associated(this%scalar_modes) .or. &
+         associated(this%scalar_gradients) .or. &
+         associated(this%test_scalar_modes) .or. &
+         associated(this%test_scalar_gradients)
 
-    if (allocated(this%scalar_modes)) then
+    if (associated(this%test_scalar_modes, this%scalar_modes)) &
+         nullify(this%test_scalar_modes)
+    if (associated(this%test_scalar_gradients, this%scalar_gradients)) &
+         nullify(this%test_scalar_gradients)
+
+    if (associated(this%scalar_modes)) then
        do i = 1, size(this%scalar_modes)
           call this%scalar_modes(i)%free()
           do j = 1, size(this%scalar_gradients, 2)
@@ -474,15 +496,23 @@ contains
           end do
        end do
        deallocate(this%scalar_modes, this%scalar_gradients)
+       nullify(this%scalar_modes, this%scalar_gradients)
     end if
-    if (allocated(this%test_scalar_modes)) then
+    if (associated(this%test_scalar_modes)) then
        do i = 1, size(this%test_scalar_modes)
           call this%test_scalar_modes(i)%free()
+       end do
+       deallocate(this%test_scalar_modes)
+       nullify(this%test_scalar_modes)
+    end if
+    if (associated(this%test_scalar_gradients)) then
+       do i = 1, size(this%test_scalar_gradients, 1)
           do j = 1, size(this%test_scalar_gradients, 2)
              call this%test_scalar_gradients(i, j)%free()
           end do
        end do
-       deallocate(this%test_scalar_modes, this%test_scalar_gradients)
+       deallocate(this%test_scalar_gradients)
+       nullify(this%test_scalar_gradients)
     end if
     if (storage_changed) call this%mark_active_storage_changed()
   end subroutine rom_basis_free_working_scalar

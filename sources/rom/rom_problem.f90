@@ -3499,7 +3499,7 @@ contains
     ! left independent unless identity is guaranteed by that construction.
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
-         .not. this%forward_constrained_enriched
+         .not. this%forward_constrained_enriched .and. e == r
     call this%weights%init(n)
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call device_copy(this%weights%x_d, simulation%fluid%c_Xh%B_d, n)
@@ -3507,11 +3507,15 @@ contains
        this%weights%x = reshape(simulation%fluid%c_Xh%B, [n])
     end if
     allocate(this%basis%velocity_modes(3,r))
-    allocate(this%basis%test_velocity_modes(3,e))
+    if (shared_trial_test_modes) then
+       this%basis%test_velocity_modes => this%basis%velocity_modes
+    else
+       allocate(this%basis%test_velocity_modes(3,e))
+    end if
     do i = 1, r
        do c = 1, 3
           call this%basis%velocity_modes(c,i)%init(n)
-          if (.not. this%forward_constrained_enriched) then
+          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
              call this%basis%test_velocity_modes(c,i)%init(n)
           end if
        end do
@@ -3525,10 +3529,15 @@ contains
     end if
     if (this%has_scalar) then
        allocate(this%basis%scalar_modes(r))
-       allocate(this%basis%test_scalar_modes(e))
+       if (shared_trial_test_modes) then
+          this%basis%test_scalar_modes => this%basis%scalar_modes
+       else
+          allocate(this%basis%test_scalar_modes(e))
+       end if
        do i = 1, r
           call this%basis%scalar_modes(i)%init(n)
-          if (.not. this%forward_constrained_enriched) call this%basis%test_scalar_modes(i)%init(n)
+          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) &
+               call this%basis%test_scalar_modes(i)%init(n)
        end do
        if (this%forward_constrained_enriched) then
           do i = 1, e
@@ -3543,7 +3552,7 @@ contains
           offset = (c - 1) * n
           this%basis%velocity_modes(c, i)%x = &
                this%basis%modes%x(offset + 1:offset + n, i)
-          if (.not. this%forward_constrained_enriched) then
+          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
                 this%basis%test_velocity_modes(c, i)%x = &
                      this%basis%test_basis%modes%x(offset + 1:offset + n, i)
@@ -3553,7 +3562,7 @@ contains
           end if
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call this%basis%velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             if (.not. this%forward_constrained_enriched) then
+             if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
                 call this%basis%test_velocity_modes(c, i)%copy_from(HOST_TO_DEVICE, sync = .true.)
              end if
           end if
@@ -3573,7 +3582,7 @@ contains
     if (this%has_scalar) then
        do i = 1, r
           this%basis%scalar_modes(i)%x = this%basis%modes%x(3*n+1:4*n, i)
-          if (.not. this%forward_constrained_enriched) then
+          if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
                 this%basis%test_scalar_modes(i)%x = this%basis%test_basis%modes%x(3*n+1:4*n, i)
              else
@@ -3582,7 +3591,8 @@ contains
           end if
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call this%basis%scalar_modes(i)%copy_from(HOST_TO_DEVICE, sync = .true.)
-             if (.not. this%forward_constrained_enriched) call this%basis%test_scalar_modes(i)%copy_from( &
+             if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) &
+                  call this%basis%test_scalar_modes(i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end if
        end do
@@ -4078,8 +4088,8 @@ contains
     integer :: r, k, i, info, lwork
     real(kind=rp) :: threshold
 
-    if (.not. allocated(this%basis%velocity_modes) .or. &
-         .not. allocated(this%basis%test_velocity_modes)) call neko_error( &
+    if (.not. associated(this%basis%velocity_modes) .or. &
+         .not. associated(this%basis%test_velocity_modes)) call neko_error( &
          'Petrov cross mass requested before trial/test modes were loaded')
     r = size(this%basis%velocity_modes, 2)
     if (r < 1 .or. size(this%basis%test_velocity_modes, 2) /= r) call neko_error( &
@@ -4455,13 +4465,13 @@ contains
     use_scalar_adjoint_cache = .false.
     if (this%has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
          this%operators%scalar_transport_cache_valid) then
-       if (allocated(this%basis%scalar_modes)) then
+       if (associated(this%basis%scalar_modes)) then
           if (this%operators%scalar_transport_cache_forward_rank == size(this%basis%scalar_modes)) &
                use_scalar_cache = .true.
        end if
     end if
     if (use_scalar_cache .and. this%forward_constrained_enriched) then
-       if (allocated(this%basis%test_scalar_modes)) then
+       if (associated(this%basis%test_scalar_modes)) then
           if (this%operators%scalar_transport_cache_adjoint_rank == size(this%basis%test_scalar_modes)) &
                use_scalar_adjoint_cache = .true.
        end if
@@ -4695,7 +4705,7 @@ contains
     e = size(this%basis%test_velocity_modes, 2)
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
-         .not. this%forward_constrained_enriched
+         .not. this%forward_constrained_enriched .and. e == r
     if (n /= this%basis_transformer%reference_D%size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
     call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
@@ -4770,12 +4780,15 @@ contains
     else
        if (e /= r) call neko_error( &
             'adaptive Galerkin basis requires identical forward and adjoint ranks')
-       do i = 1, r
-          do c = 1, 3
-             call vector_copy(this%basis%test_velocity_modes(c,i), &
-                  this%basis%velocity_modes(c,i))
+       if (.not. associated(this%basis%test_velocity_modes, &
+            this%basis%velocity_modes)) then
+          do i = 1, r
+             do c = 1, 3
+                call vector_copy(this%basis%test_velocity_modes(c,i), &
+                     this%basis%velocity_modes(c,i))
+             end do
           end do
-       end do
+       end if
     end if
     if (this%basis_transform == 'vector_potential') then
        this%potential_transform_seconds = this%potential_transform_seconds + &
@@ -4802,6 +4815,8 @@ contains
        end do
     end do
     do i = 1, e
+       if (associated(this%basis%test_velocity_gradients, &
+            this%basis%velocity_gradients)) exit
        if (shared_trial_test_modes .and. i <= r) then
           do c = 1, 3
              do d = 1, 3

@@ -28,11 +28,11 @@ program rom_nonorthogonal_dictionary_diagnostic
   real(kind=rp) :: qplus, qminus, eplus, eminus, finite_difference, efd, fd_error
   real(kind=rp) :: unused_sensitivity
   type(matrix_t) :: scratch_states, scratch_adjoint
-  type(rom_basis_t) :: metric_basis
+  type(rom_basis_t) :: metric_basis, shared_basis
   type(matrix_t) :: basis_trial_metric, basis_test_metric, basis_cross_metric
   type(vector_t) :: basis_weights
   real(kind=rp), parameter :: metric(n) = [0.8_rp,1.3_rp,1.1_rp,1.7_rp]
-  integer :: i
+  integer :: i, k
 
   call neko_init()
   call build_dictionary()
@@ -148,6 +148,32 @@ contains
          maxval(abs(basis_cross_metric%x-cross%x)) > tol) &
          call neko_error('basis-owned trial/test/cross metric changed the nonorthogonal dictionary')
     call metric_basis%free_working_velocity()
+
+  ! Exercise equal-space role selection and single-owner cleanup. The
+  ! production assembler establishes this alias for same-rank CPU Galerkin
+  ! bases; independent Petrov data above remains separately owned.
+  allocate(shared_basis%velocity_modes(3,1))
+  allocate(shared_basis%velocity_gradients(3,1,3))
+  do i = 1, 3
+     call shared_basis%velocity_modes(i,1)%init(n)
+     do k = 1, 3
+        call shared_basis%velocity_gradients(i,1,k)%init(n)
+     end do
+  end do
+  shared_basis%test_velocity_modes => shared_basis%velocity_modes
+  shared_basis%test_velocity_gradients => shared_basis%velocity_gradients
+  if (.not. associated(shared_basis%test_velocity_modes, &
+       shared_basis%velocity_modes)) call neko_error( &
+       'equal-space test role did not select trial vector storage')
+  if (.not. associated(shared_basis%test_velocity_gradients, &
+       shared_basis%velocity_gradients)) call neko_error( &
+       'equal-space test role did not select trial gradient storage')
+  call shared_basis%free_working_velocity()
+  if (associated(shared_basis%velocity_modes) .or. &
+       associated(shared_basis%test_velocity_modes) .or. &
+       associated(shared_basis%velocity_gradients) .or. &
+       associated(shared_basis%test_velocity_gradients)) call neko_error( &
+       'shared equal-space basis storage was not released once')
     call basis_weights%free()
     call basis_trial_metric%free(); call basis_test_metric%free()
     call basis_cross_metric%free()
