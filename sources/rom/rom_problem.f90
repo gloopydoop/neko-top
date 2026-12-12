@@ -1183,23 +1183,12 @@ contains
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp), intent(out) :: objective
     real(kind=rp), intent(out), optional :: constraints(:)
-    type(vector_t), pointer :: state, state_gradient, enriched_state_gradient
-    integer :: state_index, state_gradient_index, enriched_state_gradient_index
 
     if (.not. this%forward_ready) call neko_error( &
          'ROM objectives requested before run_forward_unsteady')
     if (.not. this%trajectory%is_current(this%rom%revision, &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
-    call neko_scratch_registry%request_vector(state, state_index, &
-         this%trajectory%states%get_nrows(), .true.)
-    call neko_scratch_registry%request_vector(state_gradient, state_gradient_index, &
-         this%trajectory%states%get_nrows(), .true.)
-    nullify(enriched_state_gradient)
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%request_vector(enriched_state_gradient, &
-            enriched_state_gradient_index, this%basis%enriched_adjoint_rank, .true.)
-    end if
     call this%objective_config%evaluate_trajectory(this%operators, &
          this%trajectory%states, this%time_start, this%time_end, this%dt, &
          this%n_steps, this%viscous_domain, this%brinkman_domain, &
@@ -1208,15 +1197,11 @@ contains
          this%forward_constrained_enriched, this%running_gradient, &
          this%terminal_gradient, this%enriched_running_gradient, &
          this%enriched_terminal_gradient, this%cost_sum_a, this%cost_sum_aa, &
-         state, state_gradient, enriched_state_gradient, this%objective_values)
+         this%objective_values)
     if (present(constraints)) constraints(1) = this%volume_constraint%value( &
          this%candidate_volume, this%volume_domain)
     objective = this%objective_values%objective
     this%objectives_ready = .true.
-    call neko_scratch_registry%relinquish_vector([state_index, state_gradient_index])
-    if (this%forward_constrained_enriched) &
-         call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
-    nullify(state); nullify(state_gradient); nullify(enriched_state_gradient)
   end subroutine rom_problem_compute_objectives
 
   !> Integrate the reduced discrete adjoint backward through stored states.

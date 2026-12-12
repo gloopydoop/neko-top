@@ -61,10 +61,8 @@ program rom_objective_definition_diagnostic
     type(matrix_t) :: enriched_running_check
     type(matrix_t) :: mass_check, cached_scalar_check
     type(vector_t) :: terminal_check, enriched_terminal_check, cost_a_check
-    type(vector_t) :: state_check_vec, gradient_check_vec
     type(vector_t) :: weights_check
     type(vector_t), target :: velocity_mode_check(1,1), scalar_mode_check(1)
-    type(vector_t), pointer :: enriched_gradient_check => null()
     real(kind=rp) :: expected_value, expected_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
     real(kind=rp) :: family_norms(2), family_crosses(2)
@@ -78,7 +76,6 @@ program rom_objective_definition_diagnostic
     call terminal_check%init(1); terminal_check%x = 0.0_rp
     call cost_aa_check%init(1,1); cost_aa_check%x = 0.0_rp
     call cost_a_check%init(1); cost_a_check%x = 0.0_rp
-    call state_check_vec%init(1); call gradient_check_vec%init(1)
     call operators_check%viscous_constant%init(1)
     call operators_check%viscous_linear%init(1)
     call operators_check%viscous_quadratic%init(1,1)
@@ -92,8 +89,7 @@ program rom_objective_definition_diagnostic
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,2.0_rp,1.0_rp,1.0_rp,0.0_rp,.false., &
          .false.,running_check,terminal_check,enriched_running_check, &
-         enriched_terminal_check,cost_a_check,cost_aa_check,state_check_vec, &
-         gradient_check_vec,enriched_gradient_check,values_check)
+         enriched_terminal_check,cost_a_check,cost_aa_check,values_check)
     expected_value = 0.5_rp*(0.2_rp+2.0_rp*0.4_rp*0.7_rp+1.3_rp*0.7_rp**2)/2.0_rp
     expected_gradient = 2.0_rp*(0.4_rp+1.3_rp*0.7_rp)/2.0_rp
     if (abs(values_check%objective-2.0_rp*expected_value) > &
@@ -136,7 +132,6 @@ program rom_objective_definition_diagnostic
          call neko_error('ROM basis family preparation failed a nonorthogonal fixture')
     call states_check%free(); call running_check%free(); call terminal_check%free()
     call cost_aa_check%free(); call cost_a_check%free()
-    call state_check_vec%free(); call gradient_check_vec%free()
     call weights_check%free(); call velocity_mode_check(1,1)%free()
     call scalar_mode_check(1)%free(); call mass_check%free()
     call cached_scalar_check%free()

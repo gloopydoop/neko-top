@@ -225,14 +225,13 @@ contains
   end subroutine rom_objective_pullback_moments
 
   !> Integrate the configured reduced objectives and assemble state gradients.
-  !! The problem driver owns lifecycle checks and scratch-vector allocation;
-  !! this operation owns time windows, quadratic evaluations and accumulation.
+  !! The problem driver owns trajectory/model lifecycle checks; this operation
+  !! owns time windows, temporary reduced vectors and gradient accumulation.
   subroutine rom_objective_evaluate_trajectory(this, operators, states, &
        time_start, time_end, dt, n_steps, viscous_domain, brinkman_domain, &
        scalar_mixing_domain, eddy_ratio, eddy_contributes, enriched, &
        running_gradient, terminal_gradient, enriched_running_gradient, &
-       enriched_terminal_gradient, cost_sum_a, cost_sum_aa, state, &
-       state_gradient, enriched_state_gradient, values)
+       enriched_terminal_gradient, cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
     type(rom_operators_t), intent(in) :: operators
     type(matrix_t), intent(in) :: states
@@ -243,10 +242,11 @@ contains
     logical, intent(in) :: eddy_contributes, enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
-    type(vector_t), intent(inout) :: cost_sum_a, state, state_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
-    type(vector_t), pointer, intent(inout) :: enriched_state_gradient
     type(rom_objective_values_t), intent(out) :: values
+    type(vector_t), pointer :: state, state_gradient, enriched_state_gradient
+    integer :: state_index, state_gradient_index, enriched_state_gradient_index
     real(kind=rp) :: viscous_measure, brinkman_measure, scalar_measure
     real(kind=rp) :: time_value, viscous_time_weight, brinkman_time_weight
     real(kind=rp) :: scalar_time_weight, wv, wb, ws, objective_ratio
@@ -254,17 +254,20 @@ contains
     integer :: step, i, j
 
     if (dt <= 0.0_rp .or. n_steps < 1 .or. size(states%x,2) < n_steps+1 .or. &
-         state%size() /= size(states%x,1) .or. &
-         state_gradient%size() /= size(states%x,1) .or. &
          running_gradient%get_nrows() /= size(states%x,1) .or. &
          running_gradient%get_ncols() < n_steps .or. &
          terminal_gradient%size() /= size(states%x,1)) &
          call neko_error('ROM objective trajectory dimensions are inconsistent')
     if (enriched) then
-       if (.not. associated(enriched_state_gradient) .or. &
-            enriched_running_gradient%get_ncols() < n_steps) &
+       if (enriched_running_gradient%get_ncols() < n_steps) &
             call neko_error('ROM enriched objective gradient storage is unavailable')
     end if
+    call neko_scratch_registry%request_vector(state, state_index, size(states%x,1), .true.)
+    call neko_scratch_registry%request_vector(state_gradient, state_gradient_index, &
+         size(states%x,1), .true.)
+    nullify(enriched_state_gradient)
+    if (enriched) call neko_scratch_registry%request_vector(enriched_state_gradient, &
+         enriched_state_gradient_index, operators%enriched_mass%get_nrows(), .true.)
     viscous_measure = functional_window_measure(this%viscous_start, &
          min(this%viscous_end,time_end),time_start,dt,n_steps)
     brinkman_measure = functional_window_measure(this%brinkman_start, &
@@ -393,6 +396,9 @@ contains
                terminal_gradient%x+dt*ws*state_gradient%x
        end if
     end do
+    call neko_scratch_registry%relinquish_vector([state_index, state_gradient_index])
+    if (enriched) call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
+    nullify(state, state_gradient, enriched_state_gradient)
   end subroutine rom_objective_evaluate_trajectory
 
   !> Read the one supported ROM constraint from the common case JSON.

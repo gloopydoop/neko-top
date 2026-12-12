@@ -1866,3 +1866,16 @@ After the contraction descriptor and unused fallback changes, both
 `ROM_low_Re_mini` and the full `ROM_rugby_ball_diagnostics` aggregate target
 build successfully on the Release CPU tree. The diagnostics aggregate was
 compiled but not executed as a suite.
+
+## Objective trajectory temporary ownership
+
+Move the temporary reduced state, state-gradient and optional enriched-gradient
+vectors into `rom_objective_config_t%evaluate_trajectory`; the objective owner
+now requests and relinquishes these vectors internally. The problem driver
+retains trajectory freshness/readiness checks and passes only persistent
+objective-gradient accumulators and model/configuration data. The objective
+definition diagnostic passes on a temporary CPU case with streamed URANS
+recovery disabled (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The
+nonorthogonal BDF1 path passes with trajectory/objective/sensitivity errors
+`1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`. Objective
+windows, weights, formulas and gradient accumulation are unchanged.

@@ -151,3 +151,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `24280a0`: use automatic host descriptors in snapshot-projector and device-mode-table initialization, preserving synchronous transfer and persistent device-table lifetimes. CPU app, scalar transport and one-rank assembly equivalence regression pass; GPU/HIP remains unverified.
 
 - Integration follow-up at `24280a0`: `ROM_low_Re_mini` and the complete `ROM_rugby_ball_diagnostics` aggregate target rebuild successfully after contraction storage changes. Aggregate diagnostics were not run as a suite.
+
+- Architecture continuation, commit pending: move temporary state and gradient scratch allocation/lifecycle into the objective owner. CPU app, objective-definition diagnostic and nonorthogonal BDF1/objective/sensitivity regression pass; native objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No window, weight or formula changes.
