@@ -2082,3 +2082,6 @@ original streaming case blocked at its standalone ADIOS2 SST writer while the
 separate MPMD run was active, so this check used the preserved checkpoint
 fixture; no production case was modified. These checks do not claim GPU
 allocation or timing evidence.
+The rebuilt one-rank adaptive exact-sensitivity smoke also exits 0 on the
+preserved eight-mode fixture with objective `1.88349396E+01`; the existing
+experimental algebraic admissibility warning remains.
