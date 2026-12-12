@@ -115,6 +115,8 @@ module rom_basis
      type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
      logical :: reference_modes_saved = .false.
      class(rom_basis_transform_t), allocatable :: transformer
+     ! Reused spatial curl output for vector-potential mode updates.
+     type(vector_t), private :: transform_correction_work(3)
    contains
      procedure, pass(this) :: free_working => rom_basis_free_working
      procedure, pass(this) :: free_working_velocity => rom_basis_free_working_velocity
@@ -421,14 +423,13 @@ contains
   !! Independent constrained test references are transformed with their own
   !! boundary role; equal-space tests select or refresh the trial result.
   subroutine rom_basis_apply_adaptive_velocity(this, fluid, ratio, &
-       admissibility_tolerance, project_trial, u, v, w, correction, transform_factor)
+       admissibility_tolerance, project_trial, u, v, w, transform_factor)
     class(rom_basis_t), intent(inout) :: this
     class(*), intent(inout) :: fluid
     type(vector_t), intent(in) :: ratio
     real(kind=rp), intent(in) :: admissibility_tolerance
     logical, intent(in) :: project_trial
     type(field_t), intent(inout) :: u, v, w
-    type(vector_t), intent(inout) :: correction(3)
     type(vector_t), intent(in), optional :: transform_factor
     integer :: r, e, i, c
 
@@ -445,11 +446,11 @@ contains
           call this%transformer%apply_velocity_column(fluid, &
                this%reference_velocity_modes(:,i),transform_factor, &
                this%velocity_modes(:,i),admissibility_tolerance,project_trial, &
-               u,v,w,correction,mode_index=i)
+               u,v,w,this%transform_correction_work,mode_index=i)
        else
           call this%transformer%apply_velocity_column(fluid, &
                this%reference_velocity_modes(:,i),ratio,this%velocity_modes(:,i), &
-               admissibility_tolerance,project_trial,u,v,w,correction)
+               admissibility_tolerance,project_trial,u,v,w,this%transform_correction_work)
        end if
     end do
     if (allocated(this%reference_test_velocity_modes)) then
@@ -461,12 +462,12 @@ contains
              call this%transformer%apply_velocity_column(fluid, &
                   this%reference_test_velocity_modes(:,i),transform_factor, &
                   this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
-                  u,v,w,correction,mode_index=i,test_mode=.true.)
+                  u,v,w,this%transform_correction_work,mode_index=i,test_mode=.true.)
           else
              call this%transformer%apply_velocity_column(fluid, &
                   this%reference_test_velocity_modes(:,i),ratio, &
                   this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
-                  u,v,w,correction)
+                  u,v,w,this%transform_correction_work)
           end if
        end do
     else
@@ -1803,6 +1804,7 @@ contains
   !> Idempotently free all basis-owned storage.
   subroutine rom_basis_free(this)
     class(rom_basis_t), intent(inout) :: this
+    integer :: i
     call this%free_adaptive_reference()
     if (allocated(this%modes%x) .or. allocated(this%test_basis%modes%x) .or. &
          this%test_basis%aliases_trial) &
@@ -1810,6 +1812,9 @@ contains
     call this%free_working()
     call this%free_reference()
     if (allocated(this%transformer)) deallocate(this%transformer)
+    do i = 1, size(this%transform_correction_work)
+       call this%transform_correction_work(i)%free()
+    end do
     call this%modes%free()
     if (.not. this%test_basis%aliases_trial) call this%test_basis%modes%free()
     if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)

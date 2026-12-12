@@ -461,9 +461,14 @@ contains
     type(vector_t), intent(inout) :: correction(3)
     type(vector_t) :: product(3)
     type(field_t) :: a1,a2,a3,w1,w2,w3,t1,t2
-    integer :: n
+    integer :: n, c
     call vp_check(this,mode_index,factor%size())
     n = factor%size()
+    do c = 1, 3
+       if (allocated(correction(c)%x)) then
+          if (size(correction(c)%x) /= n) call correction(c)%free()
+       end if
+    end do
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call product(1)%init(n,'vp_product_x')
        call product(2)%init(n,'vp_product_y')

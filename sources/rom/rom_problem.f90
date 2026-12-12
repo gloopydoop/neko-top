@@ -2707,14 +2707,13 @@ contains
     type(vector_t), pointer :: candidate_D, ratio
     type(vector_t), pointer :: reference_difference
     type(vector_t), pointer :: transform_factor
-    type(vector_t) :: potential_correction(3)
     type(field_t), pointer :: field, gx, gy, gz
     type(field_t), pointer :: p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero
     integer :: candidate_D_index, ratio_index, reference_difference_index
     integer :: transform_factor_index
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: diagnostic_field_indices(8)
-    integer :: n, r, e, i, c, d
+    integer :: n, r, e, i
     real(kind=rp) :: timer_start
     type(c_ptr) :: event
     logical :: shared_trial_test_modes
@@ -2744,9 +2743,6 @@ contains
        call this%basis%prepare_transform_candidate(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
             project_candidate,transform_factor)
-       do c = 1, 3
-          call potential_correction(c)%init(n)
-       end do
     else
        call this%basis%prepare_transform_candidate(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
@@ -2763,18 +2759,15 @@ contains
     if (this%basis_transform == 'vector_potential') then
        call this%basis%apply_adaptive_velocity(&
             this%simulation%fluid,ratio,this%admissibility_tolerance, &
-            project_candidate,field,gx,gy,potential_correction,transform_factor)
+            project_candidate,field,gx,gy,transform_factor)
     else
        call this%basis%apply_adaptive_velocity(&
             this%simulation%fluid,ratio,this%admissibility_tolerance, &
-            project_candidate,field,gx,gy,potential_correction)
+            project_candidate,field,gx,gy)
     end if
     if (this%basis_transform == 'vector_potential') then
        this%potential_transform_seconds = this%potential_transform_seconds + &
             real(MPI_WTIME(),rp) - timer_start
-       do c = 1, 3
-          call potential_correction(c)%free()
-       end do
     end if
     this%basis_adaptation_seconds = this%basis_adaptation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
