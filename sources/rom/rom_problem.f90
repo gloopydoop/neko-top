@@ -279,11 +279,7 @@ module rom_problem
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
      type(vector_t) :: enriched_terminal_gradient, enriched_lambda_sum
-     real(kind=rp) :: cost_total = 0.0_rp
-     real(kind=rp) :: objective_value = 0.0_rp
-     real(kind=rp) :: viscous_value = 0.0_rp
-     real(kind=rp) :: brinkman_value = 0.0_rp
-     real(kind=rp) :: scalar_mixing_value = 0.0_rp
+     type(rom_objective_values_t) :: objective_values
      logical :: forward_ready = .false.
      logical :: objectives_ready = .false.
      logical :: backward_ready = .false.
@@ -681,10 +677,10 @@ contains
   subroutine rom_problem_get_evaluation_result(this, result)
     class(rom_problem_t), intent(in) :: this
     type(rom_evaluation_result_t), intent(out) :: result
-    result%objective = this%objective_value
-    result%scalar_mixing = this%scalar_mixing_value
-    result%viscous = this%viscous_value
-    result%brinkman = this%brinkman_value
+    result%objective = this%objective_values%objective
+    result%scalar_mixing = this%objective_values%scalar_mixing
+    result%viscous = this%objective_values%viscous
+    result%brinkman = this%objective_values%brinkman
     result%scalar_mixing_weight = this%objective_config%scalar_mixing_weight
     result%viscous_weight = this%objective_config%viscous_weight
     result%brinkman_weight = this%objective_config%brinkman_weight
@@ -1567,7 +1563,6 @@ contains
     real(kind=rp), intent(out) :: objective
     real(kind=rp), intent(out), optional :: constraints(:)
     type(vector_t), pointer :: state, state_gradient, enriched_state_gradient
-    type(rom_objective_values_t) :: values
     integer :: state_index, state_gradient_index, enriched_state_gradient_index
 
     if (.not. this%forward_ready) call neko_error( &
@@ -1592,17 +1587,10 @@ contains
          this%forward_constrained_enriched, this%running_gradient, &
          this%terminal_gradient, this%enriched_running_gradient, &
          this%enriched_terminal_gradient, this%cost_sum_a, this%cost_sum_aa, &
-         state, state_gradient, enriched_state_gradient, values)
-    this%objective_value = values%objective
-    this%viscous_value = values%viscous
-    this%viscous_molecular_value = values%viscous_molecular
-    this%viscous_closure_value = values%viscous_closure
-    this%brinkman_value = values%brinkman
-    this%scalar_mixing_value = values%scalar_mixing
-    this%cost_total = values%cost_total
+         state, state_gradient, enriched_state_gradient, this%objective_values)
     if (present(constraints)) constraints(1) = this%volume_constraint%value( &
          this%candidate_volume, this%volume_domain)
-    objective = this%objective_value
+    objective = this%objective_values%objective
     this%objectives_ready = .true.
     call neko_scratch_registry%relinquish_vector([state_index, state_gradient_index])
     if (this%forward_constrained_enriched) &
@@ -1853,7 +1841,7 @@ contains
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
     call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config%has_brinkman, &
-         this%brinkman_mask, this%brinkman_domain, this%cost_total, this%cost_sum_a, &
+         this%brinkman_mask, this%brinkman_domain, this%objective_values%cost_total, this%cost_sum_a, &
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
          this%forward_constrained_enriched, this%experimental_algebraic, &
@@ -3866,9 +3854,9 @@ contains
     real(kind=rp), intent(in) :: mma_seconds
     type(rom_output_diagnostics_t) :: diagnostics
 
-    diagnostics%scalar_mixing = this%scalar_mixing_value
-    diagnostics%viscous = this%viscous_value
-    diagnostics%brinkman = this%brinkman_value
+    diagnostics%scalar_mixing = this%objective_values%scalar_mixing
+    diagnostics%viscous = this%objective_values%viscous
+    diagnostics%brinkman = this%objective_values%brinkman
     diagnostics%adaptive_strong_divergence = this%adaptive_strong_divergence
     diagnostics%adaptive_weak_continuity = this%adaptive_weak_continuity
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
@@ -3877,8 +3865,8 @@ contains
     diagnostics%eddy_viscosity_requested = this%eddy_viscosity%requested_ratio
     diagnostics%eddy_viscosity_ratio = this%eddy_viscosity%ratio
     diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity%fit_error
-    diagnostics%viscous_molecular_value = this%viscous_molecular_value
-    diagnostics%viscous_closure_value = this%viscous_closure_value
+    diagnostics%viscous_molecular_value = this%objective_values%viscous_molecular
+    diagnostics%viscous_closure_value = this%objective_values%viscous_closure
     call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
          rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
   end subroutine rom_problem_write_inner_diagnostics
