@@ -461,20 +461,21 @@ contains
   !! established identical host representations; independently projected
   !! roles and device paths keep their existing separate preparation.
   subroutine rom_basis_prepare_gradients(this, velocity_dof, velocity_coefs, &
-       scalar_dof, scalar_coefs, share_trial_test)
+       scalar_dof, scalar_coefs, share_trial_test, mark_values_changed)
     class(rom_basis_t), intent(inout) :: this
     type(dofmap_t), intent(in) :: velocity_dof
     type(coef_t), intent(in) :: velocity_coefs
     type(dofmap_t), intent(in), optional :: scalar_dof
     type(coef_t), intent(in), optional :: scalar_coefs
     logical, intent(in) :: share_trial_test
+    logical, intent(in), optional :: mark_values_changed
     type(field_t), pointer :: field, gx, gy, gz
     type(field_t), pointer :: scalar_field, scalar_gx, scalar_gy, scalar_gz
     integer :: n, r, e, c, d, i
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: scalar_field_index, scalar_gx_index, scalar_gy_index, scalar_gz_index
     logical :: has_scalar
-    logical :: storage_changed
+    logical :: storage_changed, mark_values
 
     if (.not. associated(this%velocity_modes) .or. &
          .not. associated(this%test_velocity_modes)) &
@@ -645,7 +646,9 @@ contains
           call field_to_vector(this%test_scalar_gradients(i,3),scalar_gz)
        end do
     end if
-    call this%mark_active_values_changed()
+    mark_values = .true.
+    if (present(mark_values_changed)) mark_values = mark_values_changed
+    if (mark_values) call this%mark_active_values_changed()
     call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
     if (has_scalar) call neko_scratch_registry%relinquish_field( &
          [scalar_field_index,scalar_gx_index,scalar_gy_index,scalar_gz_index])

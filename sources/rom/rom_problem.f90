@@ -4197,46 +4197,28 @@ contains
     end if
     this%basis_adaptation_seconds = this%basis_adaptation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
+    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
+    nullify(field,gx,gy,gz)
     timer_start = real(MPI_WTIME(),rp)
-    do i = 1, r
-       do c = 1, 3
-          call vector_to_field(field, this%basis%velocity_modes(c,i))
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, &
-                  this%simulation%fluid%c_Xh)
-          else
-             call grad(gx%x, gy%x, gz%x, field%x, this%simulation%fluid%c_Xh)
-          end if
-          call field_to_vector(this%basis%velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%basis%velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%basis%velocity_gradients(c,i,3), gz)
-       end do
-    end do
-    do i = 1, e
-       if (associated(this%basis%test_velocity_gradients, &
-            this%basis%velocity_gradients)) exit
-       if (shared_trial_test_modes .and. i <= r) then
-          do c = 1, 3
-             do d = 1, 3
-                call vector_copy(this%basis%test_velocity_gradients(c,i,d), &
-                     this%basis%velocity_gradients(c,i,d))
-             end do
-          end do
-          cycle
-       end if
-       do c = 1, 3
-          call vector_to_field(field, this%basis%test_velocity_modes(c,i))
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call grad(gx%x_d, gy%x_d, gz%x_d, field%x_d, &
-                  this%simulation%fluid%c_Xh)
-          else
-             call grad(gx%x, gy%x, gz%x, field%x, this%simulation%fluid%c_Xh)
-          end if
-          call field_to_vector(this%basis%test_velocity_gradients(c,i,1), gx)
-          call field_to_vector(this%basis%test_velocity_gradients(c,i,2), gy)
-          call field_to_vector(this%basis%test_velocity_gradients(c,i,3), gz)
-       end do
-    end do
+    if (this%has_scalar) then
+       call this%basis%prepare_gradients(this%simulation%fluid%u%dof, &
+            this%simulation%fluid%c_Xh, &
+            scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
+            scalar_coefs=this%simulation%scalars%scalar_fields(1)%scalar%c_Xh, &
+            share_trial_test=shared_trial_test_modes, mark_values_changed=.false.)
+    else
+       call this%basis%prepare_gradients(this%simulation%fluid%u%dof, &
+            this%simulation%fluid%c_Xh, share_trial_test=shared_trial_test_modes, &
+            mark_values_changed=.false.)
+    end if
+    call neko_scratch_registry%request_field(field,field_index, &
+         this%simulation%fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(gx,gx_index, &
+         this%simulation%fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(gy,gy_index, &
+         this%simulation%fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(gz,gz_index, &
+         this%simulation%fluid%u%dof,.true.)
     this%spatial_mode_derivatives_seconds = &
          this%spatial_mode_derivatives_seconds + real(MPI_WTIME(),rp) - timer_start
     this%adaptive_strong_divergence = 0.0_rp

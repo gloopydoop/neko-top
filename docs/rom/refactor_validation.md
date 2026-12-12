@@ -1365,3 +1365,17 @@ objective and sensitivity regression pass. A direct constrained local basis
 runtime fixture is unavailable, so this call path is compile-verified but
 runtime-unverified. Forward and adjoint families remain independent; there is
 no cross-family orthogonalization.
+
+## Adaptive derivative preparation reuse (pending integration)
+
+Route adaptive velocity/scalar mode derivative preparation through the same
+`rom_basis_t%prepare_gradients` method already used during fixed assembly.
+`rom_problem` retains adaptive transformation, eligibility, timing and
+revision lifecycle. Its transform scratch fields are returned before basis
+work vectors are requested, then reacquired for the later diagnostics.
+
+Checks: CPU mini-app, nonorthogonal dictionary and basis-transform contract
+targets build. The nonorthogonal physical trajectory/objective/sensitivity
+regression passes at `1.11e-16/1.73e-18/1.08e-19`; algebraic transform
+JVP/VJP error is `3.47e-18`. A production adaptive mode update fixture is
+unavailable, so runtime remains unverified for this call path.
