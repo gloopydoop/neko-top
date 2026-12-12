@@ -1269,6 +1269,7 @@ contains
     type(vector_t), pointer :: test_velocity(:,:), test_scalar(:)
     real(kind=rp), allocatable :: times(:), high_coefficients(:,:), overlap(:,:), selector(:)
     real(kind=rp), allocatable :: reduced_coefficients(:,:), targets(:,:), system(:,:)
+    real(kind=rp), allocatable :: high_convection_samples(:,:)
     real(kind=rp), allocatable :: high_diffusion(:,:), high_scalar_diffusion(:,:)
     real(kind=rp), allocatable :: other_diffusion(:,:), other_scalar_diffusion(:,:)
     real(kind=rp), allocatable :: lift_convection(:), high_convection(:)
@@ -1386,7 +1387,8 @@ contains
     deallocate(high_velocity,high_gradients,high_scalar,high_scalar_gradients)
 
     allocate(reduced_coefficients(r,nt),system(r,r),pivots(r),targets(r,nt), &
-         other_diffusion(r,nt),other_scalar_diffusion(r,nt),lift_convection(r),high_convection(r))
+         other_diffusion(r,nt),other_scalar_diffusion(r,nt),lift_convection(r), &
+         high_convection(r),high_convection_samples(r,nt))
     reduced_coefficients = matmul(overlap,transpose(high_coefficients))
     system = trial_mass%x
     call dgesv(r,nt,system,r,pivots,reduced_coefficients,r,info)
@@ -1497,13 +1499,11 @@ contains
        else
           call projector%evaluate(state_weights,state_velocity,snapshot_gradients,test_velocity,high_convection)
        end if
-       targets(:,k) = high_convection-lift_convection-matmul(linear%x,reduced_coefficients(:,k))
-       do i = 1, r
-          targets(i,k) = targets(i,k)-dot_product(reduced_coefficients(:,k), &
-               matmul(low_q(i)%x,reduced_coefficients(:,k)))
-       end do
+       high_convection_samples(:,k) = high_convection
     end do
     samples_done = real(MPI_WTIME(),rp)
+    call this%spatial_closure%form_residual_targets(reduced_coefficients, &
+         high_convection_samples, lift_convection, linear, low_q, targets)
     if (any(.not. ieee_is_finite(targets))) call neko_error('nonfinite spatial closure targets')
     call this%spatial_closure%fit(times,reduced_coefficients,targets, diffusion,linear, &
          other_diffusion,other_scalar_diffusion,this%basis%forward_family_indices, &

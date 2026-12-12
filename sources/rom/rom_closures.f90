@@ -73,6 +73,7 @@ module rom_closures
      real(kind=rp) :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
    contains
      procedure, public :: fit => rom_spatial_closure_fit
+     procedure, public :: form_residual_targets => rom_spatial_closure_form_residual_targets
      procedure, public :: free => rom_spatial_closure_free
   end type rom_spatial_closure_t
 
@@ -506,6 +507,40 @@ contains
     end if
     deallocate(xw,cw,u,vt,work,eigen_work,symmetric,antisymmetric,temp)
   end subroutine rom_spatial_closure_fit
+
+  !> Form the closure defect after subtracting the low-order ROM terms.
+  !! The snapshot assembler supplies sampled high-order convection, the lift
+  !! convection and existing reduced operators; this owner applies the
+  !! spatial closure's residual definition consistently for velocity/scalar
+  !! blocks and each time sample.
+  subroutine rom_spatial_closure_form_residual_targets(this, coefficients, &
+       high_convection, lift_convection, linear, quadratic, targets)
+    class(rom_spatial_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: coefficients(:,:), high_convection(:,:), lift_convection(:)
+    type(matrix_t), intent(in) :: linear, quadratic(:)
+    real(kind=rp), intent(out) :: targets(:,:)
+    integer :: r, nt, i, k
+
+    r = size(coefficients,1); nt = size(coefficients,2)
+    if (r < 1 .or. nt < 1 .or. size(high_convection,1) /= r .or. &
+         size(high_convection,2) /= nt .or. size(lift_convection) /= r .or. &
+         size(targets,1) /= r .or. size(targets,2) /= nt .or. &
+         size(quadratic) /= r .or. linear%get_nrows() /= r .or. &
+         linear%get_ncols() /= r) &
+         call neko_error('spatial closure residual dimensions are inconsistent')
+    do i = 1, r
+       if (quadratic(i)%get_nrows() /= r .or. quadratic(i)%get_ncols() /= r) &
+            call neko_error('spatial closure quadratic block dimensions are inconsistent')
+    end do
+    do k = 1, nt
+       targets(:,k) = high_convection(:,k)-lift_convection- &
+            matmul(linear%x,coefficients(:,k))
+       do i = 1, r
+          targets(i,k) = targets(i,k)-dot_product(coefficients(:,k), &
+               matmul(quadratic(i)%x,coefficients(:,k)))
+       end do
+    end do
+  end subroutine rom_spatial_closure_form_residual_targets
 
   subroutine rom_spatial_closure_free(this)
     class(rom_spatial_closure_t), intent(inout) :: this
