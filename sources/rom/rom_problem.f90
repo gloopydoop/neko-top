@@ -52,7 +52,8 @@ module rom_problem
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
        rom_volume_constraint_t, rom_objective_config_t, &
-       rom_objective_values_t, rom_objective_time_weight
+       rom_objective_values_t, &
+       rom_objective_pullback_moments_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_orthonormalize_projected_device, &
@@ -1906,8 +1907,7 @@ contains
     type(vector_t), allocatable :: initial_hom(:)
     real(kind=rp), allocatable :: mass_moment(:, :), lambda_moment(:), old_moment(:, :)
     real(kind=rp), allocatable :: quadratic_moment(:, :, :), new_moment(:, :)
-    real(kind=rp), allocatable :: viscous_first(:), viscous_second(:, :)
-    real(kind=rp), allocatable :: brinkman_first(:), brinkman_second(:, :)
+    type(rom_objective_pullback_moments_t) :: objective_moments
     real(kind=rp), allocatable :: velocity_panel(:, :, :), scalar_panel(:, :)
     real(kind=rp), allocatable :: test_panel(:, :, :), advect_panel(:, :, :)
     real(kind=rp), allocatable :: scalar_contract_panel(:, :)
@@ -1929,9 +1929,7 @@ contains
     integer :: transform_factor_index, field_work_index, transpose_work_index
     integer :: factor_cotangent_index
     integer :: cot_x_index, cot_y_index, cot_z_index
-    real(kind=rp) :: nu, dt_step, timer_start, scalar_contract
-    real(kind=rp) :: viscous_volume, brinkman_volume, viscous_time_weight
-    real(kind=rp) :: brinkman_time_weight, wv, wb
+    real(kind=rp) :: nu, timer_start, scalar_contract
     logical :: cpu_contractions
     integer, parameter :: contraction_block = 256
 
@@ -1965,17 +1963,12 @@ contains
     nu = this%viscosity / this%density
     allocate(mode_value(3,r), mode_gradient(3,r,3), initial_hom(3))
     allocate(mass_moment(r,r), lambda_moment(r), old_moment(r,r), &
-         quadratic_moment(r,r,r), new_moment(r,r), viscous_first(r), &
-         viscous_second(r,r), brinkman_first(r), brinkman_second(r,r))
+         quadratic_moment(r,r,r), new_moment(r,r))
     mass_moment = 0.0_rp
     lambda_moment = 0.0_rp
     old_moment = 0.0_rp
     quadratic_moment = 0.0_rp
     new_moment = 0.0_rp
-    viscous_first = 0.0_rp
-    viscous_second = 0.0_rp
-    brinkman_first = 0.0_rp
-    brinkman_second = 0.0_rp
     do i = 1, r
        do c = 1, 3
           call mode_value(c,i)%init(n); mode_value(c,i) = 0.0_rp
@@ -2066,8 +2059,9 @@ contains
        end do
     end do
 
-    viscous_volume = window_measure(this, this%objective_config%viscous_start, this%objective_config%viscous_end)
-    brinkman_volume = window_measure(this, this%objective_config%brinkman_start, this%objective_config%brinkman_end)
+    call this%objective_config%pullback_moments(this%trajectory%states, &
+         this%time_start, this%dt, this%n_steps, this%viscous_domain, &
+         this%brinkman_domain, this%viscosity, objective_moments)
     ! Accumulate only reduced temporal moments in this sweep.  The adjoint and
     ! ROM states are reduced vectors, so no mesh-sized vector operation belongs
     ! in this loop.  The spatial cotangents below apply these moments once.
@@ -2090,35 +2084,6 @@ contains
           end do
        end do
 
-       dt_step = this%time_start + real(step, rp) * this%dt
-       viscous_time_weight = 0.0_rp
-       brinkman_time_weight = 0.0_rp
-       if (this%objective_config%has_viscous) viscous_time_weight = rom_objective_time_weight( &
-            this%objective_config%viscous_start, this%objective_config%viscous_end, dt_step, viscous_volume, this%dt)
-       if (this%objective_config%has_brinkman) brinkman_time_weight = rom_objective_time_weight( &
-            this%objective_config%brinkman_start, this%objective_config%brinkman_end, dt_step, brinkman_volume, this%dt)
-       wv = this%dt * viscous_time_weight * this%objective_config%viscous_weight * this%viscosity / &
-            max(this%viscous_domain, tiny(1.0_rp))
-       wb = this%dt * brinkman_time_weight * this%objective_config%brinkman_weight / &
-            max(this%brinkman_domain, tiny(1.0_rp))
-       if (this%objective_config%has_viscous) then
-          do i = 1, r
-             viscous_first(i) = viscous_first(i) + wv * state_new%x(i)
-             do j = 1, r
-                viscous_second(i,j) = viscous_second(i,j) + &
-                     wv * state_new%x(i) * state_new%x(j)
-             end do
-          end do
-       end if
-       if (this%objective_config%has_brinkman) then
-          do i = 1, r
-             brinkman_first(i) = brinkman_first(i) + wb * state_new%x(i)
-             do j = 1, r
-                brinkman_second(i,j) = brinkman_second(i,j) + &
-                     wb * state_new%x(i) * state_new%x(j)
-             end do
-          end do
-       end if
     end do
 
     ! BDF mass matrix dependence: both test and trial mode occurrences.
@@ -2265,19 +2230,19 @@ contains
        do c = 1, 3
           do d = 1, 3
              call vector_col3(product, this%viscous_mask, this%lift%gradient_vectors(c,d))
-             call vector_add2s2(mode_gradient(c,i,d), product, viscous_first(i))
+             call vector_add2s2(mode_gradient(c,i,d), product, objective_moments%viscous_first(i))
              do j = 1, r
                 call vector_col3(product, this%viscous_mask, this%basis%velocity_gradients(c,j,d))
-                call vector_add2s2(mode_gradient(c,i,d), product, viscous_second(i,j))
+                call vector_add2s2(mode_gradient(c,i,d), product, objective_moments%viscous_second(i,j))
              end do
           end do
           call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
           call vector_col3(product_two, this%brinkman_mask, product)
-          call vector_add2s2(mode_value(c,i), product_two, brinkman_first(i))
+          call vector_add2s2(mode_value(c,i), product_two, objective_moments%brinkman_first(i))
           do j = 1, r
              call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
              call vector_col3(product_two, this%brinkman_mask, product)
-             call vector_add2s2(mode_value(c,i), product_two, brinkman_second(i,j))
+             call vector_add2s2(mode_value(c,i), product_two, objective_moments%brinkman_second(i,j))
           end do
        end do
     end do

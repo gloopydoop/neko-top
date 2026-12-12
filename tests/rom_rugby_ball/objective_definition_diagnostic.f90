@@ -16,7 +16,8 @@ program rom_objective_definition_diagnostic
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
-       rom_quadratic_gradient, rom_objective_values_t
+       rom_quadratic_gradient, rom_objective_values_t, &
+       rom_objective_pullback_moments_t
   use rom_operators, only: rom_operators_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
@@ -52,6 +53,7 @@ program rom_objective_definition_diagnostic
   block
     type(rom_objective_config_t) :: config_check
     type(rom_objective_values_t) :: values_check
+    type(rom_objective_pullback_moments_t) :: pullback_moments_check
     type(rom_operators_t) :: operators_check
     type(matrix_t) :: states_check, running_check, cost_aa_check
     type(matrix_t) :: enriched_running_check
@@ -90,6 +92,13 @@ program rom_objective_definition_diagnostic
          abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM objective trajectory evaluator changed value or gradient')
+    call config_check%pullback_moments(states_check,0.0_rp,1.0_rp,1, &
+         2.0_rp,1.0_rp,0.4_rp,pullback_moments_check)
+    if (abs(pullback_moments_check%viscous_first(1)-0.28_rp) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(pullback_moments_check%viscous_second(1,1)-0.196_rp) > &
+         10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('ROM objective pullback moments changed windowed coefficients')
     call states_check%free(); call running_check%free(); call terminal_check%free()
     call cost_aa_check%free(); call cost_a_check%free()
     call state_check_vec%free(); call gradient_check_vec%free()

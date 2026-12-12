@@ -1324,3 +1324,16 @@ terminal gradient check, then reports
 `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The concurrent 2+2 mini-case in
 `/tmp/neko-top-current-mini-e2e/` uses a pre-extraction executable and cannot
 verify this change; its run remains in progress.
+
+## Objective design-pullback moments (pending integration)
+
+Move reduced viscous and Brinkman first/second trajectory moments into
+`rom_objective_config_t%pullback_moments`. These replicated coefficient-space
+contractions do not require MPI reduction. Adaptive evolution moments and the
+spatial mode cotangent contractions remain in `rom_problem`.
+
+Checks: CPU mini-app plus objective-definition and nonorthogonal dictionary
+diagnostics build. The objective diagnostic passes a manufactured first/second
+moment check. The nonorthogonal physical trajectory/objective/exact sensitivity
+errors are `1.11e-16`, `1.73e-18`, and `1.08e-19`; finite-difference error is
+`3.06e-13`. No objective weighting or spatial derivative formula changed.

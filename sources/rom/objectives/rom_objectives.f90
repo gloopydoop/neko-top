@@ -37,6 +37,7 @@ module rom_objectives
   public :: rom_volume_constraint_t
   public :: rom_objective_config_t
   public :: rom_objective_values_t
+  public :: rom_objective_pullback_moments_t
 
   !> Integrated objective values and the Brinkman trajectory moments.
   type :: rom_objective_values_t
@@ -48,6 +49,12 @@ module rom_objectives
      real(kind=rp) :: scalar_mixing = 0.0_rp
      real(kind=rp) :: cost_total = 0.0_rp
   end type rom_objective_values_t
+
+  !> Reduced first and second moments for objective design pullbacks.
+  type :: rom_objective_pullback_moments_t
+     real(kind=rp), allocatable :: viscous_first(:), viscous_second(:,:)
+     real(kind=rp), allocatable :: brinkman_first(:), brinkman_second(:,:)
+  end type rom_objective_pullback_moments_t
 
   !> Supported ROM objective switches and their native-space windows.
   type :: rom_objective_config_t
@@ -65,6 +72,7 @@ module rom_objectives
    contains
      procedure :: configure => rom_objective_configure
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
+     procedure :: pullback_moments => rom_objective_pullback_moments
   end type rom_objective_config_t
 
   !> Supported unmapped design-volume constraint definition and algebra.
@@ -154,6 +162,67 @@ contains
          .not. this%has_scalar_mixing) &
          call neko_error('rom_mma found no supported objective')
   end subroutine rom_objective_configure
+
+  !> Integrate the configured reduced objectives and assemble state gradients.
+  !! The design pullback uses compact coefficient-space moments. These are
+  !! replicated quantities and deliberately require no MPI reduction.
+  subroutine rom_objective_pullback_moments(this, states, time_start, dt, &
+       n_steps, viscous_domain, brinkman_domain, viscosity, moments)
+    class(rom_objective_config_t), intent(in) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start, dt, viscous_domain
+    real(kind=rp), intent(in) :: brinkman_domain, viscosity
+    integer, intent(in) :: n_steps
+    type(rom_objective_pullback_moments_t), intent(out) :: moments
+    real(kind=rp) :: viscous_measure, brinkman_measure, time_value
+    real(kind=rp) :: viscous_weight, brinkman_weight, wv, wb
+    integer :: r, step, i, j
+
+    r = states%get_nrows()
+    if (dt <= 0.0_rp .or. n_steps < 1 .or. states%get_ncols() < n_steps+1) &
+         call neko_error('ROM objective pullback trajectory dimensions are inconsistent')
+    allocate(moments%viscous_first(r), moments%viscous_second(r,r), &
+         moments%brinkman_first(r), moments%brinkman_second(r,r))
+    moments%viscous_first = 0.0_rp
+    moments%viscous_second = 0.0_rp
+    moments%brinkman_first = 0.0_rp
+    moments%brinkman_second = 0.0_rp
+    viscous_measure = functional_window_measure(this%viscous_start, &
+         this%viscous_end,time_start,dt,n_steps)
+    brinkman_measure = functional_window_measure(this%brinkman_start, &
+         this%brinkman_end,time_start,dt,n_steps)
+    do step = 1,n_steps
+       time_value = time_start+real(step,rp)*dt
+       viscous_weight = 0.0_rp
+       brinkman_weight = 0.0_rp
+       if (this%has_viscous) viscous_weight = rom_objective_time_weight( &
+            this%viscous_start,this%viscous_end,time_value,viscous_measure,dt)
+       if (this%has_brinkman) brinkman_weight = rom_objective_time_weight( &
+            this%brinkman_start,this%brinkman_end,time_value,brinkman_measure,dt)
+       wv = dt*viscous_weight*this%viscous_weight*viscosity/ &
+            max(viscous_domain,tiny(1.0_rp))
+       wb = dt*brinkman_weight*this%brinkman_weight/ &
+            max(brinkman_domain,tiny(1.0_rp))
+       do i = 1,r
+          if (this%has_viscous) then
+             moments%viscous_first(i) = moments%viscous_first(i)+ &
+                  wv*states%x(i,step+1)
+             do j = 1,r
+                moments%viscous_second(i,j) = moments%viscous_second(i,j)+ &
+                     wv*states%x(i,step+1)*states%x(j,step+1)
+             end do
+          end if
+          if (this%has_brinkman) then
+             moments%brinkman_first(i) = moments%brinkman_first(i)+ &
+                  wb*states%x(i,step+1)
+             do j = 1,r
+                moments%brinkman_second(i,j) = moments%brinkman_second(i,j)+ &
+                     wb*states%x(i,step+1)*states%x(j,step+1)
+             end do
+          end if
+       end do
+    end do
+  end subroutine rom_objective_pullback_moments
 
   !> Integrate the configured reduced objectives and assemble state gradients.
   !! The problem driver owns lifecycle checks and scratch-vector allocation;
