@@ -1798,3 +1798,20 @@ On the Release CPU build `/tmp/neko-top-g0-parallel-hdf5`, the following pass:
 This verifies operator arithmetic and adjacent basis/sensitivity behavior. It
 does not claim an end-to-end streamed scalar-cache performance result or GPU
 coverage.
+
+## Constrained basis handoff ownership continuation
+
+Move the constrained forward/adjoint basis handoff into
+`rom_receive_constrained_bases`: ordered stream reception, raw provenance
+retention, field/rank/shape checks, native trial/test admissibility projection,
+weighted family installation, and retained-family reporting. The problem
+routine now invalidates affected operator caches and passes only the simulation,
+basis owner and relevant configuration; it receives the scalar-equation flag.
+The operations retain their original ordering and arguments.
+
+Release CPU `ROM_low_Re_mini` builds successfully. The basis transform contract
+diagnostic passes with algebraic JVP/VJP relative error `3.4694e-18`; the
+nonorthogonal dictionary diagnostic passes with trajectory/objective/sensitivity
+errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`.
+The available fixtures do not exercise the streamed constrained-basis handoff,
+so that production path remains unverified at this change.

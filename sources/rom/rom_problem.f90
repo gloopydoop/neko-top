@@ -59,7 +59,8 @@ module rom_problem
        rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
-  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
+  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases, &
+       rom_receive_constrained_bases
   use rom_basis_projection, only: rom_restrict_scalar_basis
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
@@ -1777,61 +1778,12 @@ contains
   subroutine rom_problem_load_local_forward_constrained_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields
-    integer :: n, fields, enriched_use
-    real(kind=rp), allocatable :: trial_basis(:, :), adjoint_basis(:, :)
-    real(kind=rp), allocatable :: raw_trial_basis(:, :), raw_adjoint_basis(:, :)
-    real(kind=rp), allocatable :: mass(:)
-    real(kind=rp) :: tolerance
-    character(len=256) :: log_message
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
     this%operators%scalar_transport_cache_valid = .false.
-
-    call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
-         trial_basis, trial_modes, trial_fields, adjoint_basis, adjoint_modes, &
-         adjoint_fields)
-    call move_alloc(trial_basis,raw_trial_basis)
-    call move_alloc(adjoint_basis,raw_adjoint_basis)
-    if (trial_fields /= adjoint_fields .or. &
-         (trial_fields /= 3 .and. trial_fields /= 4)) call neko_error( &
-         'forward_constrained_enriched basis field counts do not match')
-    if (trial_modes < 1 .or. adjoint_modes < 1) call neko_error( &
-         'forward_constrained_enriched requires nonempty forward and adjoint POD spaces')
-    if (trial_fields == 4 .and. .not. associated(simulation%scalars)) call neko_error( &
-         'forward_constrained_enriched scalar basis supplied to a scalar-free simulation')
-    n = simulation%fluid%u%dof%size(); fields = trial_fields
-    if (size(raw_trial_basis, 1) /= fields*n .or. size(raw_adjoint_basis, 1) /= fields*n .or. &
-         size(raw_trial_basis, 2) /= trial_modes .or. size(raw_adjoint_basis, 2) /= adjoint_modes) &
-         call neko_error('forward_constrained_enriched received inconsistent basis shapes')
-    call this%basis%retain_forward_modes(trial_basis,trial_modes,raw_trial_basis)
-    call this%basis%retain_adjoint_modes(adjoint_basis,adjoint_modes,raw_adjoint_basis)
-    call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
-    call this%basis%project_test_modes(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
-    if (trial_modes < 1 .or. adjoint_modes < 1) call neko_error( &
-         'forward_constrained_enriched admissibility processing removed every basis mode')
-    if (size(trial_basis, 1) /= fields*n .or. size(adjoint_basis, 1) /= fields*n .or. &
-         size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
-         call neko_error('forward_constrained_enriched projection changed basis shapes')
-
-    tolerance = this%admissibility_tolerance
-    allocate(mass(n))
-    mass = reshape(simulation%fluid%c_Xh%B, [n])
-    call this%basis%install_constrained_families(trial_basis,adjoint_basis, &
-         raw_trial_basis,raw_adjoint_basis,n,fields,mass,tolerance, &
-         this%enriched_galerkin,this%forward_enriched_adjoint, &
-         this%basis%basis_forward == 'forward' .and. &
-         this%basis%basis_adjoint == 'forward',trial_modes,adjoint_modes,enriched_use)
-    if (this%basis%n_rows /= fields*n .or. &
-         this%basis%test_basis%n_rows /= fields*n) call neko_error( &
-         'forward_constrained_enriched output basis shape mismatch')
-    this%has_scalar = fields == 4
-    write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
-         trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward, &
-         this%basis%rank_adjoint, this%basis%rank_enriched
-    call neko_log%message(trim(log_message))
-
-    deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, mass)
+    call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
+         this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
+         this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
   !> Receive and independently prepare the forward trial and adjoint test
