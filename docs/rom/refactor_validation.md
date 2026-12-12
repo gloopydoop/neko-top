@@ -1984,6 +1984,16 @@ or its avg-B convention. The objective-definition diagnostic builds and
 passes with exact checks for disabled, maximum and minimum constraint scales;
 it reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
 
+## Reuse same-rank reduced operator storage
+
+`rom_operators_t%set_forward_blocks` now keeps reduced mass, linear, implicit
+and quadratic matrix allocations when their shapes already match the active
+rank. It rebuilds storage only when dimensions change; the constant vector
+continues through Neko's same-size-reusing `vector_t%init`. The adaptive CPU
+smoke retains objective `1.88349396E+01`; the assembly regression exits 0
+under `5.0e-13` with largest relative error `4.23e-16`. This establishes
+numerical equivalence only; no allocation or timing measurement is claimed.
+
 ## Closure-local configuration validation
 
 Move closure-local value checks for the eddy-viscosity ratio/bound, memory

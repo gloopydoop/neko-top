@@ -164,7 +164,7 @@ contains
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
     type(vector_t), intent(in) :: constant
     type(matrix_t), intent(in) :: quadratic(:)
-    integer :: r, i
+    integer :: r, i, j
 
     r = constant%size()
     if (r < 1 .or. mass%get_nrows() /= r .or. mass%get_ncols() /= r .or. &
@@ -178,24 +178,41 @@ contains
             call neko_error('assembled ROM quadratic block has inconsistent dimensions')
     end do
 
-    call this%mass%free(); call this%trial_mass%free()
-    call this%fixed_linear%free(); call this%fixed_implicit%free()
-    call this%fixed_constant%free()
-    if (allocated(this%quadratic)) then
-       do i = 1,size(this%quadratic)
-          call this%quadratic(i)%free()
-       end do
-       deallocate(this%quadratic)
-    end if
-    call this%mass%init(r,r); call this%trial_mass%init(r,r)
-    call this%fixed_linear%init(r,r); call this%fixed_implicit%init(r,r)
+    if (this%mass%get_nrows() /= r .or. this%mass%get_ncols() /= r) &
+         call this%mass%init(r,r)
+    if (this%trial_mass%get_nrows() /= r .or. this%trial_mass%get_ncols() /= r) &
+         call this%trial_mass%init(r,r)
+    if (this%fixed_linear%get_nrows() /= r .or. this%fixed_linear%get_ncols() /= r) &
+         call this%fixed_linear%init(r,r)
+    if (this%fixed_implicit%get_nrows() /= r .or. this%fixed_implicit%get_ncols() /= r) &
+         call this%fixed_implicit%init(r,r)
     call this%fixed_constant%init(r)
     this%mass%x = mass%x; this%trial_mass%x = trial_mass%x
     this%fixed_linear%x = linear%x; this%fixed_implicit%x = implicit_linear%x
     this%fixed_constant%x = constant%x
-    allocate(this%quadratic(r))
+    if (allocated(this%quadratic)) then
+       if (size(this%quadratic) /= r) then
+          do i = 1,size(this%quadratic)
+             call this%quadratic(i)%free()
+          end do
+          deallocate(this%quadratic)
+       else
+          do i = 1,r
+             if (this%quadratic(i)%get_nrows() /= r .or. &
+                  this%quadratic(i)%get_ncols() /= r) then
+                do j = 1,size(this%quadratic)
+                   call this%quadratic(j)%free()
+                end do
+                deallocate(this%quadratic)
+                exit
+             end if
+          end do
+       end if
+    end if
+    if (.not. allocated(this%quadratic)) allocate(this%quadratic(r))
     do i = 1,r
-       call this%quadratic(i)%init(r,r)
+       if (this%quadratic(i)%get_nrows() /= r .or. &
+            this%quadratic(i)%get_ncols() /= r) call this%quadratic(i)%init(r,r)
        this%quadratic(i)%x = quadratic(i)%x
     end do
   end subroutine rom_operators_set_forward_blocks
