@@ -9,7 +9,7 @@ module rom_closures
   use neko_config, only: NEKO_BCKND_DEVICE
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use lapack_interfaces, only: dgesvd, dsyev
+  use lapack_interfaces, only: dgesvd, dsyev, dgesv
   use logger, only: neko_log
   use utils, only: neko_error
   use neko_ext, only: field_to_vector
@@ -78,10 +78,61 @@ module rom_closures
    contains
      procedure, public :: fit => rom_spatial_closure_fit
      procedure, public :: form_residual_targets => rom_spatial_closure_form_residual_targets
+     procedure, public :: project_reference => rom_spatial_closure_project_reference
      procedure, public :: free => rom_spatial_closure_free
   end type rom_spatial_closure_t
 
 contains
+
+  !> Project streamed high-order states into retained coordinates and form
+  !! the closure-owned high-minus-low diffusion residual diagnostics.
+  subroutine rom_spatial_closure_project_reference(this, overlap, coefficients, &
+       trial_mass, high_diffusion, low_diffusion, reduced_coefficients, &
+       other_diffusion, high_scalar_diffusion, low_scalar_diffusion, &
+       other_scalar_diffusion)
+    class(rom_spatial_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: overlap(:,:), coefficients(:,:), high_diffusion(:,:)
+    type(matrix_t), intent(in) :: trial_mass, low_diffusion
+    real(kind=rp), intent(inout) :: reduced_coefficients(:,:), other_diffusion(:,:)
+    real(kind=rp), intent(in), optional :: high_scalar_diffusion(:,:)
+    type(matrix_t), intent(in), optional :: low_scalar_diffusion
+    real(kind=rp), intent(inout), optional :: other_scalar_diffusion(:,:)
+    real(kind=rp), allocatable :: system(:,:)
+    integer, allocatable :: pivots(:)
+    integer :: r, m, nt, info
+
+    r = size(overlap,1); m = size(overlap,2); nt = size(coefficients,1)
+    if (r < 1 .or. m < 1 .or. nt < r .or. &
+         size(coefficients,2) /= m .or. size(high_diffusion,1) /= r .or. &
+         size(high_diffusion,2) /= m .or. trial_mass%get_nrows() /= r .or. &
+         trial_mass%get_ncols() /= r .or. low_diffusion%get_nrows() /= r .or. &
+         low_diffusion%get_ncols() /= r .or. &
+         any(shape(reduced_coefficients) /= [r,nt]) .or. &
+         any(shape(other_diffusion) /= [r,nt])) &
+         call neko_error('spatial closure projection dimensions are inconsistent')
+    if ((present(high_scalar_diffusion) .neqv. present(low_scalar_diffusion)) .or. &
+         (present(high_scalar_diffusion) .neqv. present(other_scalar_diffusion))) &
+         call neko_error('spatial closure scalar diffusion inputs are incomplete')
+    reduced_coefficients = matmul(overlap,transpose(coefficients))
+    allocate(system(r,r),pivots(r)); system = trial_mass%x
+    call dgesv(r,nt,system,r,pivots,reduced_coefficients,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(reduced_coefficients))) &
+         call neko_error('spatial closure retained-coordinate mass projection failed')
+    other_diffusion = matmul(high_diffusion,transpose(coefficients))- &
+         matmul(low_diffusion%x,reduced_coefficients)
+    if (present(high_scalar_diffusion)) then
+       if (any(shape(high_scalar_diffusion) /= [r,m]) .or. &
+            low_scalar_diffusion%get_nrows() /= r .or. &
+            low_scalar_diffusion%get_ncols() /= r .or. &
+            any(shape(other_scalar_diffusion) /= [r,nt])) &
+            call neko_error('spatial closure scalar diffusion dimensions are inconsistent')
+       other_scalar_diffusion = matmul(high_scalar_diffusion,transpose(coefficients))- &
+            matmul(low_scalar_diffusion%x,reduced_coefficients)
+       ! The supplied implicit diffusion includes the scalar block. Remove
+       ! that block from the velocity-only diagnostic (neither enters the fit).
+       other_diffusion = other_diffusion+matmul(low_scalar_diffusion%x,reduced_coefficients)
+    end if
+  end subroutine rom_spatial_closure_project_reference
 
   !> Fit the existing IMEX-BDF1 temporal defect on the projected reference.
   !! This is the same truncated-SVD/Tikhonov calculation previously held in

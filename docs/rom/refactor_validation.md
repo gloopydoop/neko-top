@@ -1392,3 +1392,15 @@ Checks: CPU mini-app and nonorthogonal dictionary diagnostic build. A
 manufactured two-step test passes each moment; physical trajectory/objective/
 exact sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, and FD error is
 `3.06e-13`. No BDF1 derivative formula changed.
+
+## Spatial closure retained-coordinate projection (pending integration)
+
+Move the retained-coordinate solve for streamed spatial-POD snapshots and the
+high-minus-low velocity/scalar diffusion residual algebra into
+`rom_spatial_closure_t%project_reference`. Snapshot reconstruction, Neko SEM
+operator sampling, and fit scheduling remain in the problem driver.
+
+Checks: CPU mini-app and spatial closure owner diagnostic build. The diagnostic
+passes both its existing fit/residual case and new manufactured reduced
+projection, velocity diffusion, scalar diffusion, and scalar-block correction
+checks. The mass solve and all previous residual terms are unchanged.

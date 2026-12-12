@@ -55,6 +55,27 @@ program rom_spatial_closure_owner_diagnostic
        maxval(abs(closure%predicted-targets)) > tolerance .or. &
        closure%retained_rank /= 1) &
        call neko_error('spatial closure owner changed the fitted forward-family operator')
+  block
+    type(matrix_t) :: projected_mass, projected_low, projected_scalar_low
+    real(kind=rp) :: overlap(1,2), high_coefficients(2,2), high_diffusion(1,2)
+    real(kind=rp) :: high_scalar_diffusion(1,2), reduced(1,2), other(1,2), other_scalar(1,2)
+    call projected_mass%init(1,1); projected_mass%x = 2.0_rp
+    call projected_low%init(1,1); projected_low%x = 1.0_rp
+    call projected_scalar_low%init(1,1); projected_scalar_low%x = 0.5_rp
+    overlap = reshape([1.0_rp,0.0_rp],[1,2])
+    high_coefficients = reshape([2.0_rp,4.0_rp,3.0_rp,5.0_rp],[2,2])
+    high_diffusion = reshape([10.0_rp,20.0_rp],[1,2])
+    high_scalar_diffusion = reshape([1.0_rp,2.0_rp],[1,2])
+    call closure%project_reference(overlap,high_coefficients,projected_mass, &
+         high_diffusion,projected_low,reduced,other,high_scalar_diffusion, &
+         projected_scalar_low,other_scalar)
+    if (maxval(abs(reduced-reshape([1.0_rp,2.0_rp],[1,2]))) > tolerance .or. &
+         maxval(abs(other-reshape([79.5_rp,139.0_rp],[1,2]))) > tolerance .or. &
+         maxval(abs(other_scalar-reshape([7.5_rp,13.0_rp],[1,2]))) > tolerance) &
+         call neko_error('spatial closure retained projection changed diffusion residuals')
+    call projected_mass%free(); call projected_low%free()
+    call projected_scalar_low%free()
+  end block
   call closure%free()
   call quadratic(1)%free(); call quadratic(2)%free()
   call linear%free(); call diffusion%free()

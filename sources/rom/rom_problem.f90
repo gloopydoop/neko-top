@@ -1233,14 +1233,13 @@ contains
     type(vector_t), pointer :: state_velocity(:), state_scalar, state_weights
     type(vector_t), pointer :: test_velocity(:,:), test_scalar(:)
     real(kind=rp), allocatable :: times(:), high_coefficients(:,:), overlap(:,:), selector(:)
-    real(kind=rp), allocatable :: reduced_coefficients(:,:), targets(:,:), system(:,:)
+    real(kind=rp), allocatable :: reduced_coefficients(:,:), targets(:,:)
     real(kind=rp), allocatable :: high_convection_samples(:,:)
     real(kind=rp), allocatable :: high_diffusion(:,:), high_scalar_diffusion(:,:)
     real(kind=rp), allocatable :: other_diffusion(:,:), other_scalar_diffusion(:,:)
     real(kind=rp), allocatable :: lift_convection(:), high_convection(:)
-    integer, allocatable :: pivots(:)
     integer, parameter :: block_capacity = 4
-    integer :: n, nf, m, r, nt, mode, c, i, k, info, base, b, elem, n_eval, capacity
+    integer :: n, nf, m, r, nt, mode, c, i, k, base, b, elem, n_eval, capacity
     logical :: has_scalar
     real(kind=rp) :: started, linear_done, samples_done
     character(len=256) :: message
@@ -1351,27 +1350,21 @@ contains
     end do
     deallocate(high_velocity,high_gradients,high_scalar,high_scalar_gradients)
 
-    allocate(reduced_coefficients(r,nt),system(r,r),pivots(r),targets(r,nt), &
+    allocate(reduced_coefficients(r,nt),targets(r,nt), &
          other_diffusion(r,nt),other_scalar_diffusion(r,nt),lift_convection(r), &
          high_convection(r),high_convection_samples(r,nt))
-    reduced_coefficients = matmul(overlap,transpose(high_coefficients))
-    system = trial_mass%x
-    call dgesv(r,nt,system,r,pivots,reduced_coefficients,r,info)
-    if (info /= 0 .or. any(.not. ieee_is_finite(reduced_coefficients))) call neko_error( &
-         'spatial POD closure retained-coordinate mass projection failed')
-    other_diffusion = matmul(high_diffusion,transpose(high_coefficients))- &
-         matmul(diffusion%x,reduced_coefficients)
     other_scalar_diffusion = 0.0_rp
     if (has_scalar) then
        call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
             this%scalar_diffusivity,this%basis%test_scalar_gradients,this%basis%scalar_gradients, &
             this%lift%scalar_gradient_vectors,low_scalar_diffusion,low_scalar_lift)
-       other_scalar_diffusion = matmul(high_scalar_diffusion,transpose(high_coefficients))- &
-            matmul(low_scalar_diffusion%x,reduced_coefficients)
-       ! The supplied implicit diffusion includes the scalar block. Remove
-       ! that block from the velocity-only diagnostic (neither enters the fit).
-       other_diffusion = other_diffusion+matmul(low_scalar_diffusion%x,reduced_coefficients)
+       call this%spatial_closure%project_reference(overlap,high_coefficients, &
+            trial_mass,high_diffusion,diffusion,reduced_coefficients,other_diffusion, &
+            high_scalar_diffusion,low_scalar_diffusion,other_scalar_diffusion)
        call low_scalar_diffusion%free(); call low_scalar_lift%free()
+    else
+       call this%spatial_closure%project_reference(overlap,high_coefficients, &
+            trial_mass,high_diffusion,diffusion,reduced_coefficients,other_diffusion)
     end if
     linear_done = real(MPI_WTIME(),rp)
 
