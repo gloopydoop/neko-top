@@ -2231,3 +2231,25 @@ the normal-boundary residual is zero. The same diagnostic reports a third
 Poisson relative residual of `3.3906e-2` without asserting it. No GPU runtime
 or performance result is claimed; the full ROM directional fixture remains
 unverified as noted above.
+
+## Current two-rank CPU assembly comparison at `bdc76bc`
+
+Using the preserved checkpoint fixture
+`/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case`, the current
+Release binary passes the two-rank CPU assembly regression with
+`OMP_NUM_THREADS=1`. Scalar diffusivity field error is zero. Packed-versus-
+legacy maximum relative Frobenius errors are: mass `1.27e-16`, diffusion
+`1.87e-16`, Brinkman `9.71e-17`, Brinkman lift `2.06e-16`, convection
+`1.62e-16`, scalar linear `0`, scalar constant `7.48e-17`, scalar quadratic
+`0`, scalar implicit `5.74e-18`, Petrov cross mass `1.79e-16`, Petrov
+Brinkman `1.70e-16`, and Petrov Brinkman lift `1.28e-16`; the predeclared
+comparison tolerance is `5e-13`. Command:
+
+```bash
+mpirun -n 2 env OMP_NUM_THREADS=1 \
+  /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_cpu_assembly_regression_diagnostic \
+  ROM_cpu_assembly.case /tmp/rom_cpu_assembly_after_vp_workspace.csv
+```
+
+This verifies the current linked CPU contraction/assembly path on two ranks;
+it is not a full MPMD comparison or accelerator result.
