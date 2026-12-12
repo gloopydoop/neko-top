@@ -1194,3 +1194,18 @@ Checks:
 
 The vector-potential directional diagnostic was built but not run. No transform
 equation, mode ordering or reference policy changed.
+
+
+## Eddy-viscosity fit-window ownership (`2325bf2`)
+
+Move the union of configured objective windows, clipping to the simulation
+interval, and the empty-window full-trajectory fallback into
+`rom_eddy_viscosity_closure_t`. The problem driver still owns ordinary POD
+reference recovery/projection and passes the closure an explicit interval.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini/` — exit 0; objective definitions pass, including clipped-window and empty-window fallback checks.
+
+The closure's sampling and calibration equations are unchanged.
