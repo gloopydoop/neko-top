@@ -50,6 +50,12 @@ program basis_transform_contract_diagnostic
        maxval(abs(vector_potential_factor%x-(ratio%x-1.0_rp))) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('Basis transform candidate design factors changed')
+  call transform%prepare_pullback_factors(mapped,tau,candidate_D, &
+       inverse_D2,work_a,vector_potential_factor)
+  if (maxval(abs(candidate_D%x-(1.0_rp+tau*mapped%x))) > 10.0_rp*epsilon(1.0_rp) .or. &
+       maxval(abs(inverse_D2%x-tau/candidate_D%x**2)) > 10.0_rp*epsilon(1.0_rp) .or. &
+       any(vector_potential_factor%x /= 0.0_rp)) &
+       call neko_error('Basis transform pullback factors changed')
   call transform%apply(reference_mode, factor, active)
   if (any(active%x /= reference_mode%x * factor%x) .or. &
        any(reference_mode%x /= frozen_reference)) &
@@ -90,6 +96,15 @@ program basis_transform_contract_diagnostic
   if (any(density%x /= 0.125_rp)) &
        call neko_error('None transform produced a basis pullback')
 
+  call transform%free_reference_design()
+  deallocate(transform)
+  call rom_create_basis_transform('vector_potential',transform)
+  call transform%set_reference_design_vector(reference_D)
+  call transform%prepare_pullback_factors(mapped,tau,candidate_D, &
+       inverse_D2,work_a,vector_potential_factor)
+  if (maxval(abs(vector_potential_factor%x- &
+       (reference_D%x/candidate_D%x-1.0_rp))) > 10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Vector-potential transform pullback factor changed')
   call transform%free_reference_design()
   deallocate(transform)
   call reference_mode%free(); call reference_D%free(); call candidate_D%free()

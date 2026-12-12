@@ -20,6 +20,7 @@ module rom_basis_transform
   use logger, only: neko_log
   use mpi_f08, only: MPI_WTIME
   use utils, only: neko_error
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
 
@@ -35,6 +36,7 @@ module rom_basis_transform
      procedure :: set_reference_design_vector => rom_transform_set_reference_design_vector
      procedure :: free_reference_design => rom_transform_free_reference_design
      procedure :: prepare_candidate_design => rom_transform_prepare_candidate_design
+     procedure :: prepare_pullback_factors => rom_transform_prepare_pullback_factors
      procedure(rom_transform_apply), deferred :: apply
      procedure(rom_transform_pullback), deferred :: pullback
      procedure :: apply_velocity_column => rom_transform_apply_velocity_column
@@ -85,6 +87,44 @@ module rom_basis_transform
   end interface
 
 contains
+
+  !> Prepare the pointwise factors used by adaptive design transposes.
+  !! The common inverse-square factor is tau/(1+tau*chi)^2; the optional
+  !! vector-potential factor is D_reference/D_candidate - 1.
+  subroutine rom_transform_prepare_pullback_factors(this, chi, tau, candidate_D, &
+       inverse_candidate_D2, product, transform_factor)
+    class(rom_basis_transform_t), intent(in) :: this
+    type(vector_t), intent(in) :: chi
+    real(kind=rp), intent(in) :: tau
+    type(vector_t), intent(inout) :: candidate_D, inverse_candidate_D2, product
+    type(vector_t), intent(inout), optional :: transform_factor
+    if (chi%size() < 1 .or. candidate_D%size() /= chi%size() .or. &
+         inverse_candidate_D2%size() /= chi%size() .or. product%size() /= chi%size()) &
+         call neko_error('adaptive transform pullback factor dimensions are inconsistent')
+    if (.not. ieee_is_finite(tau) .or. tau < 0.0_rp) &
+         call neko_error('adaptive transform pullback tau must be finite and nonnegative')
+    call vector_copy(candidate_D,chi)
+    call vector_cmult(candidate_D,tau)
+    call vector_cadd(candidate_D,1.0_rp)
+    call vector_copy(product,candidate_D)
+    call vector_col2(product,candidate_D)
+    inverse_candidate_D2 = 1.0_rp
+    call vector_invcol2(inverse_candidate_D2,product)
+    call vector_cmult(inverse_candidate_D2,tau)
+    select type (this)
+    type is (rom_vector_potential_basis_transform_t)
+       if (.not. present(transform_factor)) call neko_error( &
+            'vector-potential pullback factors require a transform workspace')
+       if (transform_factor%size() /= chi%size() .or. &
+            this%reference_D%size() /= chi%size()) call neko_error( &
+            'vector-potential pullback reference size mismatch')
+       call vector_copy(transform_factor,this%reference_D)
+       call vector_invcol2(transform_factor,candidate_D)
+       call vector_cadd(transform_factor,-1.0_rp)
+    class default
+       if (present(transform_factor)) transform_factor = 0.0_rp
+    end select
+  end subroutine rom_transform_prepare_pullback_factors
 
   !> Form the candidate design factors consumed by a basis transformation.
   !! The optional factor is used by vector-potential maps, whose Poisson

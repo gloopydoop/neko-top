@@ -1947,18 +1947,12 @@ contains
 
     chi_field => neko_registry%get_field('brinkman_amplitude')
     call field_to_vector(current_chi, chi_field)
-    call vector_cmult2(candidate_D, current_chi, this%basis_transform_tau)
-    call vector_cadd(candidate_D, 1.0_rp)
-    inv_D2 = 1.0_rp
-    product = 1.0_rp
-    call vector_col2(product, candidate_D)
-    call vector_col2(product, candidate_D)
-    call vector_invcol2(inv_D2, product)
-    call vector_cmult(inv_D2, this%basis_transform_tau)
     if (this%basis_transform == 'vector_potential') then
-       call vector_copy(transform_factor, this%basis%transformer%reference_D)
-       call vector_invcol2(transform_factor, candidate_D)
-       call vector_cadd(transform_factor, -1.0_rp)
+       call this%basis%transformer%prepare_pullback_factors(current_chi, &
+            this%basis_transform_tau,candidate_D,inv_D2,product,transform_factor)
+    else
+       call this%basis%transformer%prepare_pullback_factors(current_chi, &
+            this%basis_transform_tau,candidate_D,inv_D2,product)
     end if
     nullify(chi_field)
 
