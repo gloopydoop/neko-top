@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `f5c960b`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `6307367`.
 The next package is the narrow ownership/de-duplication review of
 `rom_problem_assemble_fixed` and `rom_problem_reassemble_adaptive_operators`,
 then remaining sensitivity/transform work in `rom_problem_add_adaptive_mode_density`
@@ -17,3 +17,5 @@ regression after mechanical changes; use targeted CPU checks and integrated
 comparisons at major boundaries.
 
 - Architecture continuation, commit pending: replace copy-then-divide scalar diffusivity setup with linked Neko `field_invcol3`, retaining `rho*cp`, division order and vector conversion. CPU mini-app builds; scalar transport and nonorthogonal regressions pass. Streamed production setup runtime and performance are unclaimed.
+
+Latest bounded source change: `field_invcol3` now forms the scalar diffusivity field without copying `lambda_tot`; see the validation ledger. Continue with the first unfinished package in `docs/rom/refactor_progress.md`.
