@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `779e8bd` (remove unused BDF1 closure alias). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `0a37170` (sensitivity-owned initial projection pullback preparation). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -119,3 +119,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `f665f3c`: remove stale diagnostic norm locals from adaptive mode update after diagnostic ownership moved to the basis. CPU mini-app and basis/cache diagnostic pass; no residual formula or threshold changed.
 
 - Architecture continuation, commit `779e8bd`: remove the unused BDF1/URANS closure alias and diagnostic helper branch. CPU app and reduced BDF1 adjoint diagnostic pass; FD/predicted/relative error `2.92025357e-03`/`2.92025357e-03`/`1.0598e-12`. No closure or time-integration behavior changed.
+
+- Architecture continuation, commit `0a37170`: move homogeneous initial-field extraction and lift subtraction next to the initial projection cotangent in sensitivity. CPU mini-app builds and nonorthogonal regression passes (trajectory/objective/sensitivity `1.11e-16`/`1.73e-18`/`1.08e-19`; FD `3.06e-13`). The vector formula is exercised; direct field-adapter invocation in an adaptive production case remains unverified.
