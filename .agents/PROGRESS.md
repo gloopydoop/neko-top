@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `6ee63de`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `96cae9c`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -25,6 +25,8 @@ Latest bounded source change: `field_invcol3` now forms the scalar diffusivity f
 The scalar diffusivity field operation now has direct regression coverage in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`: on the one-rank CPU fixture `field_invcol3` vs copy/`field_invcol2` relative error is `0.0`; full assembly equivalence exits 0 under `5e-13`.
 
 The scalar diffusivity field assertion and full CPU assembly regression also pass on two ranks (`OMP_NUM_THREADS=1`): field relative error `0.0`, packed-vs-legacy tolerance `5e-13`, exit 0. Output artifacts are under `/tmp/rom_cpu_assembly_field_invcol3_2rank.*`.
+
+Volume constraint integration is now owned by `rom_volume_constraint_t%evaluate`; candidate Brinkman and objective assembly retain same-shape reduced storage. Focused one-rank CPU objective and assembly regressions pass; details are in the canonical validation ledger.
 
 Adaptive candidate updates no longer request the unused fourth transform field
 or diagnostic fields when diagnostics are disabled. The modified `neko-top`
