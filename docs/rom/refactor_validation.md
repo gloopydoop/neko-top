@@ -2212,3 +2212,22 @@ fixture first rejected its enabled URANS closure, and an isolated copy with
 URANS disabled and ROM dealiasing off then stopped at the pre-existing
 vector-potential Poisson nonconvergence before candidate mode update. GPU
 runtime remains unverified.
+
+## Vector-potential apply workspace reuse at `bdc76bc`
+
+`rom_vector_potential_t%apply` now retains the three potential-product vectors,
+three input fields, three curl outputs and two curl work fields. They are
+prepared on first application, reused by later modes/candidates and freed with
+the owning potential object; a changed local size rebuilds them. The basis
+transform's apply operation is now `intent(inout)` to express this workspace
+lifecycle. Curl inputs, operation order, boundary projection and correction
+values are unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+diagnostic aggregate passes. The manufactured vector-potential diagnostic
+exits 0 after applying the transform repeatedly: runtime reference and
+pullback errors are both zero, curl reconstruction error is `3.1970e-8`, and
+the normal-boundary residual is zero. The same diagnostic reports a third
+Poisson relative residual of `3.3906e-2` without asserting it. No GPU runtime
+or performance result is claimed; the full ROM directional fixture remains
+unverified as noted above.
