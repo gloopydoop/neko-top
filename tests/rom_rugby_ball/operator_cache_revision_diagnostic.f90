@@ -28,6 +28,7 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   real(kind=rp), allocatable :: retained_modes(:,:)
   real(kind=rp), allocatable :: selected_modes(:,:)
+  real(kind=rp), allocatable :: independent_trial(:,:), independent_test(:,:)
   integer(kind=i8) :: value_revision, storage_revision, model_revision
   integer :: i, metric_rank, forward_rank, adjoint_rank, enriched_rank
   integer :: retained_rank
@@ -277,6 +278,21 @@ program rom_operator_cache_revision_diagnostic
        any(basis%velocity_modes(1,1)%x /= [1.0_rp,0.0_rp]) .or. &
        any(basis%velocity_modes(2,1)%x /= [0.0_rp,0.0_rp])) &
        error stop 'ROM basis active mode materialization changed equal-space storage or values'
+  allocate(independent_trial(6,2),independent_test(6,2))
+  independent_trial = 0.0_rp
+  independent_trial(1,1) = 1.0_rp; independent_trial(2,2) = 1.0_rp
+  independent_test = independent_trial
+  independent_test(5,1) = 1.0_rp
+  call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
+  call basis%materialize_active_modes(2,.false.,.false.,.false.,shared_trial_test_modes)
+  if (shared_trial_test_modes) &
+       error stop 'ROM independent equal-rank test representation was aliased'
+  if (associated(basis%test_velocity_modes,basis%velocity_modes)) &
+       error stop 'ROM independent equal-rank active mode tables were aliased'
+  if (any(basis%test_velocity_modes(3,1)%x /= [1.0_rp,0.0_rp])) &
+       error stop 'ROM independent equal-rank test values were not preserved'
+  deallocate(independent_trial,independent_test)
+  call basis%free_working()
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()
   model_revision = model%revision

@@ -2712,7 +2712,7 @@ contains
     n = mapped%size()
     r = size(this%basis%velocity_modes, 2)
     e = size(this%basis%test_velocity_modes, 2)
-    shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
+    shared_trial_test_modes = this%basis%test_basis%aliases_trial .and. &
          .not. this%petrov_galerkin .and. &
          .not. this%forward_constrained_enriched .and. e == r
     if (n /= this%basis%transform_reference_size()) call neko_error( &

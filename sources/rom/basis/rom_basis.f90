@@ -665,8 +665,9 @@ contains
          this%n_rows /= n*merge(4,3,has_scalar) .or. &
          this%test_basis%n_rows /= this%n_rows) call neko_error( &
          'ROM active mode materialization received inconsistent dictionary dimensions')
-    shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
-         .not. petrov_galerkin .and. .not. forward_constrained_enriched .and. e == r
+    shared_trial_test_modes = this%test_basis%aliases_trial .and. &
+         .not. petrov_galerkin .and. &
+         .not. forward_constrained_enriched .and. e == r
     call this%free_working_velocity()
     call this%free_working_scalar()
     allocate(this%velocity_modes(3,r))
@@ -713,7 +714,7 @@ contains
           offset = (c-1)*n
           this%velocity_modes(c,i)%x = this%modes%x(offset+1:offset+n,i)
           if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) then
-             if (petrov_galerkin) then
+             if (.not. this%test_basis%aliases_trial) then
                 call this%copy_test_rows(i,offset+1,offset+n, &
                      this%test_velocity_modes(c,i)%x)
              else
@@ -741,7 +742,7 @@ contains
        do i = 1,r
           this%scalar_modes(i)%x = this%modes%x(3*n+1:4*n,i)
           if (.not. shared_trial_test_modes .and. .not. forward_constrained_enriched) then
-             if (petrov_galerkin) then
+             if (.not. this%test_basis%aliases_trial) then
                 call this%copy_test_rows(i,3*n+1,4*n,this%test_scalar_modes(i)%x)
              else
                 this%test_scalar_modes(i)%x = this%scalar_modes(i)%x
