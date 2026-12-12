@@ -2607,13 +2607,6 @@ contains
        end if
     end if
 
-    call this%operators%mass%free(); call this%operators%trial_mass%free()
-    call this%operators%fixed_linear%free(); call this%operators%fixed_implicit%free()
-    call this%operators%fixed_constant%free()
-    if (allocated(this%operators%quadratic)) then
-       do i = 1, size(this%operators%quadratic); call this%operators%quadratic(i)%free(); end do
-       deallocate(this%operators%quadratic)
-    end if
     call neko_scratch_registry%request_matrix(mass_local, mass_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(linear_local, linear_index, r, r, .true.)

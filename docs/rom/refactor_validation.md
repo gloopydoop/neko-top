@@ -1996,6 +1996,9 @@ numerical equivalence only; no allocation or timing measurement is claimed.
 The operator-cache ownership diagnostic also passes after publishing new
 same-rank values and after changing rank from two to one; it verifies both
 in-place value replacement and shape-triggered storage rebuild.
+Adaptive operator reassembly no longer frees the existing common reduced
+blocks before publishing the replacement. Its one-rank smoke still exits 0
+with the same objective and the explicit experimental-algebraic limitation.
 
 ## Closure-local configuration validation
 
