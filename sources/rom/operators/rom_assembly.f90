@@ -613,7 +613,7 @@ contains
     integer :: n, r_trial, r_test, i, j, field
     real(kind=rp) :: weight
     real(kind=rp), allocatable :: values(:)
-    type(rom_device_mode_table_t), allocatable :: velocity_tables(:)
+    type(rom_device_mode_table_t) :: velocity_tables(size(trial_modes,1))
     type(rom_device_mode_table_t) :: scalar_table
 
     n = weights%size(); r_trial = size(trial_modes, 2); r_test = size(test_modes, 2)
@@ -626,7 +626,6 @@ contains
     call mass%init(r_test, r_trial)
     mass%x = 0.0_rp
     allocate(values(r_test))
-    allocate(velocity_tables(size(trial_modes,1)))
     do field = 1, size(trial_modes,1)
        call velocity_tables(field)%init(test_modes(field,:))
     end do
@@ -655,7 +654,6 @@ contains
     do field = 1, size(trial_modes,1)
        call velocity_tables(field)%free()
     end do
-    deallocate(velocity_tables)
     deallocate(values)
   end subroutine rom_assemble_cross_mass
 
