@@ -1429,7 +1429,7 @@ manufactured one-state case checks the two mass occurrences; trajectory,
 objective and sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, with FD
 error `3.06e-13`. No residual derivative formula changed.
 
-## Memory closure runtime ownership (pending integration)
+## Memory closure runtime ownership (`82a91b3`)
 
 Move the frozen memory runtime indices/operator/timescale and its forward
 recurrence, explicit residual and exact adjoint recurrence into
