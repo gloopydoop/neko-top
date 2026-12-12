@@ -16,7 +16,9 @@ program rom_nonorthogonal_dictionary_diagnostic
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_sensitivity, only: rom_adaptive_bdf1_moments_t, &
-       rom_sensitivity_adaptive_bdf1_moments
+       rom_sensitivity_adaptive_bdf1_moments, &
+       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
+  use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
 
@@ -52,6 +54,53 @@ program rom_nonorthogonal_dictionary_diagnostic
          abs(moments%quadratic(1,1,1)+7.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('adaptive BDF1 sensitivity moments changed their contractions')
     call moments_states%free(); call moments_lambda%free()
+  end block
+  block
+    type(rom_basis_t) :: sensitivity_basis
+    type(rom_lift_t) :: sensitivity_lift
+    type(rom_adaptive_bdf1_moments_t) :: moments
+    type(vector_t) :: mode_value(3,1), mode_gradient(3,1,3), product
+    integer :: c, d
+    allocate(sensitivity_basis%velocity_modes(3,1), &
+         sensitivity_basis%velocity_gradients(3,1,3))
+    do c = 1,3
+       call sensitivity_basis%velocity_modes(c,1)%init(1)
+       sensitivity_basis%velocity_modes(c,1)%x = real(c,rp)
+       do d = 1,3
+          call sensitivity_basis%velocity_gradients(c,1,d)%init(1)
+          sensitivity_basis%velocity_gradients(c,1,d)%x = 0.0_rp
+          call mode_gradient(c,1,d)%init(1); mode_gradient(c,1,d)%x = 0.0_rp
+          call sensitivity_lift%gradient_vectors(c,d)%init(1)
+          sensitivity_lift%gradient_vectors(c,d)%x = 0.0_rp
+       end do
+       call mode_value(c,1)%init(1); mode_value(c,1)%x = 0.0_rp
+       call sensitivity_lift%velocity_vectors(c)%init(1)
+       sensitivity_lift%velocity_vectors(c)%x = 0.0_rp
+    end do
+    call product%init(1)
+    allocate(moments%mass(1,1),moments%lambda(1),moments%old_state(1,1))
+    moments%mass = 2.0_rp; moments%lambda = 0.0_rp; moments%old_state = 0.0_rp
+    call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents( &
+         sensitivity_basis,sensitivity_lift,moments,0.1_rp,0.3_rp, &
+         mode_value,mode_gradient,product)
+    do c = 1,3
+       if (abs(mode_value(c,1)%x(1)+4.0_rp*real(c,rp)) > &
+            10.0_rp*epsilon(1.0_rp)) &
+            call neko_error('BDF1 mode mass cotangent changed trial/test occurrences')
+    end do
+    do c = 1,3
+       call sensitivity_basis%velocity_modes(c,1)%free()
+       call sensitivity_lift%velocity_vectors(c)%free()
+       call mode_value(c,1)%free()
+       do d = 1,3
+          call sensitivity_basis%velocity_gradients(c,1,d)%free()
+          call sensitivity_lift%gradient_vectors(c,d)%free()
+          call mode_gradient(c,1,d)%free()
+       end do
+    end do
+    deallocate(sensitivity_basis%velocity_modes, &
+         sensitivity_basis%velocity_gradients)
+    call product%free()
   end block
   call build_dictionary()
   call check_family_and_cross_gram()

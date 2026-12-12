@@ -25,6 +25,7 @@ module rom_sensitivity
   public :: rom_sensitivity_project_density_row
   public :: rom_adaptive_bdf1_moments_t
   public :: rom_sensitivity_adaptive_bdf1_moments
+  public :: rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
 
   !> Replicated coefficient moments for differentiating the BDF1 ROM residual.
   type :: rom_adaptive_bdf1_moments_t
@@ -74,6 +75,63 @@ contains
        end do
     end do
   end subroutine rom_sensitivity_adaptive_bdf1_moments
+
+  !> Assemble BDF1 mass, lift diffusion, and linear convection mode cotangents.
+  !! These pointwise updates are local; no global reduction belongs here.
+  subroutine rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(basis, lift, &
+       moments, dt, nu, mode_value, mode_gradient, product)
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(rom_adaptive_bdf1_moments_t), intent(in) :: moments
+    real(kind=rp), intent(in) :: dt, nu
+    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:), product
+    integer :: r, n, i, j, c, d
+
+    r = size(basis%velocity_modes,2)
+    n = basis%velocity_modes(1,1)%size()
+    if (r < 1 .or. size(mode_value,1) /= 3 .or. size(mode_value,2) /= r .or. &
+         size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
+         size(mode_gradient,3) /= 3 .or. any(shape(moments%mass) /= [r,r]) .or. &
+         size(moments%lambda) /= r .or. any(shape(moments%old_state) /= [r,r])) &
+         call neko_error('adaptive BDF1 mode cotangent dimensions are inconsistent')
+    do i = 1,r
+       do j = 1,r
+          do c = 1,3
+             call vector_add2s2(mode_value(c,i),basis%velocity_modes(c,j), &
+                  -moments%mass(i,j))
+             call vector_add2s2(mode_value(c,j),basis%velocity_modes(c,i), &
+                  -moments%mass(i,j))
+          end do
+       end do
+    end do
+    do i = 1,r
+       do c = 1,3
+          do d = 1,3
+             call vector_col3(product,lift%velocity_vectors(d),lift%gradient_vectors(c,d))
+             call vector_add2s2(mode_value(c,i),product,-dt*moments%lambda(i))
+             call vector_add2s2(mode_gradient(c,i,d),lift%gradient_vectors(c,d), &
+                  -dt*moments%lambda(i)*nu)
+          end do
+       end do
+    end do
+    do i = 1,r
+       do j = 1,r
+          do c = 1,3
+             do d = 1,3
+                call vector_col3(product,lift%velocity_vectors(d), &
+                     basis%velocity_gradients(c,j,d))
+                call vector_add2s2(mode_value(c,i),product,-dt*moments%old_state(i,j))
+                call vector_col3(product,basis%velocity_modes(d,j),lift%gradient_vectors(c,d))
+                call vector_add2s2(mode_value(c,i),product,-dt*moments%old_state(i,j))
+                call vector_col3(product,basis%velocity_modes(c,i),lift%gradient_vectors(c,d))
+                call vector_add2s2(mode_value(d,j),product,-dt*moments%old_state(i,j))
+                call vector_col3(product,basis%velocity_modes(c,i),lift%velocity_vectors(d))
+                call vector_add2s2(mode_gradient(c,j,d),product,-dt*moments%old_state(i,j))
+             end do
+          end do
+       end do
+    end do
+  end subroutine rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
 
   !> Accumulate coefficient-space temporal sums and outer-product correlations.
   !! These ROM quantities are replicated on each rank and must not be reduced.

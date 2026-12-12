@@ -25,7 +25,8 @@ module rom_problem
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
-       rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments
+       rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments, &
+       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -2040,43 +2041,8 @@ contains
     call rom_sensitivity_adaptive_bdf1_moments(this%trajectory%states, &
          this%lambda_history,this%n_steps,bdf1_moments)
 
-    ! BDF mass matrix dependence: both test and trial mode occurrences.
-    do i = 1, r
-       do j = 1, r
-          do c = 1, 3
-             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), -bdf1_moments%mass(i,j))
-             call vector_add2s2(mode_value(c,j), this%basis%velocity_modes(c,i), -bdf1_moments%mass(i,j))
-          end do
-       end do
-    end do
-
-    ! Explicit velocity lift convection and diffusion.
-    do i = 1, r
-       do c = 1, 3
-          do d = 1, 3
-             call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
-                  this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%lambda(i), product)
-             call vector_add2s2(mode_gradient(c,i,d), this%lift%gradient_vectors(c,d), &
-                  -this%dt * bdf1_moments%lambda(i) * nu)
-          end do
-       end do
-    end do
-    do i = 1, r
-       do j = 1, r
-          do c = 1, 3
-             do d = 1, 3
-                call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
-                     this%basis%velocity_gradients(c,j,d), -this%dt * bdf1_moments%old_state(i,j), product)
-                call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
-                     this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%old_state(i,j), product)
-                call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
-                     this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%old_state(i,j), product)
-                call rom_problem_add_product(mode_gradient(c,j,d), this%basis%velocity_modes(c,i), &
-                     this%lift%velocity_vectors(d), -this%dt * bdf1_moments%old_state(i,j), product)
-             end do
-          end do
-       end do
-    end do
+    call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(this%basis, &
+         this%lift,bdf1_moments,this%dt,nu,mode_value,mode_gradient,product)
 
     ! Quadratic velocity convection, contracted over time before spatial work.
     ! On CPU, fuse the three exact mode cotangents into one node-local reduced

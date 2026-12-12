@@ -1414,3 +1414,17 @@ selection and fit diagnostics remain in the problem driver.
 Checks: CPU mini-app and memory/spatial owner diagnostics build and pass. The
 memory diagnostic verifies a manufactured nonunit-mass projection before
 running the unchanged temporal defect fit. No fit or SVD policy changed.
+
+## Adaptive BDF1 linear mode cotangents (pending integration)
+
+Move BDF1 mass, explicit lift diffusion and linear convection mode-cotangent
+updates into `rom_sensitivity_accumulate_bdf1_linear_mode_cotangents`. The
+sensitivity owner receives basis/lift data, replicated temporal moments and
+caller-owned output/work vectors. These pointwise updates require no MPI
+reductions; quadratic convection and transform transpose remain separately
+owned.
+
+Checks: CPU mini-app and nonorthogonal dictionary diagnostic build. A
+manufactured one-state case checks the two mass occurrences; trajectory,
+objective and sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, with FD
+error `3.06e-13`. No residual derivative formula changed.
