@@ -37,8 +37,7 @@ module rom_problem
   use rom_lift, only: rom_lift_t
   use rom_basis_transform, only: rom_basis_transform_t, &
        rom_vector_potential_basis_transform_t, rom_create_basis_transform
-  use rom_assembly, only: rom_assemble_mass, rom_assemble_brinkman, &
-       rom_assemble_mass_coupled, rom_assemble_scalar_transport, &
+  use rom_assembly, only: rom_assemble_brinkman, rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
        rom_assemble_convection, rom_assemble_cross_mass, &
        rom_assemble_brinkman_petrov, rom_assemble_lift_convection_petrov, &
@@ -3959,14 +3958,17 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     if (this%has_scalar) then
        if (use_scalar_cache) then
-          call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
-          trial_mass_local%x = trial_mass_local%x + this%operators%scalar_mass_cache%x
+          call this%operators%assemble_state_mass(this%weights, &
+               this%basis%velocity_modes, trial_mass_local, this%basis%scalar_modes, &
+               this%basis%scalar_metric_weight, this%operators%scalar_mass_cache)
        else
-          call rom_assemble_mass_coupled(this%weights, this%basis%velocity_modes, &
-               this%basis%scalar_modes, this%basis%scalar_metric_weight, trial_mass_local)
+          call this%operators%assemble_state_mass(this%weights, &
+               this%basis%velocity_modes, trial_mass_local, this%basis%scalar_modes, &
+               this%basis%scalar_metric_weight)
        end if
     else
-       call rom_assemble_mass(this%weights, this%basis%velocity_modes, trial_mass_local)
+       call this%operators%assemble_state_mass(this%weights, &
+            this%basis%velocity_modes, trial_mass_local)
     end if
     mass_local%x = trial_mass_local%x
     ! Retain an explicit condition estimate for each adapted candidate.  This
@@ -4014,14 +4016,17 @@ contains
        timer_start = real(MPI_WTIME(),rp)
        if (this%has_scalar) then
           if (use_scalar_adjoint_cache) then
-             call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
-             e_mass_local%x = e_mass_local%x + this%operators%scalar_adjoint_mass_cache%x
+             call this%operators%assemble_state_mass(this%weights, &
+                  this%basis%test_velocity_modes, e_mass_local, this%basis%test_scalar_modes, &
+                  this%basis%scalar_metric_weight, this%operators%scalar_adjoint_mass_cache)
           else
-             call rom_assemble_mass_coupled(this%weights, this%basis%test_velocity_modes, &
-                  this%basis%test_scalar_modes, this%basis%scalar_metric_weight, e_mass_local)
+             call this%operators%assemble_state_mass(this%weights, &
+                  this%basis%test_velocity_modes, e_mass_local, this%basis%test_scalar_modes, &
+                  this%basis%scalar_metric_weight)
           end if
        else
-          call rom_assemble_mass(this%weights, this%basis%test_velocity_modes, e_mass_local)
+          call this%operators%assemble_state_mass(this%weights, &
+               this%basis%test_velocity_modes, e_mass_local)
        end if
        if (this%has_scalar) then
           call this%operators%assemble_test_spatial(this%weights, &

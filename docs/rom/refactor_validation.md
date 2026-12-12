@@ -1337,3 +1337,16 @@ diagnostics build. The objective diagnostic passes a manufactured first/second
 moment check. The nonorthogonal physical trajectory/objective/exact sensitivity
 errors are `1.11e-16`, `1.73e-18`, and `1.08e-19`; finite-difference error is
 `3.06e-13`. No objective weighting or spatial derivative formula changed.
+
+## Shared adaptive state-metric assembly (pending integration)
+
+Route adaptive trial and constrained-adjoint test mass assembly through
+`rom_operators_t%assemble_state_mass`. The driver still decides cache
+eligibility and supplies an invariant scalar mass contribution when available;
+the operator owner handles coupled velocity/scalar metric assembly.
+
+Checks: CPU mini-app, URANS owner and objective diagnostics build. The objective
+diagnostic compares manufactured uncached and cached coupled metrics; both
+return `34` for the selected one-node data. The concurrent 2+2 FOM run is still
+progressing but uses a pre-change executable and is not evidence for this
+package.
