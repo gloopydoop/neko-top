@@ -1683,3 +1683,14 @@ staging remain at the problem/mesh boundary. The owner diagnostic checks
 materialized values and equal-space pointer identity; CPU app and
 nonorthogonal trajectory/objective/sensitivity/FD regression pass. Vector row
 ordering and host/device copy behavior are unchanged.
+
+## Fixed/adaptive forward assembly convergence
+
+Combine fixed velocity and scalar operator construction in the shared forward
+operator call when ordering permits, matching adaptive reassembly. Preserve a
+separate velocity/full-stress/scalar sequence when the URANS full-stress
+molecular replacement is active, and combine constrained test-space velocity
+and scalar terms. CPU app, scalar transport diagnostic, spatial closure owner
+diagnostic and nonorthogonal regression pass. A fresh integrated MPMD
+comparison was not run for this package; production fixed assembly equivalence
+remains open for an integrated CPU boundary. No discrete operator was changed.
