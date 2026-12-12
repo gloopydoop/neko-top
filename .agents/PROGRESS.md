@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `2f1d20f` (shared fixed/adaptive basis metrics). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `5c6a195` (constrained basis copy reduction). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -108,4 +108,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture continuation, commit `2f1d20f`: move cached trial/test scalar metric assembly from `rom_operators_t` into `rom_basis_t` and use the same basis-owned metric path in fixed and adaptive assembly. Remove the now redundant operator metric method. CPU app, basis/operator ownership diagnostic (including cached scalar metric values), scalar transport diagnostic and nonorthogonal BDF1/objective/sensitivity regression build/pass; scalar operator errors remain `6.94e-18/1.73e-18/3.47e-18`. No metric weights, cache eligibility or reduction semantics changed.
 
-- Architecture continuation, commit pending: in constrained F/A reception, move the received full arrays into provenance storage and allocate only the selected working columns through basis-owned rank selection. This avoids copying discarded columns when a configured rank cap is active. CPU app and basis/operator ownership diagnostic build/pass; manufactured source-preservation checks verify full provenance is retained. No projection, rank or overlap math changed; no speedup is claimed.
+- Architecture continuation, commit `5c6a195`: in constrained F/A reception, move the received full arrays into provenance storage and allocate only the selected working columns through basis-owned rank selection. This avoids copying discarded columns when a configured rank cap is active. CPU app and basis/operator ownership diagnostic build/pass; manufactured source-preservation checks verify full provenance is retained. No projection, rank or overlap math changed; no speedup is claimed.
