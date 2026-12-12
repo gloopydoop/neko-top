@@ -102,6 +102,7 @@ module rom_basis
      procedure, pass(this) :: free_working_scalar => rom_basis_free_working_scalar
      procedure, pass(this) :: free_working_metadata => rom_basis_free_working_metadata
      procedure, pass(this) :: free_reference => rom_basis_free_reference
+     procedure, pass(this) :: save_reference => rom_basis_save_reference
      procedure, pass(this) :: free => rom_basis_free
      procedure, pass(this) :: mark_active_values_changed => &
           rom_basis_mark_active_values_changed
@@ -115,6 +116,42 @@ module rom_basis
   end type rom_basis_t
 
 contains
+
+  !> Capture the immutable physical trial and test representations used by
+  !! adaptive basis transforms.  Keep the two roles independent: Petrov and
+  !! constrained-enriched test modes may have different values and ranks.
+  subroutine rom_basis_save_reference(this, n)
+    class(rom_basis_t), intent(inout) :: this
+    integer, intent(in) :: n
+    integer :: r, e, c, i
+
+    if (.not. allocated(this%velocity_modes) .or. &
+         .not. allocated(this%test_velocity_modes)) &
+         call neko_error('ROM reference capture requires active trial and test modes')
+    r = size(this%velocity_modes, 2)
+    e = size(this%test_velocity_modes, 2)
+    if (r < 1 .or. e < 1 .or. this%velocity_modes(1,1)%size() /= n .or. &
+         this%test_velocity_modes(1,1)%size() /= n) &
+         call neko_error('ROM reference capture dimensions are invalid')
+    call this%free_reference()
+    allocate(this%reference_velocity_modes(3, r))
+    allocate(this%reference_test_velocity_modes(3, e))
+    do i = 1, r
+       do c = 1, 3
+          call this%reference_velocity_modes(c, i)%init(n)
+          call vector_copy(this%reference_velocity_modes(c, i), &
+               this%velocity_modes(c, i))
+       end do
+    end do
+    do i = 1, e
+       do c = 1, 3
+          call this%reference_test_velocity_modes(c, i)%init(n)
+          call vector_copy(this%reference_test_velocity_modes(c, i), &
+               this%test_velocity_modes(c, i))
+       end do
+    end do
+    this%reference_modes_saved = .true.
+  end subroutine rom_basis_save_reference
 
   !> Record a completed update of active trial/test values, role or order.
   subroutine rom_basis_mark_active_values_changed(this)

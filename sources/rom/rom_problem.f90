@@ -5294,7 +5294,7 @@ contains
   subroutine rom_problem_save_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
     type(field_t), pointer :: chi_field
-    integer :: n, r, e, c, i, solve_count
+    integer :: n, solve_count
 
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
@@ -5302,24 +5302,7 @@ contains
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
     n = this%weights%size()
-    r = size(this%basis%velocity_modes, 2)
-    e = size(this%basis%test_velocity_modes, 2)
-    allocate(this%basis%reference_velocity_modes(3, r))
-    allocate(this%basis%reference_test_velocity_modes(3, e))
-    do i = 1, r
-       do c = 1, 3
-          call this%basis%reference_velocity_modes(c, i)%init(n)
-          call vector_copy(this%basis%reference_velocity_modes(c, i), &
-               this%basis%velocity_modes(c, i))
-       end do
-    end do
-    do i = 1, e
-       do c = 1, 3
-          call this%basis%reference_test_velocity_modes(c, i)%init(n)
-          call vector_copy(this%basis%reference_test_velocity_modes(c, i), &
-               this%basis%test_velocity_modes(c, i))
-       end do
-    end do
+    call this%basis%save_reference(n)
     chi_field => neko_registry%get_field('brinkman_amplitude')
     call this%basis_transformer%set_reference_design( &
          chi_field, this%basis_transform_tau, n)
@@ -5341,7 +5324,6 @@ contains
           call neko_error('vector-potential transform owner is unavailable')
        end select
     end if
-    this%basis%reference_modes_saved = .true.
   end subroutine rom_problem_save_reference_basis
 
 
