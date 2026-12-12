@@ -3881,46 +3881,14 @@ contains
          this%simulation%fluid%u%dof, .true.)
     call neko_scratch_registry%request_field(gz, gz_index, &
          this%simulation%fluid%u%dof, .true.)
-    do i = 1, r
-       if (this%basis_transform == 'vector_potential') then
-          call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
-               this%basis%reference_velocity_modes(:,i), transform_factor, &
-               this%basis%velocity_modes(:,i), this%admissibility_tolerance, &
-               project_candidate, field, gx, gy, potential_correction, mode_index=i)
-       else
-          call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
-               this%basis%reference_velocity_modes(:,i), ratio, &
-               this%basis%velocity_modes(:,i), this%admissibility_tolerance, &
-               project_candidate, field, gx, gy, potential_correction)
-       end if
-    end do
-    if (this%forward_constrained_enriched) then
-       do i = 1, e
-          if (this%basis_transform == 'vector_potential') then
-             call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
-                  this%basis%reference_test_velocity_modes(:,i), transform_factor, &
-                  this%basis%test_velocity_modes(:,i), this%admissibility_tolerance, &
-                  .false., field, gx, gy, potential_correction, &
-                  mode_index=i, test_mode=.true.)
-          else
-             call this%basis_transformer%apply_velocity_column(this%simulation%fluid, &
-                  this%basis%reference_test_velocity_modes(:,i), ratio, &
-                  this%basis%test_velocity_modes(:,i), this%admissibility_tolerance, &
-                  .false., field, gx, gy, potential_correction)
-          end if
-       end do
+    if (this%basis_transform == 'vector_potential') then
+       call this%basis%apply_adaptive_velocity(this%basis_transformer, &
+            this%simulation%fluid,ratio,this%admissibility_tolerance, &
+            project_candidate,field,gx,gy,potential_correction,transform_factor)
     else
-       if (e /= r) call neko_error( &
-            'adaptive Galerkin basis requires identical forward and adjoint ranks')
-       if (.not. associated(this%basis%test_velocity_modes, &
-            this%basis%velocity_modes)) then
-          do i = 1, r
-             do c = 1, 3
-                call vector_copy(this%basis%test_velocity_modes(c,i), &
-                     this%basis%velocity_modes(c,i))
-             end do
-          end do
-       end if
+       call this%basis%apply_adaptive_velocity(this%basis_transformer, &
+            this%simulation%fluid,ratio,this%admissibility_tolerance, &
+            project_candidate,field,gx,gy,potential_correction)
     end if
     if (this%basis_transform == 'vector_potential') then
        this%potential_transform_seconds = this%potential_transform_seconds + &

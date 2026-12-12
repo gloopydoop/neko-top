@@ -83,3 +83,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit pending: route full problem basis teardown through `rom_basis_t%free` after transform-specific reference release. CPU app and nonorthogonal diagnostic build/pass; shared and independent storage lifecycles are covered by the basis diagnostic.
 
 - Architecture continuation, commit pending: move the weighted homogeneous initial-state projection and its one global reduction into `rom_basis_t`; retain the trial-mass solve in the problem driver. CPU app and nonorthogonal diagnostic build/pass. The live production initialization validation is pending in the fresh mini-case.
+
+- Architecture continuation, commit pending: move adaptive trial/test velocity transform application and equal-space refresh into `rom_basis_t`. The driver retains design-factor setup, field scratch and physical diagnostics. CPU app, transform-contract and nonorthogonal diagnostics build/pass; the adaptive production update remains without a direct fixture.

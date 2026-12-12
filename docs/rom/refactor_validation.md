@@ -1509,3 +1509,14 @@ driver retains the trial-mass solve. The CPU mini-app and nonorthogonal
 diagnostic build/pass; no isolated Neko field fixture is available, so the
 full initialization check is pending in the fresh MPMD mini-case. Lift
 subtraction, scalar metric weight, and reduction ordering are preserved.
+
+## Adaptive velocity transform application (pending integration)
+
+Move transformed trial-mode application and independent/equal-space test-mode
+handling into `rom_basis_t%apply_adaptive_velocity`. Preserve separate
+vector-potential family maps and the constrained test projection role. The
+problem driver retains design-factor preparation, field scratch, timing and
+continuity diagnostics. CPU app, transform-contract and nonorthogonal
+diagnostics build/pass; algebraic JVP/VJP error is `3.47e-18`, and physical
+coordinate/sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, FD
+`3.06e-13`. A production adaptive update fixture remains unavailable.

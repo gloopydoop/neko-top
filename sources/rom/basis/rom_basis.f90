@@ -141,9 +141,77 @@ module rom_basis
           rom_basis_set_mode_representations
      procedure, pass(this) :: project_initial_state => &
           rom_basis_project_initial_state
+     procedure, pass(this) :: apply_adaptive_velocity => &
+          rom_basis_apply_adaptive_velocity
   end type rom_basis_t
 
 contains
+
+  !> Apply the candidate spatial transform to trial and test velocity modes.
+  !! Independent constrained test references are transformed with their own
+  !! boundary role; equal-space tests select or refresh the trial result.
+  subroutine rom_basis_apply_adaptive_velocity(this, transformer, fluid, ratio, &
+       admissibility_tolerance, project_trial, u, v, w, correction, transform_factor)
+    class(rom_basis_t), intent(inout) :: this
+    class(rom_basis_transform_t), intent(in) :: transformer
+    class(*), intent(inout) :: fluid
+    type(vector_t), intent(in) :: ratio
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: project_trial
+    type(field_t), intent(inout) :: u, v, w
+    type(vector_t), intent(inout) :: correction(3)
+    type(vector_t), intent(in), optional :: transform_factor
+    integer :: r, e, i, c
+
+    if (.not. this%reference_modes_saved .or. &
+         .not. allocated(this%reference_velocity_modes)) &
+         call neko_error('adaptive basis transform has no reference trial modes')
+    r = size(this%reference_velocity_modes,2)
+    if (r < 1 .or. size(this%velocity_modes,2) /= r) &
+         call neko_error('adaptive basis trial transform rank mismatch')
+    do i = 1,r
+       if (present(transform_factor)) then
+          call transformer%apply_velocity_column(fluid, &
+               this%reference_velocity_modes(:,i),transform_factor, &
+               this%velocity_modes(:,i),admissibility_tolerance,project_trial, &
+               u,v,w,correction,mode_index=i)
+       else
+          call transformer%apply_velocity_column(fluid, &
+               this%reference_velocity_modes(:,i),ratio,this%velocity_modes(:,i), &
+               admissibility_tolerance,project_trial,u,v,w,correction)
+       end if
+    end do
+    if (allocated(this%reference_test_velocity_modes)) then
+       e = size(this%reference_test_velocity_modes,2)
+       if (size(this%test_velocity_modes,2) /= e) call neko_error( &
+            'adaptive basis test transform rank mismatch')
+       do i = 1,e
+          if (present(transform_factor)) then
+             call transformer%apply_velocity_column(fluid, &
+                  this%reference_test_velocity_modes(:,i),transform_factor, &
+                  this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                  u,v,w,correction,mode_index=i,test_mode=.true.)
+          else
+             call transformer%apply_velocity_column(fluid, &
+                  this%reference_test_velocity_modes(:,i),ratio, &
+                  this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
+                  u,v,w,correction)
+          end if
+       end do
+    else
+       e = size(this%test_velocity_modes,2)
+       if (e /= r) call neko_error( &
+            'adaptive Galerkin basis requires identical forward and adjoint ranks')
+       if (.not. associated(this%test_velocity_modes,this%velocity_modes)) then
+          do i = 1,r
+             do c = 1,3
+                call vector_copy(this%test_velocity_modes(c,i), &
+                     this%velocity_modes(c,i))
+             end do
+          end do
+       end if
+    end if
+  end subroutine rom_basis_apply_adaptive_velocity
 
   !> Project Neko's homogeneous initial state into the active trial dictionary.
   !! The local weighted inner products are globally reduced once after all
