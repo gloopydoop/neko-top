@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `3913648` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `9b7e331` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -138,4 +138,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture continuation, commit `3913648`: move adaptive scalar mass/diffusion cache construction and invalidation into `rom_operators_t`, with explicit scalar basis, gradient, diffusivity and lift inputs. The problem driver retains adaptive CPU eligibility. Release CPU mini-app and scalar transport/nonorthogonal diagnostics build and pass; transport/diffusion/cross errors are `6.9389e-18`/`1.7347e-18`/`3.4694e-18`, and trajectory/objective/sensitivity/FD errors are `1.1102e-16`/`1.73e-18`/`1.0842e-19`/`3.0570e-13`. No streamed cache performance or GPU claim.
 
-- Architecture continuation, commit pending: move constrained forward/adjoint basis reception, shape validation, raw provenance retention, admissibility projection, family installation and reporting into `rom_receive_constrained_bases`; keep driver cache invalidation and configuration forwarding. CPU app, basis transform contract and nonorthogonal BDF1/objective/sensitivity diagnostics pass. The streamed constrained-basis production path remains unverified; no projection policy changed.
+- Architecture continuation, commit `9b7e331`: move constrained forward/adjoint basis reception, shape validation, raw provenance retention, admissibility projection, family installation and reporting into `rom_receive_constrained_bases`; keep driver cache invalidation and configuration forwarding. CPU app, basis transform contract and nonorthogonal BDF1/objective/sensitivity diagnostics pass. The streamed constrained-basis production path remains unverified; no projection policy changed.
