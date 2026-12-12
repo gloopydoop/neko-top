@@ -22,7 +22,9 @@ module rom_basis
        rom_vector_potential_basis_transform_t
   use fluid_pnpn, only: fluid_pnpn_t
   use simulation_m, only: simulation_t
-  use rom_basis_projection, only: rom_project_basis, rom_project_test_basis
+  use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
+       rom_orthonormalize_projected_device, &
+       rom_orthonormalize_projected_coupled_device
   implicit none
   private
 
@@ -128,9 +130,56 @@ module rom_basis
      procedure, pass(this) :: project_test_modes => rom_basis_project_test_modes
      procedure, pass(this) :: family_is_mass_orthonormal => &
           rom_basis_family_is_mass_orthonormal
+     procedure, pass(this) :: prepare_projected_family => &
+          rom_basis_prepare_projected_family
   end type rom_basis_t
 
 contains
+
+  !> Apply the existing within-family mass admissibility and orthonormalization.
+  !! Forward and adjoint families call this independently; no cross-family
+  !! projection or orthogonalization is performed here.
+  subroutine rom_basis_prepare_projected_family(this, modes, n, fields, mass, &
+       scalar_weight, tolerance, retained, mode_index, norms, crosses, success)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(inout) :: modes(:,:)
+    integer, intent(in) :: n, fields
+    real(kind=rp), intent(in) :: mass(:), scalar_weight, tolerance
+    integer, intent(out) :: retained
+    integer, intent(out) :: mode_index(:)
+    real(kind=rp), intent(out) :: norms(:), crosses(:)
+    logical, intent(out) :: success
+    real(kind=rp), allocatable :: velocity(:,:), scalar(:,:)
+    integer :: rank, i
+
+    rank = size(modes,2)
+    if (n < 1 .or. (fields /= 3 .and. fields /= 4) .or. rank < 1 .or. &
+         size(modes,1) /= n*fields .or. size(mass) /= n .or. &
+         size(mode_index) < rank .or. size(norms) < rank .or. &
+         size(crosses) < rank) &
+         call neko_error('projected ROM basis family has inconsistent shape')
+    if (this%family_is_mass_orthonormal(modes,n,mass,scalar_weight,tolerance)) then
+       retained = rank
+       success = .true.
+       mode_index(1:rank) = [(i, i=1,rank)]
+       norms(1:rank) = 1.0_rp
+       crosses(1:rank) = 0.0_rp
+       return
+    end if
+    if (fields == 4) then
+       allocate(velocity(3*n,rank),scalar(n,rank))
+       velocity = modes(1:3*n,:)
+       scalar = modes(3*n+1:4*n,:)
+       call rom_orthonormalize_projected_coupled_device(velocity,scalar,n,rank, &
+            mass,scalar_weight,tolerance,retained,mode_index(1:rank), &
+            norms(1:rank),crosses(1:rank),success)
+       modes(1:3*n,1:retained) = velocity(:,1:retained)
+       modes(3*n+1:4*n,1:retained) = scalar(:,1:retained)
+    else
+       call rom_orthonormalize_projected_device(modes,n,rank,mass,tolerance, &
+            retained,mode_index(1:rank),norms(1:rank),crosses(1:rank),success)
+    end if
+  end subroutine rom_basis_prepare_projected_family
 
   !> Check a projected family using its coupled native GLL mass metric.
   !! Device input uses the existing backend orthogonalizer; this cheap reuse

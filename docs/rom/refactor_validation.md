@@ -1350,3 +1350,18 @@ diagnostic compares manufactured uncached and cached coupled metrics; both
 return `34` for the selected one-node data. The concurrent 2+2 FOM run is still
 progressing but uses a pre-change executable and is not evidence for this
 package.
+
+## Projected basis-family preparation (pending integration)
+
+Move the repeated family mass-orthonormality shortcut and the 3-field versus
+coupled velocity/scalar orthonormalization dispatch into
+`rom_basis_t%prepare_projected_family`. The constrained loader invokes it once
+for each family and retains the established concatenation, append-only family
+indices and provenance handling.
+
+Checks: CPU mini-app, objective-definition and nonorthogonal dictionary targets
+build. Objective/mass owner diagnostics and the nonorthogonal trajectory,
+objective and sensitivity regression pass. A direct constrained local basis
+runtime fixture is unavailable, so this call path is compile-verified but
+runtime-unverified. Forward and adjoint families remain independent; there is
+no cross-family orthogonalization.

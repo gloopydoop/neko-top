@@ -55,8 +55,6 @@ module rom_problem
        rom_objective_pullback_moments_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
-       rom_orthonormalize_projected_device, &
-       rom_orthonormalize_projected_coupled_device, &
        rom_project_velocity_column, rom_project_velocity_cotangent, &
        rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
   use operators, only: grad, opgrad, cdtp
@@ -2572,8 +2570,7 @@ contains
     integer, allocatable :: trial_mode_index(:), adjoint_mode_index(:)
     real(kind=rp), allocatable :: trial_basis(:, :), adjoint_basis(:, :)
     real(kind=rp), allocatable :: raw_trial_basis(:, :), raw_adjoint_basis(:, :)
-    real(kind=rp), allocatable :: trial_velocity(:, :), adjoint_velocity(:, :)
-    real(kind=rp), allocatable :: trial_scalar(:,:), adjoint_scalar(:,:), mass(:)
+    real(kind=rp), allocatable :: mass(:)
     real(kind=rp), allocatable :: enriched_velocity(:, :), enriched_scalar(:,:)
     real(kind=rp), allocatable :: trial_norms(:), trial_crosses(:)
     real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:)
@@ -2633,64 +2630,12 @@ contains
     ! The streamed forward and adjoint POD blocks define two subspaces of the
     ! same enriched physical space V_E = span([V_f,V_a]).  Orthonormalise each
     ! block independently; do not replace V_a by its complement to V_f.
-    if (fields == 4) then
-       allocate(trial_velocity(3*n,trial_modes), adjoint_velocity(3*n,adjoint_modes), &
-            trial_scalar(n,trial_modes), adjoint_scalar(n,adjoint_modes))
-       if (size(trial_scalar,1) /= n .or. size(adjoint_scalar,1) /= n) &
-            call neko_error('forward_constrained_enriched scalar workspace shape mismatch')
-       trial_velocity = trial_basis(1:3*n,:)
-       adjoint_velocity = adjoint_basis(1:3*n,:)
-       trial_scalar = trial_basis(3*n+1:4*n,:)
-       adjoint_scalar = adjoint_basis(3*n+1:4*n,:)
-       if (this%basis%family_is_mass_orthonormal(trial_basis, n, mass, &
-            scalar_weight, tolerance)) then
-          trial_retained = trial_modes; trial_ok = .true.
-          trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
-          trial_norms(1:trial_modes) = 1.0_rp; trial_crosses(1:trial_modes) = 0.0_rp
-       else
-          call rom_orthonormalize_projected_coupled_device(trial_velocity, trial_scalar, n, &
-               trial_modes, mass, scalar_weight, tolerance, trial_retained, &
-               trial_mode_index, trial_norms, trial_crosses, trial_ok)
-       end if
-       if (this%basis%family_is_mass_orthonormal(adjoint_basis, n, mass, &
-            scalar_weight, tolerance)) then
-          adjoint_retained = adjoint_modes; adjoint_ok = .true.
-          adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
-          adjoint_norms(1:adjoint_modes) = 1.0_rp
-          adjoint_crosses(1:adjoint_modes) = 0.0_rp
-       else
-          call rom_orthonormalize_projected_coupled_device(adjoint_velocity, adjoint_scalar, n, &
-               adjoint_modes, mass, scalar_weight, tolerance, adjoint_retained, &
-               adjoint_mode_index(1:adjoint_modes), adjoint_norms(1:adjoint_modes), &
-               adjoint_crosses(1:adjoint_modes), adjoint_ok)
-       end if
-       trial_basis(1:3*n,1:trial_retained) = trial_velocity
-       adjoint_basis(1:3*n,1:adjoint_retained) = adjoint_velocity
-       trial_basis(3*n+1:4*n,1:trial_retained) = trial_scalar
-       adjoint_basis(3*n+1:4*n,1:adjoint_retained) = adjoint_scalar
-    else
-       if (this%basis%family_is_mass_orthonormal(trial_basis, n, mass, &
-            scalar_weight, tolerance)) then
-          trial_retained = trial_modes; trial_ok = .true.
-          trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
-          trial_norms(1:trial_modes) = 1.0_rp; trial_crosses(1:trial_modes) = 0.0_rp
-       else
-          call rom_orthonormalize_projected_device(trial_basis, n, trial_modes, mass, &
-               tolerance, trial_retained, trial_mode_index, trial_norms, trial_crosses, trial_ok)
-       end if
-       if (this%basis%family_is_mass_orthonormal(adjoint_basis, n, mass, &
-            scalar_weight, tolerance)) then
-          adjoint_retained = adjoint_modes; adjoint_ok = .true.
-          adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
-          adjoint_norms(1:adjoint_modes) = 1.0_rp
-          adjoint_crosses(1:adjoint_modes) = 0.0_rp
-       else
-          call rom_orthonormalize_projected_device(adjoint_basis, n, adjoint_modes, mass, &
-               tolerance, adjoint_retained, adjoint_mode_index(1:adjoint_modes), &
-               adjoint_norms(1:adjoint_modes), adjoint_crosses(1:adjoint_modes), &
-               adjoint_ok)
-       end if
-    end if
+    call this%basis%prepare_projected_family(trial_basis,n,fields,mass, &
+         scalar_weight,tolerance,trial_retained,trial_mode_index, &
+         trial_norms,trial_crosses,trial_ok)
+    call this%basis%prepare_projected_family(adjoint_basis,n,fields,mass, &
+         scalar_weight,tolerance,adjoint_retained,adjoint_mode_index, &
+         adjoint_norms,adjoint_crosses,adjoint_ok)
     if (.not. trial_ok .or. .not. adjoint_ok .or. trial_retained < 1 .or. &
          adjoint_retained < 1) call neko_error( &
          'forward_constrained_enriched failed independent coupled mass orthonormalisation')
@@ -2705,10 +2650,6 @@ contains
     adjoint_modes = adjoint_use
     trial_basis = trial_basis(:,1:trial_modes)
     adjoint_basis = adjoint_basis(:,1:adjoint_modes)
-    if (fields == 4) then
-       trial_scalar = trial_scalar(:,1:trial_modes)
-       adjoint_scalar = adjoint_scalar(:,1:adjoint_modes)
-    end if
 
     ! Build the common dictionary in append-only family order.  V and A have
     ! already received their own boundary treatment and within-family rank
@@ -2722,8 +2663,9 @@ contains
             adjoint_basis(1:3*n,:)
        if (fields == 4) then
           allocate(enriched_scalar(n,enriched_input_modes))
-          enriched_scalar(:,1:trial_modes) = trial_scalar
-          enriched_scalar(:,trial_modes+1:enriched_input_modes) = adjoint_scalar
+          enriched_scalar(:,1:trial_modes) = trial_basis(3*n+1:4*n,:)
+          enriched_scalar(:,trial_modes+1:enriched_input_modes) = &
+               adjoint_basis(3*n+1:4*n,:)
        end if
        enriched_retained = enriched_input_modes
        enriched_use = enriched_input_modes
@@ -2801,7 +2743,6 @@ contains
     deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, &
          mass, trial_mode_index, adjoint_mode_index, &
          trial_norms, trial_crosses, adjoint_norms, adjoint_crosses)
-    if (fields == 4) deallocate(trial_velocity, adjoint_velocity, trial_scalar, adjoint_scalar)
     if (allocated(enriched_velocity)) deallocate(enriched_velocity)
     if (allocated(enriched_scalar)) deallocate(enriched_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis

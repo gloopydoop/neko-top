@@ -19,6 +19,7 @@ program rom_objective_definition_diagnostic
        rom_quadratic_gradient, rom_objective_values_t, &
        rom_objective_pullback_moments_t
   use rom_operators, only: rom_operators_t
+  use rom_basis, only: rom_basis_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
@@ -55,6 +56,7 @@ program rom_objective_definition_diagnostic
     type(rom_objective_values_t) :: values_check
     type(rom_objective_pullback_moments_t) :: pullback_moments_check
     type(rom_operators_t) :: operators_check
+    type(rom_basis_t) :: basis_check
     type(matrix_t) :: states_check, running_check, cost_aa_check
     type(matrix_t) :: enriched_running_check
     type(matrix_t) :: mass_check, cached_scalar_check
@@ -64,6 +66,10 @@ program rom_objective_definition_diagnostic
     type(vector_t) :: velocity_mode_check(1,1), scalar_mode_check(1)
     type(vector_t), pointer :: enriched_gradient_check => null()
     real(kind=rp) :: expected_value, expected_gradient
+    real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
+    real(kind=rp) :: family_norms(2), family_crosses(2)
+    integer :: family_indices(2), family_retained
+    logical :: family_success
 
     call states_check%init(1,2)
     states_check%x(:,1) = 0.1_rp
@@ -115,12 +121,25 @@ program rom_objective_definition_diagnostic
          mass_check,scalar_mode_check,0.5_rp,cached_scalar_check)
     if (abs(mass_check%x(1,1)-34.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM cached state mass assembly changed its scalar metric')
+    allocate(family_modes(6,2),family_mass(2))
+    family_modes = 0.0_rp; family_mass = 1.0_rp
+    family_modes(1,1) = 1.0_rp
+    family_modes(1,2) = 1.0_rp
+    family_modes(2,2) = 1.0_rp
+    call basis_check%prepare_projected_family(family_modes,2,3,family_mass, &
+         1.0_rp,1.0e-10_rp,family_retained,family_indices,family_norms, &
+         family_crosses,family_success)
+    if (.not. family_success .or. family_retained /= 2 .or. &
+         .not. basis_check%family_is_mass_orthonormal(family_modes,2, &
+         family_mass,1.0_rp,1.0e-10_rp)) &
+         call neko_error('ROM basis family preparation failed a nonorthogonal fixture')
     call states_check%free(); call running_check%free(); call terminal_check%free()
     call cost_aa_check%free(); call cost_a_check%free()
     call state_check_vec%free(); call gradient_check_vec%free()
     call weights_check%free(); call velocity_mode_check(1,1)%free()
     call scalar_mode_check(1)%free(); call mass_check%free()
     call cached_scalar_check%free()
+    deallocate(family_modes,family_mass)
     call operators_check%viscous_constant%free()
     call operators_check%viscous_linear%free()
     call operators_check%viscous_quadratic%free()
