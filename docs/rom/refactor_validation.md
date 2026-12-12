@@ -1641,3 +1641,24 @@ allocates reusable Neko scratch and publishes the maxima. The CPU app and basis
 lifecycle diagnostic build/pass, and the nonorthogonal trajectory/objective/
 sensitivity/FD regression retains errors `1.11e-16/1.73e-18/1.08e-19/3.06e-13`.
 A mesh-specific fixture does not exercise this adaptive diagnostic method.
+
+## Native GLL derivative ownership
+
+Move the GLL vector derivative helper used for spatial closure snapshots into
+`operators/rom_spatial_derivatives`. Preserve the device `grad` path and the
+host rank-four element remap, with no field allocation or vector copy. CMake
+reconfiguration and CPU app/operator diagnostic builds pass; the nonorthogonal
+trajectory/objective/sensitivity/FD regression retains errors
+`1.11e-16/1.73e-18/1.08e-19/3.06e-13`.
+
+## Spatial closure fit ownership
+
+Move streamed spatial-POD reference projection, high-rank block diffusion,
+reconstructed-snapshot convection sampling, residual formation and fit
+orchestration into `closures/rom_spatial_closure_fit`. The interface accepts
+explicit simulation, basis, lift, weights, scalar, overintegration, reduced
+operator and output context; it does not take the problem object. The CPU app,
+spatial closure owner diagnostic (`SPATIAL_CLOSURE_OWNER_PASSED`) and
+nonorthogonal BDF1/objective/sensitivity regression pass. The available mini
+case has spatial closure disabled, so the complete streamed fitter was not
+executed end to end. No fit equation or sampling policy changed.
