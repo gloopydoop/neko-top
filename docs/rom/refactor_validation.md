@@ -2273,3 +2273,26 @@ Against the Release CPU build at `/tmp/neko-top-p8-g8-integrated-build-final`:
 These are CPU lifecycle and execution checks. The adaptive smoke does not
 establish derivative acceptance; GPU and full vector-potential ROM sensitivity
 remain unverified. No performance claim is made.
+
+## Retained host reduction conversion workspace (D150, `2aff0b1`)
+
+`rom_reduce_buffer` now retains its extended-precision conversion array in the
+ROM assembly module and grows the allocation only when the packed reduction is
+larger than the existing capacity. Conversion precision, MPI datatype, packed
+element count and reduction ordering are unchanged. Device-global contraction
+results still bypass this host collective path unless the existing explicit
+`force_host` option is set.
+
+The Release CPU build and `ROM_rugby_ball_cpu_assembly_regression_diagnostic`
+pass. With fixture `/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case`
+and tolerance `5e-13`:
+
+- One rank, `OMP_NUM_THREADS=1`: maximum packed-versus-legacy relative
+  Frobenius error `4.24e-16`; scalar diffusivity field error `0`.
+- Two ranks, `OMP_NUM_THREADS=1`: maximum error `2.07e-16`; scalar
+  diffusivity field error `0`.
+
+Artifacts: `/tmp/rom_cpu_assembly_reused_reduce_1rank.csv` and
+`/tmp/rom_cpu_assembly_reused_reduce_2rank.csv`. This verifies CPU equivalence
+and rank behavior only. GPU coverage and performance measurement are not
+claimed. The retained buffer follows the existing serial host assembly path.

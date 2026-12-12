@@ -28,7 +28,7 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work through source `d7c908c` moved constrained basis
+Recent CPU architecture work through source `2aff0b1` moved constrained basis
 reception/projection/provenance installation into `rom_basis_reader`, scalar
 transport cache lifecycle into `rom_operators_t`, and objective temporary
 vector lifecycle into `rom_objective_config_t`. It also removed redundant
@@ -61,6 +61,10 @@ its targeted CPU smoke and lifecycle diagnostic pass.
 runtime memory state and advances revisions, with rank changes rebuilding its
 containers. Nonorthogonal, adaptive, URANS BDF1/adjoint and memory-closure CPU
 diagnostics pass.
+
+The host packed-reduction path also retains its `xp` conversion workspace and
+grows it only for larger buffers. One- and two-rank CPU assembly equivalence
+passes after the change; the device globally reducing path remains separate.
 
 ## First unfinished package
 

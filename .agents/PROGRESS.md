@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `d7c908c`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2aff0b1`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -18,7 +18,7 @@ open integration resources are in the canonical ledger. Do not repeat a full
 regression after mechanical changes; use targeted CPU checks and integrated
 comparisons at major boundaries.
 
-- Architecture continuation, commit pending: replace copy-then-divide scalar diffusivity setup with linked Neko `field_invcol3`, retaining `rho*cp`, division order and vector conversion. CPU mini-app builds; scalar transport and nonorthogonal regressions pass. Streamed production setup runtime and performance are unclaimed.
+- Architecture continuation, integrated through `2aff0b1`: linked Neko `field_invcol3` forms scalar diffusivity without a copy; host packed reductions retain the extended-precision conversion workspace. CPU scalar and 1/2-rank assembly comparisons pass. Streamed setup runtime and performance remain unverified.
 
 Latest bounded source change: `field_invcol3` now forms the scalar diffusivity field without copying `lambda_tot`; see the validation ledger. Continue with the first unfinished package in `docs/rom/refactor_progress.md`.
 
@@ -50,3 +50,7 @@ vectors in the sensitivity workspace. CPU lifecycle, nonorthogonal F:A and
 adaptive smoke checks pass; GPU and full vector-potential ROM sensitivity remain
 unverified. Continue from the canonical ledger's first unfinished integration
 evidence; do not close G2/G4–G8.
+
+Host packed reductions now retain the extended-precision conversion buffer in
+the ROM assembly owner (`2aff0b1`). One- and two-rank CPU assembly comparisons
+pass within `5e-13`; GPU coverage and performance measurement are not claimed.
