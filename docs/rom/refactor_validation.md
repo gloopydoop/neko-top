@@ -2039,3 +2039,17 @@ diagnostic also exits 0: trajectory/objective/sensitivity relative errors are
 `1.1102e-16`/`1.7347e-18`/`1.0842e-19`, and the finite-difference error is
 `3.0570e-13`. The previously running 2+2 MPMD job remains active, so no new
 full streamed comparison is claimed.
+The focused CPU assembly regression also passes on two ranks (`OMP_NUM_THREADS=1`)
+after these changes: scalar diffusivity field error is `0.0`, packed-vs-legacy
+relative errors are below `5.0e-13`, and the largest reported value is
+`2.06e-16`. CSV output is `/tmp/rom_cpu_assembly_storage_reuse_2rank.csv`.
+
+## Projected convection cache storage reuse
+
+`rom_operators_t%store_projected_tensor` now validates incoming dimensions,
+retains its matrix allocations when forward and adjoint ranks are unchanged,
+and only rebuilds storage when either shape changes. The cache revision
+diagnostic verifies same-shape value replacement, reuse eligibility and a
+2-to-1 rank rebuild. Release CPU build and one-rank diagnostic pass; output
+ends with `ROM basis ownership and projected-cache revision checks passed`.
+No contraction formula, cache key or backend policy changed.

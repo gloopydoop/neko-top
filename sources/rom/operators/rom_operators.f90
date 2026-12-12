@@ -574,20 +574,40 @@ contains
     integer, intent(in) :: forward_rank, adjoint_rank
     integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
     integer :: k
+    logical :: reuse_storage
     if (size(tensor) /= forward_rank) &
          error stop 'ROM projected tensor cache storage shape mismatch'
-    if (allocated(this%projected_convection_cache)) then
-       do k = 1, size(this%projected_convection_cache)
-          call this%projected_convection_cache(k)%free()
-       end do
-       deallocate(this%projected_convection_cache)
-    end if
-    allocate(this%projected_convection_cache(forward_rank))
     do k = 1, forward_rank
        if (tensor(k)%get_nrows() /= adjoint_rank .or. &
             tensor(k)%get_ncols() /= adjoint_rank) &
             error stop 'ROM projected tensor cache matrix shape mismatch'
-       call this%projected_convection_cache(k)%init(adjoint_rank, adjoint_rank)
+    end do
+    reuse_storage = allocated(this%projected_convection_cache)
+    if (reuse_storage) then
+       reuse_storage = size(this%projected_convection_cache) == forward_rank
+       if (reuse_storage) then
+          do k = 1, forward_rank
+             if (this%projected_convection_cache(k)%get_nrows() /= adjoint_rank .or. &
+                  this%projected_convection_cache(k)%get_ncols() /= adjoint_rank) then
+                reuse_storage = .false.
+                exit
+             end if
+          end do
+       end if
+    end if
+    if (.not. reuse_storage) then
+       if (allocated(this%projected_convection_cache)) then
+          do k = 1, size(this%projected_convection_cache)
+             call this%projected_convection_cache(k)%free()
+          end do
+          deallocate(this%projected_convection_cache)
+       end if
+       allocate(this%projected_convection_cache(forward_rank))
+    end if
+    do k = 1, forward_rank
+       if (this%projected_convection_cache(k)%get_nrows() /= adjoint_rank .or. &
+            this%projected_convection_cache(k)%get_ncols() /= adjoint_rank) &
+            call this%projected_convection_cache(k)%init(adjoint_rank, adjoint_rank)
        this%projected_convection_cache(k)%x = tensor(k)%x
     end do
     this%projected_tensor_cache_forward_rank = forward_rank

@@ -13,6 +13,7 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
   type(matrix_t) :: changed_mass, changed_trial, changed_linear, changed_implicit
   type(matrix_t) :: changed_quadratic(1)
+  type(matrix_t) :: cache_rank_change(1)
   type(matrix_t) :: family_cross
   type(matrix_t) :: cached_scalar_metric, selected_trial_metric, selected_test_metric
   type(vector_t) :: constant_local
@@ -108,8 +109,17 @@ program rom_operator_cache_revision_diagnostic
      if (any(copied(i)%x /= assembled(i)%x)) &
           error stop 'ROM projected tensor cache copy changed values'
   end do
+  assembled(1)%x = -3.0_rp
+  call operators%store_projected_tensor(assembled, 2, 2, 18_i8, 29_i8)
+  call operators%copy_projected_tensor(copied)
+  if (any(copied(1)%x /= -3.0_rp)) &
+       error stop 'ROM same-shape projected tensor replacement retained stale values'
+  call cache_rank_change(1)%init(1,1)
+  cache_rank_change(1)%x = 7.0_rp
+  call operators%store_projected_tensor(cache_rank_change, 1, 1, 19_i8, 30_i8)
+  call require_reuse(.true., 1, 1, 19_i8, 30_i8, .false., .false., 0)
   call operators%invalidate_projected_tensor()
-  call require_reuse(.false., 2, 2, 17_i8, 29_i8, .false., .false., 0)
+  call require_reuse(.false., 1, 1, 19_i8, 30_i8, .false., .false., 0)
 
   call mass_local%init(2,2); call trial_local%init(2,2)
   call linear_local%init(2,2); call implicit_local%init(2,2)
@@ -269,6 +279,7 @@ program rom_operator_cache_revision_diagnostic
   call changed_mass%free(); call changed_trial%free(); call changed_linear%free()
   call changed_implicit%free(); call changed_constant%free()
   call changed_quadratic(1)%free()
+  call cache_rank_change(1)%free()
   do i = 1,2; call quadratic_local(i)%free(); end do
   do i = 1, size(assembled)
      call assembled(i)%free()
