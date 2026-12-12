@@ -2107,8 +2107,8 @@ values before each accumulation, and rebuilds on shape change. `rom_problem`
 passes those arrays to the existing sensitivity kernels and releases them at
 its full array teardown. Release CPU smoke passes with objective
 `1.88349396E+01`; the operator/cache diagnostic verifies same-shape reset,
-rank-change rebuild and repeated free lifecycle. No cotangent formula or
-cotangent formula changed. Workspace reset uses Neko `vector_cfill` so the
+rank-change rebuild and repeated free lifecycle. No pullback formula changed.
+Workspace reset uses Neko `vector_cfill` so the
 host and device mirrors follow the same zeroing contract; GPU runtime remains
 unverified.
 
@@ -2125,3 +2125,29 @@ The URANS BDF1/adjoint diagnostic exits 0 with FD error `6.92e-11`, state-dot
 error `1.90e-11` and Taylor residuals from `2.07e-10` to `3.24e-12`. The memory
 closure owner diagnostic also passes. Model equations, closure state reset,
 and host/device ownership are unchanged.
+
+## Fresh integrated build and closure/basis owner checks at `9232762`
+
+The Release CPU build at source `9232762` completed successfully for
+`neko-top`, `ROM_low_Re_mini`, and the complete
+`ROM_rugby_ball_diagnostics` target aggregate:
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+```
+
+The aggregate is compile evidence only. Against that build,
+`ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_low_Re_mini.case`,
+`ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case`,
+`ROM_rugby_ball_urans_closure_owner_diagnostic ROM_low_Re_mini.case`, and
+`ROM_rugby_ball_operator_cache_revision_diagnostic` all exit 0 with
+`OMP_NUM_THREADS=1`. Spatial fitting reports `SPATIAL_CLOSURE_OWNER_PASSED`
+for both scalar-enabled and scalar-free setup; memory fitting reports
+`MEMORY_CLOSURE_OWNER_PASSED` with relative residual `3.88345e-16`; URANS knot
+projection reports zero errors for knot times, reduced operators and lifts;
+the basis/cache diagnostic reports its ownership and revision checks passed.
+The diagnostics were run from `examples/ROM_low_Re_mini` using the local
+Release binaries. These results validate owner-level CPU behavior only; they
+do not establish streamed production fitting, accelerator behavior or a full
+MPMD comparison. The older MPMD job was still active during these checks.
