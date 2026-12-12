@@ -1952,6 +1952,16 @@ owns those values. The `neko-top` library and
 tree. The MPMD diagnostic was not run because the existing local 2+2 SST job
 still occupies the CPU resources; no runtime comparison is claimed here.
 
+## Active basis metric validation ownership
+
+Move active trial/test metric evaluation, rank/condition reporting and
+rank-deficiency rejection into `rom_basis_t%check_active_metric`. The problem
+driver now selects the active mass and supplies only the role-specific
+tolerance and same-trial/test policy. The Release CPU library and assembly
+regression target build, and the one-rank regression exits 0: scalar field
+error `0.0`; packed-versus-legacy relative errors stay below `5.0e-13` (largest
+reported `4.23e-16`). The metric log and rank rejection behavior are unchanged.
+
 ## Adaptive mode update scratch ownership
 
 The algebraic/vector-potential candidate update now requests only the three

@@ -2007,7 +2007,9 @@ contains
                this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors)
        end if
     end if
-    call rom_problem_check_active_dictionary_mass(this, trial_mass_local, 'trial')
+    call this%basis%check_active_metric(trial_mass_local, 'trial', &
+         this%admissibility_tolerance, &
+         .not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched)
     call rom_uniform_coefficient(simulation%fluid%mu, this%weights, &
          'viscosity', this%viscosity)
     call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
@@ -2089,7 +2091,8 @@ contains
 
     if (this%forward_constrained_enriched) then
        call this%basis%assemble_test_metric(this%weights,enriched_mass_local)
-       call rom_problem_check_active_dictionary_mass(this,enriched_mass_local,'test')
+       call this%basis%check_active_metric(enriched_mass_local, 'test', &
+            this%admissibility_tolerance, .false.)
        if (this%has_scalar) then
           call this%operators%assemble_test_spatial(this%weights, &
                this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
@@ -2382,44 +2385,6 @@ contains
     call this%basis%compute_family_cross_mass(this%weights,offset_a, &
          this%operators%family_cross_mass)
   end subroutine rom_problem_assemble_family_cross_mass
-
-  !> Report the numerical rank/condition of an active enriched Gram matrix.
-  !! This check is applied to each actual selected trial/test Gram matrix.
-  !! No inactive concatenated dictionary is formed for F:F or F:A.
-  subroutine rom_problem_check_active_dictionary_mass(this, mass, role)
-    class(rom_problem_t), intent(inout) :: this
-    type(matrix_t), intent(in) :: mass
-    character(len=*), intent(in) :: role
-    integer :: n, numerical_rank
-    real(kind=rp) :: condition
-
-    n = mass%get_nrows()
-    call this%basis%evaluate_active_metric(mass,role, &
-         this%admissibility_tolerance, &
-         .not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched, &
-         numerical_rank,condition)
-    call neko_log%message('ROM selected '//trim(role)//' mass: numerical rank='// &
-         trim(int_to_string(numerical_rank))//'/'//trim(int_to_string(n))// &
-         ', condition='//trim(real_to_string(condition)))
-    if (numerical_rank < n) call neko_error('ROM selected '//trim(role)// &
-         ' reduced mass is numerically rank deficient; original family modes are '&
-         //'preserved and no cross-family mode was removed')
-  end subroutine rom_problem_check_active_dictionary_mass
-
-  !> Format a reduced diagnostic scalar without introducing a mesh-sized I/O
-  !! dependency into the Petrov assembly path.
-  function real_to_string(value) result(string)
-    real(kind=rp), intent(in) :: value
-    character(len=32) :: string
-    write(string, '(ES12.5)') value
-  end function real_to_string
-
-  !> Format a reduced diagnostic integer without introducing an I/O dependency.
-  function int_to_string(value) result(string)
-    integer, intent(in) :: value
-    character(len=32) :: string
-    write(string, '(I0)') value
-  end function int_to_string
 
   !> Check the prescribed velocity trace of an arbitrary ROM reconstruction.
   !!

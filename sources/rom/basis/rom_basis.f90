@@ -134,6 +134,7 @@ module rom_basis
      procedure, pass(this) :: prepare_gradients => rom_basis_prepare_gradients
      procedure, pass(this) :: assemble_trial_metric => rom_basis_assemble_trial_metric
      procedure, pass(this) :: evaluate_active_metric => rom_basis_evaluate_active_metric
+     procedure, pass(this) :: check_active_metric => rom_basis_check_active_metric
      procedure, pass(this) :: evaluate_cross_metric => rom_basis_evaluate_cross_metric
      procedure, pass(this) :: assemble_test_metric => rom_basis_assemble_test_metric
      procedure, pass(this) :: assemble_trial_test_metric => &
@@ -1497,6 +1498,33 @@ contains
     end if
     deallocate(a,singular,u,vt,work)
   end subroutine rom_basis_evaluate_active_metric
+
+  !> Evaluate, report and reject a rank-deficient selected trial/test metric.
+  !! The problem selects the active mass and supplies its admissibility policy;
+  !! this basis owner retains the numerical evidence with the corresponding role.
+  subroutine rom_basis_check_active_metric(this, mass, role, relative_tolerance, &
+       same_trial_test)
+    class(rom_basis_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass
+    character(len=*), intent(in) :: role
+    real(kind=rp), intent(in) :: relative_tolerance
+    logical, intent(in) :: same_trial_test
+    integer :: n, numerical_rank
+    real(kind=rp) :: condition
+    character(len=32) :: rank_text, size_text, condition_text
+
+    n = mass%get_nrows()
+    call this%evaluate_active_metric(mass, role, relative_tolerance, &
+         same_trial_test, numerical_rank, condition)
+    write(rank_text,'(I0)') numerical_rank
+    write(size_text,'(I0)') n
+    write(condition_text,'(ES12.5)') condition
+    call neko_log%message('ROM selected '//trim(role)//' mass: numerical rank='// &
+         trim(rank_text)//'/'//trim(size_text)//', condition='//trim(condition_text))
+    if (numerical_rank < n) call neko_error('ROM selected '//trim(role)// &
+         ' reduced mass is numerically rank deficient; original family modes are '&
+         //'preserved and no cross-family mode was removed')
+  end subroutine rom_basis_check_active_metric
 
   !> Evaluate the Petrov trial/test cross metric and retain its SVD evidence.
   !! Original family coordinates are never rotated or truncated.
