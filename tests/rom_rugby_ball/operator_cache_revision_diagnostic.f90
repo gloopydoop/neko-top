@@ -42,6 +42,21 @@ program rom_operator_cache_revision_diagnostic
   if (any(mode_cotangent_workspace%values(1,1)%x /= 0.0_rp) .or. &
        any(mode_cotangent_workspace%gradients(2,2,3)%x /= 0.0_rp)) &
        error stop 'ROM cotangent workspace retained same-shape candidate values'
+  call mode_cotangent_workspace%init(4,2,.true.)
+  if (.not. allocated(mode_cotangent_workspace%transform_cotangent(1)%x) .or. &
+       any(mode_cotangent_workspace%transform_cotangent(1)%x /= 0.0_rp)) &
+       error stop 'ROM transform cotangent workspace did not initialize cleanly'
+  mode_cotangent_workspace%transform_cotangent(1)%x = 5.0_rp
+  call mode_cotangent_workspace%init(4,2,.true.)
+  if (any(mode_cotangent_workspace%transform_cotangent(1)%x /= 0.0_rp)) &
+       error stop 'ROM transform cotangent workspace retained stale values'
+  call mode_cotangent_workspace%init(5,2,.true.)
+  if (mode_cotangent_workspace%transform_cotangent(1)%size() /= 5 .or. &
+       any(mode_cotangent_workspace%transform_cotangent(1)%x /= 0.0_rp)) &
+       error stop 'ROM transform cotangent workspace did not rebuild on mesh-size change'
+  call mode_cotangent_workspace%init(5,2)
+  if (allocated(mode_cotangent_workspace%transform_cotangent(1)%x)) &
+       error stop 'ROM non-vector-potential workspace retained transform cotangents'
   call mode_cotangent_workspace%init(4,1)
   if (size(mode_cotangent_workspace%values,2) /= 1 .or. &
        size(mode_cotangent_workspace%gradients,2) /= 1 .or. &

@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `bdc76bc`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: pending D149 integration on `bdc76bc`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -44,3 +44,9 @@ shape-aware preparation API with value reset. The operator owner diagnostic
 and adaptive smoke pass; closure owner diagnostics pass for memory, spatial,
 and URANS projections.
 Projected convection cache refresh retains same-rank storage and its diagnostic verifies value replacement and rank-change rebuild.
+
+Vector-potential adaptive sensitivity now retains its three transform cotangent
+vectors in the sensitivity workspace. CPU lifecycle, nonorthogonal F:A and
+adaptive smoke checks pass; GPU and full vector-potential ROM sensitivity remain
+unverified. Continue from the canonical ledger's first unfinished integration
+evidence; do not close G2/G4–G8.

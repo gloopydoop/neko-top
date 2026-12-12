@@ -1458,7 +1458,6 @@ contains
     type(vector_t), pointer :: product, product_two, current_chi, candidate_D, inv_D2
     type(vector_t), pointer :: total, projected_cotangent, transform_factor
     type(vector_t), pointer :: factor_cotangent
-    type(vector_t) :: correction_cotangent(3)
     type(field_t), pointer :: field_work, transpose_work, cot_x, cot_y, cot_z
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
@@ -1494,7 +1493,8 @@ contains
          call neko_error('adaptive mode pullback rank mismatch')
 
     nu = this%viscosity / this%density
-    call this%adaptive_mode_cotangents%init(n,r)
+    call this%adaptive_mode_cotangents%init(n,r, &
+         this%basis_transform == 'vector_potential')
     mode_value => this%adaptive_mode_cotangents%values
     mode_gradient => this%adaptive_mode_cotangents%gradients
 
@@ -1512,11 +1512,6 @@ contains
     if (this%basis_transform == 'vector_potential') &
          call neko_scratch_registry%request_vector(factor_cotangent, &
          factor_cotangent_index, n, .true.)
-    if (this%basis_transform == 'vector_potential') then
-       do c = 1, 3
-          call correction_cotangent(c)%init(n)
-       end do
-    end if
     call neko_scratch_registry%request_field(field_work, field_work_index, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(transpose_work, transpose_work_index, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(cot_x, cot_x_index, fluid%dm_Xh, .true.)
@@ -1593,7 +1588,8 @@ contains
             this%basis%reference_velocity_modes(:,i), transform_factor, &
             inv_D2, this%weights, product, product_two, &
             total, density, projected_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
-            correction_cotangent, this%admissibility_tolerance, &
+            this%adaptive_mode_cotangents%transform_cotangent, &
+            this%admissibility_tolerance, &
             this%experimental_algebraic, mode_index=i)
        if (this%basis_transform == 'vector_potential') then
           this%potential_transpose_seconds = this%potential_transpose_seconds + &
@@ -1611,11 +1607,6 @@ contains
          transform_factor_index])
     if (this%basis_transform == 'vector_potential') &
          call neko_scratch_registry%relinquish_vector(factor_cotangent_index)
-    if (this%basis_transform == 'vector_potential') then
-       do c = 1, 3
-          call correction_cotangent(c)%free()
-       end do
-    end if
     nullify(mode_value,mode_gradient)
     nullify(adjoint_initial); nullify(initial_cotangent)
     nullify(product); nullify(product_two); nullify(current_chi); nullify(candidate_D)

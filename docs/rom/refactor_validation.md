@@ -2253,3 +2253,23 @@ mpirun -n 2 env OMP_NUM_THREADS=1 \
 
 This verifies the current linked CPU contraction/assembly path on two ranks;
 it is not a full MPMD comparison or accelerator result.
+
+## Adaptive transform cotangent workspace reuse (D149)
+
+The adaptive sensitivity workspace now retains the three spatial vectors used
+as vector-potential transform cotangents. It clears them on each evaluation,
+reuses storage when the local point count is unchanged, rebuilds for a changed
+local size, and releases them when the transform is not vector-potential or
+when the workspace is freed. Pullback operations and reduction behavior are
+unchanged.
+
+Against the Release CPU build at `/tmp/neko-top-p8-g8-integrated-build-final`:
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_operator_cache_revision_diagnostic ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_operator_cache_revision_diagnostic` — exit 0; same-shape zeroing, 4-to-5 local-size rebuild, disabled-transform release and repeated teardown pass.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; physical trajectory/objective/sensitivity errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19`; finite-difference error `3.0570e-13`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin`, from a fresh copy at `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; 8 modes and objective `1.88349396E+01`. The existing experimental algebraic sensitivity warning remains.
+
+These are CPU lifecycle and execution checks. The adaptive smoke does not
+establish derivative acceptance; GPU and full vector-potential ROM sensitivity
+remain unverified. No performance claim is made.

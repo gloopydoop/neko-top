@@ -52,6 +52,7 @@ module rom_sensitivity
   type :: rom_adaptive_mode_cotangent_workspace_t
      type(vector_t), pointer :: values(:, :) => null()
      type(vector_t), pointer :: gradients(:, :, :) => null()
+     type(vector_t) :: transform_cotangent(3)
      integer :: local_points = 0
      integer :: rank = 0
    contains
@@ -61,11 +62,13 @@ module rom_sensitivity
 
 contains
 
-  subroutine rom_adaptive_mode_workspace_init(this, local_points, rank)
+  subroutine rom_adaptive_mode_workspace_init(this, local_points, rank, &
+       use_vector_potential)
     class(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: this
     integer, intent(in) :: local_points, rank
+    logical, intent(in), optional :: use_vector_potential
     integer :: i, c, d
-    logical :: reuse
+    logical :: reuse, need_transform_cotangent
     if (local_points < 1 .or. rank < 1) &
          call neko_error('adaptive mode cotangent workspace has invalid dimensions')
     reuse = associated(this%values) .and. associated(this%gradients)
@@ -89,6 +92,23 @@ contains
     end if
     this%local_points = local_points
     this%rank = rank
+    need_transform_cotangent = .false.
+    if (present(use_vector_potential)) need_transform_cotangent = use_vector_potential
+    if (need_transform_cotangent) then
+       do c = 1, 3
+          if (.not. allocated(this%transform_cotangent(c)%x)) then
+             call this%transform_cotangent(c)%init(local_points)
+          else if (this%transform_cotangent(c)%size() /= local_points) then
+             call this%transform_cotangent(c)%free()
+             call this%transform_cotangent(c)%init(local_points)
+          end if
+          call vector_cfill(this%transform_cotangent(c),0.0_rp)
+       end do
+    else
+       do c = 1, 3
+          call this%transform_cotangent(c)%free()
+       end do
+    end if
     do i = 1,rank
        do c = 1,3
           call vector_cfill(this%values(c,i),0.0_rp)
@@ -102,6 +122,9 @@ contains
   subroutine rom_adaptive_mode_workspace_free(this)
     class(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: this
     integer :: i, c, d
+    do c = 1, 3
+       call this%transform_cotangent(c)%free()
+    end do
     if (associated(this%values)) then
        do i = 1,size(this%values,2)
           do c = 1,size(this%values,1)
