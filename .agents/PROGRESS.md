@@ -141,3 +141,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `9b7e331`: move constrained forward/adjoint basis reception, shape validation, raw provenance retention, admissibility projection, family installation and reporting into `rom_receive_constrained_bases`; keep driver cache invalidation and configuration forwarding. CPU app, basis transform contract and nonorthogonal BDF1/objective/sensitivity diagnostics pass. The streamed constrained-basis production path remains unverified; no projection policy changed.
 
 - Integration follow-up at `9b7e331`: the complete `ROM_rugby_ball_diagnostics` aggregate target builds on the Release CPU tree after constrained basis-reader extraction. This is compile coverage only; diagnostics were not run as an aggregate suite.
+
+- Architecture cleanup, commit pending: remove redundant explicit ROM model teardown before adaptive `rom_model_t%init`, whose implementation already frees owned containers. CPU mini-app build and nonorthogonal BDF1/objective/sensitivity regression pass; model data and solve order are unchanged.

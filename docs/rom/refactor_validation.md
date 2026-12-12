@@ -1820,3 +1820,12 @@ The full `ROM_rugby_ball_diagnostics` aggregate target also builds successfully
 on the same Release CPU tree after the constrained basis-reader extraction.
 This was a compile integration check only; the aggregate was not executed as a
 suite. No new streamed constrained-basis runtime evidence is available.
+
+## Adaptive reduced-model replacement lifecycle
+
+Remove the explicit `rom%free()` immediately before `rom%init()` in adaptive
+operator reassembly. `rom_model_init` already begins by freeing its prior
+containers, so the extra call duplicated the same teardown. The Release CPU
+mini-app builds, and the nonorthogonal BDF1/objective/sensitivity regression
+passes at the established errors (`1.1102e-16`, `1.7347e-18`, `1.0842e-19`; FD
+`3.0570e-13`). No model contents or initialization order changed.
