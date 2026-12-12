@@ -1567,3 +1567,19 @@ The CPU app and nonorthogonal diagnostic build/pass. The latter does not call
 this mesh-dependent operator directly; fresh adaptive integrated CPU coverage
 is pending. No derivative operator, weight ordering, or transform equation
 changed.
+
+## Shared forward block publication and basis metrics
+
+Route common fixed/adaptive reduced forward block publication through
+`rom_operators_t%set_forward_blocks`; retain each path's separate local
+assembly flags and enriched test operators. Move active Gram SVD rank and
+condition evaluation plus trial/test metadata into `rom_basis_t`, retaining
+the existing caller tolerances. Move the Petrov cross-metric construction,
+SVD evidence and rejection check to the basis owner, and move the packed F-to-A
+cross-metric contraction there while leaving its exported matrix on the
+operator owner. CPU app and focused diagnostics build/pass. Manufactured
+checks cover forward-block replacement, active metric rank/condition, a
+rank-2 identity cross metric, and the selected family cross mass. The
+nonorthogonal trajectory/objective/sensitivity/FD errors remain
+`1.11e-16/1.73e-18/1.08e-19/3.06e-13`. MPI reduction placement, metric
+tolerances, and family ordering are unchanged.
