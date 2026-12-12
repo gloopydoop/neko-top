@@ -1529,3 +1529,12 @@ subtraction, weighted contraction and reduction loop. CPU app and
 nonorthogonal diagnostic build/pass. The adaptive runtime path awaits the
 fresh integrated mini-case; fixed/adaptive mass solve order and projection
 weights are unchanged.
+
+## Enriched POD provenance overlaps (pending integration)
+
+Move enriched-to-forward and enriched-to-adjoint weighted metric overlaps
+into `rom_basis_t%compute_pod_overlaps`, which owns both coefficient arrays
+and their packed global reductions. Remove the duplicate helper from
+`rom_problem`. CPU app and nonorthogonal diagnostic build/pass; manufactured
+overlaps match explicit weighted products. Original POD coefficients and
+metric weights are unchanged.

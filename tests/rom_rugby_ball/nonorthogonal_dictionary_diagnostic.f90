@@ -293,6 +293,8 @@ contains
     integer :: component, mode
     real(kind=rp) :: selected_rows(n)
     real(kind=rp) :: selected_matrix(3*n,1), selected_test_matrix(3*n,1)
+    real(kind=rp) :: packed_enriched(3*n,4), packed_forward(3*n,2), &
+         packed_adjoint(3*n,2), expected_overlap(4,2)
     real(kind=rp) :: packed_modes(3*n,2)
     type(vector_t) :: reconstruction, zero_lift(3)
     real(kind=rp) :: coefficients(2)
@@ -331,6 +333,18 @@ contains
     if (.not. metric_basis%family_is_mass_orthonormal(packed_modes,n, &
          metric,1.0_rp,tol)) call neko_error( &
          'basis-owned weighted family metric rejected an orthonormal adjoint family')
+    packed_enriched = 0.0_rp; packed_forward = 0.0_rp; packed_adjoint = 0.0_rp
+    packed_enriched(1:n,:) = e%x
+    packed_forward(1:n,:) = v%x
+    packed_adjoint(1:n,:) = a%x
+    call metric_basis%compute_pod_overlaps(packed_enriched,packed_forward, &
+         packed_adjoint,n,3,metric,1.0_rp)
+    expected_overlap = matmul(transpose(e%x),spread(metric,2,2)*v%x)
+    if (maxval(abs(metric_basis%pod_overlap_forward-expected_overlap)) > tol) &
+         call neko_error('basis-owned enriched/forward metric overlap changed')
+    expected_overlap = matmul(transpose(e%x),spread(metric,2,2)*a%x)
+    if (maxval(abs(metric_basis%pod_overlap_adjoint-expected_overlap)) > tol) &
+         call neko_error('basis-owned enriched/adjoint metric overlap changed')
     coefficients = [0.35_rp, -0.6_rp]
     call reconstruction%init(n)
     do component = 1, 3

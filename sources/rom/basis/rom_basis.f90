@@ -143,9 +143,75 @@ module rom_basis
           rom_basis_project_initial_state
      procedure, pass(this) :: apply_adaptive_velocity => &
           rom_basis_apply_adaptive_velocity
+     procedure, pass(this) :: compute_pod_overlaps => &
+          rom_basis_compute_pod_overlaps
   end type rom_basis_t
 
 contains
+
+  !> Compute reduced metric overlaps from the retained enriched dictionary to
+  !! the original forward and adjoint POD families. Results are replicated
+  !! coefficient arrays produced by one packed global reduction per family.
+  subroutine rom_basis_compute_pod_overlaps(this, enriched, forward, adjoint, &
+       n, fields, mass, scalar_weight)
+    class(rom_basis_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: enriched(:,:), forward(:,:), adjoint(:,:)
+    integer, intent(in) :: n, fields
+    real(kind=rp), intent(in) :: mass(:), scalar_weight
+    real(kind=rp), allocatable :: local_forward(:), local_adjoint(:)
+    integer :: re, rf, ra, i, j, c, q, k
+    real(kind=rp) :: value
+
+    re = size(enriched,2); rf = size(forward,2); ra = size(adjoint,2)
+    if (n < 1 .or. size(mass) < n .or. fields < 3 .or. fields > 4 .or. &
+         size(enriched,1) /= n*fields .or. size(forward,1) /= n*fields .or. &
+         size(adjoint,1) /= n*fields .or. rf < 1 .or. ra < 1 .or. re < 1 .or. &
+         scalar_weight <= 0.0_rp) call neko_error( &
+         'POD coordinate overlap received inconsistent basis dimensions')
+    if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
+    if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
+    allocate(this%pod_overlap_forward(re,rf),this%pod_overlap_adjoint(re,ra), &
+         local_forward(re*rf),local_adjoint(re*ra))
+    do j = 1,rf
+       do i = 1,re
+          value = 0.0_rp
+          do c = 1,3
+             do q = 1,n
+                value = value+mass(q)*enriched((c-1)*n+q,i)*forward((c-1)*n+q,j)
+             end do
+          end do
+          if (fields == 4) then
+             do q = 1,n
+                value = value+scalar_weight*mass(q)*enriched(3*n+q,i)*forward(3*n+q,j)
+             end do
+          end if
+          k = i+(j-1)*re
+          local_forward(k) = value
+       end do
+    end do
+    do j = 1,ra
+       do i = 1,re
+          value = 0.0_rp
+          do c = 1,3
+             do q = 1,n
+                value = value+mass(q)*enriched((c-1)*n+q,i)*adjoint((c-1)*n+q,j)
+             end do
+          end do
+          if (fields == 4) then
+             do q = 1,n
+                value = value+scalar_weight*mass(q)*enriched(3*n+q,i)*adjoint(3*n+q,j)
+             end do
+          end if
+          k = i+(j-1)*re
+          local_adjoint(k) = value
+       end do
+    end do
+    call rom_reduce_buffer(local_forward,force_host=.true.)
+    call rom_reduce_buffer(local_adjoint,force_host=.true.)
+    this%pod_overlap_forward = reshape(local_forward,shape(this%pod_overlap_forward))
+    this%pod_overlap_adjoint = reshape(local_adjoint,shape(this%pod_overlap_adjoint))
+    deallocate(local_forward,local_adjoint)
+  end subroutine rom_basis_compute_pod_overlaps
 
   !> Apply the candidate spatial transform to trial and test velocity modes.
   !! Independent constrained test references are transformed with their own

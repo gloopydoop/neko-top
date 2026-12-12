@@ -2256,69 +2256,6 @@ contains
          1 + merge(1, 0, this%has_scalar), simulation%current_design_iteration)
   end subroutine rom_problem_receive_urans_closure
 
-  !> Assemble only the small E-to-POD overlap matrices.  The streamed modes
-  !! and retained E modes share Neko's local GLL decomposition here, so each
-  !! rank forms its quadrature contraction and the native MPI reduction
-  !! combines those small matrices.  No Python rank ordering or spatial shard
-  !! reconstruction is involved.
-  subroutine rom_problem_pod_overlaps(enriched, forward, adjoint, n, fields, &
-       mass, scalar_weight, overlap_forward, overlap_adjoint)
-    real(kind=rp), intent(in) :: enriched(:, :), forward(:, :), adjoint(:, :)
-    integer, intent(in) :: n, fields
-    real(kind=rp), intent(in) :: mass(:), scalar_weight
-    real(kind=rp), allocatable, intent(out) :: overlap_forward(:, :), overlap_adjoint(:, :)
-    real(kind=rp), allocatable :: local_forward(:), local_adjoint(:)
-    integer :: re, rf, ra, i, j, c, q, k
-    real(kind=rp) :: value
-
-    re = size(enriched, 2); rf = size(forward, 2); ra = size(adjoint, 2)
-    if (n < 1 .or. size(mass) < n .or. fields < 3 .or. fields > 4 .or. &
-         size(enriched,1) /= n*fields .or. size(forward,1) /= n*fields .or. &
-         size(adjoint,1) /= n*fields) call neko_error( &
-         'POD coordinate overlap received inconsistent basis dimensions')
-    allocate(overlap_forward(re,rf), overlap_adjoint(re,ra), &
-         local_forward(re*rf), local_adjoint(re*ra))
-    do j = 1, rf
-       do i = 1, re
-          value = 0.0_rp
-          do c = 1, 3
-             do q = 1, n
-                value = value + mass(q)*enriched((c-1)*n+q,i)*forward((c-1)*n+q,j)
-             end do
-          end do
-          if (fields == 4) then
-             do q = 1, n
-                value = value + scalar_weight*mass(q)*enriched(3*n+q,i)*forward(3*n+q,j)
-             end do
-          end if
-          k = i + (j-1)*re
-          local_forward(k) = value
-       end do
-    end do
-    do j = 1, ra
-       do i = 1, re
-          value = 0.0_rp
-          do c = 1, 3
-             do q = 1, n
-                value = value + mass(q)*enriched((c-1)*n+q,i)*adjoint((c-1)*n+q,j)
-             end do
-          end do
-          if (fields == 4) then
-             do q = 1, n
-                value = value + scalar_weight*mass(q)*enriched(3*n+q,i)*adjoint(3*n+q,j)
-             end do
-          end if
-          k = i + (j-1)*re
-          local_adjoint(k) = value
-       end do
-    end do
-    call rom_reduce_buffer(local_forward, force_host=.true.)
-    call rom_reduce_buffer(local_adjoint, force_host=.true.)
-    overlap_forward = reshape(local_forward, shape(overlap_forward))
-    overlap_adjoint = reshape(local_adjoint, shape(overlap_adjoint))
-    deallocate(local_forward, local_adjoint)
-  end subroutine rom_problem_pod_overlaps
-
   !> Receive forward and adjoint POD spaces and construct
   !! the forward POD space V_f and the independently streamed adjoint POD
   !! space V_a.  The selected formulation then chooses between V_f, V_a and
@@ -2469,9 +2406,8 @@ contains
     if (allocated(this%basis%pod_overlap_forward)) deallocate(this%basis%pod_overlap_forward)
     if (allocated(this%basis%pod_overlap_adjoint)) deallocate(this%basis%pod_overlap_adjoint)
     if (this%enriched_galerkin) then
-       call rom_problem_pod_overlaps(this%basis%modes%x, raw_trial_basis, &
-            raw_adjoint_basis, n, fields, mass, scalar_weight, &
-            this%basis%pod_overlap_forward, this%basis%pod_overlap_adjoint)
+       call this%basis%compute_pod_overlaps(this%basis%modes%x, raw_trial_basis, &
+            raw_adjoint_basis,n,fields,mass,scalar_weight)
     end if
     this%basis%rank_forward = trial_modes
     this%basis%rank_adjoint = adjoint_modes

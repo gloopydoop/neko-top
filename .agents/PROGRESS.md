@@ -87,3 +87,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit pending: move adaptive trial/test velocity transform application and equal-space refresh into `rom_basis_t`. The driver retains design-factor setup, field scratch and physical diagnostics. CPU app, transform-contract and nonorthogonal diagnostics build/pass; the adaptive production update remains without a direct fixture.
 
 - Architecture continuation, commit pending: reuse basis-owned homogeneous initial-state projection in adaptive operator reassembly, removing the second driver implementation. CPU app and nonorthogonal diagnostic build/pass; adaptive runtime verification is pending in the integrated mini-case.
+
+- Architecture continuation, commit pending: move the enriched-to-POD weighted overlap matrices and their packed reductions into the basis owner; remove the problem-level kernel. CPU app and nonorthogonal diagnostic build/pass, including direct weighted overlap comparisons.
