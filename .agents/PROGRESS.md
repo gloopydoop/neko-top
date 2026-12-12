@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `7dc7b81` (remove unused fixed-assembly scalar scratch). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `f665f3c` (adaptive update diagnostic cleanup). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -115,3 +115,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `9414e1c`: use an automatic local descriptor array in cross-mass assembly instead of allocating/deallocating the small host table array each call. CPU mini-app build, basis/cache revision and scalar transport diagnostics pass; scalar transport/diffusion/cross errors are `6.94e-18`/`1.73e-18`/`3.47e-18`. No performance claim or GPU behavior is inferred.
 
 - Architecture continuation, commit `7dc7b81`: remove a scalar scratch field in fixed assembly that had no consumers. CPU mini-app, scalar transport and basis/cache diagnostics pass; scalar transport/diffusion/cross errors are `6.94e-18`/`1.73e-18`/`3.47e-18`. No scientific or performance claim.
+
+- Architecture continuation, commit `f665f3c`: remove stale diagnostic norm locals from adaptive mode update after diagnostic ownership moved to the basis. CPU mini-app and basis/cache diagnostic pass; no residual formula or threshold changed.
