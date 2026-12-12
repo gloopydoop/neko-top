@@ -1593,3 +1593,13 @@ Each family is still projected and rank prepared independently first. The
 CPU app and focused diagnostics build/pass; a manufactured identical F/A
 family pair remains duplicated exactly in the appended output. The operation
 does not orthogonalize across families or alter boundary treatment.
+
+## Objective result ownership
+
+Store the return value of `rom_objective_config_t%evaluate_trajectory`
+directly as the problem's objective result object. Remove duplicate objective,
+component-value and total-cost fields; optimizer results, diagnostics and
+sensitivity weighting read from the same result. CPU app, native objective
+definition diagnostic (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`) and the
+nonorthogonal trajectory/objective/sensitivity/FD regression pass. Objective
+equations, configured windows and output values are unchanged.
