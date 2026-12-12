@@ -349,6 +349,12 @@ contains
     do j=1,r; do i=1,3; call m(i,j)%init(n); m(i,j) =modes(:,i,j); end do; end do
     do i=1,3; call l(i)%init(n); l(i) =lift(:,i); end do
     call rom_assemble_brinkman(w,c,m,l,result,result_lift)
+    c%x = 0.0_rp
+    call rom_assemble_brinkman(w,c,m,l,result,result_lift)
+    if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp)) &
+         error stop 'ROM same-shape Brinkman reassembly retained old values'
+    c = chi
+    call rom_assemble_brinkman(w,c,m,l,result,result_lift)
     brinkman=result%x; lift_vector=result_lift%x
     do j=1,r; do i=1,3; call m(i,j)%free(); end do; end do
     do i=1,3; call l(i)%free(); end do
@@ -377,6 +383,12 @@ contains
        end do
     end do
     do field = 1, 3; call l(field)%init(n); l(field) =lift(:,field); end do
+    call rom_assemble_brinkman_petrov(w, c, trial, test, l, result, result_lift)
+    c%x = 0.0_rp
+    call rom_assemble_brinkman_petrov(w, c, trial, test, l, result, result_lift)
+    if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp)) &
+         error stop 'ROM same-shape Petrov Brinkman reassembly retained old values'
+    c = chi
     call rom_assemble_brinkman_petrov(w, c, trial, test, l, result, result_lift)
     brinkman=result%x; lift_vector=result_lift%x
     do j = 1, r
@@ -826,6 +838,13 @@ contains
     w =weights; m =mask; c =chi; allocate(v(3,r),l(3))
     do j=1,r; do i=1,3; call v(i,j)%init(n); v(i,j) =modes(:,i,j); end do; end do
     do i=1,3; call l(i)%init(n); l(i) =lift(:,i); end do
+    call rom_assemble_brinkman_objective(w,m,c,v,l,result,result_lift,constant)
+    c%x = 0.0_rp
+    call rom_assemble_brinkman_objective(w,m,c,v,l,result,result_lift,constant)
+    if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp) .or. &
+         constant /= 0.0_rp) &
+         error stop 'ROM same-shape Brinkman objective reassembly retained old values'
+    c = chi
     call rom_assemble_brinkman_objective(w,m,c,v,l,result,result_lift,constant)
     quadratic=result%x; lift_linear=result_lift%x
     do j=1,r; do i=1,3; call v(i,j)%free(); end do; end do

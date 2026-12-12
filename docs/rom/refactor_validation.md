@@ -2064,3 +2064,21 @@ and the one-rank objective-definition diagnostic passes disabled, maximum and
 minimum evaluation checks (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The
 raw unfiltered design, mask, SEM weights and existing MMA gradient scaling
 remain unchanged.
+
+## Reuse same-shape Brinkman output storage
+
+The Brinkman and Brinkman-objective assembly paths now call `init` only when
+an output's dimensions change. Same-shape calls clear and refill the existing
+host reduced blocks. The redundant candidate-output `init` calls in
+`rom_problem_assemble_candidate` were removed because the operator owner already
+prepares those dimensions. Test adapters now reassemble into the same result
+objects after setting the coefficient to zero, assert that no prior values
+remain, then restore the coefficient and return the original result. Release
+CPU build passes; `ROM_rugby_ball_objective_diagnostic` exits 0. The one-rank
+packed-vs-legacy CPU assembly regression using
+`/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case` exits 0 with all
+reported errors below `5.0e-13` (largest relative error `4.24e-16`). The
+original streaming case blocked at its standalone ADIOS2 SST writer while the
+separate MPMD run was active, so this check used the preserved checkpoint
+fixture; no production case was modified. These checks do not claim GPU
+allocation or timing evidence.

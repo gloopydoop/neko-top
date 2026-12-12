@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `6ee63de` (projected convection cache storage reuse); latest architecture
+implementation: `5bc8787` (shared volume constraint evaluation); latest architecture
 commit recorded in `.agents/DECISIONS.md`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
 untracked instructions, archives and closure CSVs are preserved.
@@ -49,6 +49,8 @@ rebuild.
 Volume constraint evaluation now also owns the masked raw-design global
 integral shared by candidate assembly and constraint evaluation; its focused
 CPU diagnostic passes disabled, maximum and minimum cases.
+Same-shape Brinkman and Brinkman-objective reduced outputs also reuse storage;
+the CPU assembly adapters explicitly test zero-and-refill on the same objects.
 
 ## First unfinished package
 

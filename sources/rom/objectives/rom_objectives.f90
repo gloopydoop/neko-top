@@ -762,7 +762,9 @@ contains
     call vector_col3(effective, masked_weights, chi)
     call vector_vdot3(lift_square, lift_velocity(1), lift_velocity(2), lift_velocity(3), &
          lift_velocity(1), lift_velocity(2), lift_velocity(3))
-    call quadratic%init(r, r); call lift_linear%init(r)
+    if (quadratic%get_nrows() /= r .or. quadratic%get_ncols() /= r) &
+         call quadratic%init(r, r)
+    if (lift_linear%size() /= r) call lift_linear%init(r)
     quadratic%x = 0.0_rp
     lift_linear%x = 0.0_rp
     allocate(local(1+r+r*r)); local = 0.0_rp
@@ -813,7 +815,8 @@ contains
     call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
     call vector_col3(masked_weights, weights, mask)
     call vector_col3(effective, masked_weights, chi)
-    call cross%init(re, rf); call lift_linear%init(re)
+    if (cross%get_nrows() /= re .or. cross%get_ncols() /= rf) call cross%init(re, rf)
+    if (lift_linear%size() /= re) call lift_linear%init(re)
     cross%x = 0.0_rp; lift_linear%x = 0.0_rp
     allocate(local(re+re*rf)); local = 0.0_rp
     do i = 1, re

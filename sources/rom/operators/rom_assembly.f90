@@ -656,7 +656,9 @@ contains
          error stop 'ROM Brinkman assembly shape mismatch'
     call neko_scratch_registry%request_vector(effective, effective_index, n, .true.)
     call vector_col3(effective, weights, chi)
-    call brinkman%init(n_test, n_trial); call lift_vector%init(n_test)
+    if (brinkman%get_nrows() /= n_test .or. brinkman%get_ncols() /= n_trial) &
+         call brinkman%init(n_test, n_trial)
+    if (lift_vector%size() /= n_test) call lift_vector%init(n_test)
     ! The contractions return host scalars and these reduced outputs are
     ! deliberately host-owned.
     brinkman%x = 0.0_rp

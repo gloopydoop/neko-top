@@ -2500,7 +2500,6 @@ contains
     end if
     this%forward_local_operator_assembly_seconds = &
          this%forward_local_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    call brinkman%init(r,r); call brinkman_lift%init(r)
     brinkman%x = local%x
     brinkman_lift%x = local_lift%x
     timer_start = real(MPI_WTIME(),rp)
@@ -2508,7 +2507,6 @@ contains
          this%basis%velocity_modes, this%lift%velocity_vectors, local, local_lift, objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    call objective_brinkman%init(r,r); call objective_lift%init(r)
     objective_brinkman%x = local%x
     objective_lift%x = local_lift%x
     if (this%forward_constrained_enriched) then
