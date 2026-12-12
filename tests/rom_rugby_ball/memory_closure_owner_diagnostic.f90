@@ -59,6 +59,10 @@ program rom_memory_closure_owner_diagnostic
   closure%relative_ridge = 0.0_rp
   call closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
+  projection_mass%x = 2.0_rp
+  call closure%add_explicit_operator(projection_mass)
+  if (maxval(abs(projection_mass%x-3.0_rp)) > tolerance) &
+       call neko_error('memory closure explicit operator contribution changed')
 
   if (.not. closure%is_fitted() .or. &
        .not. allocated(closure%explicit_operator) .or. &

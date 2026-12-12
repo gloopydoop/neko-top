@@ -922,7 +922,7 @@ contains
             candidate_constant,candidate_linear,candidate_implicit,this%operators%quadratic, &
             this%initial_state,this%dt,this%n_steps,this%time_start, &
             this%output%get_outer_iteration(),this%export_reduced_system,pe_rank == 0)
-       candidate_linear%x = candidate_linear%x + this%memory_closure%explicit_operator
+       call this%memory_closure%add_explicit_operator(candidate_linear)
     end if
     if (this%export_reduced_system .and. .not. this%reduced_system_exported) then
        call rom_problem_bind_export_view(this, export_view)
