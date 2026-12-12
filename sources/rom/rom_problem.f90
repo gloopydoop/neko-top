@@ -777,8 +777,8 @@ contains
           ! assembled by compute_volume_constraint below.
           if (NEKO_BCKND_DEVICE .eq. 1) call this%volume_mask%copy_from( &
                DEVICE_TO_HOST, sync = .true.)
-          constraint_density(1,:) = this%volume_constraint%gradient_sign() * &
-               this%volume_mask%x / this%volume_domain
+          constraint_density(1,:) = this%volume_mask%x * &
+               this%volume_constraint%gradient_scale(this%volume_domain)
        end if
     end if
     call neko_scratch_registry%relinquish_vector(density_index)
@@ -845,8 +845,8 @@ contains
     ! the mathematically exact quadrature derivative while the full-order MMA
     ! path intentionally uses the smoothed constant-weight convention.
     call vector_copy(derivative, this%volume_mask)
-    call vector_cmult(derivative, this%volume_constraint%gradient_sign() / &
-         this%volume_domain)
+    call vector_cmult(derivative, &
+         this%volume_constraint%gradient_scale(this%volume_domain))
     if (NEKO_BCKND_DEVICE .eq. 1) then
        ! The ROM currently exposes one design-only volume constraint.  The
        ! one-row matrix is contiguous, so this is a direct device copy.

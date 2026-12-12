@@ -85,6 +85,7 @@ module rom_objectives
      procedure :: configure => rom_volume_constraint_configure
      procedure :: value => rom_volume_constraint_value
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
+     procedure :: gradient_scale => rom_volume_constraint_gradient_scale
   end type rom_volume_constraint_t
 
 contains
@@ -452,6 +453,18 @@ contains
     sign = 1.0_rp
     if (.not. this%is_max) sign = -1.0_rp
   end function rom_volume_constraint_gradient_sign
+
+  !> Return the raw constant MMA density scale for the configured domain.
+  !! The design projection applies its existing avg_B convention afterward.
+  function rom_volume_constraint_gradient_scale(this, domain) result(scale)
+    class(rom_volume_constraint_t), intent(in) :: this
+    real(kind=rp), intent(in) :: domain
+    real(kind=rp) :: scale
+    if (this%enabled .and. domain <= 0.0_rp) &
+         call neko_error('ROM volume constraint has a nonpositive domain measure')
+    scale = 0.0_rp
+    if (this%enabled) scale = this%gradient_sign()/domain
+  end function rom_volume_constraint_gradient_scale
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!

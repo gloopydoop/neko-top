@@ -1973,3 +1973,13 @@ Release CPU tree; the smoke exits 0 and reports objective `1.88349396E+01` for
 8 modes. It emits the existing experimental algebraic warning, so this checks
 the candidate-update/sensitivity lifecycle and finite output only. It does
 not verify the experimental derivative or establish a performance claim.
+
+## Shared volume-constraint gradient scale
+
+`rom_volume_constraint_t%gradient_scale(domain)` now owns the raw MMA density
+scale used by both the optional standalone constraint-density output and the
+production constraint sensitivity matrix. This removes two local copies of
+the sign/domain formula without changing the later Brinkman design projection
+or its avg-B convention. The objective-definition diagnostic builds and
+passes with exact checks for disabled, maximum and minimum constraint scales;
+it reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.

@@ -222,15 +222,18 @@ program rom_objective_definition_diagnostic
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity empty objective window fallback changed')
   if (rom_volume%value(0.7_rp,1.0_rp) /= -1.0_rp .or. &
-       rom_volume%gradient_sign() /= 0.0_rp) &
+       rom_volume%gradient_sign() /= 0.0_rp .or. &
+       rom_volume%gradient_scale(2.0_rp) /= 0.0_rp) &
        call neko_error('disabled ROM volume constraint changed its sentinel contract')
   rom_volume%enabled = .true.; rom_volume%is_max = .true.; rom_volume%limit = 0.5_rp
   if (abs(rom_volume%value(0.7_rp,1.0_rp)-0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
-       rom_volume%gradient_sign() /= 1.0_rp) &
+       rom_volume%gradient_sign() /= 1.0_rp .or. &
+       rom_volume%gradient_scale(2.0_rp) /= 0.5_rp) &
        call neko_error('ROM maximum volume constraint sign changed')
   rom_volume%is_max = .false.
   if (abs(rom_volume%value(0.7_rp,1.0_rp)+0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
-       rom_volume%gradient_sign() /= -1.0_rp) &
+       rom_volume%gradient_sign() /= -1.0_rp .or. &
+       rom_volume%gradient_scale(2.0_rp) /= -0.5_rp) &
        call neko_error('ROM minimum volume constraint sign changed')
   call rom_problem%free()
   call constraint_values%free()
