@@ -30,7 +30,8 @@ module rom_problem
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
        rom_sensitivity_accumulate_initial_projection_cotangents, &
-       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
+       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents, &
+       rom_sensitivity_apply_sem_gradient_transpose
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -2036,38 +2037,13 @@ contains
             real(MPI_WTIME(),rp) - timer_start
     end if
 
-    ! Reverse the SEM gradient.  cdtp is Neko's device-aware transpose of the
-    ! elemental derivative and includes the SEM quadrature weight used by the
-    ! reduced contractions.
-    do i = 1, r
-       timer_start = real(MPI_WTIME(),rp)
-       do c = 1, 3
-          total = 0.0_rp
-          call vector_col3(product, this%weights, mode_value(c,i))
-          call vector_copy(total, product)
-          do d = 1, 3
-             call vector_to_field(field_work, mode_gradient(c,i,d))
-             if (d == 1) then
-                call cdtp(transpose_work%x, field_work%x, fluid%c_Xh%drdx, &
-                     fluid%c_Xh%dsdx, fluid%c_Xh%dtdx, fluid%c_Xh)
-             else if (d == 2) then
-                call cdtp(transpose_work%x, field_work%x, fluid%c_Xh%drdy, &
-                     fluid%c_Xh%dsdy, fluid%c_Xh%dtdy, fluid%c_Xh)
-             else
-                call cdtp(transpose_work%x, field_work%x, fluid%c_Xh%drdz, &
-                     fluid%c_Xh%dsdz, fluid%c_Xh%dtdz, fluid%c_Xh)
-             end if
-             call field_to_vector(product, transpose_work)
-             call vector_add2(total, product)
-          end do
-          select case (c)
-          case (1); call vector_to_field(cot_x, total)
-          case (2); call vector_to_field(cot_y, total)
-          case (3); call vector_to_field(cot_z, total)
-          end select
-       end do
-       this%derivative_transpose_seconds = this%derivative_transpose_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
+    timer_start = real(MPI_WTIME(),rp)
+    call rom_sensitivity_apply_sem_gradient_transpose(fluid,this%weights, &
+         mode_value,mode_gradient,field_work,transpose_work,product,total, &
+         cot_x,cot_y,cot_z)
+    this%derivative_transpose_seconds = this%derivative_transpose_seconds + &
+         real(MPI_WTIME(),rp) - timer_start
+    do i = 1,r
        timer_start = real(MPI_WTIME(),rp)
        call this%basis_transformer%pullback_velocity_column(fluid, &
             this%basis%reference_velocity_modes(:,i), transform_factor, &

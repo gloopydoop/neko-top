@@ -9,6 +9,10 @@ module rom_sensitivity
   use rom_lift, only: rom_lift_t
   use matrix, only: matrix_t
   use vector, only: vector_t, vector_ptr_t
+  use field, only: field_t
+  use fluid_pnpn, only: fluid_pnpn_t
+  use operators, only: cdtp
+  use neko_ext, only: field_to_vector, vector_to_field
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, &
        vector_cmult2, vector_vdot3, vector_copy
@@ -31,6 +35,7 @@ module rom_sensitivity
   public :: rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
   public :: rom_sensitivity_accumulate_initial_projection_cotangents
   public :: rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
+  public :: rom_sensitivity_apply_sem_gradient_transpose
 
   !> Replicated coefficient moments for differentiating the BDF1 ROM residual.
   type :: rom_adaptive_bdf1_moments_t
@@ -39,6 +44,53 @@ module rom_sensitivity
   end type rom_adaptive_bdf1_moments_t
 
 contains
+
+  !> Pull spatial mode cotangents through Neko's weighted SEM gradient.
+  !! The resulting three fields are local and unweighted in vector storage;
+  !! quadrature weighting is applied to the direct value cotangent here.
+  subroutine rom_sensitivity_apply_sem_gradient_transpose(fluid, weights, &
+       mode_value, mode_gradient, field_work, transpose_work, product, total, &
+       cot_x, cot_y, cot_z)
+    type(fluid_pnpn_t), intent(in) :: fluid
+    type(vector_t), intent(in) :: weights
+    type(vector_t), intent(in) :: mode_value(:,:), mode_gradient(:,:,:)
+    type(field_t), intent(inout) :: field_work, transpose_work
+    type(vector_t), intent(inout) :: product, total
+    type(field_t), intent(inout) :: cot_x, cot_y, cot_z
+    integer :: r, i, c, d
+
+    r = size(mode_value,2)
+    if (r < 1 .or. size(mode_value,1) /= 3 .or. &
+         size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
+         size(mode_gradient,3) /= 3 .or. weights%size() /= product%size()) &
+         call neko_error('SEM gradient transpose cotangent dimensions are inconsistent')
+    do i = 1,r
+       do c = 1,3
+          call vector_col3(product,weights,mode_value(c,i))
+          call vector_copy(total,product)
+          do d = 1,3
+             call vector_to_field(field_work,mode_gradient(c,i,d))
+             if (d == 1) then
+                call cdtp(transpose_work%x,field_work%x,fluid%c_Xh%drdx, &
+                     fluid%c_Xh%dsdx,fluid%c_Xh%dtdx,fluid%c_Xh)
+             else if (d == 2) then
+                call cdtp(transpose_work%x,field_work%x,fluid%c_Xh%drdy, &
+                     fluid%c_Xh%dsdy,fluid%c_Xh%dtdy,fluid%c_Xh)
+             else
+                call cdtp(transpose_work%x,field_work%x,fluid%c_Xh%drdz, &
+                     fluid%c_Xh%dsdz,fluid%c_Xh%dtdz,fluid%c_Xh)
+             end if
+             call field_to_vector(product,transpose_work)
+             call vector_add2(total,product)
+          end do
+          select case (c)
+          case (1); call vector_to_field(cot_x,total)
+          case (2); call vector_to_field(cot_y,total)
+          case (3); call vector_to_field(cot_z,total)
+          end select
+       end do
+    end do
+  end subroutine rom_sensitivity_apply_sem_gradient_transpose
 
   !> Contract the stored BDF1 trajectory and adjoint into design-independent
   !! temporal moments. These coefficient-space quantities are replicated and
