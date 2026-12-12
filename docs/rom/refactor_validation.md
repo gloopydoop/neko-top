@@ -2331,3 +2331,12 @@ uncalibrated until the existing calibration method runs. The Release CPU
 `neko-top` build and memory/eddy closure owner diagnostic exit 0; its memory fit
 residual remains `3.88345e-16`. No calibration equations or timing boundary
 changed. Production streamed fitting remains unverified.
+
+## Memory closure explicit operator ownership (`a7f65dc`)
+
+`rom_memory_closure_t%add_explicit_operator` validates fit state and matrix
+shape before adding the owned explicit operator to the reduced linear block.
+The problem driver no longer reads that closure array directly for this step.
+The CPU owner diagnostic builds and exits 0; a unit contribution test checks
+that a fitted `1` operator adds to a `2` matrix entry to produce `3`. The
+temporal defect, memory recurrence and adjoint derivative remain unchanged.

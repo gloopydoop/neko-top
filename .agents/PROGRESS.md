@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `e52227d`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `a7f65dc`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -67,3 +67,7 @@ gates remain open.
 Eddy-viscosity fixed-versus-fit selection is now closure-owned as well. The
 owner diagnostic passes both configured branches; production streamed fitting
 remains an open G6 integration check.
+
+The memory closure now owns adding its fitted explicit operator to the reduced
+linear block and checks its fitted state and shape. Its CPU owner diagnostic
+passes; the streamed production fit remains unverified.
