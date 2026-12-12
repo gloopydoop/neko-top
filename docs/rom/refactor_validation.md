@@ -1694,3 +1694,13 @@ and scalar terms. CPU app, scalar transport diagnostic, spatial closure owner
 diagnostic and nonorthogonal regression pass. A fresh integrated MPMD
 comparison was not run for this package; production fixed assembly equivalence
 remains open for an integrated CPU boundary. No discrete operator was changed.
+
+## Compatibility facade removal
+
+Delete the compatibility-only `rom_basis_handoff` module. Production and
+focused diagnostic consumers now import the basis reader or projection owner
+directly. Update the production gradient diagnostic to configure objective
+flags through `rom_objective_config_t`. The CPU app and all affected projection,
+production-step/gradient and transform targets build; the transform contract
+retains its JVP/VJP error `3.47e-18`. No projection API or handoff behavior
+changed.
