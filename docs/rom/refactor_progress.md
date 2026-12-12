@@ -1,5 +1,24 @@
 # ROM refactor progress
 
-The canonical concise progress ledger is [.agents/PROGRESS.md](../../.agents/PROGRESS.md). This file is retained as a compatibility pointer; detailed frozen-baseline and numerical evidence remains in [refactor_validation.md](refactor_validation.md), and architecture/scientific decisions remain in `.agents/DECISIONS.md`.
+The refactor remains **active**. The canonical package and gate ledger is
+[.agents/PROGRESS.md](../../.agents/PROGRESS.md); implementation decisions are
+in [.agents/DECISIONS.md](../../.agents/DECISIONS.md), and frozen-baseline and
+numerical evidence is in [refactor_validation.md](refactor_validation.md).
 
-Current package: post-P8 architecture continuation, integrated through `27feaeb` (constraint owner `27feaeb`; spatial residual `bbe604c`; memory evidence `0534a97`) (basis reconstruction `efba4de`, shared storage `d9cf05f`, preceded by `8d1ff18`). Equal-space same-rank CPU Galerkin paths now share active mode and gradient vector storage, with distinct role storage retained for Petrov, constrained-enriched, rank-mismatched and device paths. The 2+2 F:F runtime completes with bitwise-identical basis arrays and stable outputs versus the preceding integrated run; its frozen validation failure remains unchanged. Earlier slices move eddy-viscosity calibration to its closure and basis derivative preparation, reference capture, metric assembly and state reconstruction to `rom_basis_t`. Memory closure fit evidence and temporary-data lifecycle are owned by the memory closure; the spatial closure owns its reduced residual equation, and ROM volume-constraint parsing/value/sign logic is centralized in the objective owner. See [.agents/PROGRESS.md](../../.agents/PROGRESS.md) and [validation](refactor_validation.md). Next: basis projection operations and broader E:E selection coverage, native objective/constraint definition reuse, spatial snapshot ownership and output coordination, and narrow decomposition of the large problem-driver routines.
+The integrated CPU architecture now has concrete owners for trial/test basis
+storage, projection, reconstruction, metrics, transforms and reference
+lifecycle; fixed/adaptive spatial operators; closure-specific configuration
+and fitting; objective definitions and volume constraints; sensitivity; dense
+algebra; and ROM IO. `rom_config` and the production modules are grouped under
+the basis, operators, schemes, closures, objectives, sensitivity, math and IO
+directories. Recent CPU cleanups removed unused assembly storage and the
+obsolete BDF1 closure alias. The latest implementation SHA is recorded in the
+canonical ledger.
+
+Remaining work is substantive. The large problem routines still need review for
+any mathematical responsibility or duplicated assembly that can move behind a
+narrow owner API without passing the whole problem object. Fixed/constrained
+production assembly and streamed memory/eddy/spatial closure fits still need
+the applicable integrated CPU comparisons. G2, G6, G7 and G8 remain partial;
+GPU/HIP and HPC coverage remain unverified. These gaps do not block unrelated
+CPU architecture work. No completion or unverified accelerator claim is made.
