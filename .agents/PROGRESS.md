@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `53b26a6` (closure parameter configuration ownership). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `f85a802` (closure ownership ledger). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
 ## Gate status
 
@@ -99,3 +99,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `7a60050`: move memory-closure streamed reference projection, basis-family selection, fitting call and fit reporting from `rom_problem` into `rom_memory_closure_fit_from_pod`, with explicit simulation, basis, lift, weights, operator and trajectory/output inputs. CPU mini-app and memory/spatial closure owner diagnostics build and pass; the memory owner manufactured fit residual remains `3.88e-16`. The production case with memory closure enabled has not been rerun at this integration SHA; no closure formula or reference ordering changed.
 
 - Architecture continuation, commit `53b26a6`: move memory, spatial and eddy-viscosity closure parameter assignment behind each concrete closure's `configure` method. Keep cross-closure legality checks in `rom_config`. CPU mini-app, memory/spatial closure diagnostics and native objective-definition diagnostic build; the two closure diagnostics pass and the objective diagnostic passes with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No setting values or compatibility rules changed.
+
+- Architecture continuation, commit pending: move configured forward/adjoint mode truncation into `rom_basis_t` and use the owner from standard, constrained and Petrov basis reception. Preserve each caller's existing truncation point relative to native admissibility projection. The CPU mini-app, basis/operator ownership diagnostic and nonorthogonal BDF1/objective/sensitivity regression build/pass; manufactured selector checks verify the retained columns. No rank or projection policy changed.

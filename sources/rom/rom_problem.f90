@@ -1783,12 +1783,7 @@ contains
        call neko_error('ROM basis fields do not match the configured simulation')
     end if
     call this%basis%project_trial_modes(simulation, local_basis, n_modes, n_fields)
-    if (this%basis%basis_forward_modes > 0) then
-       if (this%basis%basis_forward_modes > n_modes) call neko_error( &
-            'basis.forward_modes exceeds the recovered POD rank')
-       local_basis = local_basis(:,1:this%basis%basis_forward_modes)
-       n_modes = this%basis%basis_forward_modes
-    end if
+    call this%basis%retain_forward_modes(local_basis,n_modes)
     if (n_modes < 1) call neko_error('Python ROM peer returned an empty basis')
     this%basis%rank_forward = n_modes
     this%basis%rank_adjoint = n_modes
@@ -1860,18 +1855,8 @@ contains
     if (size(trial_basis, 1) /= fields*n .or. size(adjoint_basis, 1) /= fields*n .or. &
          size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
          call neko_error('forward_constrained_enriched received inconsistent basis shapes')
-    if (this%basis%basis_forward_modes > 0) then
-       if (this%basis%basis_forward_modes > trial_modes) call neko_error( &
-            'basis.forward_modes exceeds the recovered forward POD rank')
-       trial_basis = trial_basis(:,1:this%basis%basis_forward_modes)
-       trial_modes = this%basis%basis_forward_modes
-    end if
-    if (this%basis%basis_adjoint_modes > 0) then
-       if (this%basis%basis_adjoint_modes > adjoint_modes) call neko_error( &
-            'basis.adjoint_modes exceeds the recovered adjoint POD rank')
-       adjoint_basis = adjoint_basis(:,1:this%basis%basis_adjoint_modes)
-       adjoint_modes = this%basis%basis_adjoint_modes
-    end if
+    call this%basis%retain_forward_modes(trial_basis,trial_modes)
+    call this%basis%retain_adjoint_modes(adjoint_basis,adjoint_modes)
     call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
     call this%basis%project_test_modes(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
     if (trial_modes < 1 .or. adjoint_modes < 1) call neko_error( &
@@ -1926,18 +1911,8 @@ contains
     if (trial_fields == 4 .and. .not. associated(simulation%scalars)) then
        call neko_error('Petrov scalar basis supplied to a scalar-free simulation')
     end if
-    if (this%basis%basis_forward_modes > 0) then
-       if (this%basis%basis_forward_modes > trial_modes) call neko_error( &
-            'basis.forward_modes exceeds the recovered trial POD rank')
-       trial_basis = trial_basis(:,1:this%basis%basis_forward_modes)
-       trial_modes = this%basis%basis_forward_modes
-    end if
-    if (this%basis%basis_adjoint_modes > 0) then
-       if (this%basis%basis_adjoint_modes > test_modes) call neko_error( &
-            'basis.adjoint_modes exceeds the recovered test POD rank')
-       test_basis = test_basis(:,1:this%basis%basis_adjoint_modes)
-       test_modes = this%basis%basis_adjoint_modes
-    end if
+    call this%basis%retain_forward_modes(trial_basis,trial_modes)
+    call this%basis%retain_adjoint_modes(test_basis,test_modes)
     call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
     call this%basis%project_test_modes(simulation, test_basis, test_modes, test_fields)
     call rom_problem_verify_adjoint_basis_bc(this, simulation, test_basis, test_modes)

@@ -149,6 +149,10 @@ module rom_basis
      procedure, pass(this) :: copy_test_rows => rom_basis_copy_test_rows
      procedure, pass(this) :: set_mode_representations => &
           rom_basis_set_mode_representations
+     procedure, pass(this) :: retain_forward_modes => &
+          rom_basis_retain_forward_modes
+     procedure, pass(this) :: retain_adjoint_modes => &
+          rom_basis_retain_adjoint_modes
      procedure, pass(this) :: project_initial_state => &
           rom_basis_project_initial_state
      procedure, pass(this) :: apply_adaptive_velocity => &
@@ -570,6 +574,40 @@ contains
     end if
     call this%mark_active_storage_changed()
   end subroutine rom_basis_set_mode_representations
+
+  !> Apply configured forward-rank selection to received or projected columns.
+  !! Callers preserve the established point in the lifecycle at which this
+  !! selection occurs relative to admissibility projection.
+  subroutine rom_basis_retain_forward_modes(this, modes, n_modes)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(inout) :: modes(:,:)
+    integer, intent(inout) :: n_modes
+    if (.not. allocated(modes)) &
+         call neko_error('forward basis rank selection received unallocated columns')
+    if (n_modes < 1 .or. size(modes,2) /= n_modes) &
+         call neko_error('forward basis rank selection received inconsistent columns')
+    if (this%basis_forward_modes <= 0) return
+    if (this%basis_forward_modes > n_modes) call neko_error( &
+         'basis.forward_modes exceeds the recovered forward POD rank')
+    modes = modes(:,1:this%basis_forward_modes)
+    n_modes = this%basis_forward_modes
+  end subroutine rom_basis_retain_forward_modes
+
+  !> Apply configured adjoint-rank selection to received test columns.
+  subroutine rom_basis_retain_adjoint_modes(this, modes, n_modes)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(inout) :: modes(:,:)
+    integer, intent(inout) :: n_modes
+    if (.not. allocated(modes)) &
+         call neko_error('adjoint basis rank selection received unallocated columns')
+    if (n_modes < 1 .or. size(modes,2) /= n_modes) &
+         call neko_error('adjoint basis rank selection received inconsistent columns')
+    if (this%basis_adjoint_modes <= 0) return
+    if (this%basis_adjoint_modes > n_modes) call neko_error( &
+         'basis.adjoint_modes exceeds the recovered adjoint POD rank')
+    modes = modes(:,1:this%basis_adjoint_modes)
+    n_modes = this%basis_adjoint_modes
+  end subroutine rom_basis_retain_adjoint_modes
 
   !> Materialize role-specific backend vectors from the retained host maps.
   !! The basis owns active vector storage, including the equal-space alias
