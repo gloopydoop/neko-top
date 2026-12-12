@@ -1520,3 +1520,12 @@ continuity diagnostics. CPU app, transform-contract and nonorthogonal
 diagnostics build/pass; algebraic JVP/VJP error is `3.47e-18`, and physical
 coordinate/sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, FD
 `3.06e-13`. A production adaptive update fixture remains unavailable.
+
+## Shared fixed/adaptive initial projection (pending integration)
+
+Adaptive operator reassembly now calls the same basis-owned initial-state
+projection used by fixed assembly, removing its duplicate field-copy, lift
+subtraction, weighted contraction and reduction loop. CPU app and
+nonorthogonal diagnostic build/pass. The adaptive runtime path awaits the
+fresh integrated mini-case; fixed/adaptive mass solve order and projection
+weights are unchanged.

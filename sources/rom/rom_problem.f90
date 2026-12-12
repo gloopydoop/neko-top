@@ -3578,13 +3578,13 @@ contains
     type(matrix_t), allocatable :: quad_local(:)
     type(vector_t), pointer :: constant_local, rhs_local, initial_difference
     type(vector_t), pointer :: e_constant_local
-    type(field_t), pointer :: field, scalar_field
+    type(field_t), pointer :: field
     integer :: mass_index, trial_mass_index, linear_index, implicit_index
     integer :: constant_index, rhs_index, initial_difference_index
-    integer :: field_index, scalar_field_index
+    integer :: field_index
     real(kind=rp), allocatable :: mass_svd(:, :), mass_singular(:), mass_u(:, :), &
          mass_vt(:, :), mass_work(:)
-    integer :: n, r, e, i, c, d
+    integer :: n, r, e, i
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
     integer :: svd_info, svd_lwork
     logical :: use_scalar_cache, use_scalar_adjoint_cache
@@ -3757,32 +3757,17 @@ contains
          initial_difference_index, n, .true.)
     call neko_scratch_registry%request_field(field, field_index, &
          this%simulation%fluid%u%dof, .true.)
-    rhs_local%x = 0.0_rp
-    do c = 1, 3
-       select case (c)
-       case (1); call field_copy(field, this%simulation%fluid%u)
-       case (2); call field_copy(field, this%simulation%fluid%v)
-       case (3); call field_copy(field, this%simulation%fluid%w)
-       end select
-       call field_add2s2(field, this%lift%velocity(c), -1.0_rp, n)
-       call field_to_vector(initial_difference, field)
-       do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + rom_glsc3_local( &
-               this%basis%velocity_modes(c,i), this%weights, initial_difference)
-       end do
-    end do
     if (this%has_scalar) then
-       call neko_scratch_registry%request_field(scalar_field, scalar_field_index, &
-            this%simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
-       call field_copy(scalar_field, this%simulation%scalars%scalar_fields(1)%scalar%s)
-       call field_add2s2(scalar_field, this%lift%scalar, -1.0_rp, n)
-       call field_to_vector(initial_difference, scalar_field)
-       do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + this%basis%scalar_metric_weight * &
-               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, initial_difference)
-       end do
+       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
+            this%simulation%fluid%u, this%simulation%fluid%v, this%simulation%fluid%w, &
+            rhs_local, field, initial_difference, this%basis%scalar_metric_weight, &
+            scalar_state=this%simulation%scalars%scalar_fields(1)%scalar%s, &
+            scalar_lift=this%lift%scalar)
+    else
+       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
+            this%simulation%fluid%u, this%simulation%fluid%v, this%simulation%fluid%w, &
+            rhs_local, field, initial_difference, this%basis%scalar_metric_weight)
     end if
-    call rom_reduce_buffer(rhs_local%x)
     call this%initial_state%free(); call this%initial_state%init(r)
     call this%rom%free()
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
@@ -3794,7 +3779,6 @@ contains
          real(MPI_WTIME(),rp) - timer_start
 
     call neko_scratch_registry%relinquish_field(field_index)
-    if (this%has_scalar) call neko_scratch_registry%relinquish_field(scalar_field_index)
     call neko_scratch_registry%relinquish_vector([constant_index, rhs_index, &
          initial_difference_index])
     call neko_scratch_registry%relinquish_matrix([mass_index, trial_mass_index, &
@@ -3808,7 +3792,7 @@ contains
     deallocate(quad_local)
     nullify(mass_local, trial_mass_local, linear_local, implicit_local)
     nullify(e_mass_local, e_linear_local, e_implicit_local, e_constant_local)
-    nullify(constant_local, rhs_local, initial_difference, field, scalar_field)
+    nullify(constant_local, rhs_local, initial_difference, field)
   end subroutine rom_problem_reassemble_adaptive_operators
 
   !> Update physical trial modes from the immutable transformed reference.
