@@ -1942,3 +1942,15 @@ legacy assembly diagnostic also pass on two CPU ranks with `OMP_NUM_THREADS=1`:
 field relative error `0.0`, comparison tolerance `5.0e-13`, exit code 0. Output
 CSV and filtered log are `/tmp/rom_cpu_assembly_field_invcol3_2rank.csv` and
 `/tmp/rom_cpu_assembly_field_invcol3_2rank.log`.
+
+## Adaptive mode update scratch ownership
+
+The algebraic/vector-potential candidate update now requests only the three
+fields consumed by `rom_basis%apply_adaptive_velocity`. Scratch fields used by
+the strong-divergence, weak-continuity and boundary diagnostics are requested
+only when those diagnostics run. The modified `neko-top` target and the
+one-rank `ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic` build on the
+Release CPU tree; the smoke exits 0 and reports objective `1.88349396E+01` for
+8 modes. It emits the existing experimental algebraic warning, so this checks
+the candidate-update/sensitivity lifecycle and finite output only. It does
+not verify the experimental derivative or establish a performance claim.

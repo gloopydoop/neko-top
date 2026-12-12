@@ -2850,8 +2850,6 @@ contains
          this%simulation%fluid%u%dof, .true.)
     call neko_scratch_registry%request_field(gy, gy_index, &
          this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gz, gz_index, &
-         this%simulation%fluid%u%dof, .true.)
     if (this%basis_transform == 'vector_potential') then
        call this%basis%apply_adaptive_velocity(&
             this%simulation%fluid,ratio,this%admissibility_tolerance, &
@@ -2870,8 +2868,8 @@ contains
     end if
     this%basis_adaptation_seconds = this%basis_adaptation_seconds + &
          real(MPI_WTIME(),rp) - timer_start
-    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
-    nullify(field,gx,gy,gz)
+    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index])
+    nullify(field,gx,gy)
     timer_start = real(MPI_WTIME(),rp)
     if (this%has_scalar) then
        call this%basis%prepare_gradients(this%simulation%fluid%u%dof, &
@@ -2884,14 +2882,6 @@ contains
             this%simulation%fluid%c_Xh, share_trial_test=shared_trial_test_modes, &
             mark_values_changed=.false.)
     end if
-    call neko_scratch_registry%request_field(field,field_index, &
-         this%simulation%fluid%u%dof,.true.)
-    call neko_scratch_registry%request_field(gx,gx_index, &
-         this%simulation%fluid%u%dof,.true.)
-    call neko_scratch_registry%request_field(gy,gy_index, &
-         this%simulation%fluid%u%dof,.true.)
-    call neko_scratch_registry%request_field(gz,gz_index, &
-         this%simulation%fluid%u%dof,.true.)
     this%spatial_mode_derivatives_seconds = &
          this%spatial_mode_derivatives_seconds + real(MPI_WTIME(),rp) - timer_start
     this%adaptive_strong_divergence = 0.0_rp
@@ -2899,6 +2889,14 @@ contains
     this%adaptive_boundary_residual = 0.0_rp
     if (this%experimental_algebraic .or. &
          this%basis_transform == 'vector_potential') then
+       call neko_scratch_registry%request_field(field,field_index, &
+            this%simulation%fluid%u%dof,.true.)
+       call neko_scratch_registry%request_field(gx,gx_index, &
+            this%simulation%fluid%u%dof,.true.)
+       call neko_scratch_registry%request_field(gy,gy_index, &
+            this%simulation%fluid%u%dof,.true.)
+       call neko_scratch_registry%request_field(gz,gz_index, &
+            this%simulation%fluid%u%dof,.true.)
        ! Use the same backend-aware discrete diagnostics as basis handoff.
        ! The weak residual uses Neko's pressure residual operator, but performs
        ! no pressure solve or velocity projection.
@@ -2930,11 +2928,11 @@ contains
           call neko_error('adaptive ROM diagnostics require a Pn/Pn fluid')
        end select
        call neko_scratch_registry%relinquish_field(diagnostic_field_indices)
+       call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
+       nullify(field,gx,gy,gz)
        nullify(p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero)
     end if
     call this%basis%mark_active_values_changed()
-    call neko_scratch_registry%relinquish_field([field_index, gx_index, gy_index, gz_index])
-    nullify(field, gx, gy, gz)
     call neko_scratch_registry%relinquish_vector([candidate_D_index, ratio_index, &
          reference_difference_index])
     if (this%basis_transform == 'vector_potential') &
