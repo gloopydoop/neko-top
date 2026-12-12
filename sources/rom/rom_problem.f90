@@ -5174,20 +5174,8 @@ contains
     call neko_scratch_registry%request_vector(reconstruction, &
          reconstruction_index, n, .true.)
     do c = 1, 3
-       if (include_lift) then
-          reconstruction = this%lift%velocity_vectors(c)
-       else
-          reconstruction = 0.0_rp
-       end if
-       do i = 1, r
-          if (use_test) then
-             call vector_add2s2(reconstruction, this%basis%test_velocity_modes(c,i), &
-                  coefficients(i))
-          else
-             call vector_add2s2(reconstruction, this%basis%velocity_modes(c,i), &
-                  coefficients(i))
-          end if
-       end do
+       call this%basis%reconstruct_velocity(coefficients, c, reconstruction, &
+            this%lift%velocity_vectors, include_lift, use_test)
        call vector_to_field(fields(c)%field, reconstruction)
     end do
     call neko_scratch_registry%relinquish_vector(reconstruction_index)
@@ -5203,7 +5191,7 @@ contains
     logical, intent(in) :: include_lift
     logical, intent(in), optional :: test_space
     type(vector_t), pointer :: reconstruction
-    integer :: reconstruction_index, n, r, i
+    integer :: reconstruction_index, n, r
     logical :: use_test
 
     use_test = .false.
@@ -5219,18 +5207,8 @@ contains
     end if
     call neko_scratch_registry%request_vector(reconstruction, &
          reconstruction_index, n, .true.)
-    if (include_lift) then
-       reconstruction = this%lift%scalar_vector
-    else
-       reconstruction = 0.0_rp
-    end if
-    do i = 1, r
-       if (use_test) then
-          call vector_add2s2(reconstruction, this%basis%test_scalar_modes(i), coefficients(i))
-       else
-          call vector_add2s2(reconstruction, this%basis%scalar_modes(i), coefficients(i))
-       end if
-    end do
+    call this%basis%reconstruct_scalar(coefficients, reconstruction, &
+         this%lift%scalar_vector, include_lift, use_test)
     call vector_to_field(field%field, reconstruction)
     call neko_scratch_registry%relinquish_vector(reconstruction_index)
     nullify(reconstruction)

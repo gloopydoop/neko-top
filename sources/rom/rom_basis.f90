@@ -13,7 +13,7 @@ module rom_basis
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
        rom_assemble_cross_mass
   use neko_ext, only: vector_to_field, field_to_vector
-  use vector_math, only: vector_copy
+  use vector_math, only: vector_copy, vector_add2s2
   use scratch_registry, only: neko_scratch_registry
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
@@ -113,9 +113,101 @@ module rom_basis
      procedure, pass(this) :: assemble_test_metric => rom_basis_assemble_test_metric
      procedure, pass(this) :: assemble_trial_test_metric => &
           rom_basis_assemble_trial_test_metric
+     procedure, pass(this) :: reconstruct_velocity => rom_basis_reconstruct_velocity
+     procedure, pass(this) :: reconstruct_scalar => rom_basis_reconstruct_scalar
   end type rom_basis_t
 
 contains
+
+  !> Expand trial or test coefficients into a physical velocity vector.
+  !! The caller owns lift selection and field conversion; this operation owns
+  !! only the basis-coordinate map and validates the selected role rank.
+  subroutine rom_basis_reconstruct_velocity(this, coefficients, component, &
+       result, lift, add_lift, test_space)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), intent(in) :: coefficients(:)
+    integer, intent(in) :: component
+    type(vector_t), intent(inout) :: result
+    type(vector_t), intent(in) :: lift(3)
+    logical, intent(in) :: add_lift
+    logical, intent(in), optional :: test_space
+    logical :: use_test
+    integer :: r, i
+
+    use_test = .false.
+    if (present(test_space)) use_test = test_space
+    r = size(coefficients)
+    if (r < 1 .or. result%size() < 1 .or. size(lift) /= 3 .or. &
+         component < 1 .or. component > 3) &
+         call neko_error('ROM velocity reconstruction vector shape is invalid')
+    if (use_test) then
+       if (.not. associated(this%test_velocity_modes) .or. &
+            r > this%test_basis%n_modes) &
+            call neko_error('ROM velocity coefficients exceed the test basis')
+       if (this%test_velocity_modes(component,1)%size() /= result%size()) &
+            call neko_error('ROM test velocity reconstruction vector size mismatch')
+    else
+       if (.not. associated(this%velocity_modes) .or. r /= this%n_modes) &
+            call neko_error('ROM velocity coefficients do not match the trial basis')
+       if (this%velocity_modes(component,1)%size() /= result%size()) &
+            call neko_error('ROM trial velocity reconstruction vector size mismatch')
+    end if
+    if (add_lift) then
+       result = lift(component)
+    else
+       result = 0.0_rp
+    end if
+    do i = 1, r
+       if (use_test) then
+          call vector_add2s2(result, this%test_velocity_modes(component,i), coefficients(i))
+       else
+          call vector_add2s2(result, this%velocity_modes(component,i), coefficients(i))
+       end if
+    end do
+  end subroutine rom_basis_reconstruct_velocity
+
+  !> Expand trial or test coefficients into a physical scalar vector.
+  subroutine rom_basis_reconstruct_scalar(this, coefficients, result, lift, &
+       add_lift, test_space)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), intent(in) :: coefficients(:)
+    type(vector_t), intent(inout) :: result
+    type(vector_t), intent(in) :: lift
+    logical, intent(in) :: add_lift
+    logical, intent(in), optional :: test_space
+    logical :: use_test
+    integer :: r, i
+
+    use_test = .false.
+    if (present(test_space)) use_test = test_space
+    r = size(coefficients)
+    if (r < 1 .or. result%size() < 1 .or. lift%size() /= result%size()) &
+         call neko_error('ROM scalar reconstruction vector shape is invalid')
+    if (use_test) then
+       if (.not. associated(this%test_scalar_modes) .or. &
+            r > this%test_basis%n_modes) &
+            call neko_error('ROM scalar coefficients exceed the test basis')
+       if (this%test_scalar_modes(1)%size() /= result%size()) &
+            call neko_error('ROM test scalar reconstruction vector size mismatch')
+    else
+       if (.not. associated(this%scalar_modes) .or. r /= this%n_modes) &
+            call neko_error('ROM scalar coefficients do not match the trial basis')
+       if (this%scalar_modes(1)%size() /= result%size()) &
+            call neko_error('ROM trial scalar reconstruction vector size mismatch')
+    end if
+    if (add_lift) then
+       result = lift
+    else
+       result = 0.0_rp
+    end if
+    do i = 1, r
+       if (use_test) then
+          call vector_add2s2(result, this%test_scalar_modes(i), coefficients(i))
+       else
+          call vector_add2s2(result, this%scalar_modes(i), coefficients(i))
+       end if
+    end do
+  end subroutine rom_basis_reconstruct_scalar
 
   !> Capture the immutable physical trial and test representations used by
   !! adaptive basis transforms.  Keep the two roles independent: Petrov and

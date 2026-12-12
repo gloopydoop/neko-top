@@ -123,6 +123,8 @@ contains
 
   subroutine check_basis_owned_metrics()
     integer :: component, mode
+    type(vector_t) :: reconstruction, zero_lift(3)
+    real(kind=rp) :: coefficients(2)
     allocate(metric_basis%velocity_modes(3,2), &
          metric_basis%test_velocity_modes(3,2))
     do mode = 1, 2
@@ -138,6 +140,8 @@ contains
           end if
        end do
     end do
+    metric_basis%n_modes = 2
+    metric_basis%test_basis%n_modes = 2
     call basis_weights%init(n)
     basis_weights%x = metric
     call metric_basis%assemble_trial_metric(basis_weights,basis_trial_metric)
@@ -147,6 +151,25 @@ contains
          maxval(abs(basis_test_metric%x-identity(2))) > tol .or. &
          maxval(abs(basis_cross_metric%x-cross%x)) > tol) &
          call neko_error('basis-owned trial/test/cross metric changed the nonorthogonal dictionary')
+    coefficients = [0.35_rp, -0.6_rp]
+    call reconstruction%init(n)
+    do component = 1, 3
+       call zero_lift(component)%init(n)
+    end do
+    call metric_basis%reconstruct_velocity(coefficients, 1, reconstruction, &
+         zero_lift, .false.)
+    if (maxval(abs(reconstruction%x - &
+         v%x(:,1)*coefficients(1) - v%x(:,2)*coefficients(2))) > tol) &
+         call neko_error('basis-owned trial velocity reconstruction changed')
+    call metric_basis%reconstruct_velocity(coefficients, 1, reconstruction, &
+         zero_lift, .false., .true.)
+    if (maxval(abs(reconstruction%x - &
+         a%x(:,1)*coefficients(1) - a%x(:,2)*coefficients(2))) > tol) &
+         call neko_error('basis-owned test velocity reconstruction changed')
+    call reconstruction%free()
+    do component = 1, 3
+       call zero_lift(component)%free()
+    end do
     call metric_basis%free_working_velocity()
 
   ! Exercise equal-space role selection and single-owner cleanup. The
