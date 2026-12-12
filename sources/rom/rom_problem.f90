@@ -90,7 +90,7 @@ module rom_problem
   use point_zone_registry, only: neko_point_zone_registry
   use utils, only: neko_error, filename_path
   use logger, only: neko_log
-  use lapack_interfaces, only: dgesv, dgesvd, dsyev
+  use lapack_interfaces, only: dgesv, dsyev
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   implicit none
   private
@@ -3060,60 +3060,8 @@ contains
   !! explicitly instead of rotating or silently truncating family columns.
   subroutine rom_problem_check_cross_mass(this)
     class(rom_problem_t), intent(inout) :: this
-    type(matrix_t) :: cross_mass
-    real(kind=rp), allocatable :: h(:, :), singular(:), u(:, :), vt(:, :), work(:)
-    integer :: r, k, i, info, lwork
-    real(kind=rp) :: threshold
-
-    if (.not. associated(this%basis%velocity_modes) .or. &
-         .not. associated(this%basis%test_velocity_modes)) call neko_error( &
-         'Petrov cross mass requested before trial/test modes were loaded')
-    r = size(this%basis%velocity_modes, 2)
-    if (r < 1 .or. size(this%basis%test_velocity_modes, 2) /= r) call neko_error( &
-         'Petrov cross mass requires equal trial/test ranks')
-    allocate(h(r,r), singular(r), u(1,1), vt(1,1))
-    if (this%has_scalar) then
-       call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
-            this%basis%test_velocity_modes, cross_mass, this%basis%scalar_modes, &
-            this%basis%test_scalar_modes, this%basis%scalar_metric_weight)
-    else
-       call rom_assemble_cross_mass(this%weights, this%basis%velocity_modes, &
-            this%basis%test_velocity_modes, cross_mass)
-    end if
-    h = cross_mass%x
-    call cross_mass%free()
-    lwork = max(1, 5*r)
-    allocate(work(lwork))
-    call dgesvd('N', 'N', r, r, h, r, singular, u, 1, vt, 1, work, lwork, info)
-    if (info /= 0) call neko_error('LAPACK failed while checking Petrov cross mass')
-    if (singular(1) <= 0.0_rp) call neko_error( &
-         'Petrov cross mass has no nonzero singular direction')
-    threshold = this%petrov_svd_relative_tolerance * singular(1)
-    k = count(singular >= threshold)
-    if (k < 1) call neko_error( &
-         'Petrov cross mass has no singular direction above its relative threshold')
-
-    if (allocated(this%basis%cross_mass_singular_values)) &
-         deallocate(this%basis%cross_mass_singular_values)
-    allocate(this%basis%cross_mass_singular_values(r))
-    this%basis%cross_mass_singular_values = singular
-    this%basis%cross_mass_retained_rank = k
-    this%basis%cross_mass_sigma_max = singular(1)
-    this%basis%cross_mass_sigma_min = singular(k)
-    this%basis%cross_mass_condition = singular(1) / max(singular(k), tiny(1.0_rp))
-    call neko_log%message('ROM Petrov cross-mass SVD: relative threshold='// &
-         trim(real_to_string(threshold))//', retained rank='// &
-         trim(int_to_string(k))//'/'//trim(int_to_string(r))//', condition='// &
-         trim(real_to_string(this%basis%cross_mass_condition)))
-    do i = 1, r
-       call neko_log%message('ROM Petrov cross-mass singular value '// &
-            trim(int_to_string(i))//'='//trim(real_to_string(singular(i))))
-    end do
-    if (k < r) then
-       call neko_error('Petrov cross mass is rank deficient in the original '&
-            //'forward/adjoint coordinates; family columns are preserved')
-    end if
-    deallocate(h, singular, u, vt, work)
+    call this%basis%evaluate_cross_metric(this%weights, &
+         this%petrov_svd_relative_tolerance)
   end subroutine rom_problem_check_cross_mass
 
   !> Assemble C=V^T M A once at the basis-refresh boundary, with one packed

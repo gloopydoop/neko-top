@@ -1,4 +1,5 @@
 program rom_operator_cache_revision_diagnostic
+  use neko, only: neko_init, neko_finalize
   use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
@@ -11,10 +12,12 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: assembled(2), copied(2)
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
   type(vector_t) :: constant_local
+  type(vector_t) :: metric_weights
   integer(kind=i8) :: value_revision, storage_revision
   integer :: i, metric_rank
   real(kind=rp) :: metric_condition
 
+  call neko_init()
   call basis%mark_active_values_changed()
   call basis%mark_active_storage_changed()
   if (basis%active_value_revision /= 1_i8 .or. &
@@ -82,6 +85,29 @@ program rom_operator_cache_revision_diagnostic
   if (metric_rank /= 2 .or. abs(metric_condition-2.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
        basis%active_trial_mass_rank /= 2 .or. basis%active_test_mass_rank /= 2) &
        error stop 'ROM basis active metric diagnostics changed'
+  allocate(basis%velocity_modes(3,2),basis%test_velocity_modes(3,2))
+  call metric_weights%init(2); metric_weights%x = 1.0_rp
+  do i = 1,2
+     call basis%velocity_modes(1,i)%init(2)
+     call basis%velocity_modes(2,i)%init(2)
+     call basis%velocity_modes(3,i)%init(2)
+     call basis%test_velocity_modes(1,i)%init(2)
+     call basis%test_velocity_modes(2,i)%init(2)
+     call basis%test_velocity_modes(3,i)%init(2)
+     basis%velocity_modes(1,i)%x = 0.0_rp
+     basis%velocity_modes(2,i)%x = 0.0_rp
+     basis%velocity_modes(3,i)%x = 0.0_rp
+     basis%test_velocity_modes(1,i)%x = 0.0_rp
+     basis%test_velocity_modes(2,i)%x = 0.0_rp
+     basis%test_velocity_modes(3,i)%x = 0.0_rp
+     basis%velocity_modes(1,i)%x(i) = 1.0_rp
+     basis%test_velocity_modes(1,i)%x = basis%velocity_modes(1,i)%x
+  end do
+  call basis%evaluate_cross_metric(metric_weights,1.0e-8_rp)
+  if (basis%cross_mass_retained_rank /= 2 .or. &
+       abs(basis%cross_mass_condition-1.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
+       error stop 'ROM basis Petrov cross metric diagnostics changed'
+  call metric_weights%free()
   mass_local%x = 8.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
@@ -89,6 +115,7 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM forward block replacement retained stale storage'
 
   call operators%free()
+  call basis%free()
   call mass_local%free(); call trial_local%free(); call linear_local%free()
   call implicit_local%free(); call constant_local%free()
   do i = 1,2; call quadratic_local(i)%free(); end do
@@ -96,6 +123,7 @@ program rom_operator_cache_revision_diagnostic
      call assembled(i)%free()
      call copied(i)%free()
   end do
+  call neko_finalize()
   write(*,'(A)') 'ROM basis ownership and projected-cache revision checks passed'
 
 contains

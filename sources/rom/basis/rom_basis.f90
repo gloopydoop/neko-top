@@ -19,6 +19,7 @@ module rom_basis
   use scratch_registry, only: neko_scratch_registry
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
+  use logger, only: neko_log
   use num_types, only: rp, i8
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_basis_transform, only: rom_basis_transform_t, &
@@ -128,6 +129,7 @@ module rom_basis
      procedure, pass(this) :: prepare_gradients => rom_basis_prepare_gradients
      procedure, pass(this) :: assemble_trial_metric => rom_basis_assemble_trial_metric
      procedure, pass(this) :: evaluate_active_metric => rom_basis_evaluate_active_metric
+     procedure, pass(this) :: evaluate_cross_metric => rom_basis_evaluate_cross_metric
      procedure, pass(this) :: assemble_test_metric => rom_basis_assemble_test_metric
      procedure, pass(this) :: assemble_trial_test_metric => &
           rom_basis_assemble_trial_test_metric
@@ -1012,6 +1014,72 @@ contains
     end if
     deallocate(a,singular,u,vt,work)
   end subroutine rom_basis_evaluate_active_metric
+
+  !> Evaluate the Petrov trial/test cross metric and retain its SVD evidence.
+  !! Original family coordinates are never rotated or truncated.
+  subroutine rom_basis_evaluate_cross_metric(this, weights, relative_tolerance)
+    class(rom_basis_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    real(kind=rp), intent(in) :: relative_tolerance
+    type(matrix_t) :: cross_mass
+    real(kind=rp), allocatable :: a(:,:), singular(:), u(:,:), vt(:,:), work(:)
+    real(kind=rp) :: threshold
+    integer :: r, info, lwork, retained, i
+    character(len=256) :: message
+
+    if (.not. associated(this%velocity_modes) .or. &
+         .not. associated(this%test_velocity_modes)) call neko_error( &
+         'Petrov cross metric requested before trial/test modes were loaded')
+    r = size(this%velocity_modes,2)
+    if (r < 1 .or. size(this%test_velocity_modes,2) /= r .or. &
+         .not. ieee_is_finite(relative_tolerance) .or. relative_tolerance < 0.0_rp) &
+         call neko_error('Petrov cross metric requires equal positive ranks and a valid tolerance')
+    if (associated(this%scalar_modes)) then
+       if (.not. associated(this%test_scalar_modes)) &
+            call neko_error('Petrov cross metric has no scalar test representation')
+       call rom_assemble_cross_mass(weights,this%velocity_modes, &
+            this%test_velocity_modes,cross_mass,this%scalar_modes, &
+            this%test_scalar_modes,this%scalar_metric_weight)
+    else
+       call rom_assemble_cross_mass(weights,this%velocity_modes, &
+            this%test_velocity_modes,cross_mass)
+    end if
+    allocate(a(r,r),singular(r),u(1,1),vt(1,1))
+    a = cross_mass%x
+    call cross_mass%free()
+    lwork = max(1,5*r)
+    allocate(work(lwork))
+    call dgesvd('N','N',r,r,a,r,singular,u,1,vt,1,work,lwork,info)
+    if (info /= 0) call neko_error('LAPACK failed while checking Petrov cross mass')
+    if (singular(1) <= 0.0_rp) call neko_error( &
+         'Petrov cross mass has no nonzero singular direction')
+    threshold = relative_tolerance*singular(1)
+    retained = count(singular >= threshold)
+    if (retained < 1) call neko_error( &
+         'Petrov cross mass has no singular direction above its relative threshold')
+
+    if (allocated(this%cross_mass_singular_values)) &
+         deallocate(this%cross_mass_singular_values)
+    allocate(this%cross_mass_singular_values(r))
+    this%cross_mass_singular_values = singular
+    this%cross_mass_retained_rank = retained
+    this%cross_mass_sigma_max = singular(1)
+    this%cross_mass_sigma_min = singular(retained)
+    this%cross_mass_condition = singular(1)/max(singular(retained),tiny(1.0_rp))
+    write(message,'(A,ES12.5,A,I0,A,I0,A,ES12.5)') &
+         'ROM Petrov cross-mass SVD: relative threshold=',threshold, &
+         ', retained rank=',retained,'/',r,', condition=',this%cross_mass_condition
+    call neko_log%message(trim(message))
+    do i = 1,r
+       write(message,'(A,I0,A,ES12.5)') &
+            'ROM Petrov cross-mass singular value ',i,'=',singular(i)
+       call neko_log%message(trim(message))
+    end do
+    if (retained < r) call neko_error( &
+         'Petrov cross mass is rank deficient in the original forward/adjoint '// &
+         'coordinates; family columns are preserved')
+    deallocate(a,singular,u,vt,work)
+  end subroutine rom_basis_evaluate_cross_metric
 
   !> Assemble the test-space Gram matrix in the basis-owned state metric.
   subroutine rom_basis_assemble_test_metric(this, weights, mass)
