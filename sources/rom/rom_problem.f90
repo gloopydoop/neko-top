@@ -2922,8 +2922,6 @@ contains
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: diagnostic_field_indices(8)
     integer :: n, r, e, i, c, d
-    real(kind=rp) :: divergence_norm, velocity_norm
-    real(kind=rp) :: weak_norm, boundary_norm
     real(kind=rp) :: timer_start
     type(c_ptr) :: event
     logical :: shared_trial_test_modes
