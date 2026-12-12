@@ -1603,3 +1603,13 @@ sensitivity weighting read from the same result. CPU app, native objective
 definition diagnostic (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`) and the
 nonorthogonal trajectory/objective/sensitivity/FD regression pass. Objective
 equations, configured windows and output values are unchanged.
+
+## Transform reference lifecycle ownership
+
+Store the selected polymorphic transform in `rom_basis_t` and route
+configuration, immutable design/reference capture, adaptive mode application,
+column pullback and teardown through the basis owner. The CPU app and basis
+lifecycle diagnostic build/pass. The transform contract passes its algebraic
+JVP/VJP check (`3.47e-18`); the vector-potential manufactured diagnostic
+passes its Poisson, reference/free, and pullback checks. The user-level
+transform selection and problem-owned scratch/timing policy are unchanged.
