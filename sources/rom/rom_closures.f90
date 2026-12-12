@@ -48,10 +48,12 @@ module rom_closures
      real(kind=rp) :: relative_error = 0.0_rp
      integer :: retained_rank = 0
      real(kind=rp), allocatable :: explicit_operator(:,:), history_operator(:,:)
+     integer, allocatable :: fit_indices(:)
      real(kind=rp), allocatable :: singular_values(:), fit_times(:)
      real(kind=rp), allocatable :: fit_reference(:,:), target(:,:), predicted(:,:)
    contains
      procedure, public :: fit => rom_memory_closure_fit
+     procedure, public :: write_fit_diagnostics => rom_memory_closure_write_fit_diagnostics
      procedure, public :: clear_fit_data => rom_memory_closure_clear_fit_data
      procedure, public :: free => rom_memory_closure_free
   end type rom_memory_closure_t
@@ -114,6 +116,7 @@ contains
     if (ns<nf .or. nt<nf+1) call neko_error('insufficient POD samples for memory regression')
     allocate(this%fit_times(ns+1),this%fit_reference(r,ns+1), &
          this%target(rf,ns),this%predicted(rf,ns))
+    this%fit_indices = indices
     allocate(x(nf,ns),x_svd(nf,ns),u(nf,nf),vt(nf,ns), &
          this%singular_values(nf),work(1))
     allocate(residual(r),defect(r),step_matrix(r,r),fitted(rf,nf),coeff(rf))
@@ -186,6 +189,119 @@ contains
          call neko_error('non-finite fitted memory closure')
   end subroutine rom_memory_closure_fit
 
+  !> Report and export the fitting evidence owned by this closure.
+  !! The problem driver supplies only run identity and output policy; streamed
+  !! state recovery and retained-coordinate projection remain outside here.
+  subroutine rom_memory_closure_write_fit_diagnostics(this, reference_count, &
+       time_offset, outer_id, export_reference, is_root, setup_seconds)
+    class(rom_memory_closure_t), intent(inout) :: this
+    integer, intent(in) :: reference_count, outer_id
+    real(kind=rp), intent(in) :: time_offset, setup_seconds
+    logical, intent(in) :: export_reference, is_root
+    integer :: i, j, unit, ios, r, rf
+    character(len=256) :: message, filename
+
+    if (.not. allocated(this%fit_times) .or. &
+         .not. allocated(this%fit_reference) .or. &
+         .not. allocated(this%target) .or. &
+         .not. allocated(this%predicted) .or. &
+         .not. allocated(this%fit_indices) .or. &
+         .not. allocated(this%singular_values) .or. &
+         .not. allocated(this%explicit_operator) .or. &
+         .not. allocated(this%history_operator)) &
+         call neko_error('memory closure diagnostics requested before fit')
+    r = size(this%explicit_operator,1)
+    rf = size(this%target,1)
+    if (this%use_history) then
+       call neko_log%section('Memory closure')
+    else
+       call neko_log%section('Temporal linear closure')
+    end if
+    write(message,'(A,I0)') 'Reference samples : ',reference_count
+    call neko_log%message(trim(message))
+    write(message,'(A,I0)') 'Fit samples       : ',size(this%fit_times)-1
+    call neko_log%message(trim(message))
+    write(message,'(A,I0)') 'Memory variables  : ',merge(rf,0,this%use_history)
+    call neko_log%message(trim(message))
+    write(message,'(A,I0,A,I0)') 'Feature rank      : ', &
+         this%retained_rank,' / ',size(this%singular_values)
+    call neko_log%message(trim(message))
+    if (this%use_history) then
+       write(message,'(A,ES13.5)') 'Memory timescale  : ',this%tau
+       call neko_log%message(trim(message))
+    end if
+    write(message,'(A,ES13.5)') 'Relative ridge    : ',this%relative_ridge
+    call neko_log%message(trim(message))
+    write(message,'(A,ES13.5)') 'Relative residual : ',this%relative_error
+    call neko_log%message(trim(message))
+    write(message,'(A,F12.4)') 'Fit setup (s)     : ',setup_seconds
+    call neko_log%message(trim(message))
+    call neko_log%end_section()
+
+    if (is_root) then
+       write(filename,'("rom_memory_fit_outer_",I4.4,".csv")') outer_id
+       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('could not write memory fit diagnostics')
+       write(unit,'(A)') 'record,index,value'
+       write(unit,'(A,I0)') 'sample_count,0,',size(this%fit_times)-1
+       write(unit,'(A,I0)') 'feature_rank,0,',this%retained_rank
+       write(unit,'(A,I0)') 'use_history,0,',merge(1,0,this%use_history)
+       if (this%use_history) write(unit,'(A,ES27.16E3)') 'tau,0,',this%tau
+       write(unit,'(A,ES27.16E3)') 'relative_ridge,0,',this%relative_ridge
+       write(unit,'(A,ES27.16E3)') 'relative_residual,0,',this%relative_error
+       do i=1,size(this%singular_values)
+          write(unit,'(A,I0,A,ES27.16E3)') 'singular,',i,',',this%singular_values(i)
+       end do
+       close(unit)
+       write(filename,'("rom_memory_A_outer_",I4.4,".csv")') outer_id
+       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('could not write memory A')
+       do i=1,r
+          write(unit,'(*(ES27.16E3,:,","))') this%explicit_operator(i,:)
+       end do
+       close(unit)
+       write(filename,'("rom_memory_D_outer_",I4.4,".csv")') outer_id
+       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('could not write memory D')
+       do i=1,r
+          write(unit,'(*(ES27.16E3,:,","))') this%history_operator(i,:)
+       end do
+       close(unit)
+       if (export_reference) then
+          write(filename,'("rom_memory_reference_outer_",I4.4,".csv")') outer_id
+          open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+          if (ios /= 0) call neko_error('could not write memory reference')
+          write(unit,'(A)',advance='no') 't'
+          do i=1,r
+             write(unit,'(A,I0)',advance='no') ',a',i
+          end do
+          write(unit,'(A)') ''
+          do j=1,size(this%fit_times)
+             write(unit,'(*(ES27.16E3,:,","))') &
+                  this%fit_times(j)+time_offset,this%fit_reference(:,j)
+          end do
+          close(unit)
+          write(filename,'("rom_memory_samples_outer_",I4.4,".csv")') outer_id
+          open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+          if (ios /= 0) call neko_error('could not write memory residual samples')
+          write(unit,'(A)',advance='no') 't'
+          do i=1,rf
+             write(unit,'(A,I0)',advance='no') ',target_',this%fit_indices(i)
+          end do
+          do i=1,rf
+             write(unit,'(A,I0)',advance='no') ',fit_',i
+          end do
+          write(unit,'(A)') ''
+          do j=1,size(this%target,2)
+             write(unit,'(*(ES27.16E3,:,","))') &
+                  this%fit_times(j)+time_offset,this%target(:,j),this%predicted(:,j)
+          end do
+          close(unit)
+       end if
+    end if
+    call this%clear_fit_data()
+  end subroutine rom_memory_closure_write_fit_diagnostics
+
   subroutine rom_memory_closure_clear_fit_data(this)
     class(rom_memory_closure_t), intent(inout) :: this
     if (allocated(this%singular_values)) deallocate(this%singular_values)
@@ -193,6 +309,7 @@ contains
     if (allocated(this%fit_reference)) deallocate(this%fit_reference)
     if (allocated(this%target)) deallocate(this%target)
     if (allocated(this%predicted)) deallocate(this%predicted)
+    if (allocated(this%fit_indices)) deallocate(this%fit_indices)
   end subroutine rom_memory_closure_clear_fit_data
 
   subroutine rom_memory_closure_free(this)

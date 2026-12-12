@@ -49,7 +49,8 @@ program rom_memory_closure_owner_diagnostic
        closure%relative_error > tolerance) &
        call neko_error('owned temporal closure did not reproduce its defect map')
 
-  call closure%clear_fit_data()
+  call closure%write_fit_diagnostics(reference_count=size(times), time_offset=0.0_rp, &
+       outer_id=0, export_reference=.false., is_root=.false., setup_seconds=0.0_rp)
   if (allocated(closure%target) .or. .not. allocated(closure%explicit_operator)) &
        call neko_error('memory closure diagnostic storage lifecycle is inconsistent')
   call closure%free()

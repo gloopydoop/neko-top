@@ -1545,9 +1545,8 @@ contains
     type(matrix_t), intent(in) :: linear, implicit_linear
     real(kind=rp), allocatable :: times(:), reference(:,:), system(:,:)
     integer, allocatable :: pivots(:), indices(:)
-    integer :: r, rf, nt, info, i, j, unit, ios
+    integer :: r, rf, nt, info
     real(kind=rp) :: timer
-    character(len=256) :: message, filename
 
     timer = real(MPI_WTIME(),rp)
     r = this%operators%mass%get_nrows()
@@ -1577,99 +1576,10 @@ contains
     call this%memory_closure%fit(this%operators%mass%x, constant%x, linear%x, &
          implicit_linear%x, this%operators%quadratic, this%initial_state%x, &
          this%dt, this%n_steps, times, reference, indices)
-    if (this%memory_closure%use_history) then
-       call neko_log%section('Memory closure')
-    else
-       call neko_log%section('Temporal linear closure')
-    end if
-    write(message,'(A,I0)') 'Reference samples : ',nt
-    call neko_log%message(trim(message))
-    write(message,'(A,I0)') 'Fit samples       : ',size(this%memory_closure%fit_times)-1
-    call neko_log%message(trim(message))
-    write(message,'(A,I0)') 'Memory variables  : ',merge(rf,0,this%memory_closure%use_history)
-    call neko_log%message(trim(message))
-    write(message,'(A,I0,A,I0)') 'Feature rank      : ', &
-         this%memory_closure%retained_rank,' / ',size(this%memory_closure%singular_values)
-    call neko_log%message(trim(message))
-    if (this%memory_closure%use_history) then
-       write(message,'(A,ES13.5)') 'Memory timescale  : ',this%memory_closure%tau
-       call neko_log%message(trim(message))
-    end if
-    write(message,'(A,ES13.5)') 'Relative ridge    : ',this%memory_closure%relative_ridge
-    call neko_log%message(trim(message))
-    write(message,'(A,ES13.5)') 'Relative residual : ',this%memory_closure%relative_error
-    call neko_log%message(trim(message))
-    write(message,'(A,F12.4)') 'Fit setup (s)     : ',real(MPI_WTIME(),rp)-timer
-    call neko_log%message(trim(message))
-    call neko_log%end_section()
-    if (pe_rank /= 0) then
-       call this%memory_closure%clear_fit_data()
-       return
-    end if
-    write(filename,'("rom_memory_fit_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
-    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
-    if (ios /= 0) call neko_error('could not write memory fit diagnostics')
-    write(unit,'(A)') 'record,index,value'
-    write(unit,'(A,I0)') 'sample_count,0,',size(this%memory_closure%fit_times)-1
-    write(unit,'(A,I0)') 'feature_rank,0,',this%memory_closure%retained_rank
-    write(unit,'(A,I0)') 'use_history,0,',merge(1,0,this%memory_closure%use_history)
-    if (this%memory_closure%use_history) &
-         write(unit,'(A,ES27.16E3)') 'tau,0,',this%memory_closure%tau
-    write(unit,'(A,ES27.16E3)') 'relative_ridge,0,',this%memory_closure%relative_ridge
-    write(unit,'(A,ES27.16E3)') 'relative_residual,0,',this%memory_closure%relative_error
-    do i=1,size(this%memory_closure%singular_values)
-       write(unit,'(A,I0,A,ES27.16E3)') 'singular,',i,',', &
-            this%memory_closure%singular_values(i)
-    end do
-    close(unit)
-    write(filename,'("rom_memory_A_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
-    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
-    if (ios /= 0) call neko_error('could not write memory A')
-    do i=1,r
-       write(unit,'(*(ES27.16E3,:,","))') this%memory_closure%explicit_operator(i,:)
-    end do
-    close(unit)
-    write(filename,'("rom_memory_D_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
-    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
-    if (ios /= 0) call neko_error('could not write memory D')
-    do i=1,r
-       write(unit,'(*(ES27.16E3,:,","))') this%memory_closure%history_operator(i,:)
-    end do
-    close(unit)
-    if (this%export_reduced_system) then
-       write(filename,'("rom_memory_reference_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
-       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
-       if (ios /= 0) call neko_error('could not write memory reference')
-       write(unit,'(A)',advance='no') 't'
-       do i=1,r
-          write(unit,'(A,I0)',advance='no') ',a',i
-       end do
-       write(unit,'(A)') ''
-       do j=1,size(this%memory_closure%fit_times)
-          write(unit,'(*(ES27.16E3,:,","))') &
-               this%memory_closure%fit_times(j)+this%time_start, &
-               this%memory_closure%fit_reference(:,j)
-       end do
-       close(unit)
-       write(filename,'("rom_memory_samples_outer_",I4.4,".csv")') max(0,this%output%get_outer_iteration())
-       open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
-       if (ios /= 0) call neko_error('could not write memory residual samples')
-       write(unit,'(A)',advance='no') 't'
-       do i=1,rf
-          write(unit,'(A,I0)',advance='no') ',target_',indices(i)
-       end do
-       do i=1,rf
-          write(unit,'(A,I0)',advance='no') ',fit_',indices(i)
-       end do
-       write(unit,'(A)') ''
-       do j=1,size(this%memory_closure%target,2)
-          write(unit,'(*(ES27.16E3,:,","))') &
-               this%memory_closure%fit_times(j)+this%time_start, &
-               this%memory_closure%target(:,j),this%memory_closure%predicted(:,j)
-       end do
-       close(unit)
-    end if
-    call this%memory_closure%clear_fit_data()
+    call this%memory_closure%write_fit_diagnostics(reference_count=nt, &
+         time_offset=this%time_start, outer_id=max(0,this%output%get_outer_iteration()), &
+         export_reference=this%export_reduced_system, is_root=pe_rank == 0, &
+         setup_seconds=real(MPI_WTIME(),rp)-timer)
   end subroutine rom_problem_fit_memory
 
 
