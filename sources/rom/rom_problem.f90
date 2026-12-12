@@ -20,6 +20,7 @@ module rom_problem
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
        rom_spatial_closure_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
+  use rom_memory_closure_fit, only: rom_memory_closure_fit_from_pod
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
@@ -939,8 +940,12 @@ contains
     end if
     call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
     if (this%memory_closure%enabled) then
-       if (.not. allocated(this%memory_closure%explicit_operator)) call rom_problem_fit_memory(this, &
-            candidate_constant, candidate_linear, candidate_implicit)
+       if (.not. allocated(this%memory_closure%explicit_operator)) &
+            call rom_memory_closure_fit_from_pod(this%memory_closure,this%simulation, &
+            this%basis,this%weights,this%lift,this%operators%mass,this%operators%trial_mass, &
+            candidate_constant,candidate_linear,candidate_implicit,this%operators%quadratic, &
+            this%initial_state,this%dt,this%n_steps,this%time_start, &
+            this%output%get_outer_iteration(),this%export_reduced_system,pe_rank == 0)
        candidate_linear%x = candidate_linear%x + this%memory_closure%explicit_operator
     end if
     if (this%export_reduced_system .and. .not. this%reduced_system_exported) then
@@ -1174,48 +1179,6 @@ contains
   !> Fit the ordinary POD trajectory defect, once per frozen ROM basis/design.
   !! Uses the existing retained forward recovery modes and their time coefficients.
   !! This does not evaluate missing spatial interactions or use a high-rank POD.
-  subroutine rom_problem_fit_memory(this, constant, linear, implicit_linear)
-    class(rom_problem_t), intent(inout) :: this
-    type(vector_t), intent(in) :: constant
-    type(matrix_t), intent(in) :: linear, implicit_linear
-    real(kind=rp), allocatable :: times(:), reference(:,:)
-    integer, allocatable :: indices(:)
-    integer :: r, rf, nt
-    real(kind=rp) :: timer
-
-    timer = real(MPI_WTIME(),rp)
-    r = this%operators%mass%get_nrows()
-    if (.not. allocated(this%basis%forward_family_indices)) &
-         call neko_error('memory closure requires forward-family indices')
-    indices = this%basis%forward_family_indices
-    rf = size(indices)
-    if (.not. allocated(this%simulation%state_recover)) &
-         call neko_error('memory closure requires ordinary POD state recovery')
-    if (NEKO_BCKND_DEVICE .eq. 1) &
-         call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
-    select type (recovery => this%simulation%state_recover)
-    type is (POD_state_recover_t)
-       ! The mode count in the received reference must equal the forward ROM
-       ! family rank. There is no reason to retain or stream extra modes here.
-       call recovery%project_rom_reference(this%basis%modes%x, this%weights%x, &
-            this%basis%scalar_metric_weight, this%lift, times, reference, expected_rank=rf)
-    class default
-       call neko_error('memory closure requires ordinary streamed POD state recovery')
-    end select
-    nt = size(times)
-    call this%memory_closure%project_reference(this%operators%trial_mass,reference)
-    if (any(.not. ieee_is_finite(times))) call neko_error( &
-         'memory closure reference times are nonfinite')
-    call this%memory_closure%fit(this%operators%mass%x, constant%x, linear%x, &
-         implicit_linear%x, this%operators%quadratic, this%initial_state%x, &
-         this%dt, this%n_steps, times, reference, indices)
-    call this%memory_closure%write_fit_diagnostics(reference_count=nt, &
-         time_offset=this%time_start, outer_id=max(0,this%output%get_outer_iteration()), &
-         export_reference=this%export_reduced_system, is_root=pe_rank == 0, &
-         setup_seconds=real(MPI_WTIME(),rp)-timer)
-  end subroutine rom_problem_fit_memory
-
-
   !> Calibrate a single nonnegative molecular-diffusion multiplier against
   !! the current FOM POD reconstruction, in the final Galerkin coordinates.
   !! A small coarse search plus bounded golden-section refinement avoids
