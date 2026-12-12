@@ -1295,3 +1295,17 @@ A build of `ROM_rugby_ball_urans_deviatoric_ax_diagnostic` is unavailable with
 the linked Neko checkout because it does not export
 `adjoint_fluid_pnpn::ax_helm_deviatoric_t`; this is recorded as an existing
 diagnostic API mismatch and was not changed as part of this package.
+
+
+## Adaptive transform candidate factors (`f0beebb`)
+
+Move formation of `D=1+tau*chi`, `D_ref/D`, the optional vector-potential
+`D_ref/D-1` factor, and the existing candidate projection threshold into the
+common transform base. The problem driver retains scratch lifetime and applies
+the selected transform to physical modes.
+
+Checks: `ROM_low_Re_mini`, basis-transform contract and vector-potential
+directional diagnostic targets build. The algebraic transform contract
+diagnostic passes its factor checks and JVP/VJP pairing (`3.47e-18`). The
+vector-potential directional diagnostic was built but not run. No transform
+formula or threshold changed.
