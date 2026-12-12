@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `5c6a195` (constrained basis copy reduction). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `2d5e7bd` (ROM config source organization). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -110,4 +110,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture continuation, commit `5c6a195`: in constrained F/A reception, move the received full arrays into provenance storage and allocate only the selected working columns through basis-owned rank selection. This avoids copying discarded columns when a configured rank cap is active. CPU app and basis/operator ownership diagnostic build/pass; manufactured source-preservation checks verify full provenance is retained. No projection, rank or overlap math changed; no speedup is claimed.
 
-- Architecture continuation, commit pending: move `rom_config` into the `io/` source group and update its CMake registration; update the objective-definition diagnostic to exercise cached and uncached basis-owned metric assembly after removing the duplicate operator method. CPU app, basis/operator and objective-definition diagnostics build/pass; the objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No config policy or metric behavior changed.
+- Architecture continuation, commit `2d5e7bd`: move `rom_config` into the `io/` source group and update its CMake registration; update the objective-definition diagnostic to exercise cached and uncached basis-owned metric assembly after removing the duplicate operator method. CPU app, basis/operator and objective-definition diagnostics build/pass; the objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No config policy or metric behavior changed.
