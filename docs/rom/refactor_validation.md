@@ -2307,3 +2307,15 @@ maximum relative errors `4.24e-16` and `2.07e-16`, respectively, against
 `5e-13`; artifacts are `/tmp/rom_cpu_assembly_reused_pack_1rank.csv` and
 `/tmp/rom_cpu_assembly_reused_pack_2rank.csv`. This is CPU equivalence only;
 GPU behavior and performance are unverified.
+
+## Memory closure fit-state ownership (`90b9d92`)
+
+The problem driver now queries `rom_memory_closure_t%is_fitted()` instead of
+inspecting whether the closure's explicit operator array is allocated. The
+owner reports fitted only when its explicit and history operators are both
+installed; the fit initializes both even when history dynamics are disabled.
+The Release CPU build of `neko-top` and
+`ROM_rugby_ball_memory_closure_owner_diagnostic` succeeds; the diagnostic exits
+0 with relative fit residual `3.88345e-16` and confirms the fitted-state query
+survives diagnostics export and clears on closure teardown. No fit or runtime
+equations changed.
