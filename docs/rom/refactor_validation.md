@@ -2029,3 +2029,13 @@ The focused closure owner diagnostics also pass on CPU: `MEMORY_CLOSURE_OWNER_PA
 `SPATIAL_CLOSURE_OWNER_PASSED`, and URANS knot projection errors are exactly
 zero. These exercise component mathematics, not streamed production closure
 fitting or full optimizer equivalence.
+
+## Integrated CPU build after operator/closure continuation
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini`, and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeeds. The aggregate was compiled,
+not executed as a suite. The nonorthogonal BDF1/objective/sensitivity
+diagnostic also exits 0: trajectory/objective/sensitivity relative errors are
+`1.1102e-16`/`1.7347e-18`/`1.0842e-19`, and the finite-difference error is
+`3.0570e-13`. The previously running 2+2 MPMD job remains active, so no new
+full streamed comparison is claimed.
