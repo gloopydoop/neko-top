@@ -1209,3 +1209,17 @@ Checks:
 - `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini/` — exit 0; objective definitions pass, including clipped-window and empty-window fallback checks.
 
 The closure's sampling and calibration equations are unchanged.
+
+
+## ROM source organization (`998df25`)
+
+Move the implementation sources into `basis/`, `operators/`, `schemes/`,
+`closures/`, `objectives/`, `sensitivity/`, `math/` and `io/`. Update the
+explicit CMake source list and the source-path citation in the Neko reuse note.
+This was a mechanical relocation; module contents and APIs did not change.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_spatial_closure_owner_diagnostic -j4` — exit 0 after CMake regeneration.
+- Objective-definition diagnostic — exit 0 (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`).
+- Memory and spatial closure owner diagnostics from `/tmp` — exit 0; residuals `3.88345e-16` and `0`.

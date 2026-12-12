@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest implementation commit: `2325bf2` (eddy-viscosity fit-window ownership; preceded by adaptive basis reference lifecycle `d3c26de`, objective configuration ownership `28f3720`). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest implementation commit: `998df25` (ROM source organization; preceded by eddy-viscosity fit-window ownership `2325bf2`). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
 ## Gate status
 
@@ -35,3 +35,5 @@ Continue implementation rather than prioritising administrative G8 closure. Firs
 Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions are in `.agents/DECISIONS.md`.
 
 - Architecture continuation, commit `2325bf2`: move eddy-viscosity objective-window selection/clipping/fallback into `rom_eddy_viscosity_closure_t`; the driver retains streamed POD state recovery and passes the selected interval into calibration. The objective-definition diagnostic adds clipped-window and empty-window checks. `ROM_low_Re_mini` and the diagnostic build, and the diagnostic passes. Fit sampling and calibration formulas are unchanged.
+
+- Architecture continuation, commit `998df25`: organize ROM source modules under `basis/`, `operators/`, `schemes/`, `closures/`, `objectives/`, `sensitivity/`, `math/` and `io/`, and update the explicit CMake source list plus the affected reuse-document path. CPU mini-app, objective definition, memory closure and spatial closure diagnostic targets rebuild after CMake regeneration. The objective diagnostic passes; memory and spatial owner diagnostics pass (memory residual `3.88345e-16`, spatial residual `0`). No source contents or module APIs changed in the relocation.
