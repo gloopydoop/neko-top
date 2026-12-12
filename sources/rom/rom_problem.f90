@@ -12,8 +12,8 @@ module rom_problem
   use fluid_pnpn, only: fluid_pnpn_t
   use adjoint_fluid_pnpn, only: adjoint_fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
-  use field_math, only: field_add2s2, field_copy, field_col3, field_invcol2, &
-       field_sub3, field_rzero
+  use field_math, only: field_add2s2, field_copy, field_col3, &
+       field_invcol3, field_sub3, field_rzero
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
@@ -2020,8 +2020,8 @@ contains
             simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
        call field_col3(scalar_rho_cp, simulation%scalars%scalar_fields(1)%scalar%rho, &
             simulation%scalars%scalar_fields(1)%scalar%cp)
-       call field_copy(scalar_diff_field, simulation%scalars%scalar_fields(1)%scalar%lambda_tot)
-       call field_invcol2(scalar_diff_field, scalar_rho_cp)
+       call field_invcol3(scalar_diff_field, &
+            simulation%scalars%scalar_fields(1)%scalar%lambda_tot, scalar_rho_cp)
        call this%scalar_diffusivity%init(n)
        call field_to_vector(this%scalar_diffusivity, scalar_diff_field)
        if (this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE == 0) then

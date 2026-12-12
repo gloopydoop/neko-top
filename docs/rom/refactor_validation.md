@@ -1919,3 +1919,15 @@ contents; the explicit free forced a new allocation at every fixed-rank
 candidate. The CPU mini-app builds and the nonorthogonal BDF1/objective/
 sensitivity regression passes with trajectory/objective/sensitivity errors
 `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`.
+
+## Scalar diffusivity field copy
+
+Use Neko `field_invcol3(diffusivity, lambda_tot, rho_cp)` to form
+`lambda_tot/(rho*cp)` directly in the diffusivity scratch field. This removes
+the full-field copy of `lambda_tot` before division; the `rho*cp` product,
+division ordering, vector conversion and reduced scalar operators are
+unchanged. Linked Neko `field_invcol3` implements elementwise `a=b/c` on CPU
+and device. `ROM_low_Re_mini` builds, and scalar transport plus nonorthogonal
+BDF1/objective/sensitivity diagnostics pass at their recorded roundoff errors.
+No performance claim; the field operation is API-reviewed but the streamed
+production setup path was not run in this diagnostic.

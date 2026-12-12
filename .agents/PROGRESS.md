@@ -15,3 +15,5 @@ CPU checkout; preserve all untracked user artifacts. Current gate states and
 open integration resources are in the canonical ledger. Do not repeat a full
 regression after mechanical changes; use targeted CPU checks and integrated
 comparisons at major boundaries.
+
+- Architecture continuation, commit pending: replace copy-then-divide scalar diffusivity setup with linked Neko `field_invcol3`, retaining `rho*cp`, division order and vector conversion. CPU mini-app builds; scalar transport and nonorthogonal regressions pass. Streamed production setup runtime and performance are unclaimed.
