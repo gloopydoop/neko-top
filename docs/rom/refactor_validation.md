@@ -1879,3 +1879,8 @@ recovery disabled (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The
 nonorthogonal BDF1 path passes with trajectory/objective/sensitivity errors
 `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`. Objective
 windows, weights, formulas and gradient accumulation are unchanged.
+
+After objective scratch ownership, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate target rebuild successfully on the
+Release CPU tree. This verifies integrated API consumers compile; the aggregate
+was not run as a suite.
