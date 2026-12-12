@@ -61,8 +61,8 @@ module rom_problem
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_project_velocity_column, rom_project_velocity_cotangent, &
        rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
-  use operators, only: grad, opgrad, cdtp
-  use coefs, only: coef_t
+  use operators, only: opgrad, cdtp
+  use rom_spatial_derivatives, only: rom_spatial_gll_gradient
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t
   use num_types, only: rp, dp, i8
@@ -1170,28 +1170,6 @@ contains
     view%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_bind_export_view
 
-
-  !> Differentiate a GLL vector using the same physical-gradient path as
-  !! ordinary fixed-basis Galerkin assembly (not the weighted GL opgrad).
-  subroutine rom_spatial_gll_gradient(coef, state, gradient_x, gradient_y, gradient_z)
-    type(coef_t), intent(in) :: coef
-    type(vector_t), target, intent(in) :: state
-    type(vector_t), target, intent(inout) :: gradient_x, gradient_y, gradient_z
-    real(kind=rp), pointer, contiguous :: u(:,:,:,:), gx(:,:,:,:), gy(:,:,:,:), gz(:,:,:,:)
-    integer :: lx, ly, lz, nel
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call grad(gradient_x%x_d,gradient_y%x_d,gradient_z%x_d,state%x_d,coef)
-    else
-       ! grad's host interface expects the rank-four element layout.
-       ! Remap the vectors without allocating/copying a field.
-       lx = coef%Xh%lx; ly = coef%Xh%ly; lz = coef%Xh%lz; nel = coef%msh%nelv
-       u(1:lx,1:ly,1:lz,1:nel) => state%x
-       gx(1:lx,1:ly,1:lz,1:nel) => gradient_x%x
-       gy(1:lx,1:ly,1:lz,1:nel) => gradient_y%x
-       gz(1:lx,1:ly,1:lz,1:nel) => gradient_z%x
-       call grad(gx,gy,gz,u,coef)
-    end if
-  end subroutine rom_spatial_gll_gradient
 
   !> Fit the same spatial truncation target as the mixed-rank tensor, but
   !! evaluate it directly at the available POD timestamps. The existing

@@ -17,6 +17,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_lift.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_overintegration.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_spatial_derivatives.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_assembly.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_operators.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_orthogonalization.f90
