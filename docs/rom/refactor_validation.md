@@ -1662,3 +1662,24 @@ spatial closure owner diagnostic (`SPATIAL_CLOSURE_OWNER_PASSED`) and
 nonorthogonal BDF1/objective/sensitivity regression pass. The available mini
 case has spatial closure disabled, so the complete streamed fitter was not
 executed end to end. No fit equation or sampling policy changed.
+
+## Constrained family installation ownership
+
+Move independently orthonormalized F/A family installation, append-only E
+composition, equal-space storage selection, enriched POD overlaps and family
+provenance into `rom_basis_t%install_constrained_families`. The problem keeps
+basis reception, mode caps, Neko projection and run metadata. A manufactured
+E:E owner check exercises distinct F/A modes and confirms shared trial/test
+storage; CPU app, operator/basis diagnostic and nonorthogonal
+trajectory/objective/sensitivity/FD regression pass. Cross-family overlap and
+rank conventions are unchanged.
+
+## Active basis vector materialization
+
+Move fixed-basis velocity/scalar vector allocation, ordered matrix-row
+materialization, trial/test selection, equal-space aliasing and backend
+publication into `rom_basis_t%materialize_active_modes`. Mesh weights and lift
+staging remain at the problem/mesh boundary. The owner diagnostic checks
+materialized values and equal-space pointer identity; CPU app and
+nonorthogonal trajectory/objective/sensitivity/FD regression pass. Vector row
+ordering and host/device copy behavior are unchanged.
