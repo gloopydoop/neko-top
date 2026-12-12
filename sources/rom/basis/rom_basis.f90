@@ -158,6 +158,8 @@ module rom_basis
           rom_basis_compute_family_cross_mass
      procedure, pass(this) :: set_family_provenance => &
           rom_basis_set_family_provenance
+     procedure, pass(this) :: install_constrained_families => &
+          rom_basis_install_constrained_families
      procedure, pass(this) :: append_family_columns => &
           rom_basis_append_family_columns
      procedure, pass(this) :: configure_transform => &
@@ -206,6 +208,77 @@ contains
     this%dictionary_n_adjoint = merge(0,adjoint_rank,same_family)
     this%enriched_adjoint_rank = this%test_basis%n_modes
   end subroutine rom_basis_set_family_provenance
+
+  !> Independently prepare the constrained F/A families and install their
+  !! selected trial/test dictionary. Family orthogonalization is deliberately
+  !! separate; the enriched dictionary is append-only and never removes the
+  !! cross-family component of A along F.
+  subroutine rom_basis_install_constrained_families(this, forward, adjoint, &
+       raw_forward, raw_adjoint, n, fields, mass, tolerance, enriched_galerkin, &
+       forward_enriched_adjoint, same_family, forward_rank, adjoint_rank, enriched_rank)
+    class(rom_basis_t), intent(inout) :: this
+    real(kind=rp), allocatable, intent(inout) :: forward(:,:), adjoint(:,:)
+    real(kind=rp), intent(in) :: raw_forward(:,:), raw_adjoint(:,:), mass(:), tolerance
+    integer, intent(in) :: n, fields
+    logical, intent(in) :: enriched_galerkin, forward_enriched_adjoint, same_family
+    integer, intent(inout) :: forward_rank, adjoint_rank
+    integer, intent(out) :: enriched_rank
+    integer, allocatable :: forward_index(:), adjoint_index(:)
+    real(kind=rp), allocatable :: forward_norms(:), forward_crosses(:)
+    real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:), enriched(:,:)
+    integer :: original_forward_rank, original_adjoint_rank
+    logical :: forward_ok, adjoint_ok
+
+    original_forward_rank = size(forward,2)
+    original_adjoint_rank = size(adjoint,2)
+    if (n < 1 .or. (fields /= 3 .and. fields /= 4) .or. &
+         size(mass) /= n .or. size(forward,1) /= fields*n .or. &
+         size(adjoint,1) /= fields*n .or. size(raw_forward,1) /= fields*n .or. &
+         size(raw_adjoint,1) /= fields*n .or. original_forward_rank < 1 .or. &
+         original_adjoint_rank < 1 .or. .not. ieee_is_finite(tolerance) .or. &
+         tolerance < 0.0_rp .or. this%scalar_metric_weight <= 0.0_rp) &
+         call neko_error('constrained ROM family installation received invalid dimensions or metric')
+    allocate(forward_index(original_forward_rank), &
+         adjoint_index(original_forward_rank+original_adjoint_rank), &
+         forward_norms(original_forward_rank),forward_crosses(original_forward_rank), &
+         adjoint_norms(original_forward_rank+original_adjoint_rank), &
+         adjoint_crosses(original_forward_rank+original_adjoint_rank))
+    call this%prepare_projected_family(forward,n,fields,mass, &
+         this%scalar_metric_weight,tolerance,forward_rank,forward_index, &
+         forward_norms,forward_crosses,forward_ok)
+    call this%prepare_projected_family(adjoint,n,fields,mass, &
+         this%scalar_metric_weight,tolerance,adjoint_rank,adjoint_index, &
+         adjoint_norms,adjoint_crosses,adjoint_ok)
+    if (.not. forward_ok .or. .not. adjoint_ok .or. forward_rank < 1 .or. &
+         adjoint_rank < 1 .or. size(forward,1) /= fields*n .or. &
+         size(adjoint,1) /= fields*n .or. size(forward,2) < forward_rank .or. &
+         size(adjoint,2) < adjoint_rank) call neko_error( &
+         'constrained ROM families failed independent mass orthonormalization')
+    forward = forward(:,1:forward_rank)
+    adjoint = adjoint(:,1:adjoint_rank)
+
+    enriched_rank = 0
+    if (forward_enriched_adjoint .or. enriched_galerkin) then
+       call this%append_family_columns(forward,adjoint,enriched)
+       enriched_rank = size(enriched,2)
+    end if
+    if (enriched_galerkin) then
+       call this%set_mode_representations(enriched,enriched,fields,.true.)
+       if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
+       if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
+       call this%compute_pod_overlaps(this%modes%x,raw_forward,raw_adjoint, &
+            n,fields,mass,this%scalar_metric_weight)
+    else if (forward_enriched_adjoint) then
+       if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
+       if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
+       call this%set_mode_representations(forward,enriched,fields,.false.)
+    else
+       if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
+       if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
+       call this%set_mode_representations(forward,adjoint,fields,.false.)
+    end if
+    call this%set_family_provenance(forward_rank,adjoint_rank,enriched_rank,same_family)
+  end subroutine rom_basis_install_constrained_families
 
   !> Concatenate independently prepared families in their original order.
   !! No cross-family orthogonalization or truncation is performed here.

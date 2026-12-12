@@ -15,8 +15,10 @@ program rom_operator_cache_revision_diagnostic
   type(vector_t) :: constant_local
   type(vector_t) :: metric_weights
   real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
+  real(kind=rp), allocatable :: constrained_forward(:,:), constrained_adjoint(:,:)
+  real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   integer(kind=i8) :: value_revision, storage_revision
-  integer :: i, metric_rank
+  integer :: i, metric_rank, forward_rank, adjoint_rank, enriched_rank
   real(kind=rp) :: metric_condition
 
   call neko_init()
@@ -128,6 +130,22 @@ program rom_operator_cache_revision_diagnostic
        any(enriched_family(:,2) /= adjoint_family(:,1))) &
        error stop 'ROM enriched family append changed family coordinates'
   deallocate(forward_family,adjoint_family,enriched_family)
+  call basis%free()
+  allocate(constrained_forward(6,1),constrained_adjoint(6,1), &
+       raw_forward(6,1),raw_adjoint(6,1),family_mass(2))
+  constrained_forward = 0.0_rp; constrained_adjoint = 0.0_rp
+  constrained_forward(1,1) = 1.0_rp; constrained_adjoint(2,1) = 1.0_rp
+  raw_forward = constrained_forward; raw_adjoint = constrained_adjoint
+  family_mass = 1.0_rp; forward_rank = 1; adjoint_rank = 1
+  call basis%install_constrained_families(constrained_forward,constrained_adjoint, &
+       raw_forward,raw_adjoint,2,3,family_mass,1.0e-8_rp,.true.,.true.,.false., &
+       forward_rank,adjoint_rank,enriched_rank)
+  if (forward_rank /= 1 .or. adjoint_rank /= 1 .or. enriched_rank /= 2 .or. &
+       basis%n_modes /= 2 .or. .not. basis%test_basis%aliases_trial .or. &
+       size(basis%pod_overlap_forward,1) /= 2 .or. &
+       size(basis%pod_overlap_adjoint,1) /= 2) &
+       error stop 'ROM constrained family owner changed independent F/A composition'
+  deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()
   mass_local%x = 8.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &

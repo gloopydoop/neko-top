@@ -1875,18 +1875,12 @@ contains
   subroutine rom_problem_load_local_forward_constrained_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields, i
-    integer :: n, trial_retained, adjoint_retained, fields
-    integer :: trial_use, adjoint_use, enriched_use
-    integer, allocatable :: trial_mode_index(:), adjoint_mode_index(:)
+    integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields
+    integer :: n, fields, enriched_use
     real(kind=rp), allocatable :: trial_basis(:, :), adjoint_basis(:, :)
     real(kind=rp), allocatable :: raw_trial_basis(:, :), raw_adjoint_basis(:, :)
     real(kind=rp), allocatable :: mass(:)
-    real(kind=rp), allocatable :: enriched_basis(:, :)
-    real(kind=rp), allocatable :: trial_norms(:), trial_crosses(:)
-    real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:)
-    real(kind=rp) :: scalar_weight, tolerance
-    logical :: trial_ok, adjoint_ok
+    real(kind=rp) :: tolerance
     character(len=256) :: log_message
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
@@ -1928,83 +1922,24 @@ contains
          size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
          call neko_error('forward_constrained_enriched projection changed basis shapes')
 
-    scalar_weight = this%basis%scalar_metric_weight
     tolerance = this%admissibility_tolerance
-    if (scalar_weight <= 0.0_rp) call neko_error( &
-         'ROM scalar_metric_weight must be positive')
-    allocate(mass(n), trial_mode_index(trial_modes), &
-         adjoint_mode_index(trial_modes + adjoint_modes), &
-         trial_norms(trial_modes), trial_crosses(trial_modes), &
-         adjoint_norms(trial_modes + adjoint_modes), &
-         adjoint_crosses(trial_modes + adjoint_modes))
+    allocate(mass(n))
     mass = reshape(simulation%fluid%c_Xh%B, [n])
-    ! The streamed forward and adjoint POD blocks define two subspaces of the
-    ! same enriched physical space V_E = span([V_f,V_a]).  Orthonormalise each
-    ! block independently; do not replace V_a by its complement to V_f.
-    call this%basis%prepare_projected_family(trial_basis,n,fields,mass, &
-         scalar_weight,tolerance,trial_retained,trial_mode_index, &
-         trial_norms,trial_crosses,trial_ok)
-    call this%basis%prepare_projected_family(adjoint_basis,n,fields,mass, &
-         scalar_weight,tolerance,adjoint_retained,adjoint_mode_index, &
-         adjoint_norms,adjoint_crosses,adjoint_ok)
-    if (.not. trial_ok .or. .not. adjoint_ok .or. trial_retained < 1 .or. &
-         adjoint_retained < 1) call neko_error( &
-         'forward_constrained_enriched failed independent coupled mass orthonormalisation')
-    if (size(trial_basis,1) /= fields*n .or. size(adjoint_basis,1) /= fields*n .or. &
-         size(trial_basis,2) < trial_retained .or. size(adjoint_basis,2) < adjoint_retained) &
-         call neko_error('forward_constrained_enriched independent basis shape mismatch')
-    trial_use = trial_retained
-    adjoint_use = adjoint_retained
-    if (trial_use < 1 .or. adjoint_use < 1) call neko_error( &
-         'ROM numerical rank removed every forward or adjoint mode')
-    trial_modes = trial_use
-    adjoint_modes = adjoint_use
-    trial_basis = trial_basis(:,1:trial_modes)
-    adjoint_basis = adjoint_basis(:,1:adjoint_modes)
-
-    ! Build the common dictionary in append-only family order.  V and A have
-    ! already received their own boundary treatment and within-family rank
-    ! handling above.  Do not orthogonalise one family against the other:
-    ! cross-family overlap is represented by the general reduced mass matrix.
-    if (this%forward_enriched_adjoint .or. this%enriched_galerkin) then
-       call this%basis%append_family_columns(trial_basis,adjoint_basis,enriched_basis)
-       enriched_use = size(enriched_basis,2)
-    else
-       enriched_use = 0
-    end if
-
-    if (this%enriched_galerkin) then
-       call this%basis%set_mode_representations(enriched_basis, &
-            enriched_basis,fields,.true.)
-    else if (this%forward_enriched_adjoint) then
-       call this%basis%set_mode_representations(trial_basis, &
-            enriched_basis,fields,.false.)
-    else
-       call this%basis%set_mode_representations(trial_basis, &
-            adjoint_basis,fields,.false.)
-    end if
+    call this%basis%install_constrained_families(trial_basis,adjoint_basis, &
+         raw_trial_basis,raw_adjoint_basis,n,fields,mass,tolerance, &
+         this%enriched_galerkin,this%forward_enriched_adjoint, &
+         this%basis%basis_forward == 'forward' .and. &
+         this%basis%basis_adjoint == 'forward',trial_modes,adjoint_modes,enriched_use)
     if (this%basis%n_rows /= fields*n .or. &
          this%basis%test_basis%n_rows /= fields*n) call neko_error( &
          'forward_constrained_enriched output basis shape mismatch')
     this%has_scalar = fields == 4
-    if (allocated(this%basis%pod_overlap_forward)) deallocate(this%basis%pod_overlap_forward)
-    if (allocated(this%basis%pod_overlap_adjoint)) deallocate(this%basis%pod_overlap_adjoint)
-    if (this%enriched_galerkin) then
-       call this%basis%compute_pod_overlaps(this%basis%modes%x, raw_trial_basis, &
-            raw_adjoint_basis,n,fields,mass,scalar_weight)
-    end if
-    call this%basis%set_family_provenance(trial_modes,adjoint_modes,enriched_use, &
-         this%basis%basis_forward == 'forward' .and. &
-         this%basis%basis_adjoint == 'forward')
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
          trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward, &
          this%basis%rank_adjoint, this%basis%rank_enriched
     call neko_log%message(trim(log_message))
 
-    deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, &
-         mass, trial_mode_index, adjoint_mode_index, &
-         trial_norms, trial_crosses, adjoint_norms, adjoint_crosses)
-    if (allocated(enriched_basis)) deallocate(enriched_basis)
+    deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, mass)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
   !> Receive and independently prepare the forward trial and adjoint test
