@@ -2759,7 +2759,7 @@ contains
             this%simulation%fluid%u, this%simulation%fluid%v, this%simulation%fluid%w, &
             rhs_local, field, initial_difference, this%basis%scalar_metric_weight)
     end if
-    call this%initial_state%free(); call this%initial_state%init(r)
+    call this%initial_state%init(r)
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
          this%operators%quadratic, this%operators%fixed_implicit)
     this%rom%mass%x = this%operators%trial_mass%x

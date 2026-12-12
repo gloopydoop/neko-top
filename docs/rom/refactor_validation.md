@@ -1909,3 +1909,13 @@ and Petrov Brinkman-lift is `1.28e-16`. The output CSV is
 `/tmp/rom_cpu_assembly_regression_2rank.csv`. This checks the host-local
 contractions plus packed global reduction on multiple ranks; it is not GPU
 coverage.
+
+## Adaptive initial-state container reuse
+
+Remove the explicit `initial_state%free()` before `initial_state%init(r)` during
+adaptive operator reassembly. Linked Neko `vector_t%init` reuses a same-size
+allocation, frees and reallocates only when the size changes, and zeroes the
+contents; the explicit free forced a new allocation at every fixed-rank
+candidate. The CPU mini-app builds and the nonorthogonal BDF1/objective/
+sensitivity regression passes with trajectory/objective/sensitivity errors
+`1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`.

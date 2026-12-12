@@ -159,3 +159,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `032555a`: remove transient GPU mode-pointer allocation fallback; retain persistent snapshot-projector device tables and use Neko's globally reducing scalar fallback only when no persistent table exists. Host remains local plus packed MPI reduction, device avoids double reduction. CPU mini-app, scalar and one-rank assembly equivalence checks pass; GPU/HIP remains unverified.
 
 - CPU integration follow-up: two-rank packed-vs-legacy assembly equivalence completes on the checkpoint-recovery fixture with all comparisons below `5.0e-13`; Petrov cross-mass/Brinkman/Brinkman-lift relative errors are `1.79e-16`/`1.70e-16`/`1.28e-16`. CSV: `/tmp/rom_cpu_assembly_regression_2rank.csv`.
+
+- Architecture cleanup, commit pending: retain same-rank Neko vector storage when adaptive reassembly resets the initial reduced state; `vector_t%init` handles size changes and zeroing. CPU mini-app and nonorthogonal BDF1/objective/sensitivity regression pass. No state projection or rank policy changed.
