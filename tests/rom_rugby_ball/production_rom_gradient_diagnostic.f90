@@ -72,6 +72,9 @@ program production_rom_gradient_diagnostic
   ! startup would wait for the Python state-recovery peer, so the diagnostic
   ! supplies the already configured time grid directly below.
   call parameters%update('unsteady', .false., found)
+  call parameters%update('optimization.solver.rom.urans_closure.mode', &
+       'off', found)
+  if (.not. found) call neko_error('Could not disable streamed URANS closure')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
   select type (fluid_in => simulation%fluid)
