@@ -1468,3 +1468,13 @@ Manufactured checks cover velocity value/gradient cotangents and scalar
 lift/quadratic advection. The physical trajectory/objective/sensitivity errors
 remain `1.11e-16/1.73e-18/1.08e-19`, FD `3.06e-13`. A fresh integrated MPMD
 comparison remains pending.
+
+## Adaptive initial projection pullback (pending integration)
+
+Move the derivative of the initial coefficient projection through spatial
+trial modes into `rom_sensitivity_accumulate_initial_projection_cotangents`.
+The driver retains the ROM mass-transpose solve and supplies the homogeneous
+full-order initial field plus reduced cotangent. The CPU mini-app and
+nonorthogonal dictionary diagnostic build; a manufactured contraction check
+and coordinate-invariance/sensitivity finite-difference regression pass. The
+initial-condition and adjoint conventions are unchanged.

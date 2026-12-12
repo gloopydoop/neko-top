@@ -28,7 +28,8 @@ module rom_problem
        rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments, &
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
-       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
+       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
+       rom_sensitivity_accumulate_initial_projection_cotangents
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -2022,17 +2023,8 @@ contains
        adjoint_initial%x = this%adjoint%x(:,1)
     end if
     call this%rom%solve_mass_transpose(adjoint_initial, initial_cotangent)
-    do i = 1, r
-       do c = 1, 3
-          call vector_add2s2(mode_value(c,i), initial_hom(c), initial_cotangent%x(i))
-          do j = 1, r
-             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), &
-                  -initial_cotangent%x(i) * this%initial_state%x(j))
-             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), &
-                  -this%initial_state%x(i) * initial_cotangent%x(j))
-          end do
-       end do
-    end do
+    call rom_sensitivity_accumulate_initial_projection_cotangents( &
+         this%basis,this%initial_state,initial_hom,initial_cotangent,mode_value)
 
     call this%objective_config%pullback_moments(this%trajectory%states, &
          this%time_start, this%dt, this%n_steps, this%viscous_domain, &

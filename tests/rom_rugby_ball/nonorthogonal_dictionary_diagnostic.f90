@@ -19,7 +19,8 @@ program rom_nonorthogonal_dictionary_diagnostic
        rom_sensitivity_adaptive_bdf1_moments, &
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
-       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
+       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
+       rom_sensitivity_accumulate_initial_projection_cotangents
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
@@ -155,6 +156,7 @@ contains
     type(rom_lift_t) :: lift
     type(rom_adaptive_bdf1_moments_t) :: moments
     type(vector_t) :: values(3,1), gradients(3,1,3), product
+    type(vector_t) :: initial_homogeneous(3), initial_state, initial_cotangent
     real(kind=rp) :: expected_values(3,n), expected_gradients(3,3,n)
     real(kind=rp), parameter :: local_dt = 0.25_rp, scalar_weight = 1.7_rp
     integer :: c, d, p
@@ -178,7 +180,11 @@ contains
        call basis%scalar_gradients(1,d)%init(n)
        basis%scalar_gradients(1,d)%x = real(d,rp)*[0.2_rp,0.6_rp]
        lift%scalar_gradient_vectors(d)%x = real(d,rp)*[0.5_rp,0.25_rp]
+       call initial_homogeneous(d)%init(n)
+       initial_homogeneous(d)%x = real(d,rp)*[0.3_rp,0.9_rp]
     end do
+    call initial_state%init(1); initial_state%x(1) = 0.7_rp
+    call initial_cotangent%init(1); initial_cotangent%x(1) = 0.8_rp
     allocate(moments%quadratic(1,1,1),moments%old_state(1,1))
     moments%quadratic = 2.0_rp; moments%old_state = 3.0_rp
     call product%init(n)
@@ -206,6 +212,15 @@ contains
                2.0_rp*basis%scalar_modes(1)%x(p)*basis%scalar_gradients(1,d)%x(p))
        end do
     end do
+    call rom_sensitivity_accumulate_initial_projection_cotangents( &
+         basis,initial_state,initial_homogeneous,initial_cotangent,values)
+    do c = 1,3
+       do p = 1,n
+          expected_values(c,p) = expected_values(c,p)+0.8_rp* &
+               initial_homogeneous(c)%x(p)-2.0_rp*0.8_rp*0.7_rp* &
+               basis%velocity_modes(c,1)%x(p)
+       end do
+    end do
     do c = 1,3
        if (maxval(abs(values(c,1)%x-expected_values(c,:))) > tol) &
             call neko_error('BDF1 velocity/scalar quadratic mode cotangent changed')
@@ -225,7 +240,9 @@ contains
     do d = 1,3
        call basis%scalar_gradients(1,d)%free()
        call lift%scalar_gradient_vectors(d)%free()
+       call initial_homogeneous(d)%free()
     end do
+    call initial_state%free(); call initial_cotangent%free()
     call basis%scalar_modes(1)%free()
     deallocate(basis%velocity_modes,basis%velocity_gradients, &
          basis%scalar_modes,basis%scalar_gradients)

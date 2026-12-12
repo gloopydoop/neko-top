@@ -29,6 +29,7 @@ module rom_sensitivity
   public :: rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
   public :: rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents
   public :: rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
+  public :: rom_sensitivity_accumulate_initial_projection_cotangents
 
   !> Replicated coefficient moments for differentiating the BDF1 ROM residual.
   type :: rom_adaptive_bdf1_moments_t
@@ -314,6 +315,33 @@ contains
        end do
     end if
   end subroutine rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
+
+  !> Pull the initial reduced-state projection through its spatial trial modes.
+  !! The caller supplies M^{-T} lambda_0 and the homogeneous FOM initial field.
+  subroutine rom_sensitivity_accumulate_initial_projection_cotangents( &
+       basis, initial_state, initial_homogeneous, initial_cotangent, mode_value)
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: initial_state, initial_homogeneous(:), initial_cotangent
+    type(vector_t), intent(inout) :: mode_value(:,:)
+    integer :: r, i, j, c
+    r = size(basis%velocity_modes,2)
+    if (r < 1 .or. initial_state%size() /= r .or. initial_cotangent%size() /= r .or. &
+         size(initial_homogeneous) /= 3 .or. size(mode_value,1) /= 3 .or. &
+         size(mode_value,2) /= r) &
+         call neko_error('initial projection cotangent dimensions are inconsistent')
+    do i = 1,r
+       do c = 1,3
+          call vector_add2s2(mode_value(c,i),initial_homogeneous(c), &
+               initial_cotangent%x(i))
+          do j = 1,r
+             call vector_add2s2(mode_value(c,i),basis%velocity_modes(c,j), &
+                  -initial_cotangent%x(i)*initial_state%x(j))
+             call vector_add2s2(mode_value(c,i),basis%velocity_modes(c,j), &
+                  -initial_state%x(i)*initial_cotangent%x(j))
+          end do
+       end do
+    end do
+  end subroutine rom_sensitivity_accumulate_initial_projection_cotangents
 
   !> Accumulate coefficient-space temporal sums and outer-product correlations.
   !! These ROM quantities are replicated on each rank and must not be reduced.
