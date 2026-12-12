@@ -11,6 +11,7 @@ module rom_basis
   use field_math, only: field_copy, field_add2s2
   use dofmap, only: dofmap_t
   use coefs, only: coef_t
+  use mpi_f08, only: MPI_WTIME
   use operators, only: grad
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
        rom_assemble_cross_mass, rom_glsc3_local, rom_reduce_buffer
@@ -161,6 +162,8 @@ module rom_basis
           rom_basis_project_initial_state
      procedure, pass(this) :: apply_adaptive_velocity => &
           rom_basis_apply_adaptive_velocity
+     procedure, pass(this) :: update_adaptive_velocity => &
+          rom_basis_update_adaptive_velocity
      procedure, pass(this) :: compute_pod_overlaps => &
           rom_basis_compute_pod_overlaps
      procedure, pass(this) :: compute_family_cross_mass => &
@@ -502,6 +505,49 @@ contains
        end if
     end if
   end subroutine rom_basis_apply_adaptive_velocity
+
+  !> Apply one candidate transform to the active velocity basis and rebuild
+  !! all velocity/scalar derivatives through the basis owner.
+  subroutine rom_basis_update_adaptive_velocity(this, fluid, ratio, &
+       admissibility_tolerance, project_trial, u, v, w, velocity_dof, &
+       velocity_coefs, share_trial_test, apply_seconds, gradient_seconds, &
+       transform_factor, scalar_dof, scalar_coefs)
+    class(rom_basis_t), intent(inout) :: this
+    class(*), intent(inout) :: fluid
+    type(vector_t), intent(in) :: ratio
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: project_trial, share_trial_test
+    type(field_t), intent(inout) :: u, v, w
+    type(dofmap_t), intent(in) :: velocity_dof
+    type(coef_t), intent(in) :: velocity_coefs
+    real(kind=rp), intent(out) :: apply_seconds, gradient_seconds
+    type(vector_t), intent(in), optional :: transform_factor
+    type(dofmap_t), intent(in), optional :: scalar_dof
+    type(coef_t), intent(in), optional :: scalar_coefs
+    real(kind=rp) :: started
+
+    started = real(MPI_WTIME(),rp)
+    if (present(transform_factor)) then
+       call this%apply_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+            project_trial,u,v,w,transform_factor)
+    else
+       call this%apply_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+            project_trial,u,v,w)
+    end if
+    apply_seconds = real(MPI_WTIME(),rp)-started
+
+    started = real(MPI_WTIME(),rp)
+    if (present(scalar_dof) .or. present(scalar_coefs)) then
+       if (.not. present(scalar_dof) .or. .not. present(scalar_coefs)) &
+            call neko_error('adaptive basis update requires both scalar gradient inputs')
+       call this%prepare_gradients(velocity_dof,velocity_coefs,scalar_dof, &
+            scalar_coefs,share_trial_test,mark_values_changed=.false.)
+    else
+       call this%prepare_gradients(velocity_dof,velocity_coefs, &
+            share_trial_test=share_trial_test,mark_values_changed=.false.)
+    end if
+    gradient_seconds = real(MPI_WTIME(),rp)-started
+  end subroutine rom_basis_update_adaptive_velocity
 
   !> Project Neko's homogeneous initial state into the active trial dictionary.
   !! The local weighted inner products are globally reduced once after all

@@ -2701,6 +2701,7 @@ contains
     integer :: diagnostic_field_indices(8)
     integer :: n, r, e, i
     real(kind=rp) :: timer_start
+    real(kind=rp) :: apply_seconds, gradient_seconds
     type(c_ptr) :: event
     logical :: shared_trial_test_modes
     logical :: project_candidate
@@ -2735,44 +2736,50 @@ contains
             project_candidate)
     end if
 
-    timer_start = real(MPI_WTIME(),rp)
     call neko_scratch_registry%request_field(field, field_index, &
          this%simulation%fluid%u%dof, .true.)
     call neko_scratch_registry%request_field(gx, gx_index, &
          this%simulation%fluid%u%dof, .true.)
     call neko_scratch_registry%request_field(gy, gy_index, &
          this%simulation%fluid%u%dof, .true.)
-    if (this%basis_transform == 'vector_potential') then
-       call this%basis%apply_adaptive_velocity(&
-            this%simulation%fluid,ratio,this%admissibility_tolerance, &
-            project_candidate,field,gx,gy,transform_factor)
+    if (this%has_scalar) then
+       if (this%basis_transform == 'vector_potential') then
+          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
+               this%admissibility_tolerance,project_candidate,field,gx,gy, &
+               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
+               shared_trial_test_modes,apply_seconds,gradient_seconds, &
+               transform_factor,this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
+               this%simulation%scalars%scalar_fields(1)%scalar%c_Xh)
+       else
+          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
+               this%admissibility_tolerance,project_candidate,field,gx,gy, &
+               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
+               shared_trial_test_modes,apply_seconds,gradient_seconds, &
+               scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
+               scalar_coefs=this%simulation%scalars%scalar_fields(1)%scalar%c_Xh)
+       end if
     else
-       call this%basis%apply_adaptive_velocity(&
-            this%simulation%fluid,ratio,this%admissibility_tolerance, &
-            project_candidate,field,gx,gy)
+       if (this%basis_transform == 'vector_potential') then
+          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
+               this%admissibility_tolerance,project_candidate,field,gx,gy, &
+               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
+               shared_trial_test_modes,apply_seconds,gradient_seconds,transform_factor)
+       else
+          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
+               this%admissibility_tolerance,project_candidate,field,gx,gy, &
+               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
+               shared_trial_test_modes,apply_seconds,gradient_seconds)
+       end if
     end if
     if (this%basis_transform == 'vector_potential') then
        this%potential_transform_seconds = this%potential_transform_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
+            apply_seconds
     end if
-    this%basis_adaptation_seconds = this%basis_adaptation_seconds + &
-         real(MPI_WTIME(),rp) - timer_start
+    this%basis_adaptation_seconds = this%basis_adaptation_seconds + apply_seconds
     call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index])
     nullify(field,gx,gy)
-    timer_start = real(MPI_WTIME(),rp)
-    if (this%has_scalar) then
-       call this%basis%prepare_gradients(this%simulation%fluid%u%dof, &
-            this%simulation%fluid%c_Xh, &
-            scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
-            scalar_coefs=this%simulation%scalars%scalar_fields(1)%scalar%c_Xh, &
-            share_trial_test=shared_trial_test_modes, mark_values_changed=.false.)
-    else
-       call this%basis%prepare_gradients(this%simulation%fluid%u%dof, &
-            this%simulation%fluid%c_Xh, share_trial_test=shared_trial_test_modes, &
-            mark_values_changed=.false.)
-    end if
     this%spatial_mode_derivatives_seconds = &
-         this%spatial_mode_derivatives_seconds + real(MPI_WTIME(),rp) - timer_start
+         this%spatial_mode_derivatives_seconds + gradient_seconds
     this%adaptive_strong_divergence = 0.0_rp
     this%adaptive_weak_continuity = 0.0_rp
     this%adaptive_boundary_residual = 0.0_rp
