@@ -7,7 +7,7 @@ module rom_objectives
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
-       vector_cadd
+       vector_cadd, vector_glsc3
   use rom_assembly, only: rom_glsc2_local, rom_glsc3_local, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
@@ -84,6 +84,7 @@ module rom_objectives
    contains
      procedure :: configure => rom_volume_constraint_configure
      procedure :: value => rom_volume_constraint_value
+     procedure :: evaluate => rom_volume_constraint_evaluate
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
      procedure :: gradient_scale => rom_volume_constraint_gradient_scale
   end type rom_volume_constraint_t
@@ -443,6 +444,23 @@ contains
        value = this%limit-volume/domain
     end if
   end function rom_volume_constraint_value
+
+  !> Integrate the raw design over the configured mask and apply its inequality.
+  !! vector_glsc3 owns the backend-global reduction; callers must not reduce
+  !! this result a second time.
+  function rom_volume_constraint_evaluate(this, weights, mask, raw_design, domain) result(value)
+    class(rom_volume_constraint_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights, mask, raw_design
+    real(kind=rp), intent(in) :: domain
+    real(kind=rp) :: value
+    if (.not. this%enabled) then
+       value = -1.0_rp
+       return
+    end if
+    if (weights%size() /= mask%size() .or. weights%size() /= raw_design%size()) &
+         call neko_error('ROM volume constraint vectors have inconsistent sizes')
+    value = this%value(vector_glsc3(weights,mask,raw_design),domain)
+  end function rom_volume_constraint_evaluate
 
   !> Return the raw constant MMA density scale before design projection.
   function rom_volume_constraint_gradient_sign(this) result(sign)

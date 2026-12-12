@@ -2053,3 +2053,14 @@ diagnostic verifies same-shape value replacement, reuse eligibility and a
 2-to-1 rank rebuild. Release CPU build and one-rank diagnostic pass; output
 ends with `ROM basis ownership and projected-cache revision checks passed`.
 No contraction formula, cache key or backend policy changed.
+
+## Volume constraint evaluation ownership
+
+The volume constraint now owns its masked raw-design integral and inequality
+evaluation. Both candidate objective assembly and MMA constraint evaluation
+call the same `rom_volume_constraint_t%evaluate` method, which uses Neko's
+global `vector_glsc3` contraction exactly once. The Release CPU target builds,
+and the one-rank objective-definition diagnostic passes disabled, maximum and
+minimum evaluation checks (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The
+raw unfiltered design, mask, SEM weights and existing MMA gradient scaling
+remain unchanged.

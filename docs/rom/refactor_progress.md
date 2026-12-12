@@ -46,6 +46,9 @@ storage lifecycle. CPU smoke and owner diagnostics pass. Projected convection
 cache refresh retains same-rank storage and rebuilds on shape changes; the
 cache revision diagnostic passes for value replacement and a 2-to-1 rank
 rebuild.
+Volume constraint evaluation now also owns the masked raw-design global
+integral shared by candidate assembly and constraint evaluation; its focused
+CPU diagnostic passes disabled, maximum and minimum cases.
 
 ## First unfinished package
 

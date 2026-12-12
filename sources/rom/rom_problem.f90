@@ -808,7 +808,6 @@ contains
     type(matrix_t), intent(inout) :: sensitivity
     type(vector_t), pointer :: raw_design, derivative
     integer :: raw_index, derivative_index, n
-    real(kind=rp) :: volume
 
     if (.not. this%volume_constraint%enabled) then
        value = -1.0_rp
@@ -831,9 +830,8 @@ contains
        call neko_error('ROM volume constraint requires a Brinkman design')
     end select
 
-    ! vector_glsc3 is already a global Neko contraction.
-    volume = vector_glsc3(this%weights, this%volume_mask, raw_design)
-    value = this%volume_constraint%value(volume, this%volume_domain)
+    value = this%volume_constraint%evaluate(this%weights, this%volume_mask, &
+         raw_design, this%volume_domain)
 
     call neko_scratch_registry%request_vector(derivative, derivative_index, &
          n, .true.)
@@ -2536,7 +2534,8 @@ contains
           call neko_scratch_registry%request_vector(raw_design, raw_design_index, &
                n, .true.)
           call design%get_values(raw_design)
-          volume = vector_glsc3(this%weights, this%volume_mask, raw_design)
+          volume = this%volume_constraint%evaluate(this%weights, this%volume_mask, &
+               raw_design, this%volume_domain)
           call neko_scratch_registry%relinquish_vector(raw_design_index)
           nullify(raw_design)
        else
