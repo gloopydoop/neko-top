@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `ec040aa` (adaptive reduced-block storage reuse); latest architecture
+implementation: `323b669` (candidate operator storage ownership); latest architecture
 commit recorded in `.agents/DECISIONS.md`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
 untracked instructions, archives and closure CSVs are preserved.
@@ -28,7 +28,7 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work through source `ec040aa` moved constrained basis
+Recent CPU architecture work through source `323b669` moved constrained basis
 reception/projection/provenance installation into `rom_basis_reader`, scalar
 transport cache lifecycle into `rom_operators_t`, and objective temporary
 vector lifecycle into `rom_objective_config_t`. It also removed redundant
@@ -41,7 +41,8 @@ algebraic scientific limitation retained.
 Closure-local value validation now resides in each closure owner, active basis
 metric checks are basis-owned, and volume constraint gradient scaling is
 constraint-owned. Adaptive reduced blocks reuse same-rank storage across
-reassembly; CPU smoke and owner diagnostics pass.
+reassembly; candidate and enriched blocks now use the same operator-owner
+storage lifecycle. CPU smoke and owner diagnostics pass.
 
 ## First unfinished package
 
