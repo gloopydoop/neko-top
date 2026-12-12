@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `b266b31` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `596fb55` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -144,4 +144,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture cleanup, commit `b266b31`: remove redundant explicit ROM model teardown before adaptive `rom_model_t%init`, whose implementation already frees owned containers. CPU mini-app build and nonorthogonal BDF1/objective/sensitivity regression pass; model data and solve order are unchanged.
 
-- Architecture continuation, commit pending: use automatic call-local host descriptor arrays in three batched weighted contraction wrappers, retaining synchronous device pointer transfer, Neko's backend-global batch reduction, and the local CPU contraction/packed-reduction semantics. CPU app, scalar transport and one-rank CPU assembly equivalence regression pass; GPU/HIP pointer-table path remains unverified and no performance claim is made. Regression used a temporary checkpoint-recovery case because the default URANS case waits for its Python SST peer.
+- Architecture continuation, commit `596fb55`: use automatic call-local host descriptor arrays in three batched weighted contraction wrappers, retaining synchronous device pointer transfer, Neko's backend-global batch reduction, and the local CPU contraction/packed-reduction semantics. CPU app, scalar transport and one-rank CPU assembly equivalence regression pass; GPU/HIP pointer-table path remains unverified and no performance claim is made. Regression used a temporary checkpoint-recovery case because the default URANS case waits for its Python SST peer.
