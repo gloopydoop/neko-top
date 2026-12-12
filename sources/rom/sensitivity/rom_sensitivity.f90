@@ -10,6 +10,7 @@ module rom_sensitivity
   use matrix, only: matrix_t
   use vector, only: vector_t, vector_ptr_t
   use field, only: field_t
+  use field_math, only: field_copy, field_add2s2
   use fluid_pnpn, only: fluid_pnpn_t
   use operators, only: cdtp
   use neko_ext, only: field_to_vector, vector_to_field
@@ -34,6 +35,7 @@ module rom_sensitivity
   public :: rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents
   public :: rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
   public :: rom_sensitivity_accumulate_initial_projection_cotangents
+  public :: rom_sensitivity_accumulate_initial_projection_from_fields
   public :: rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
   public :: rom_sensitivity_apply_sem_gradient_transpose
 
@@ -395,6 +397,41 @@ contains
        end do
     end do
   end subroutine rom_sensitivity_accumulate_initial_projection_cotangents
+
+  !> Prepare the homogeneous initial velocity and its ROM projection cotangent.
+  !! Field-to-vector conversion and lift subtraction belong with the derivative
+  !! of the initial projection, rather than the problem lifecycle driver.
+  subroutine rom_sensitivity_accumulate_initial_projection_from_fields( &
+       basis, initial_state, fluid, velocity_lift, initial_cotangent, &
+       field_work, mode_value)
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: initial_state, initial_cotangent
+    type(field_t), intent(inout) :: velocity_lift(:)
+    type(fluid_pnpn_t), intent(in) :: fluid
+    type(field_t), intent(inout) :: field_work
+    type(vector_t), intent(inout) :: mode_value(:,:)
+    type(vector_t) :: initial_homogeneous(3)
+    integer :: c, n
+
+    n = fluid%u%dof%size()
+    if (size(velocity_lift) /= 3 .or. field_work%size() /= n) &
+         call neko_error('initial projection field cotangent dimensions are inconsistent')
+    do c = 1,3
+       call initial_homogeneous(c)%init(n)
+       select case (c)
+       case (1); call field_copy(field_work,fluid%u)
+       case (2); call field_copy(field_work,fluid%v)
+       case (3); call field_copy(field_work,fluid%w)
+       end select
+       call field_add2s2(field_work,velocity_lift(c),-1.0_rp,n)
+       call field_to_vector(initial_homogeneous(c),field_work)
+    end do
+    call rom_sensitivity_accumulate_initial_projection_cotangents( &
+         basis,initial_state,initial_homogeneous,initial_cotangent,mode_value)
+    do c = 1,3
+       call initial_homogeneous(c)%free()
+    end do
+  end subroutine rom_sensitivity_accumulate_initial_projection_from_fields
 
   !> Accumulate BDF1 implicit diffusion/Brinkman and objective mode cotangents.
   !! These spatial products are local; replicated temporal/objective moments

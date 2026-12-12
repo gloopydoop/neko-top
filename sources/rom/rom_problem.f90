@@ -31,7 +31,7 @@ module rom_problem
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
-       rom_sensitivity_accumulate_initial_projection_cotangents, &
+       rom_sensitivity_accumulate_initial_projection_from_fields, &
        rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents, &
        rom_sensitivity_apply_sem_gradient_transpose
   use rom_model_export, only: rom_bdf1_export_context_t, &
@@ -1489,7 +1489,6 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
     type(vector_t), allocatable :: mode_value(:, :), mode_gradient(:, :, :)
-    type(vector_t), allocatable :: initial_hom(:)
     type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
     type(rom_objective_pullback_moments_t) :: objective_moments
     type(vector_t), pointer :: adjoint_initial, initial_cotangent
@@ -1532,7 +1531,7 @@ contains
          call neko_error('adaptive mode pullback rank mismatch')
 
     nu = this%viscosity / this%density
-    allocate(mode_value(3,r), mode_gradient(3,r,3), initial_hom(3))
+    allocate(mode_value(3,r), mode_gradient(3,r,3))
     do i = 1, r
        do c = 1, 3
           call mode_value(c,i)%init(n); mode_value(c,i) = 0.0_rp
@@ -1542,7 +1541,6 @@ contains
           end do
        end do
     end do
-    do c = 1, 3; call initial_hom(c)%init(n); end do
 
     call neko_scratch_registry%request_vector(adjoint_initial, adjoint_initial_index, r, .true.)
     call neko_scratch_registry%request_vector(initial_cotangent, initial_cotangent_index, r, .true.)
@@ -1580,18 +1578,6 @@ contains
     end if
     nullify(chi_field)
 
-    ! The canonical initial condition is the same Neko field used for the
-    ! reference reduced projection.  Only its homogeneous velocity part enters
-    ! the velocity-mode pullback.
-    do c = 1, 3
-       select case (c)
-       case (1); call field_copy(field_work, fluid%u)
-       case (2); call field_copy(field_work, fluid%v)
-       case (3); call field_copy(field_work, fluid%w)
-       end select
-       call field_add2s2(field_work, this%lift%velocity(c), -1.0_rp, n)
-       call field_to_vector(initial_hom(c), field_work)
-    end do
     ! With an independently selected adjoint basis, use the separately stored
     ! exact forward-ROM adjoint. Equal-space FF and E:E run that exact adjoint
     ! in `adjoint` directly.
@@ -1601,8 +1587,9 @@ contains
        adjoint_initial%x = this%adjoint%x(:,1)
     end if
     call this%rom%solve_mass_transpose(adjoint_initial, initial_cotangent)
-    call rom_sensitivity_accumulate_initial_projection_cotangents( &
-         this%basis,this%initial_state,initial_hom,initial_cotangent,mode_value)
+    call rom_sensitivity_accumulate_initial_projection_from_fields( &
+         this%basis,this%initial_state,fluid,this%lift%velocity, &
+         initial_cotangent,field_work,mode_value)
 
     call this%objective_config%pullback_moments(this%trajectory%states, &
          this%time_start, this%dt, this%n_steps, this%viscous_domain, &
@@ -1679,10 +1666,7 @@ contains
           do d = 1, 3; call mode_gradient(c,i,d)%free(); end do
        end do
     end do
-    do c = 1, 3
-       call initial_hom(c)%free()
-    end do
-    deallocate(mode_value, mode_gradient, initial_hom)
+    deallocate(mode_value, mode_gradient)
     nullify(adjoint_initial); nullify(initial_cotangent)
     nullify(product); nullify(product_two); nullify(current_chi); nullify(candidate_D)
     nullify(inv_D2); nullify(total); nullify(projected_cotangent); nullify(transform_factor)
