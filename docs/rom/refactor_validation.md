@@ -1753,3 +1753,14 @@ raw viscous/Brinkman/scalar values `0.367875`/`0.252875`/`0.152850` and signed
 total `42.64462`. The reduced-system export diagnostic exits 0 and emits its
 JSON/CSV artifacts under `/tmp/neko-top-rom-export-diagnostic-current-20261212`.
 The aggregate target was compiled; it was not run as a suite.
+
+## Fixed/adaptive quadratic descriptor storage (`a94dc80`)
+
+The local quadratic matrix descriptor arrays in fixed and adaptive assembly are
+automatic arrays sized from the basis owner's configured trial rank. Individual
+matrix allocations retain their existing initialization, assembly and teardown
+lifecycle. CPU `ROM_low_Re_mini`, basis/cache revision, scalar transport and
+one-rank adaptive exact-sensitivity smoke pass. Scalar transport/diffusion/
+cross relative errors are `6.94e-18`/`1.73e-18`/`3.47e-18`; the adaptive smoke
+objective is `1.88349396E+01`. This removes heap allocation of the descriptor
+arrays only; no timing claim is made.
