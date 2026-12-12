@@ -1815,3 +1815,8 @@ nonorthogonal dictionary diagnostic passes with trajectory/objective/sensitivity
 errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and FD error `3.0570e-13`.
 The available fixtures do not exercise the streamed constrained-basis handoff,
 so that production path remains unverified at this change.
+
+The full `ROM_rugby_ball_diagnostics` aggregate target also builds successfully
+on the same Release CPU tree after the constrained basis-reader extraction.
+This was a compile integration check only; the aggregate was not executed as a
+suite. No new streamed constrained-basis runtime evidence is available.
