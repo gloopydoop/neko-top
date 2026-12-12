@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `032555a` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `f5c960b` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -160,4 +160,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - CPU integration follow-up: two-rank packed-vs-legacy assembly equivalence completes on the checkpoint-recovery fixture with all comparisons below `5.0e-13`; Petrov cross-mass/Brinkman/Brinkman-lift relative errors are `1.79e-16`/`1.70e-16`/`1.28e-16`. CSV: `/tmp/rom_cpu_assembly_regression_2rank.csv`.
 
-- Architecture cleanup, commit pending: retain same-rank Neko vector storage when adaptive reassembly resets the initial reduced state; `vector_t%init` handles size changes and zeroing. CPU mini-app and nonorthogonal BDF1/objective/sensitivity regression pass. No state projection or rank policy changed.
+- Architecture cleanup, commit `f5c960b`: retain same-rank Neko vector storage when adaptive reassembly resets the initial reduced state; `vector_t%init` handles size changes and zeroing. CPU mini-app and nonorthogonal BDF1/objective/sensitivity regression pass. No state projection or rank policy changed.
