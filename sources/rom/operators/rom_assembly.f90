@@ -28,6 +28,9 @@ module rom_assembly
   integer(kind=8), save :: rom_device_collective_elements = 0_8
   real(kind=rp), save :: rom_host_collective_seconds = 0.0_rp
   real(kind=rp), save :: rom_device_collective_seconds = 0.0_rp
+  ! Reused host-side conversion buffer for packed reductions. Assembly is
+  ! sequential on the host; device contractions bypass this buffer entirely.
+  real(kind=xp), allocatable, save :: rom_reduce_workspace(:)
 
   public :: rom_assemble_mass
   public :: rom_assemble_mass_coupled
@@ -351,8 +354,7 @@ contains
   subroutine rom_reduce_buffer(values, force_host)
     real(kind=rp), intent(inout) :: values(:)
     logical, intent(in), optional :: force_host
-    real(kind=xp), allocatable :: buffer(:)
-    integer :: i, ierr
+    integer :: i, ierr, n
     real(kind=rp) :: timer_start
     logical :: do_reduce
 
@@ -360,21 +362,26 @@ contains
     if (present(force_host)) do_reduce = force_host
     if ((NEKO_BCKND_DEVICE .eq. 1 .and. .not. do_reduce) .or. &
          size(values) == 0) return
-    allocate(buffer(size(values)))
-    do i = 1, size(values)
-       buffer(i) = real(values(i),xp)
+    n = size(values)
+    if (.not. allocated(rom_reduce_workspace)) then
+       allocate(rom_reduce_workspace(n))
+    else if (size(rom_reduce_workspace) < n) then
+       deallocate(rom_reduce_workspace)
+       allocate(rom_reduce_workspace(n))
+    end if
+    do i = 1, n
+       rom_reduce_workspace(i) = real(values(i),xp)
     end do
     timer_start = real(MPI_Wtime(),rp)
-    call MPI_Allreduce(MPI_IN_PLACE, buffer, size(buffer), MPI_EXTRA_PRECISION, &
+    call MPI_Allreduce(MPI_IN_PLACE, rom_reduce_workspace(:n), n, MPI_EXTRA_PRECISION, &
          MPI_SUM, NEKO_COMM, ierr)
     rom_host_collective_seconds = rom_host_collective_seconds + &
          real(MPI_Wtime(),rp) - timer_start
     rom_collective_calls = rom_collective_calls + 1_8
-    rom_collective_elements = rom_collective_elements + int(size(buffer),8)
-    do i = 1, size(values)
-       values(i) = real(buffer(i),rp)
+    rom_collective_elements = rom_collective_elements + int(n,8)
+    do i = 1, n
+       values(i) = real(rom_reduce_workspace(i),rp)
     end do
-    deallocate(buffer)
   end subroutine rom_reduce_buffer
 
   !> Reset/read assembly communication counters. Host counts record packed
