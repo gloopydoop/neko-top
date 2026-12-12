@@ -1948,10 +1948,10 @@ contains
     chi_field => neko_registry%get_field('brinkman_amplitude')
     call field_to_vector(current_chi, chi_field)
     if (this%basis_transform == 'vector_potential') then
-       call this%basis%transformer%prepare_pullback_factors(current_chi, &
+       call this%basis%prepare_transform_pullback(current_chi, &
             this%basis_transform_tau,candidate_D,inv_D2,product,transform_factor)
     else
-       call this%basis%transformer%prepare_pullback_factors(current_chi, &
+       call this%basis%prepare_transform_pullback(current_chi, &
             this%basis_transform_tau,candidate_D,inv_D2,product)
     end if
     nullify(chi_field)
@@ -2022,7 +2022,7 @@ contains
          real(MPI_WTIME(),rp) - timer_start
     do i = 1,r
        timer_start = real(MPI_WTIME(),rp)
-       call this%basis%transformer%pullback_velocity_column(fluid, &
+       call this%basis%pullback_transform_velocity_column(fluid, &
             this%basis%reference_velocity_modes(:,i), transform_factor, &
             inv_D2, this%weights, product, product_two, &
             total, density, projected_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
@@ -3498,7 +3498,7 @@ contains
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
          .not. this%forward_constrained_enriched .and. e == r
-    if (n /= this%basis%transformer%reference_D%size()) call neko_error( &
+    if (n /= this%basis%transform_reference_size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
     call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
     call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)
@@ -3509,14 +3509,14 @@ contains
          transform_factor_index, n, .true.)
     timer_start = real(MPI_WTIME(),rp)
     if (this%basis_transform == 'vector_potential') then
-       call this%basis%transformer%prepare_candidate_design(mapped, &
+       call this%basis%prepare_transform_candidate(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
             project_candidate,transform_factor)
        do c = 1, 3
           call potential_correction(c)%init(n)
        end do
     else
-       call this%basis%transformer%prepare_candidate_design(mapped, &
+       call this%basis%prepare_transform_candidate(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
             project_candidate)
     end if

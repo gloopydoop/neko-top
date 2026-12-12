@@ -159,6 +159,15 @@ module rom_basis
           rom_basis_append_family_columns
      procedure, pass(this) :: configure_transform => &
           rom_basis_configure_transform
+     procedure, pass(this) :: has_transform => rom_basis_has_transform
+     procedure, pass(this) :: transform_reference_size => &
+          rom_basis_transform_reference_size
+     procedure, pass(this) :: prepare_transform_candidate => &
+          rom_basis_prepare_transform_candidate
+     procedure, pass(this) :: prepare_transform_pullback => &
+          rom_basis_prepare_transform_pullback
+     procedure, pass(this) :: pullback_transform_velocity_column => &
+          rom_basis_pullback_transform_velocity_column
   end type rom_basis_t
 
 contains
@@ -697,6 +706,67 @@ contains
     end if
     call rom_create_basis_transform(name,this%transformer)
   end subroutine rom_basis_configure_transform
+
+  logical function rom_basis_has_transform(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_has_transform = allocated(this%transformer)
+  end function rom_basis_has_transform
+
+  integer function rom_basis_transform_reference_size(this)
+    class(rom_basis_t), intent(in) :: this
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'basis transform reference size requested before configuration')
+    rom_basis_transform_reference_size = this%transformer%reference_D%size()
+  end function rom_basis_transform_reference_size
+
+  subroutine rom_basis_prepare_transform_candidate(this, mapped, tau, &
+       candidate_D, ratio, reference_difference, project_candidate, transform_factor)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: mapped
+    real(kind=rp), intent(in) :: tau
+    type(vector_t), intent(inout) :: candidate_D, ratio, reference_difference
+    logical, intent(out) :: project_candidate
+    type(vector_t), intent(inout), optional :: transform_factor
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'basis transform candidate requested before configuration')
+    call this%transformer%prepare_candidate_design(mapped,tau,candidate_D,ratio, &
+         reference_difference,project_candidate,transform_factor)
+  end subroutine rom_basis_prepare_transform_candidate
+
+  subroutine rom_basis_prepare_transform_pullback(this, chi, tau, candidate_D, &
+       inverse_candidate_D2, product, transform_factor)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: chi
+    real(kind=rp), intent(in) :: tau
+    type(vector_t), intent(inout) :: candidate_D, inverse_candidate_D2, product
+    type(vector_t), intent(inout), optional :: transform_factor
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'basis transform pullback requested before configuration')
+    call this%transformer%prepare_pullback_factors(chi,tau,candidate_D, &
+         inverse_candidate_D2,product,transform_factor)
+  end subroutine rom_basis_prepare_transform_pullback
+
+  subroutine rom_basis_pullback_transform_velocity_column(this, fluid, &
+       reference_mode, factor, inverse_candidate_D2, weights, work_a, work_b, &
+       total, density, mode_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
+       correction_cotangent, admissibility_tolerance, unweight_density, mode_index)
+    class(rom_basis_t), intent(in) :: this
+    type(fluid_pnpn_t), target, intent(inout) :: fluid
+    type(vector_t), intent(in) :: reference_mode(3), factor, inverse_candidate_D2, weights
+    type(vector_t), intent(inout) :: work_a, work_b, total, density, mode_cotangent
+    type(field_t), intent(inout) :: cot_x, cot_y, cot_z
+    type(vector_t), pointer, intent(inout), optional :: factor_cotangent
+    type(vector_t), intent(inout) :: correction_cotangent(3)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: unweight_density
+    integer, intent(in), optional :: mode_index
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'basis transform pullback requested before configuration')
+    call this%transformer%pullback_velocity_column(fluid,reference_mode,factor, &
+         inverse_candidate_D2,weights,work_a,work_b,total,density,mode_cotangent, &
+         cot_x,cot_y,cot_z,factor_cotangent,correction_cotangent, &
+         admissibility_tolerance,unweight_density,mode_index)
+  end subroutine rom_basis_pullback_transform_velocity_column
 
   !> Expand trial or test coefficients into a physical velocity vector.
   !! The caller owns lift selection and field conversion; this operation owns
