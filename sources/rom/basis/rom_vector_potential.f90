@@ -37,6 +37,10 @@ module rom_vector_potential
   type, public :: rom_vector_potential_t
      type(vector_t), allocatable :: potential(:,:) ! (component, mode)
      type(coef_t) :: poisson_coef                  ! private operator state
+     ! Local curl workspace reused for every adaptive mode and candidate.
+     type(vector_t) :: apply_product(3)
+     type(field_t) :: apply_a(3), apply_curl(3), apply_work(2)
+     integer :: apply_workspace_size = 0
      class(ax_t), allocatable :: poisson_A
      class(ksp_t), allocatable :: poisson_ksp
      class(pc_t), allocatable :: poisson_pc
@@ -455,79 +459,78 @@ contains
   end function normalized_algebraic_residual
 
   subroutine rom_vp_apply(this, mode_index, factor, correction)
-    class(rom_vector_potential_t), intent(in) :: this
+    class(rom_vector_potential_t), intent(inout) :: this
     integer, intent(in) :: mode_index
     type(vector_t), intent(in) :: factor
     type(vector_t), intent(inout) :: correction(3)
-    type(vector_t) :: product(3)
-    type(field_t) :: a1,a2,a3,w1,w2,w3,t1,t2
     integer :: n, c
     call vp_check(this,mode_index,factor%size())
     n = factor%size()
+    call rom_vp_prepare_apply_workspace(this,n)
     do c = 1, 3
        if (allocated(correction(c)%x)) then
           if (size(correction(c)%x) /= n) call correction(c)%free()
        end if
     end do
     if (NEKO_BCKND_DEVICE .eq. 1) then
-       call product(1)%init(n,'vp_product_x')
-       call product(2)%init(n,'vp_product_y')
-       call product(3)%init(n,'vp_product_z')
-       call vector_copy(product(1),this%potential(1,mode_index),n)
-       call vector_copy(product(2),this%potential(2,mode_index),n)
-       call vector_copy(product(3),this%potential(3,mode_index),n)
-       call vector_col2(product(1),factor,n)
-       call vector_col2(product(2),factor,n)
-       call vector_col2(product(3),factor,n)
-       call a1%init(this%poisson_coef%dof,'vp_a1')
-       call a2%init(this%poisson_coef%dof,'vp_a2')
-       call a3%init(this%poisson_coef%dof,'vp_a3')
-       call w1%init(this%poisson_coef%dof,'vp_curl1')
-       call w2%init(this%poisson_coef%dof,'vp_curl2')
-       call w3%init(this%poisson_coef%dof,'vp_curl3')
-       call t1%init(this%poisson_coef%dof,'vp_work1')
-       call t2%init(this%poisson_coef%dof,'vp_work2')
-       call device_copy(a1%x_d,product(1)%x_d,n)
-       call device_copy(a2%x_d,product(2)%x_d,n)
-       call device_copy(a3%x_d,product(3)%x_d,n)
-       call curl(w1,w2,w3,a1,a2,a3,t1,t2,this%poisson_coef)
+       do c = 1, 3
+          call vector_copy(this%apply_product(c),this%potential(c,mode_index),n)
+          call vector_col2(this%apply_product(c),factor,n)
+          call device_copy(this%apply_a(c)%x_d,this%apply_product(c)%x_d,n)
+       end do
+       call curl(this%apply_curl(1),this%apply_curl(2),this%apply_curl(3), &
+            this%apply_a(1),this%apply_a(2),this%apply_a(3), &
+            this%apply_work(1),this%apply_work(2),this%poisson_coef)
        if (.not. allocated(correction(1)%x)) call correction(1)%init(n,'vp_corr_x')
        if (.not. allocated(correction(2)%x)) call correction(2)%init(n,'vp_corr_y')
        if (.not. allocated(correction(3)%x)) call correction(3)%init(n,'vp_corr_z')
-       call device_copy(correction(1)%x_d,w1%x_d,n)
-       call device_copy(correction(2)%x_d,w2%x_d,n)
-       call device_copy(correction(3)%x_d,w3%x_d,n)
+       do c = 1, 3
+          call device_copy(correction(c)%x_d,this%apply_curl(c)%x_d,n)
+       end do
        call this%velocity_bc%apply(correction(1)%x,correction(2)%x, &
             correction(3)%x,n)
-       call product(1)%free(); call product(2)%free(); call product(3)%free()
-       call a1%free(); call a2%free(); call a3%free()
-       call w1%free(); call w2%free(); call w3%free()
-       call t1%free(); call t2%free()
        return
     end if
-    call a1%init(this%poisson_coef%dof,'vp_a1')
-    call a2%init(this%poisson_coef%dof,'vp_a2')
-    call a3%init(this%poisson_coef%dof,'vp_a3')
-    call w1%init(this%poisson_coef%dof,'vp_curl1')
-    call w2%init(this%poisson_coef%dof,'vp_curl2')
-    call w3%init(this%poisson_coef%dof,'vp_curl3')
-    call t1%init(this%poisson_coef%dof,'vp_work1')
-    call t2%init(this%poisson_coef%dof,'vp_work2')
-    a1%x = reshape(factor%x*this%potential(1,mode_index)%x,shape(a1%x))
-    a2%x = reshape(factor%x*this%potential(2,mode_index)%x,shape(a2%x))
-    a3%x = reshape(factor%x*this%potential(3,mode_index)%x,shape(a3%x))
-    call curl(w1,w2,w3,a1,a2,a3,t1,t2,this%poisson_coef)
+    do c = 1, 3
+       this%apply_a(c)%x = reshape(factor%x*this%potential(c,mode_index)%x, &
+            shape(this%apply_a(c)%x))
+    end do
+    call curl(this%apply_curl(1),this%apply_curl(2),this%apply_curl(3), &
+         this%apply_a(1),this%apply_a(2),this%apply_a(3), &
+         this%apply_work(1),this%apply_work(2),this%poisson_coef)
     if (.not. allocated(correction(1)%x)) call correction(1)%init(n,'vp_corr_x')
     if (.not. allocated(correction(2)%x)) call correction(2)%init(n,'vp_corr_y')
     if (.not. allocated(correction(3)%x)) call correction(3)%init(n,'vp_corr_z')
-    correction(1)%x=reshape(w1%x,[n]); correction(2)%x=reshape(w2%x,[n])
-    correction(3)%x=reshape(w3%x,[n])
+    do c = 1, 3
+       correction(c)%x=reshape(this%apply_curl(c)%x,[n])
+    end do
     call this%velocity_bc%apply(correction(1)%x,correction(2)%x, &
          correction(3)%x,n)
-    call a1%free(); call a2%free(); call a3%free()
-    call w1%free(); call w2%free(); call w3%free()
-    call t1%free(); call t2%free()
   end subroutine rom_vp_apply
+
+  subroutine rom_vp_prepare_apply_workspace(this,n)
+    class(rom_vector_potential_t), intent(inout) :: this
+    integer, intent(in) :: n
+    integer :: c
+    if (this%apply_workspace_size == n) return
+    do c = 1, 3
+       call this%apply_product(c)%free()
+       call this%apply_a(c)%free()
+       call this%apply_curl(c)%free()
+    end do
+    do c = 1, 2
+       call this%apply_work(c)%free()
+    end do
+    do c = 1, 3
+       call this%apply_product(c)%init(n,'vp_product')
+       call this%apply_a(c)%init(this%poisson_coef%dof,'vp_apply_a')
+       call this%apply_curl(c)%init(this%poisson_coef%dof,'vp_apply_curl')
+    end do
+    do c = 1, 2
+       call this%apply_work(c)%init(this%poisson_coef%dof,'vp_apply_work')
+    end do
+    this%apply_workspace_size = n
+  end subroutine rom_vp_prepare_apply_workspace
 
   subroutine rom_vp_pullback(this, mode_index, factor, correction_cotangent, &
        factor_cotangent)
@@ -682,6 +685,14 @@ contains
   subroutine rom_vp_free(this)
     class(rom_vector_potential_t),intent(inout)::this
     integer::i,j
+    do i=1,3
+       call this%apply_product(i)%free()
+       call this%apply_a(i)%free()
+       call this%apply_curl(i)%free()
+    end do
+    do i=1,2
+       call this%apply_work(i)%free()
+    end do
     if(allocated(this%potential)) then
        do j=1,size(this%potential,2); do i=1,3
           call this%potential(i,j)%free()
@@ -733,6 +744,7 @@ contains
          deallocate(this%solve_true_residual_normalized)
     nullify(this%velocity_bc)
     this%nmode=0; this%solve_count=0; this%ready=.false.
+    this%apply_workspace_size=0
   end subroutine rom_vp_free
 
 end module rom_vector_potential

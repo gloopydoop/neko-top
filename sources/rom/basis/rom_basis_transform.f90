@@ -429,7 +429,7 @@ contains
   subroutine rom_transform_apply_velocity_column(this, fluid, reference_mode, &
        factor, active_mode, admissibility_tolerance, project_column, &
        u, v, w, correction, mode_index, test_mode)
-    class(rom_basis_transform_t), intent(in) :: this
+    class(rom_basis_transform_t), intent(inout) :: this
     class(*), intent(inout), optional :: fluid
     type(vector_t), intent(in) :: reference_mode(3), factor
     type(vector_t), intent(inout) :: active_mode(3)
