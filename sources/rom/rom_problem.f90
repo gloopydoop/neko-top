@@ -3167,52 +3167,20 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t), intent(in) :: mass
     character(len=*), intent(in) :: role
-    real(kind=rp), allocatable :: a(:, :), singular(:), u(:, :), vt(:, :), work(:)
-    integer :: n, info, lwork, numerical_rank
-    real(kind=rp) :: threshold, condition
+    integer :: n, numerical_rank
+    real(kind=rp) :: condition
 
     n = mass%get_nrows()
-    if (n < 1 .or. mass%get_ncols() /= n) call neko_error( &
-         'ROM selected '//trim(role)//' Gram matrix is not square and nonempty')
-    allocate(a(n,n), singular(n), u(n,n), vt(n,n))
-    a = mass%x
-    lwork = max(1,5*n)
-    allocate(work(lwork))
-    call dgesvd('N', 'N', n, n, a, n, singular, u, n, vt, n, work, lwork, info)
-    if (info /= 0 .or. singular(1) <= 0.0_rp) call neko_error( &
-         'ROM selected '//trim(role)//' Gram matrix SVD failed or has zero rank')
-    threshold = max(this%admissibility_tolerance, &
-         100.0_rp*epsilon(1.0_rp)) * singular(1)
-    numerical_rank = count(singular > threshold)
-    condition = singular(1) / max(singular(n), tiny(1.0_rp))
-    if (trim(role) == 'trial') then
-       this%basis%active_trial_mass_rank = numerical_rank
-       this%basis%active_trial_mass_condition = condition
-       if (.not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched) then
-          ! Standard Galerkin uses the same active space on both sides, so H
-          ! is also the test-space Gram matrix.
-          this%basis%active_test_mass_rank = numerical_rank
-          this%basis%active_test_mass_condition = condition
-       end if
-       if (this%basis%basis_forward == 'enriched') then
-          this%basis%dictionary_numerical_rank = numerical_rank
-          this%basis%dictionary_mass_condition = condition
-       end if
-    else
-       this%basis%active_test_mass_rank = numerical_rank
-       this%basis%active_test_mass_condition = condition
-       if (this%basis%basis_adjoint == 'enriched') then
-          this%basis%dictionary_numerical_rank = numerical_rank
-          this%basis%dictionary_mass_condition = condition
-       end if
-    end if
+    call this%basis%evaluate_active_metric(mass,role, &
+         this%admissibility_tolerance, &
+         .not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched, &
+         numerical_rank,condition)
     call neko_log%message('ROM selected '//trim(role)//' mass: numerical rank='// &
          trim(int_to_string(numerical_rank))//'/'//trim(int_to_string(n))// &
          ', condition='//trim(real_to_string(condition)))
     if (numerical_rank < n) call neko_error('ROM selected '//trim(role)// &
          ' reduced mass is numerically rank deficient; original family modes are '&
          //'preserved and no cross-family mode was removed')
-    deallocate(a, singular, u, vt, work)
   end subroutine rom_problem_check_active_dictionary_mass
 
   !> Format a reduced diagnostic scalar without introducing a mesh-sized I/O
@@ -3420,13 +3388,10 @@ contains
     integer :: mass_index, trial_mass_index, linear_index, implicit_index
     integer :: constant_index, rhs_index, initial_difference_index
     integer :: field_index
-    real(kind=rp), allocatable :: mass_svd(:, :), mass_singular(:), mass_u(:, :), &
-         mass_vt(:, :), mass_work(:)
-    integer :: n, r, e, i
+    integer :: n, r, e, i, mass_rank
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
-    integer :: svd_info, svd_lwork
     logical :: use_scalar_cache, use_scalar_adjoint_cache
-    real(kind=rp) :: nu, timer_start
+    real(kind=rp) :: nu, timer_start, mass_condition
 
     if (.not. associated(this%simulation)) call neko_error( &
          'adaptive ROM operator reassembly has no simulation')
@@ -3486,18 +3451,10 @@ contains
     mass_local%x = trial_mass_local%x
     ! Retain an explicit condition estimate for each adapted candidate.  This
     ! is a diagnostic and rejects only a numerically singular Gram matrix.
-    allocate(mass_svd(r,r), mass_singular(r), mass_u(r,r), mass_vt(r,r))
-    mass_svd = trial_mass_local%x
-    svd_lwork = max(1,5*r)
-    allocate(mass_work(svd_lwork))
-    call dgesvd('A', 'A', r, r, mass_svd, r, mass_singular, mass_u, r, &
-         mass_vt, r, mass_work, svd_lwork, svd_info)
-    if (svd_info /= 0 .or. mass_singular(1) <= 0.0_rp .or. &
-         mass_singular(r) <= 100.0_rp * epsilon(1.0_rp) * mass_singular(1)) &
-         call neko_error( &
-         'adaptive ROM candidate mass matrix is singular')
-    this%adaptive_mass_condition = mass_singular(1) / mass_singular(r)
-    deallocate(mass_svd, mass_singular, mass_u, mass_vt, mass_work)
+    call this%basis%evaluate_active_metric(trial_mass_local,'trial',0.0_rp, &
+         .not. this%forward_constrained_enriched,mass_rank,mass_condition)
+    if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
+    this%adaptive_mass_condition = mass_condition
     if (this%has_scalar) then
        call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
             this%basis%velocity_gradients, this%basis%test_velocity_modes, &

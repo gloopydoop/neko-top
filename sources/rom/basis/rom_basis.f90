@@ -5,6 +5,7 @@
 !! vector tables; independently projected roles remain separately materialised.
 module rom_basis
   use matrix, only: matrix_t
+  use lapack_interfaces, only: dgesvd
   use vector, only: vector_t
   use field, only: field_t
   use field_math, only: field_copy, field_add2s2
@@ -19,6 +20,7 @@ module rom_basis
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
   use num_types, only: rp, i8
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_basis_transform, only: rom_basis_transform_t, &
        rom_vector_potential_basis_transform_t
   use fluid_pnpn, only: fluid_pnpn_t
@@ -125,6 +127,7 @@ module rom_basis
           rom_basis_mark_active_storage_changed
      procedure, pass(this) :: prepare_gradients => rom_basis_prepare_gradients
      procedure, pass(this) :: assemble_trial_metric => rom_basis_assemble_trial_metric
+     procedure, pass(this) :: evaluate_active_metric => rom_basis_evaluate_active_metric
      procedure, pass(this) :: assemble_test_metric => rom_basis_assemble_test_metric
      procedure, pass(this) :: assemble_trial_test_metric => &
           rom_basis_assemble_trial_test_metric
@@ -956,6 +959,59 @@ contains
        call rom_assemble_mass(weights,this%velocity_modes,mass)
     end if
   end subroutine rom_basis_assemble_trial_metric
+
+  !> Evaluate the active reduced Gram matrix rank and condition.
+  !! The caller selects the scientific tolerance; this owner records the
+  !! resulting metric diagnostics on the corresponding ordered basis role.
+  subroutine rom_basis_evaluate_active_metric(this, mass, role, relative_tolerance, &
+       same_trial_test, numerical_rank, condition)
+    class(rom_basis_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass
+    character(len=*), intent(in) :: role
+    real(kind=rp), intent(in) :: relative_tolerance
+    logical, intent(in) :: same_trial_test
+    integer, intent(out) :: numerical_rank
+    real(kind=rp), intent(out) :: condition
+    real(kind=rp), allocatable :: a(:,:), singular(:), u(:,:), vt(:,:), work(:)
+    real(kind=rp) :: threshold
+    integer :: n, info, lwork
+
+    n = mass%get_nrows()
+    if (n < 1 .or. mass%get_ncols() /= n .or. &
+         .not. (role == 'trial' .or. role == 'test') .or. &
+         .not. ieee_is_finite(relative_tolerance) .or. relative_tolerance < 0.0_rp) &
+         call neko_error('invalid active ROM basis metric request')
+    allocate(a(n,n),singular(n),u(1,1),vt(1,1))
+    a = mass%x
+    lwork = max(1,5*n)
+    allocate(work(lwork))
+    call dgesvd('N','N',n,n,a,n,singular,u,1,vt,1,work,lwork,info)
+    if (info /= 0 .or. singular(1) <= 0.0_rp) &
+         call neko_error('active ROM basis metric SVD failed or has zero rank')
+    threshold = max(relative_tolerance,100.0_rp*epsilon(1.0_rp))*singular(1)
+    numerical_rank = count(singular > threshold)
+    condition = singular(1)/max(singular(n),tiny(1.0_rp))
+    if (role == 'trial') then
+       this%active_trial_mass_rank = numerical_rank
+       this%active_trial_mass_condition = condition
+       if (same_trial_test) then
+          this%active_test_mass_rank = numerical_rank
+          this%active_test_mass_condition = condition
+       end if
+       if (this%basis_forward == 'enriched') then
+          this%dictionary_numerical_rank = numerical_rank
+          this%dictionary_mass_condition = condition
+       end if
+    else
+       this%active_test_mass_rank = numerical_rank
+       this%active_test_mass_condition = condition
+       if (this%basis_adjoint == 'enriched') then
+          this%dictionary_numerical_rank = numerical_rank
+          this%dictionary_mass_condition = condition
+       end if
+    end if
+    deallocate(a,singular,u,vt,work)
+  end subroutine rom_basis_evaluate_active_metric
 
   !> Assemble the test-space Gram matrix in the basis-owned state metric.
   subroutine rom_basis_assemble_test_metric(this, weights, mass)

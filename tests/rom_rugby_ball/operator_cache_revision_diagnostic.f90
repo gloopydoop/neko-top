@@ -12,7 +12,8 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
   type(vector_t) :: constant_local
   integer(kind=i8) :: value_revision, storage_revision
-  integer :: i
+  integer :: i, metric_rank
+  real(kind=rp) :: metric_condition
 
   call basis%mark_active_values_changed()
   call basis%mark_active_storage_changed()
@@ -74,6 +75,13 @@ program rom_operator_cache_revision_diagnostic
        any(operators%fixed_constant%x /= constant_local%x) .or. &
        any(operators%quadratic(2)%x /= quadratic_local(2)%x)) &
        error stop 'ROM forward block publication changed assembled values'
+  mass_local%x = 0.0_rp
+  mass_local%x(1,1) = 1.0_rp; mass_local%x(2,2) = 2.0_rp
+  call basis%evaluate_active_metric(mass_local,'trial',0.0_rp,.true., &
+       metric_rank,metric_condition)
+  if (metric_rank /= 2 .or. abs(metric_condition-2.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+       basis%active_trial_mass_rank /= 2 .or. basis%active_test_mass_rank /= 2) &
+       error stop 'ROM basis active metric diagnostics changed'
   mass_local%x = 8.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
