@@ -1632,3 +1632,12 @@ instead of reaching into the selected transform object. CPU app, transform
 contract and basis/cache lifecycle diagnostics build; both focused diagnostics
 pass, including the `3.47e-18` algebraic JVP/VJP check. This change only
 clarifies ownership and does not change transform equations or scratch lifetime.
+
+## Adaptive basis diagnostic ownership
+
+Move the per-mode strong divergence, weak continuity and BC residual
+calculations for adaptive velocity modes into `rom_basis_t`. The problem still
+allocates reusable Neko scratch and publishes the maxima. The CPU app and basis
+lifecycle diagnostic build/pass, and the nonorthogonal trajectory/objective/
+sensitivity/FD regression retains errors `1.11e-16/1.73e-18/1.08e-19/3.06e-13`.
+A mesh-specific fixture does not exercise this adaptive diagnostic method.
