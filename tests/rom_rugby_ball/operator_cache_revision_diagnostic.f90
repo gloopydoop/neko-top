@@ -19,6 +19,7 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp), allocatable :: constrained_forward(:,:), constrained_adjoint(:,:)
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   real(kind=rp), allocatable :: retained_modes(:,:)
+  real(kind=rp), allocatable :: selected_modes(:,:)
   integer(kind=i8) :: value_revision, storage_revision
   integer :: i, metric_rank, forward_rank, adjoint_rank, enriched_rank
   integer :: retained_rank
@@ -63,6 +64,26 @@ program rom_operator_cache_revision_diagnostic
   if (retained_rank /= 1 .or. any(retained_modes /= reshape([1.0_rp,2.0_rp],[2,1]))) &
        error stop 'ROM adjoint mode selection changed columns'
   deallocate(retained_modes)
+  basis%basis_forward_modes = 1
+  allocate(retained_modes(2,3)); retained_modes = reshape([1.0_rp,2.0_rp, &
+       3.0_rp,4.0_rp,5.0_rp,6.0_rp],[2,3]); retained_rank = 3
+  call basis%retain_forward_modes(selected_modes,retained_rank,retained_modes)
+  if (.not. allocated(selected_modes)) &
+       error stop 'ROM forward selection did not allocate selected columns'
+  if (retained_rank /= 1 .or. size(retained_modes,2) /= 3 .or. &
+       any(selected_modes /= reshape([1.0_rp,2.0_rp],[2,1]))) &
+       error stop 'ROM forward selection did not preserve source provenance'
+  deallocate(retained_modes,selected_modes)
+  basis%basis_adjoint_modes = 2
+  allocate(retained_modes(2,3)); retained_modes = reshape([1.0_rp,2.0_rp, &
+       3.0_rp,4.0_rp,5.0_rp,6.0_rp],[2,3]); retained_rank = 3
+  call basis%retain_adjoint_modes(selected_modes,retained_rank,retained_modes)
+  if (.not. allocated(selected_modes)) &
+       error stop 'ROM adjoint selection did not allocate selected columns'
+  if (retained_rank /= 2 .or. size(retained_modes,2) /= 3 .or. any(selected_modes /= reshape([1.0_rp,2.0_rp, &
+       3.0_rp,4.0_rp],[2,2]))) &
+       error stop 'ROM adjoint selection did not preserve source provenance'
+  deallocate(retained_modes,selected_modes)
 
   do i = 1, size(assembled)
      call assembled(i)%init(2, 2)

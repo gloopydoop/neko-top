@@ -1809,8 +1809,8 @@ contains
     call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
          trial_basis, trial_modes, trial_fields, adjoint_basis, adjoint_modes, &
          adjoint_fields)
-    raw_trial_basis = trial_basis
-    raw_adjoint_basis = adjoint_basis
+    call move_alloc(trial_basis,raw_trial_basis)
+    call move_alloc(adjoint_basis,raw_adjoint_basis)
     if (trial_fields /= adjoint_fields .or. &
          (trial_fields /= 3 .and. trial_fields /= 4)) call neko_error( &
          'forward_constrained_enriched basis field counts do not match')
@@ -1819,11 +1819,11 @@ contains
     if (trial_fields == 4 .and. .not. associated(simulation%scalars)) call neko_error( &
          'forward_constrained_enriched scalar basis supplied to a scalar-free simulation')
     n = simulation%fluid%u%dof%size(); fields = trial_fields
-    if (size(trial_basis, 1) /= fields*n .or. size(adjoint_basis, 1) /= fields*n .or. &
-         size(trial_basis, 2) /= trial_modes .or. size(adjoint_basis, 2) /= adjoint_modes) &
+    if (size(raw_trial_basis, 1) /= fields*n .or. size(raw_adjoint_basis, 1) /= fields*n .or. &
+         size(raw_trial_basis, 2) /= trial_modes .or. size(raw_adjoint_basis, 2) /= adjoint_modes) &
          call neko_error('forward_constrained_enriched received inconsistent basis shapes')
-    call this%basis%retain_forward_modes(trial_basis,trial_modes)
-    call this%basis%retain_adjoint_modes(adjoint_basis,adjoint_modes)
+    call this%basis%retain_forward_modes(trial_basis,trial_modes,raw_trial_basis)
+    call this%basis%retain_adjoint_modes(adjoint_basis,adjoint_modes,raw_adjoint_basis)
     call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
     call this%basis%project_test_modes(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
     if (trial_modes < 1 .or. adjoint_modes < 1) call neko_error( &
