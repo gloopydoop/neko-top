@@ -47,7 +47,7 @@ replacements.
 
 ## ROM behavior to preserve pending equivalence tests
 
-In `sources/rom/rom_assembly.f90:183-300`, the CPU path accumulates local
+In `sources/rom/operators/rom_assembly.f90:183-300`, the CPU path accumulates local
 products in `xp` then reduces a packed result buffer once. Device scalar
 fallbacks call global vector contractions, and the many-mode path calls
 Neko's globally reducing batch kernel; those results must not be reduced a
