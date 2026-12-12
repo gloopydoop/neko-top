@@ -13,6 +13,7 @@ program rom_urans_closure_owner_diagnostic
   use user, only: user_setup
   use neko_ext, only: field_to_vector
   use rom_closures, only: rom_urans_closure_t
+  use rom_operators, only: rom_operators_t
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
   use utils, only: neko_error
   use comm, only: NEKO_COMM
@@ -31,6 +32,11 @@ program rom_urans_closure_owner_diagnostic
   type(vector_t) :: expected_lift(n_knots)
   type(matrix_t) :: operator
   type(vector_t) :: lift
+  type(rom_operators_t) :: operators
+  type(matrix_t) :: full_stress_implicit
+  type(vector_t) :: full_stress_constant, molecular_nu
+  real(kind=rp) :: full_stress_operator_error, full_stress_lift_error
+  real(kind=rp) :: nu_value
   real(kind=rp) :: expected_times(n_knots), times_error, operator_error, lift_error
   real(kind=rp), allocatable :: point_factor(:)
   integer :: n, i, j, c, d, k, p, nranks, ierr
@@ -104,6 +110,24 @@ program rom_urans_closure_owner_diagnostic
 
   call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
        strain_modes, lift_strain)
+  nu_value = 0.17_rp
+  call molecular_nu%init(n)
+  molecular_nu%x = nu_value
+  call rom_assemble_urans_closure(weights,molecular_nu,strain_modes,lift_strain, &
+       operator,lift)
+  call full_stress_implicit%init(n_modes,n_modes)
+  call full_stress_constant%init(n_modes)
+  full_stress_constant%x = [0.2_rp,0.3_rp]
+  call operators%assemble_molecular_full_stress(weights,velocity_gradients, &
+       lift_gradients,nu_value,full_stress_implicit,full_stress_constant)
+  full_stress_operator_error = maxval(abs(full_stress_implicit%x+operator%x))
+  full_stress_lift_error = maxval(abs(full_stress_constant%x- &
+       ([0.2_rp,0.3_rp]-lift%x)))
+  if (full_stress_operator_error > tolerance .or. full_stress_lift_error > tolerance) &
+       call neko_error('operator-owned molecular full-stress assembly changed')
+  call operator%free(); call lift%free()
+  call full_stress_implicit%free(); call full_stress_constant%free()
+  call molecular_nu%free()
   do k = 1, n_knots
      call field_to_vector(nut, closure%reference_fields(k))
      call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &

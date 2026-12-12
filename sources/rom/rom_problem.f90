@@ -46,7 +46,6 @@ module rom_problem
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
        rom_snapshot_projector_t, &
-       rom_assemble_urans_closure, rom_build_symmetric_strains, &
        rom_glsc3_local, rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_terms, &
        rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
@@ -74,7 +73,7 @@ module rom_problem
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
        vector_add2s2, vector_cmult, vector_cmult2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
-       vector_glmin, vector_invcol2, vector_col2, vector_cfill
+       vector_glmin, vector_invcol2, vector_col2
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
   use device_math, only: device_copy
   use neko_ext, only: field_to_vector, vector_to_field
@@ -3361,7 +3360,9 @@ contains
          .not. this%urans_full_stress_molecular, linear_local, constant_local, &
          implicit_local, quad_local, overintegration=this%convection_gl, velocity_terms=.true.)
     if (this%urans_full_stress_molecular) &
-         call rom_problem_add_molecular_full_stress(this, nu, implicit_local, constant_local)
+         call this%operators%assemble_molecular_full_stress(this%weights, &
+              this%basis%velocity_gradients, this%lift%gradient_vectors, nu, &
+              implicit_local, constant_local)
     if (this%forward_constrained_enriched) then
        call this%basis%assemble_test_metric(this%weights, enriched_mass_local)
        call rom_problem_check_active_dictionary_mass(this, enriched_mass_local, 'test')
@@ -3528,46 +3529,6 @@ contains
 
   !> Assemble the explicitly selected full-stress molecular diffusion used
   !! alongside Neko's full-stress turbulent closure operator.
-  subroutine rom_problem_add_molecular_full_stress(this, nu, implicit, constant)
-    class(rom_problem_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: nu
-    type(matrix_t), intent(inout) :: implicit
-    type(vector_t), intent(inout) :: constant
-    type(vector_t), allocatable :: strain_modes(:,:), lift_strain(:)
-    type(vector_t) :: nu_field, lift
-    type(matrix_t) :: operator
-    integer :: r, n, c, i
-
-    r = this%basis%n_modes
-    n = this%weights%size()
-    allocate(strain_modes(6,r), lift_strain(6))
-    do c = 1, 6
-       call lift_strain(c)%init(n)
-       do i = 1, r
-          call strain_modes(c,i)%init(n)
-       end do
-    end do
-    call rom_build_symmetric_strains(this%basis%velocity_gradients, &
-         this%lift%gradient_vectors, strain_modes, lift_strain)
-    call nu_field%init(n)
-    call vector_cfill(nu_field, nu)
-    call rom_assemble_urans_closure(this%weights, nu_field, strain_modes, &
-         lift_strain, operator, lift)
-    call implicit%init(r,r)
-    implicit%x = -operator%x
-    constant%x = constant%x - lift%x
-    call operator%free()
-    call lift%free()
-    call nu_field%free()
-    do c = 1, 6
-       call lift_strain(c)%free()
-       do i = 1, r
-          call strain_modes(c,i)%free()
-       end do
-    end do
-    deallocate(strain_modes, lift_strain)
-  end subroutine rom_problem_add_molecular_full_stress
-
   !> Delegate streamed-knot projection and reduced contribution ownership.
   subroutine rom_problem_assemble_urans_closure(this)
     class(rom_problem_t), intent(inout) :: this

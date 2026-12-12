@@ -9,10 +9,13 @@ module rom_operators
   use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
+  use utils, only: neko_error
+  use vector_math, only: vector_cfill
   use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
        rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
-       rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov
+       rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
+       rom_build_symmetric_strains, rom_assemble_urans_closure
   use rom_overintegration, only: rom_overintegration_t
   implicit none
   private
@@ -79,10 +82,61 @@ module rom_operators
      procedure :: store_projected_tensor => rom_operators_store_projected_tensor
      procedure :: assemble_forward_spatial => rom_operators_assemble_forward_spatial
      procedure :: assemble_test_spatial => rom_operators_assemble_test_spatial
+     procedure :: assemble_molecular_full_stress => &
+          rom_operators_assemble_molecular_full_stress
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
 contains
+
+  !> Add the molecular full-stress diffusion block to local reduced operators.
+  !! The supplied basis gradients and lift remain owned by the basis/lift;
+  !! this operation owns only temporary strain and reduced operator storage.
+  subroutine rom_operators_assemble_molecular_full_stress(this, weights, &
+       velocity_gradients, lift_gradients, nu, implicit, constant)
+    class(rom_operators_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
+    real(kind=rp), intent(in) :: nu
+    type(matrix_t), intent(inout) :: implicit
+    type(vector_t), intent(inout) :: constant
+    type(vector_t), allocatable :: strain_modes(:, :), lift_strain(:)
+    type(vector_t) :: nu_field, lift
+    type(matrix_t) :: operator
+    integer :: r, n, c, i
+
+    r = size(velocity_gradients,2)
+    n = weights%size()
+    if (r < 1 .or. size(velocity_gradients,1) /= 3 .or. &
+         size(velocity_gradients,3) /= 3 .or. size(lift_gradients,1) /= 3 .or. &
+         size(lift_gradients,2) /= 3 .or. constant%size() /= r) &
+         call neko_error('molecular full-stress operator dimensions are inconsistent')
+    allocate(strain_modes(6,r), lift_strain(6))
+    do c = 1,6
+       call lift_strain(c)%init(n)
+       do i = 1,r
+          call strain_modes(c,i)%init(n)
+       end do
+    end do
+    call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+         strain_modes, lift_strain)
+    call nu_field%init(n)
+    call vector_cfill(nu_field,nu)
+    call rom_assemble_urans_closure(weights,nu_field,strain_modes,lift_strain, &
+         operator,lift)
+    call implicit%free()
+    call implicit%init(r,r)
+    implicit%x = -operator%x
+    constant%x = constant%x-lift%x
+    call operator%free(); call lift%free(); call nu_field%free()
+    do c = 1,6
+       call lift_strain(c)%free()
+       do i = 1,r
+          call strain_modes(c,i)%free()
+       end do
+    end do
+    deallocate(strain_modes,lift_strain)
+  end subroutine rom_operators_assemble_molecular_full_stress
 
   !> Assemble the common forward spatial contributions for fixed and adapted
   !! bases. All spatial inputs are borrowed from their explicit owners; this
