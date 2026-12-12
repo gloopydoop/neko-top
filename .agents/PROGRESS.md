@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `0a37170` (sensitivity-owned initial projection pullback preparation). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `226d67a` (diagnostics aligned to current ROM owners). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -123,3 +123,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `0a37170`: move homogeneous initial-field extraction and lift subtraction next to the initial projection cotangent in sensitivity. CPU mini-app builds and nonorthogonal regression passes (trajectory/objective/sensitivity `1.11e-16`/`1.73e-18`/`1.08e-19`; FD `3.06e-13`). The matching one-rank adaptive sensitivity smoke exercises the field adapter and passes; experimental algebraic admissibility remains a scientific warning.
 
 - Verification follow-up at source `0a37170`: the matching one-rank adaptive exact-sensitivity smoke passes on CPU with finite objective/state/density checks (objective `1.88349396E+01`). The existing experimental algebraic admissibility warning remains; see `docs/rom/refactor_validation.md`.
+
+- Integration follow-up, commit `226d67a`: migrate stale objective/closure/transform diagnostics to current owners. The complete `ROM_rugby_ball_diagnostics` CPU target builds; objective-weight and reduced-system export diagnostics pass. No production objective or closure formula changed.

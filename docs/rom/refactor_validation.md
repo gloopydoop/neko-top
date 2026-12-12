@@ -1741,3 +1741,15 @@ objective=1.88349396E+01`; finite objective, final state and density checks
 passed. The existing experimental algebraic admissibility warning was emitted.
 This verifies CPU runtime coverage of the field adapter, not scientific
 acceptance of the exact algebraic adaptive model or GPU/HIP behavior.
+
+## Diagnostic API alignment (`226d67a`)
+
+The full `ROM_rugby_ball_diagnostics` aggregate target now builds on the CPU
+Release tree. This repaired three stale test references: objective flags and
+weights now use `rom_objective_config_t`, the test-only BDF1 closure alias is
+removed from trajectory helpers, and vector-potential diagnostics reach the
+transform through `rom_basis_t`. The objective-weight diagnostic passes with
+raw viscous/Brinkman/scalar values `0.367875`/`0.252875`/`0.152850` and signed
+total `42.64462`. The reduced-system export diagnostic exits 0 and emits its
+JSON/CSV artifacts under `/tmp/neko-top-rom-export-diagnostic-current-20261212`.
+The aggregate target was compiled; it was not run as a suite.
