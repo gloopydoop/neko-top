@@ -63,7 +63,7 @@ program rom_objective_definition_diagnostic
     type(vector_t) :: terminal_check, enriched_terminal_check, cost_a_check
     type(vector_t) :: state_check_vec, gradient_check_vec
     type(vector_t) :: weights_check
-    type(vector_t) :: velocity_mode_check(1,1), scalar_mode_check(1)
+    type(vector_t), target :: velocity_mode_check(1,1), scalar_mode_check(1)
     type(vector_t), pointer :: enriched_gradient_check => null()
     real(kind=rp) :: expected_value, expected_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
@@ -111,14 +111,15 @@ program rom_objective_definition_diagnostic
     call weights_check%init(1); weights_check%x = 2.0_rp
     call velocity_mode_check(1,1)%init(1); velocity_mode_check(1,1)%x = 3.0_rp
     call scalar_mode_check(1)%init(1); scalar_mode_check(1)%x = 4.0_rp
+    basis_check%velocity_modes => velocity_mode_check
+    basis_check%scalar_modes => scalar_mode_check
+    basis_check%scalar_metric_weight = 0.5_rp
     call mass_check%init(1,1); call cached_scalar_check%init(1,1)
     cached_scalar_check%x = 16.0_rp
-    call operators_check%assemble_state_mass(weights_check,velocity_mode_check, &
-         mass_check,scalar_mode_check,0.5_rp)
+    call basis_check%assemble_trial_metric(weights_check,mass_check)
     if (abs(mass_check%x(1,1)-34.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM coupled state mass assembly changed its scalar metric')
-    call operators_check%assemble_state_mass(weights_check,velocity_mode_check, &
-         mass_check,scalar_mode_check,0.5_rp,cached_scalar_check)
+    call basis_check%assemble_trial_metric(weights_check,mass_check,cached_scalar_check)
     if (abs(mass_check%x(1,1)-34.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM cached state mass assembly changed its scalar metric')
     allocate(family_modes(6,2),family_mass(2))
@@ -139,6 +140,7 @@ program rom_objective_definition_diagnostic
     call weights_check%free(); call velocity_mode_check(1,1)%free()
     call scalar_mode_check(1)%free(); call mass_check%free()
     call cached_scalar_check%free()
+    nullify(basis_check%velocity_modes,basis_check%scalar_modes)
     deallocate(family_modes,family_mass)
     call operators_check%viscous_constant%free()
     call operators_check%viscous_linear%free()
