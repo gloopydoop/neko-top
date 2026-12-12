@@ -1387,14 +1387,24 @@ contains
   end subroutine rom_basis_prepare_gradients
 
   !> Assemble the trial-space Gram matrix in the basis-owned state metric.
-  subroutine rom_basis_assemble_trial_metric(this, weights, mass)
+  subroutine rom_basis_assemble_trial_metric(this, weights, mass, cached_scalar_mass)
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: weights
     type(matrix_t), intent(inout) :: mass
+    type(matrix_t), intent(in), optional :: cached_scalar_mass
     if (associated(this%scalar_modes)) then
-       call rom_assemble_mass_coupled(weights,this%velocity_modes,this%scalar_modes, &
-            this%scalar_metric_weight,mass)
+       if (present(cached_scalar_mass)) then
+          call rom_assemble_mass(weights,this%velocity_modes,mass)
+          if (any(shape(cached_scalar_mass%x) /= shape(mass%x))) &
+               call neko_error('cached scalar trial metric has incompatible shape')
+          mass%x = mass%x + cached_scalar_mass%x
+       else
+          call rom_assemble_mass_coupled(weights,this%velocity_modes,this%scalar_modes, &
+               this%scalar_metric_weight,mass)
+       end if
     else
+       if (present(cached_scalar_mass)) &
+            call neko_error('cached scalar trial metric supplied without scalar modes')
        call rom_assemble_mass(weights,this%velocity_modes,mass)
     end if
   end subroutine rom_basis_assemble_trial_metric
@@ -1519,14 +1529,24 @@ contains
   end subroutine rom_basis_evaluate_cross_metric
 
   !> Assemble the test-space Gram matrix in the basis-owned state metric.
-  subroutine rom_basis_assemble_test_metric(this, weights, mass)
+  subroutine rom_basis_assemble_test_metric(this, weights, mass, cached_scalar_mass)
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: weights
     type(matrix_t), intent(inout) :: mass
+    type(matrix_t), intent(in), optional :: cached_scalar_mass
     if (associated(this%test_scalar_modes)) then
-       call rom_assemble_mass_coupled(weights,this%test_velocity_modes, &
-            this%test_scalar_modes,this%scalar_metric_weight,mass)
+       if (present(cached_scalar_mass)) then
+          call rom_assemble_mass(weights,this%test_velocity_modes,mass)
+          if (any(shape(cached_scalar_mass%x) /= shape(mass%x))) &
+               call neko_error('cached scalar test metric has incompatible shape')
+          mass%x = mass%x + cached_scalar_mass%x
+       else
+          call rom_assemble_mass_coupled(weights,this%test_velocity_modes, &
+               this%test_scalar_modes,this%scalar_metric_weight,mass)
+       end if
     else
+       if (present(cached_scalar_mass)) &
+            call neko_error('cached scalar test metric supplied without scalar modes')
        call rom_assemble_mass(weights,this%test_velocity_modes,mass)
     end if
   end subroutine rom_basis_assemble_test_metric

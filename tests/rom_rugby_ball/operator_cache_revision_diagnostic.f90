@@ -12,6 +12,7 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: assembled(2), copied(2)
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
   type(matrix_t) :: family_cross
+  type(matrix_t) :: cached_scalar_metric, selected_trial_metric, selected_test_metric
   type(vector_t) :: constant_local
   type(vector_t) :: metric_weights
   real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
@@ -140,6 +141,26 @@ program rom_operator_cache_revision_diagnostic
        abs(family_cross%x(1,1)) > 10.0_rp*epsilon(1.0_rp)) &
        error stop 'ROM basis family cross mass changed'
   call family_cross%free()
+  allocate(basis%scalar_modes(2),basis%test_scalar_modes(2), &
+       basis%scalar_gradients(2,3),basis%test_scalar_gradients(2,3))
+  do i = 1,2
+     call basis%scalar_modes(i)%init(2); call basis%test_scalar_modes(i)%init(2)
+     basis%scalar_modes(i)%x = 0.0_rp; basis%scalar_modes(i)%x(i) = 1.0_rp
+     basis%test_scalar_modes(i)%x = basis%scalar_modes(i)%x
+     do metric_rank = 1,3
+        call basis%scalar_gradients(i,metric_rank)%init(2)
+        call basis%test_scalar_gradients(i,metric_rank)%init(2)
+     end do
+  end do
+  basis%scalar_metric_weight = 2.0_rp
+  call cached_scalar_metric%init(2,2); cached_scalar_metric%x = 0.0_rp
+  cached_scalar_metric%x(1,1) = 2.0_rp; cached_scalar_metric%x(2,2) = 2.0_rp
+  call basis%assemble_trial_metric(metric_weights,selected_trial_metric,cached_scalar_metric)
+  call basis%assemble_test_metric(metric_weights,selected_test_metric,cached_scalar_metric)
+  if (any(selected_trial_metric%x /= reshape([3.0_rp,0.0_rp,0.0_rp,3.0_rp],[2,2])) .or. &
+       any(selected_test_metric%x /= selected_trial_metric%x)) &
+       error stop 'ROM basis cached scalar metrics changed trial/test values'
+  call cached_scalar_metric%free(); call selected_trial_metric%free(); call selected_test_metric%free()
   allocate(forward_family(2,1),adjoint_family(2,1))
   forward_family(:,1) = [1.0_rp,0.0_rp]
   adjoint_family(:,1) = forward_family(:,1)

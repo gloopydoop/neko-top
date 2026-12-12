@@ -2774,19 +2774,11 @@ contains
     allocate(quad_local(r))
 
     timer_start = real(MPI_WTIME(),rp)
-    if (this%has_scalar) then
-       if (use_scalar_cache) then
-          call this%operators%assemble_state_mass(this%weights, &
-               this%basis%velocity_modes, trial_mass_local, this%basis%scalar_modes, &
-               this%basis%scalar_metric_weight, this%operators%scalar_mass_cache)
-       else
-          call this%operators%assemble_state_mass(this%weights, &
-               this%basis%velocity_modes, trial_mass_local, this%basis%scalar_modes, &
-               this%basis%scalar_metric_weight)
-       end if
+    if (this%has_scalar .and. use_scalar_cache) then
+       call this%basis%assemble_trial_metric(this%weights,trial_mass_local, &
+            this%operators%scalar_mass_cache)
     else
-       call this%operators%assemble_state_mass(this%weights, &
-            this%basis%velocity_modes, trial_mass_local)
+       call this%basis%assemble_trial_metric(this%weights,trial_mass_local)
     end if
     mass_local%x = trial_mass_local%x
     ! Retain an explicit condition estimate for each adapted candidate.  This
@@ -2824,19 +2816,11 @@ contains
        call neko_scratch_registry%request_matrix(e_implicit_local, e_implicit_index, e, e, .true.)
        call neko_scratch_registry%request_vector(e_constant_local, e_constant_index, e, .true.)
        timer_start = real(MPI_WTIME(),rp)
-       if (this%has_scalar) then
-          if (use_scalar_adjoint_cache) then
-             call this%operators%assemble_state_mass(this%weights, &
-                  this%basis%test_velocity_modes, e_mass_local, this%basis%test_scalar_modes, &
-                  this%basis%scalar_metric_weight, this%operators%scalar_adjoint_mass_cache)
-          else
-             call this%operators%assemble_state_mass(this%weights, &
-                  this%basis%test_velocity_modes, e_mass_local, this%basis%test_scalar_modes, &
-                  this%basis%scalar_metric_weight)
-          end if
+       if (this%has_scalar .and. use_scalar_adjoint_cache) then
+          call this%basis%assemble_test_metric(this%weights,e_mass_local, &
+               this%operators%scalar_adjoint_mass_cache)
        else
-          call this%operators%assemble_state_mass(this%weights, &
-               this%basis%test_velocity_modes, e_mass_local)
+          call this%basis%assemble_test_metric(this%weights,e_mass_local)
        end if
        if (this%has_scalar) then
           call this%operators%assemble_test_spatial(this%weights, &

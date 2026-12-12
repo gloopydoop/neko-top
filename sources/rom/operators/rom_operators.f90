@@ -12,7 +12,6 @@ module rom_operators
   use utils, only: neko_error
   use vector_math, only: vector_cfill
   use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
-       rom_assemble_mass, rom_assemble_mass_coupled, &
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
        rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
        rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
@@ -85,7 +84,6 @@ module rom_operators
      procedure :: assemble_test_spatial => rom_operators_assemble_test_spatial
      procedure :: assemble_molecular_full_stress => &
           rom_operators_assemble_molecular_full_stress
-     procedure :: assemble_state_mass => rom_operators_assemble_state_mass
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
@@ -136,37 +134,6 @@ contains
        this%quadratic(i)%x = quadratic(i)%x
     end do
   end subroutine rom_operators_set_forward_blocks
-
-  !> Assemble the velocity/scalar state metric, optionally reusing an invariant
-  !! scalar contribution cached by the caller.
-  subroutine rom_operators_assemble_state_mass(this, weights, velocity_modes, &
-       mass, scalar_modes, scalar_weight, cached_scalar_mass)
-    class(rom_operators_t), intent(inout) :: this
-    type(vector_t), intent(in) :: weights, velocity_modes(:, :)
-    type(matrix_t), intent(inout) :: mass
-    type(vector_t), intent(in), optional :: scalar_modes(:)
-    real(kind=rp), intent(in), optional :: scalar_weight
-    type(matrix_t), intent(in), optional :: cached_scalar_mass
-
-    if (present(scalar_modes)) then
-       if (.not. present(scalar_weight)) &
-            call neko_error('coupled ROM state mass requires scalar metric weight')
-       if (present(cached_scalar_mass)) then
-          call rom_assemble_mass(weights, velocity_modes, mass)
-          if (cached_scalar_mass%get_nrows() /= mass%get_nrows() .or. &
-               cached_scalar_mass%get_ncols() /= mass%get_ncols()) &
-               call neko_error('cached ROM scalar mass has incompatible shape')
-          mass%x = mass%x + cached_scalar_mass%x
-       else
-          call rom_assemble_mass_coupled(weights, velocity_modes, scalar_modes, &
-               scalar_weight, mass)
-       end if
-    else
-       if (present(cached_scalar_mass)) &
-            call neko_error('cached scalar mass supplied without scalar modes')
-       call rom_assemble_mass(weights, velocity_modes, mass)
-    end if
-  end subroutine rom_operators_assemble_state_mass
 
   !> Add the molecular full-stress diffusion block to local reduced operators.
   !! The supplied basis gradients and lift remain owned by the basis/lift;
