@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `194d6d3` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `032555a` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -156,4 +156,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Integration follow-up at `194d6d3`: the CPU mini-app and full diagnostics aggregate target rebuild successfully after objective scratch ownership moved. This was compile-only aggregate coverage.
 
-- Architecture continuation, commit pending: remove transient GPU mode-pointer allocation fallback; retain persistent snapshot-projector device tables and use Neko's globally reducing scalar fallback only when no persistent table exists. Host remains local plus packed MPI reduction, device avoids double reduction. CPU mini-app, scalar and one-rank assembly equivalence checks pass; GPU/HIP remains unverified.
+- Architecture continuation, commit `032555a`: remove transient GPU mode-pointer allocation fallback; retain persistent snapshot-projector device tables and use Neko's globally reducing scalar fallback only when no persistent table exists. Host remains local plus packed MPI reduction, device avoids double reduction. CPU mini-app, scalar and one-rank assembly equivalence checks pass; GPU/HIP remains unverified.
