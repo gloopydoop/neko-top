@@ -155,3 +155,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `194d6d3`: move temporary state and gradient scratch allocation/lifecycle into the objective owner. CPU app, objective-definition diagnostic and nonorthogonal BDF1/objective/sensitivity regression pass; native objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No window, weight or formula changes.
 
 - Integration follow-up at `194d6d3`: the CPU mini-app and full diagnostics aggregate target rebuild successfully after objective scratch ownership moved. This was compile-only aggregate coverage.
+
+- Architecture continuation, commit pending: remove transient GPU mode-pointer allocation fallback; retain persistent snapshot-projector device tables and use Neko's globally reducing scalar fallback only when no persistent table exists. Host remains local plus packed MPI reduction, device avoids double reduction. CPU mini-app, scalar and one-rank assembly equivalence checks pass; GPU/HIP remains unverified.

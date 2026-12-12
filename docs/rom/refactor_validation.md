@@ -1884,3 +1884,19 @@ After objective scratch ownership, `ROM_low_Re_mini` and the complete
 `ROM_rugby_ball_diagnostics` aggregate target rebuild successfully on the
 Release CPU tree. This verifies integrated API consumers compile; the aggregate
 was not run as a suite.
+
+## Uncached snapshot-projector contraction fallback
+
+Remove the transient `rom_glsc3_many_ptrs` device allocator. The snapshot
+projector already owns persistent mode-address tables for device batches in
+the supported 2–1024 range. When a table is unavailable, the fallback now uses
+`rom_glsc3_local` per mode: on device this calls Neko's globally reducing
+`vector_glsc3`; on host it computes rank-local values followed by the existing
+packed reduction. The snapshot projector continues to skip host MPI reduction
+on device, so no second global reduction is introduced. There is no change to
+the normal persistent batch-kernel path.
+
+CPU mini-app, scalar transport and one-rank CPU assembly equivalence tests
+pass. The assembly regression remains below `5.0e-13`, with maximum reported
+relative errors `3.47e-16` across Petrov terms. GPU/HIP fallback and persistent
+table runtime remain unverified; no performance claim is made.

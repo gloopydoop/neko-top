@@ -189,90 +189,33 @@ contains
     nullify(pointwise,product)
   end subroutine rom_snapshot_projector_evaluate
 
-  !> Evaluate a batch of weighted contractions against one vector mode family.
-  !! The mode vectors remain on the accelerator. Only the short array of their
-  !! device addresses is copied to device memory for Neko's native many-kernel.
-  !! That kernel performs the backend-global reduction for the complete batch;
-  !! do not apply an additional MPI reduction to its results.
+  !> Fallback contractions when no operation-scoped mode table is available.
+  !! On device, rom_glsc3_local uses Neko's globally reducing vector kernel;
+  !! on host it remains local and the caller performs its packed reduction.
   subroutine rom_glsc3_many_modes(a, modes, component, c, values)
     type(vector_t), intent(in) :: a, modes(:, :), c
     integer, intent(in) :: component
     real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), target :: mode_ptrs(size(values))
     integer :: mode
 
     if (component < 1 .or. component > size(modes,1) .or. &
          size(values) /= size(modes,2)) error stop 'ROM batch contraction shape mismatch'
-    if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
-         size(values) <= 1024) then
-       do mode = 1, size(values)
-          mode_ptrs(mode) = modes(component,mode)%x_d
-       end do
-       call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-    else if (NEKO_BCKND_DEVICE .eq. 1) then
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, modes(component,mode))
-       end do
-    else
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, modes(component,mode))
-       end do
-    end if
+    do mode = 1, size(values)
+       values(mode) = rom_glsc3_local(a, c, modes(component,mode))
+    end do
   end subroutine rom_glsc3_many_modes
 
   !> Scalar-mode counterpart to rom_glsc3_many_modes.
   subroutine rom_glsc3_many_scalar_modes(a, modes, c, values)
     type(vector_t), intent(in) :: a, modes(:), c
     real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), target :: mode_ptrs(size(values))
     integer :: mode
 
     if (size(values) /= size(modes)) error stop 'ROM batch scalar contraction shape mismatch'
-    if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
-         size(values) <= 1024) then
-       do mode = 1, size(values)
-          mode_ptrs(mode) = modes(mode)%x_d
-       end do
-       call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-    else if (NEKO_BCKND_DEVICE .eq. 1) then
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, modes(mode))
-       end do
-    else
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, modes(mode))
-       end do
-    end if
+    do mode = 1, size(values)
+       values(mode) = rom_glsc3_local(a, c, modes(mode))
+    end do
   end subroutine rom_glsc3_many_scalar_modes
-
-  subroutine rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-    type(vector_t), intent(in) :: a, c
-    type(c_ptr), intent(in), target :: mode_ptrs(:)
-    real(kind=rp), intent(out) :: values(:)
-    type(c_ptr) :: mode_ptrs_d, mode_ptrs_h
-    integer(c_size_t) :: pointer_bytes
-    integer :: n, n_modes
-    real(kind=rp) :: timer_start
-
-    n_modes = size(mode_ptrs)
-    n = a%size()
-    if (n_modes == 0) return
-    if (n_modes /= size(values) .or. c%size() /= n) &
-         error stop 'ROM batch contraction vector size mismatch'
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       timer_start = real(MPI_Wtime(),rp)
-       pointer_bytes = int(n_modes,c_size_t) * c_sizeof(mode_ptrs(1))
-       mode_ptrs_d = c_null_ptr
-       call device_alloc(mode_ptrs_d, pointer_bytes)
-       mode_ptrs_h = c_loc(mode_ptrs(1))
-       call device_memcpy(mode_ptrs_h, mode_ptrs_d, pointer_bytes, &
-            HOST_TO_DEVICE, sync=.true.)
-       call rom_glsc3_many_ptrs_device(a, mode_ptrs_d, n_modes, c, values)
-       call device_free(mode_ptrs_d)
-       rom_device_collective_seconds = rom_device_collective_seconds + &
-            real(MPI_Wtime(),rp) - timer_start
-    end if
-  end subroutine rom_glsc3_many_ptrs
 
   !> Evaluate a batch using a caller-owned device pointer table.
   subroutine rom_glsc3_many_ptrs_device(a, mode_ptrs_d, n_modes, c, values)
