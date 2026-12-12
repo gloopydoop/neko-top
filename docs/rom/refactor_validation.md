@@ -1310,7 +1310,7 @@ diagnostic passes its factor checks and JVP/VJP pairing (`3.47e-18`). The
 vector-potential directional diagnostic was built but not run. No transform
 formula or threshold changed.
 
-## Objective trajectory ownership (pending integration)
+## Objective trajectory ownership (`80222d5`)
 
 Move integration of configured objective windows, shared quadratic values,
 Brinkman trajectory moments and reduced state-gradient assembly into
@@ -1325,7 +1325,7 @@ terminal gradient check, then reports
 `/tmp/neko-top-current-mini-e2e/` uses a pre-extraction executable and cannot
 verify this change; its run remains in progress.
 
-## Objective design-pullback moments (pending integration)
+## Objective design-pullback moments (`ea2e368`)
 
 Move reduced viscous and Brinkman first/second trajectory moments into
 `rom_objective_config_t%pullback_moments`. These replicated coefficient-space
@@ -1338,7 +1338,7 @@ moment check. The nonorthogonal physical trajectory/objective/exact sensitivity
 errors are `1.11e-16`, `1.73e-18`, and `1.08e-19`; finite-difference error is
 `3.06e-13`. No objective weighting or spatial derivative formula changed.
 
-## Shared adaptive state-metric assembly (pending integration)
+## Shared adaptive state-metric assembly (`adfec2e`)
 
 Route adaptive trial and constrained-adjoint test mass assembly through
 `rom_operators_t%assemble_state_mass`. The driver still decides cache
@@ -1351,7 +1351,7 @@ return `34` for the selected one-node data. The concurrent 2+2 FOM run is still
 progressing but uses a pre-change executable and is not evidence for this
 package.
 
-## Projected basis-family preparation (pending integration)
+## Projected basis-family preparation (`92bc76d`)
 
 Move the repeated family mass-orthonormality shortcut and the 3-field versus
 coupled velocity/scalar orthonormalization dispatch into
