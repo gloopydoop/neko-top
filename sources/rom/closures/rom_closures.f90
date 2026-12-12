@@ -19,6 +19,7 @@ module rom_closures
   private
 
   type, public :: rom_urans_closure_t
+     logical :: enabled = .false.
      real(kind=rp) :: integration_start_rel = 0.0_rp
      real(kind=rp), allocatable :: knot_times(:)
      type(matrix_t), allocatable :: reduced_operator(:)
@@ -42,6 +43,7 @@ module rom_closures
   !! The online ROM consumes explicit_operator and (when enabled)
   !! history_operator; fitting arrays live here only until diagnostics export.
   type, public :: rom_memory_closure_t
+     logical :: enabled = .false.
      logical :: use_history = .true.
      real(kind=rp) :: tau = 0.1_rp
      real(kind=rp) :: relative_ridge = 0.01_rp
@@ -60,6 +62,8 @@ module rom_closures
 
   !> Weighted spatial POD residual fit and its owned reduced contribution.
   type, public :: rom_spatial_closure_t
+     logical :: enabled = .false.
+     logical :: fd_check = .false.
      real(kind=rp) :: relative_cutoff = 0.0_rp
      real(kind=rp), allocatable :: operator(:,:), singular_values(:), eigenvalues(:)
      real(kind=rp), allocatable :: quadrature(:), predicted(:,:), residual(:,:)
