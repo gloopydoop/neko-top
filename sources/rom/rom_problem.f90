@@ -26,7 +26,9 @@ module rom_problem
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
        rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments, &
-       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
+       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
+       rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
+       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -63,7 +65,7 @@ module rom_problem
   use coefs, only: coef_t
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t
-  use num_types, only: rp, sp, dp, i8
+  use num_types, only: rp, dp, i8
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
@@ -78,7 +80,7 @@ module rom_problem
   use device_math, only: device_copy
   use neko_ext, only: field_to_vector, vector_to_field
   use registry, only: neko_registry
-  use neko_config, only: NEKO_BCKND_DEVICE, NEKO_BCKND_XSMM
+  use neko_config, only: NEKO_BCKND_DEVICE
   use comm, only: pe_rank, pe_size, NEKO_COMM
   use mpi_f08, only: MPI_WTIME, MPI_Barrier
   use point_zone, only: point_zone_t
@@ -86,7 +88,6 @@ module rom_problem
   use utils, only: neko_error, filename_path
   use logger, only: neko_log
   use lapack_interfaces, only: dgesv, dgesvd, dsyev
-  use mxm_wrapper, only: mxm
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   implicit none
   private
@@ -1906,10 +1907,6 @@ contains
     type(vector_t), allocatable :: initial_hom(:)
     type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
     type(rom_objective_pullback_moments_t) :: objective_moments
-    real(kind=rp), allocatable :: velocity_panel(:, :, :), scalar_panel(:, :)
-    real(kind=rp), allocatable :: test_panel(:, :, :), advect_panel(:, :, :)
-    real(kind=rp), allocatable :: scalar_contract_panel(:, :)
-    real(kind=rp), allocatable :: k_panel(:, :), kt_panel(:, :)
     type(vector_t), pointer :: adjoint_initial, initial_cotangent
     type(vector_t), pointer :: product, product_two, current_chi, candidate_D, inv_D2
     type(vector_t), pointer :: total, projected_cotangent, transform_factor
@@ -1918,16 +1915,14 @@ contains
     type(field_t), pointer :: field_work, transpose_work, cot_x, cot_y, cot_z
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
-    integer :: n, r, c, d, i, j, k, p, pp, nb, panel_start
+    integer :: n, r, c, d, i, j
     integer :: adjoint_initial_index, initial_cotangent_index
     integer :: product_index, product_two_index, current_chi_index, candidate_D_index
     integer :: inv_D2_index, total_index, projected_cotangent_index
     integer :: transform_factor_index, field_work_index, transpose_work_index
     integer :: factor_cotangent_index
     integer :: cot_x_index, cot_y_index, cot_z_index
-    real(kind=rp) :: nu, timer_start, scalar_contract
-    logical :: cpu_contractions
-    integer, parameter :: contraction_block = 256
+    real(kind=rp) :: nu, timer_start
 
     if (.not. this%basis_transform_adaptive) return
     if (this%petrov_galerkin) &
@@ -1945,11 +1940,6 @@ contains
     end select
     n = this%weights%size()
     r = this%operators%mass%get_nrows()
-    ! mxm_wrapper dispatches through LIBXSMM when Neko was configured with the
-    ! XSMM backend. Use the packed BLAS path only when that backend is absent;
-    ! the native vector path below remains the safe fallback otherwise.
-    cpu_contractions = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         (NEKO_BCKND_XSMM .eq. 0) .and. (rp == sp .or. rp == dp)
     if (size(this%basis%velocity_modes, 2) /= r .or. &
          size(this%basis%reference_velocity_modes, 2) /= r .or. &
          (size(this%basis%test_velocity_modes,2) /= r .and. &
@@ -2053,80 +2043,10 @@ contains
     call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(this%basis, &
          this%lift,bdf1_moments,this%dt,nu,mode_value,mode_gradient,product)
 
-    ! Quadratic velocity convection, contracted over time before spatial work.
-    ! On CPU, fuse the three exact mode cotangents into one node-local reduced
-    ! contraction. This avoids issuing three mesh-vector product/update pairs
-    ! for every (i,j,k,c,d), while retaining all test, advecting and transported
-    ! mode terms. The device path keeps the existing backend-aware vector ops.
+    ! Quadratic velocity convection is a sensitivity-owned local contraction.
     timer_start = real(MPI_WTIME(),rp)
-    if (cpu_contractions) then
-       allocate(velocity_panel(r,contraction_block,3), &
-            test_panel(r,contraction_block,3), advect_panel(r,contraction_block,3), &
-            k_panel(r,r), kt_panel(r,r))
-       do panel_start = 1, n, contraction_block
-          nb = min(contraction_block, n-panel_start+1)
-          do d = 1, 3
-             do j = 1, r
-                do pp = 1, nb
-                   p = panel_start + pp - 1
-                   velocity_panel(j,pp,d) = this%basis%velocity_modes(d,j)%x(p)
-                end do
-             end do
-          end do
-          do k = 1, r
-             k_panel = bdf1_moments%quadratic(:,:,k)
-             kt_panel = transpose(k_panel)
-             do d = 1, 3
-                call mxm(k_panel, r, velocity_panel(:,:,d), r, test_panel(:,:,d), nb)
-             end do
-             do c = 1, 3
-                call mxm(kt_panel, r, velocity_panel(:,:,c), r, advect_panel(:,:,c), nb)
-             end do
-             do c = 1, 3
-                do d = 1, 3
-                   ! K_k V_d and K_k^T V_c are shared across the other
-                   ! component index, so each bounded panel GEMM is formed once.
-                   do pp = 1, nb
-                      p = panel_start + pp - 1
-                      do i = 1, r
-                         mode_value(c,i)%x(p) = mode_value(c,i)%x(p) - this%dt * &
-                              this%basis%velocity_gradients(c,k,d)%x(p) * test_panel(i,pp,d)
-                      end do
-                      do j = 1, r
-                         mode_value(d,j)%x(p) = mode_value(d,j)%x(p) - this%dt * &
-                              this%basis%velocity_gradients(c,k,d)%x(p) * advect_panel(j,pp,c)
-                      end do
-                      scalar_contract = 0.0_rp
-                      do j = 1, r
-                         scalar_contract = scalar_contract + &
-                              velocity_panel(j,pp,d) * advect_panel(j,pp,c)
-                      end do
-                      mode_gradient(c,k,d)%x(p) = mode_gradient(c,k,d)%x(p) - &
-                           this%dt * scalar_contract
-                   end do
-                end do
-             end do
-          end do
-       end do
-       deallocate(velocity_panel, test_panel, advect_panel, k_panel, kt_panel)
-    else
-       do i = 1, r
-          do j = 1, r
-             do k = 1, r
-                do c = 1, 3
-                   do d = 1, 3
-                      call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
-                           this%basis%velocity_gradients(c,k,d), -this%dt * bdf1_moments%quadratic(i,j,k), product)
-                      call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
-                           this%basis%velocity_gradients(c,k,d), -this%dt * bdf1_moments%quadratic(i,j,k), product)
-                      call rom_problem_add_product(mode_gradient(c,k,d), this%basis%velocity_modes(c,i), &
-                           this%basis%velocity_modes(d,j), -this%dt * bdf1_moments%quadratic(i,j,k), product)
-                   end do
-                end do
-             end do
-          end do
-       end do
-    end if
+    call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
+         this%basis,bdf1_moments,this%dt,mode_value,mode_gradient,product)
     this%velocity_mode_cotangent_seconds = this%velocity_mode_cotangent_seconds + &
          real(MPI_WTIME(),rp) - timer_start
 
@@ -2176,64 +2096,13 @@ contains
        end do
     end do
 
-    ! Scalar advection depends on velocity modes but not their gradients.
+    ! Scalar advection is contracted by the sensitivity owner using the
+    ! same replicated BDF1 moments and explicit scalar metric weight.
     if (this%has_scalar) then
        timer_start = real(MPI_WTIME(),rp)
-       do i = 1, r
-          do j = 1, r
-             do d = 1, 3
-                call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
-                     this%lift%scalar_gradient_vectors(d), -this%dt * this%basis%scalar_metric_weight * &
-                     bdf1_moments%old_state(i,j), product)
-             end do
-          end do
-       end do
-       if (cpu_contractions) then
-          allocate(scalar_panel(r,contraction_block), &
-               scalar_contract_panel(r,contraction_block), k_panel(r,r), kt_panel(r,r))
-          do panel_start = 1, n, contraction_block
-             nb = min(contraction_block, n-panel_start+1)
-             do i = 1, r
-                do pp = 1, nb
-                   scalar_panel(i,pp) = this%basis%scalar_modes(i)%x(panel_start+pp-1)
-                end do
-             end do
-             do j = 1, r
-                do i = 1, r
-                   do k = 1, r
-                      k_panel(i,k) = bdf1_moments%quadratic(i,j,k)
-                   end do
-                end do
-                kt_panel = transpose(k_panel)
-                call mxm(kt_panel, r, scalar_panel, r, scalar_contract_panel, nb)
-                do d = 1, 3
-                   do pp = 1, nb
-                      p = panel_start + pp - 1
-                      scalar_contract = 0.0_rp
-                      do k = 1, r
-                         scalar_contract = scalar_contract + scalar_contract_panel(k,pp) * &
-                              this%basis%scalar_gradients(k,d)%x(p)
-                      end do
-                      mode_value(d,j)%x(p) = mode_value(d,j)%x(p) - this%dt * &
-                           this%basis%scalar_metric_weight * scalar_contract
-                   end do
-                end do
-             end do
-          end do
-          deallocate(scalar_panel, scalar_contract_panel, k_panel, kt_panel)
-       else
-          do i = 1, r
-             do j = 1, r
-                do d = 1, 3
-                   do k = 1, r
-                      call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
-                           this%basis%scalar_gradients(k,d), -this%dt * this%basis%scalar_metric_weight * &
-                           bdf1_moments%quadratic(i,j,k), product)
-                   end do
-                end do
-             end do
-          end do
-       end if
+       call rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents( &
+            this%basis,this%lift,bdf1_moments,this%dt, &
+            this%basis%scalar_metric_weight,mode_value,product)
        this%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds + &
             real(MPI_WTIME(),rp) - timer_start
     end if

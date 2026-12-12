@@ -1456,3 +1456,15 @@ matrix allocation. The CPU mini-app and nonorthogonal dictionary diagnostic
 build; physical trajectory/objective/sensitivity errors are
 `1.11e-16/1.73e-18/1.08e-19`, with FD error `3.06e-13`. A direct production
 E:E assembly fixture is not available.
+
+## Adaptive BDF1 mode convection pullback (pending integration)
+
+Move the local velocity quadratic and scalar-advection mode cotangent
+contractions into `rom_sensitivity`, alongside their replicated BDF1 temporal
+moments. Preserve the CPU blocked-`mxm` path and the backend vector fallback;
+the caller owns and reuses the work vector. Neither method performs MPI
+reductions. The CPU mini-app and nonorthogonal dictionary diagnostic build.
+Manufactured checks cover velocity value/gradient cotangents and scalar
+lift/quadratic advection. The physical trajectory/objective/sensitivity errors
+remain `1.11e-16/1.73e-18/1.08e-19`, FD `3.06e-13`. A fresh integrated MPMD
+comparison remains pending.

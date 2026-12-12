@@ -17,7 +17,9 @@ program rom_nonorthogonal_dictionary_diagnostic
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_sensitivity, only: rom_adaptive_bdf1_moments_t, &
        rom_sensitivity_adaptive_bdf1_moments, &
-       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
+       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
+       rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
+       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
@@ -105,6 +107,7 @@ program rom_nonorthogonal_dictionary_diagnostic
   call build_dictionary()
   call check_family_and_cross_gram()
   call check_basis_owned_metrics()
+  call check_quadratic_mode_cotangents()
   call build_coordinate_map()
 
   call evaluate_and_sensitivity(.false., p0, qobjective, qstates, qsensitivity, qadj)
@@ -146,6 +149,87 @@ program rom_nonorthogonal_dictionary_diagnostic
   call neko_finalize()
 
 contains
+
+  subroutine check_quadratic_mode_cotangents()
+    type(rom_basis_t) :: basis
+    type(rom_lift_t) :: lift
+    type(rom_adaptive_bdf1_moments_t) :: moments
+    type(vector_t) :: values(3,1), gradients(3,1,3), product
+    real(kind=rp) :: expected_values(3,n), expected_gradients(3,3,n)
+    real(kind=rp), parameter :: local_dt = 0.25_rp, scalar_weight = 1.7_rp
+    integer :: c, d, p
+
+    allocate(basis%velocity_modes(3,1),basis%velocity_gradients(3,1,3), &
+         basis%scalar_modes(1),basis%scalar_gradients(1,3))
+    do c = 1,3
+       call basis%velocity_modes(c,1)%init(n)
+       basis%velocity_modes(c,1)%x = real(c,rp)*[1.0_rp,0.5_rp]
+       call values(c,1)%init(n); values(c,1)%x = 0.0_rp
+       do d = 1,3
+          call basis%velocity_gradients(c,1,d)%init(n)
+          basis%velocity_gradients(c,1,d)%x = real(c+d,rp)*[0.4_rp,0.8_rp]
+          call gradients(c,1,d)%init(n); gradients(c,1,d)%x = 0.0_rp
+          call lift%scalar_gradient_vectors(d)%init(n)
+       end do
+    end do
+    call basis%scalar_modes(1)%init(n)
+    basis%scalar_modes(1)%x = [0.3_rp,0.7_rp]
+    do d = 1,3
+       call basis%scalar_gradients(1,d)%init(n)
+       basis%scalar_gradients(1,d)%x = real(d,rp)*[0.2_rp,0.6_rp]
+       lift%scalar_gradient_vectors(d)%x = real(d,rp)*[0.5_rp,0.25_rp]
+    end do
+    allocate(moments%quadratic(1,1,1),moments%old_state(1,1))
+    moments%quadratic = 2.0_rp; moments%old_state = 3.0_rp
+    call product%init(n)
+    call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
+         basis,moments,local_dt,values,gradients,product)
+    expected_values = 0.0_rp; expected_gradients = 0.0_rp
+    do c = 1,3
+       do d = 1,3
+          do p = 1,n
+             expected_values(c,p) = expected_values(c,p)-local_dt*2.0_rp* &
+                  basis%velocity_modes(d,1)%x(p)*basis%velocity_gradients(c,1,d)%x(p)
+             expected_values(d,p) = expected_values(d,p)-local_dt*2.0_rp* &
+                  basis%velocity_modes(c,1)%x(p)*basis%velocity_gradients(c,1,d)%x(p)
+             expected_gradients(c,d,p) = expected_gradients(c,d,p)-local_dt*2.0_rp* &
+                  basis%velocity_modes(c,1)%x(p)*basis%velocity_modes(d,1)%x(p)
+          end do
+       end do
+    end do
+    call rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents( &
+         basis,lift,moments,local_dt,scalar_weight,values,product)
+    do d = 1,3
+       do p = 1,n
+          expected_values(d,p) = expected_values(d,p)-local_dt*scalar_weight*( &
+               3.0_rp*basis%scalar_modes(1)%x(p)*lift%scalar_gradient_vectors(d)%x(p)+ &
+               2.0_rp*basis%scalar_modes(1)%x(p)*basis%scalar_gradients(1,d)%x(p))
+       end do
+    end do
+    do c = 1,3
+       if (maxval(abs(values(c,1)%x-expected_values(c,:))) > tol) &
+            call neko_error('BDF1 velocity/scalar quadratic mode cotangent changed')
+       do d = 1,3
+          if (maxval(abs(gradients(c,1,d)%x-expected_gradients(c,d,:))) > tol) &
+               call neko_error('BDF1 velocity quadratic gradient cotangent changed')
+       end do
+    end do
+    call product%free()
+    do c = 1,3
+       call basis%velocity_modes(c,1)%free(); call values(c,1)%free()
+       do d = 1,3
+          call basis%velocity_gradients(c,1,d)%free()
+          call gradients(c,1,d)%free()
+       end do
+    end do
+    do d = 1,3
+       call basis%scalar_gradients(1,d)%free()
+       call lift%scalar_gradient_vectors(d)%free()
+    end do
+    call basis%scalar_modes(1)%free()
+    deallocate(basis%velocity_modes,basis%velocity_gradients, &
+         basis%scalar_modes,basis%scalar_gradients)
+  end subroutine check_quadratic_mode_cotangents
 
   subroutine build_dictionary()
     integer :: j
