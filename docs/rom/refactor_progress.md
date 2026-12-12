@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `323b669` (candidate operator storage ownership); latest architecture
+implementation: `6ee63de` (projected convection cache storage reuse); latest architecture
 commit recorded in `.agents/DECISIONS.md`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
 untracked instructions, archives and closure CSVs are preserved.
@@ -42,7 +42,10 @@ Closure-local value validation now resides in each closure owner, active basis
 metric checks are basis-owned, and volume constraint gradient scaling is
 constraint-owned. Adaptive reduced blocks reuse same-rank storage across
 reassembly; candidate and enriched blocks now use the same operator-owner
-storage lifecycle. CPU smoke and owner diagnostics pass.
+storage lifecycle. CPU smoke and owner diagnostics pass. Projected convection
+cache refresh retains same-rank storage and rebuilds on shape changes; the
+cache revision diagnostic passes for value replacement and a 2-to-1 rank
+rebuild.
 
 ## First unfinished package
 

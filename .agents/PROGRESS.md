@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `323b669`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `6ee63de`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -40,3 +40,4 @@ Candidate forward/enriched Brinkman and objective matrices now share one
 shape-aware preparation API with value reset. The operator owner diagnostic
 and adaptive smoke pass; closure owner diagnostics pass for memory, spatial,
 and URANS projections.
+Projected convection cache refresh retains same-rank storage and its diagnostic verifies value replacement and rank-change rebuild.
