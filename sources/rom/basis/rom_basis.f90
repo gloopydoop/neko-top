@@ -34,6 +34,9 @@ module rom_basis
      integer :: n_rows = 0
      integer :: n_modes = 0
      integer :: n_fields = 0
+     ! Select the trial matrix as the test representation when construction
+     ! proves the ordered spaces identical (for example enriched Galerkin).
+     logical :: aliases_trial = .false.
      type(matrix_t) :: modes
   end type rom_basis_storage_t
 
@@ -132,9 +135,32 @@ module rom_basis
           rom_basis_family_is_mass_orthonormal
      procedure, pass(this) :: prepare_projected_family => &
           rom_basis_prepare_projected_family
+     procedure, pass(this) :: copy_test_rows => rom_basis_copy_test_rows
   end type rom_basis_t
 
 contains
+
+  !> Copy a row interval from the selected test dictionary into caller storage.
+  !! An aliased equal-space representation has no second spatial allocation.
+  subroutine rom_basis_copy_test_rows(this, mode, first_row, last_row, values)
+    class(rom_basis_t), intent(in) :: this
+    integer, intent(in) :: mode, first_row, last_row
+    real(kind=rp), intent(out) :: values(:)
+    if (mode < 1 .or. mode > this%test_basis%n_modes .or. &
+         first_row < 1 .or. last_row < first_row .or. &
+         last_row > this%test_basis%n_rows .or. &
+         size(values) /= last_row - first_row + 1) &
+         call neko_error('ROM test-basis row selection is out of range')
+    if (this%test_basis%aliases_trial) then
+       if (.not. allocated(this%modes%x)) &
+            call neko_error('ROM aliased test basis has no trial storage')
+       values = this%modes%x(first_row:last_row, mode)
+    else
+       if (.not. allocated(this%test_basis%modes%x)) &
+            call neko_error('ROM independent test basis has no storage')
+       values = this%test_basis%modes%x(first_row:last_row, mode)
+    end if
+  end subroutine rom_basis_copy_test_rows
 
   !> Apply the existing within-family mass admissibility and orthonormalization.
   !! Forward and adjoint families call this independently; no cross-family
@@ -869,12 +895,13 @@ contains
   !> Idempotently free all basis-owned storage.
   subroutine rom_basis_free(this)
     class(rom_basis_t), intent(inout) :: this
-    if (allocated(this%modes%x) .or. allocated(this%test_basis%modes%x)) &
+    if (allocated(this%modes%x) .or. allocated(this%test_basis%modes%x) .or. &
+         this%test_basis%aliases_trial) &
          call this%mark_active_storage_changed()
     call this%free_working()
     call this%free_reference()
     call this%modes%free()
-    call this%test_basis%modes%free()
+    if (.not. this%test_basis%aliases_trial) call this%test_basis%modes%free()
     if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
     if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
     this%n_rows = 0
@@ -883,6 +910,7 @@ contains
     this%test_basis%n_rows = 0
     this%test_basis%n_modes = 0
     this%test_basis%n_fields = 0
+    this%test_basis%aliases_trial = .false.
     this%rank_forward = 0
     this%rank_adjoint = 0
     this%rank_enriched = 0

@@ -537,10 +537,13 @@ contains
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
     if (allocated(this%basis%modes%x) .or. &
-         allocated(this%basis%test_basis%modes%x)) &
+         allocated(this%basis%test_basis%modes%x) .or. &
+         this%basis%test_basis%aliases_trial) &
          call this%basis%mark_active_storage_changed()
     call this%basis%modes%free()
-    call this%basis%test_basis%modes%free()
+    if (.not. this%basis%test_basis%aliases_trial) &
+         call this%basis%test_basis%modes%free()
+    this%basis%test_basis%aliases_trial = .false.
     call rom_problem_free_urans_closure(this)
     call rom_problem_free_reference_basis(this)
     call rom_problem_free_arrays(this)
@@ -615,7 +618,9 @@ contains
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%modes%free()
-    call this%basis%test_basis%modes%free()
+    if (.not. this%basis%test_basis%aliases_trial) &
+         call this%basis%test_basis%modes%free()
+    this%basis%test_basis%aliases_trial = .false.
     this%basis%n_rows = size(basis, 1)
     this%basis%n_modes = n_modes
     this%basis%n_fields = n_fields
@@ -1108,7 +1113,11 @@ contains
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
     view%basis_modes => this%basis%modes
-    view%test_basis_modes => this%basis%test_basis%modes
+    if (this%basis%test_basis%aliases_trial) then
+       view%test_basis_modes => this%basis%modes
+    else
+       view%test_basis_modes => this%basis%test_basis%modes
+    end if
     view%mass => this%operators%mass
     view%trial_mass => this%operators%trial_mass
     view%enriched_mass => this%operators%enriched_mass
@@ -2594,7 +2603,10 @@ contains
        enriched_use = 0
     end if
 
-    call this%basis%modes%free(); call this%basis%test_basis%modes%free()
+    call this%basis%modes%free()
+    if (.not. this%basis%test_basis%aliases_trial) &
+         call this%basis%test_basis%modes%free()
+    this%basis%test_basis%aliases_trial = this%enriched_galerkin
     if (this%enriched_galerkin) then
        this%basis%n_rows = fields*n; this%basis%n_modes = enriched_use
        this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = enriched_use
@@ -2608,17 +2620,17 @@ contains
     this%basis%n_fields = fields
     this%basis%test_basis%n_fields = fields
     call this%basis%modes%init(fields*n, this%basis%n_modes)
-    call this%basis%test_basis%modes%init(fields*n, this%basis%test_basis%n_modes)
+    if (.not. this%basis%test_basis%aliases_trial) &
+         call this%basis%test_basis%modes%init(fields*n, this%basis%test_basis%n_modes)
     call this%basis%mark_active_storage_changed()
     if (size(this%basis%modes%x,1) /= fields*n .or. &
-         size(this%basis%test_basis%modes%x,1) /= fields*n) call neko_error( &
+         this%basis%test_basis%n_rows /= fields*n) call neko_error( &
          'forward_constrained_enriched output basis shape mismatch')
     if (this%enriched_galerkin) then
        this%basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       this%basis%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
+       ! The E:E trial/test dictionary is the same ordered matrix.
        if (fields == 4) then
           this%basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
-          this%basis%test_basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
        end if
     else if (this%forward_enriched_adjoint) then
        this%basis%modes%x = trial_basis
@@ -2729,7 +2741,10 @@ contains
     n = simulation%fluid%u%dof%size()
     if (size(trial_basis,1) /= trial_fields*n .or. size(test_basis,1) /= test_fields*n) &
          call neko_error('Petrov basis rows do not match local velocity fields')
-    call this%basis%modes%free(); call this%basis%test_basis%modes%free()
+    call this%basis%modes%free()
+    if (.not. this%basis%test_basis%aliases_trial) &
+         call this%basis%test_basis%modes%free()
+    this%basis%test_basis%aliases_trial = .false.
     this%basis%n_rows = size(trial_basis,1)
     this%basis%n_modes = trial_modes
     this%basis%n_fields = trial_fields
@@ -2918,8 +2933,8 @@ contains
                this%basis%modes%x(offset + 1:offset + n, i)
           if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
-                this%basis%test_velocity_modes(c, i)%x = &
-                     this%basis%test_basis%modes%x(offset + 1:offset + n, i)
+                call this%basis%copy_test_rows(i, offset + 1, offset + n, &
+                     this%basis%test_velocity_modes(c, i)%x)
              else
                 this%basis%test_velocity_modes(c, i)%x = this%basis%velocity_modes(c, i)%x
              end if
@@ -2936,8 +2951,8 @@ contains
        do i = 1, e
           do c = 1, 3
              offset = (c - 1) * n
-             this%basis%test_velocity_modes(c,i)%x = this%basis%test_basis%modes%x( &
-                  offset + 1:offset + n, i)
+             call this%basis%copy_test_rows(i, offset + 1, offset + n, &
+                  this%basis%test_velocity_modes(c,i)%x)
              if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_velocity_modes(c,i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end do
@@ -2948,7 +2963,8 @@ contains
           this%basis%scalar_modes(i)%x = this%basis%modes%x(3*n+1:4*n, i)
           if (.not. shared_trial_test_modes .and. .not. this%forward_constrained_enriched) then
              if (this%petrov_galerkin) then
-                this%basis%test_scalar_modes(i)%x = this%basis%test_basis%modes%x(3*n+1:4*n, i)
+                call this%basis%copy_test_rows(i, 3*n+1, 4*n, &
+                     this%basis%test_scalar_modes(i)%x)
              else
                 this%basis%test_scalar_modes(i)%x = this%basis%scalar_modes(i)%x
              end if
@@ -2962,7 +2978,8 @@ contains
        end do
        if (this%forward_constrained_enriched) then
           do i = 1, e
-             this%basis%test_scalar_modes(i)%x = this%basis%test_basis%modes%x(3*n+1:4*n, i)
+             call this%basis%copy_test_rows(i, 3*n+1, 4*n, &
+                  this%basis%test_scalar_modes(i)%x)
              if (NEKO_BCKND_DEVICE .eq. 1) call this%basis%test_scalar_modes(i)%copy_from( &
                   HOST_TO_DEVICE, sync = .true.)
           end do

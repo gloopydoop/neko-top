@@ -190,6 +190,7 @@ contains
 
   subroutine check_basis_owned_metrics()
     integer :: component, mode
+    real(kind=rp) :: selected_rows(n)
     real(kind=rp) :: packed_modes(3*n,2)
     type(vector_t) :: reconstruction, zero_lift(3)
     real(kind=rp) :: coefficients(2)
@@ -274,6 +275,18 @@ contains
        associated(shared_basis%velocity_gradients) .or. &
        associated(shared_basis%test_velocity_gradients)) call neko_error( &
        'shared equal-space basis storage was not released once')
+  ! Equal E:E representations select the trial matrix by owner metadata and
+  ! allocate no second spatial test matrix.
+  call shared_basis%modes%init(3*n,1)
+  shared_basis%modes%x(:,1) = [(real(i,rp),i=1,3*n)]
+  shared_basis%test_basis%n_rows = 3*n
+  shared_basis%test_basis%n_modes = 1
+  shared_basis%test_basis%aliases_trial = .true.
+  call shared_basis%copy_test_rows(1,1,n,selected_rows)
+  if (maxval(abs(selected_rows-shared_basis%modes%x(1:n,1))) > tol .or. &
+       allocated(shared_basis%test_basis%modes%x)) call neko_error( &
+       'equal-space test matrix did not resolve through its trial storage owner')
+  call shared_basis%free()
     call basis_weights%free()
     call basis_trial_metric%free(); call basis_test_metric%free()
     call basis_cross_metric%free()

@@ -1444,3 +1444,15 @@ build. The memory diagnostic checks manufactured residual/update/adjoint
 contributions and the actual two-step model forward-adjoint initial-state
 finite-difference pair; the temporal fit residual remains `3.88e-16`. No
 memory or BDF1 equation changed.
+
+## Equal enriched-Galerkin basis storage (pending integration)
+
+Use `rom_basis_storage_t%aliases_trial` as an owner/index selection for the
+identical enriched-Galerkin test dictionary. Basis row-copy operations and
+the short-lived export view resolve to the trial matrix; independent
+forward-enriched-adjoint and Petrov spaces keep their own matrices. A
+manufactured diagnostic confirms the selected values and absence of a second
+matrix allocation. The CPU mini-app and nonorthogonal dictionary diagnostic
+build; physical trajectory/objective/sensitivity errors are
+`1.11e-16/1.73e-18/1.08e-19`, with FD error `3.06e-13`. A direct production
+E:E assembly fixture is not available.
