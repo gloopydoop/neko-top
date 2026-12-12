@@ -2254,7 +2254,7 @@ mpirun -n 2 env OMP_NUM_THREADS=1 \
 This verifies the current linked CPU contraction/assembly path on two ranks;
 it is not a full MPMD comparison or accelerator result.
 
-## Adaptive transform cotangent workspace reuse (D149)
+## Adaptive transform cotangent workspace reuse (D149, `d7c908c`)
 
 The adaptive sensitivity workspace now retains the three spatial vectors used
 as vector-potential transform cotangents. It clears them on each evaluation,
