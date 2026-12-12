@@ -1223,3 +1223,31 @@ Checks:
 - `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_spatial_closure_owner_diagnostic -j4` — exit 0 after CMake regeneration.
 - Objective-definition diagnostic — exit 0 (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`).
 - Memory and spatial closure owner diagnostics from `/tmp` — exit 0; residuals `3.88345e-16` and `0`.
+
+
+## Basis projection entry points (`a410180`)
+
+Expose trial and test basis projection through distinct `rom_basis_t` methods
+that delegate to the existing Neko-backed forward and adjoint projectors. Route
+all local ordinary, constrained-enriched and Petrov handoffs through these
+methods. The test projection remains a separate operation because its adjoint
+boundary treatment differs.
+
+Checks: CPU app, projection diagnostic and blocked projection diagnostic
+targets build. The blocked CPU projection diagnostic passes at rectangular
+`test_rank=17, trial_rank=16` and at the large rank-16 case. Direct case-based
+projection remains unrun because the required mode-field fixture is absent.
+No projector contract changed.
+
+## Projected family metric ownership (`f8003c4`)
+
+Move the GLL weighted coupled Gram check that determines whether each projected
+family is already orthonormal into `rom_basis_t`. Keep the fast check CPU-only;
+device inputs continue through the established backend orthogonalizer. Forward
+and adjoint families are still checked independently.
+
+Checks: CPU app and nonorthogonal dictionary diagnostic build; the diagnostic
+passes the new family metric checks and the existing BDF1/objective/adjoint
+coordinate-invariance regression (errors `1.11e-16`, `1.73e-18`, `1.08e-19`;
+FD sensitivity error `3.06e-13`). No cross-family orthogonalization or metric
+weighting changed.
