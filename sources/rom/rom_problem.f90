@@ -5049,36 +5049,30 @@ contains
   subroutine rom_problem_save_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
     type(field_t), pointer :: chi_field
-    integer :: n, solve_count
+    integer :: solve_count
 
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
     if (.not. this%basis_transform_adaptive) return
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
-    n = this%weights%size()
-    call this%basis%save_reference(n)
     chi_field => neko_registry%get_field('brinkman_amplitude')
-    call this%basis_transformer%set_reference_design( &
-         chi_field, this%basis_transform_tau, n)
-    nullify(chi_field)
     if (this%basis_transform == 'vector_potential') then
-       select type (transform => this%basis_transformer)
-       type is (rom_vector_potential_basis_transform_t)
-          select type (fluid => this%simulation%fluid)
-          type is (fluid_pnpn_t)
-             call transform%prepare_reference(fluid, &
-                  this%basis%reference_velocity_modes, &
-                  this%basis%reference_test_velocity_modes, this%weights, &
-                  this%potential_construction_seconds, solve_count)
-             this%potential_poisson_solves = real(solve_count,rp)
-          class default
-             call neko_error('vector-potential ROM requires a Pn/Pn fluid')
-          end select
+       select type (fluid => this%simulation%fluid)
+       type is (fluid_pnpn_t)
+          call this%basis%capture_adaptive_reference(this%basis_transformer, &
+               chi_field, this%basis_transform_tau, this%weights, &
+               this%potential_construction_seconds, solve_count, fluid)
+          this%potential_poisson_solves = real(solve_count,rp)
        class default
-          call neko_error('vector-potential transform owner is unavailable')
+          call neko_error('vector-potential ROM requires a Pn/Pn fluid')
        end select
+    else
+       call this%basis%capture_adaptive_reference(this%basis_transformer, &
+            chi_field, this%basis_transform_tau, this%weights, &
+            this%potential_construction_seconds, solve_count)
     end if
+    nullify(chi_field)
   end subroutine rom_problem_save_reference_basis
 
 
@@ -5086,17 +5080,8 @@ contains
   !> Release the immutable adaptive reference basis and its design field.
   subroutine rom_problem_free_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
-    if (allocated(this%basis_transformer)) then
-       select type (transform => this%basis_transformer)
-       type is (rom_vector_potential_basis_transform_t)
-          call transform%free_reference()
-       class default
-          continue
-       end select
-       call this%basis_transformer%free_reference_design()
-    end if
-    call this%basis%free_reference()
-    this%basis%reference_modes_saved = .false.
+    if (allocated(this%basis_transformer)) &
+         call this%basis%free_adaptive_reference(this%basis_transformer)
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
   end subroutine rom_problem_free_reference_basis

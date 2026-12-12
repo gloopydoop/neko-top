@@ -18,6 +18,9 @@ module rom_basis
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
   use num_types, only: rp, i8
+  use rom_basis_transform, only: rom_basis_transform_t, &
+       rom_vector_potential_basis_transform_t
+  use fluid_pnpn, only: fluid_pnpn_t
   implicit none
   private
 
@@ -103,6 +106,10 @@ module rom_basis
      procedure, pass(this) :: free_working_metadata => rom_basis_free_working_metadata
      procedure, pass(this) :: free_reference => rom_basis_free_reference
      procedure, pass(this) :: save_reference => rom_basis_save_reference
+     procedure, pass(this) :: capture_adaptive_reference => &
+          rom_basis_capture_adaptive_reference
+     procedure, pass(this) :: free_adaptive_reference => &
+          rom_basis_free_adaptive_reference
      procedure, pass(this) :: free => rom_basis_free
      procedure, pass(this) :: mark_active_values_changed => &
           rom_basis_mark_active_values_changed
@@ -118,6 +125,51 @@ module rom_basis
   end type rom_basis_t
 
 contains
+
+  !> Capture one immutable basis/design reference and prepare transform caches.
+  subroutine rom_basis_capture_adaptive_reference(this, transformer, &
+       chi_field, tau, weights, construction_seconds, solve_count, fluid)
+    class(rom_basis_t), intent(inout) :: this
+    class(rom_basis_transform_t), intent(inout) :: transformer
+    type(field_t), intent(in) :: chi_field
+    real(kind=rp), intent(in) :: tau
+    type(vector_t), intent(in) :: weights
+    real(kind=rp), intent(out) :: construction_seconds
+    integer, intent(out) :: solve_count
+    type(fluid_pnpn_t), intent(inout), optional :: fluid
+    integer :: n
+
+    n = weights%size()
+    construction_seconds = 0.0_rp
+    solve_count = 0
+    call this%save_reference(n)
+    call transformer%set_reference_design(chi_field, tau, n)
+    select type (transformer)
+    type is (rom_vector_potential_basis_transform_t)
+       if (.not. present(fluid)) call neko_error( &
+            'vector-potential reference capture requires a Pn/Pn fluid')
+       if (present(fluid)) call transformer%prepare_reference(fluid, &
+            this%reference_velocity_modes, this%reference_test_velocity_modes, &
+            weights, construction_seconds, solve_count)
+    class default
+       continue
+    end select
+  end subroutine rom_basis_capture_adaptive_reference
+
+  !> Release basis snapshots and every transform cache tied to that snapshot.
+  subroutine rom_basis_free_adaptive_reference(this, transformer)
+    class(rom_basis_t), intent(inout) :: this
+    class(rom_basis_transform_t), intent(inout) :: transformer
+    select type (transformer)
+    type is (rom_vector_potential_basis_transform_t)
+       call transformer%free_reference()
+    class default
+       continue
+    end select
+    call transformer%free_reference_design()
+    call this%free_reference()
+    this%reference_modes_saved = .false.
+  end subroutine rom_basis_free_adaptive_reference
 
   !> Expand trial or test coefficients into a physical velocity vector.
   !! The caller owns lift selection and field conversion; this operation owns
