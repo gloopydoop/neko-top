@@ -86,10 +86,56 @@ module rom_operators
      procedure :: assemble_molecular_full_stress => &
           rom_operators_assemble_molecular_full_stress
      procedure :: assemble_state_mass => rom_operators_assemble_state_mass
+     procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
 contains
+
+  !> Replace the common reduced forward system after local assembly.
+  !! Fixed and adaptive basis paths share this publication and storage
+  !! lifecycle while retaining their separate spatial assembly policies.
+  subroutine rom_operators_set_forward_blocks(this, mass, trial_mass, linear, &
+       implicit_linear, constant, quadratic)
+    class(rom_operators_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
+    type(vector_t), intent(in) :: constant
+    type(matrix_t), intent(in) :: quadratic(:)
+    integer :: r, i
+
+    r = constant%size()
+    if (r < 1 .or. mass%get_nrows() /= r .or. mass%get_ncols() /= r .or. &
+         trial_mass%get_nrows() /= r .or. trial_mass%get_ncols() /= r .or. &
+         linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
+         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r .or. &
+         size(quadratic) /= r) call neko_error( &
+         'assembled ROM forward blocks have inconsistent dimensions')
+    do i = 1,r
+       if (quadratic(i)%get_nrows() /= r .or. quadratic(i)%get_ncols() /= r) &
+            call neko_error('assembled ROM quadratic block has inconsistent dimensions')
+    end do
+
+    call this%mass%free(); call this%trial_mass%free()
+    call this%fixed_linear%free(); call this%fixed_implicit%free()
+    call this%fixed_constant%free()
+    if (allocated(this%quadratic)) then
+       do i = 1,size(this%quadratic)
+          call this%quadratic(i)%free()
+       end do
+       deallocate(this%quadratic)
+    end if
+    call this%mass%init(r,r); call this%trial_mass%init(r,r)
+    call this%fixed_linear%init(r,r); call this%fixed_implicit%init(r,r)
+    call this%fixed_constant%init(r)
+    this%mass%x = mass%x; this%trial_mass%x = trial_mass%x
+    this%fixed_linear%x = linear%x; this%fixed_implicit%x = implicit_linear%x
+    this%fixed_constant%x = constant%x
+    allocate(this%quadratic(r))
+    do i = 1,r
+       call this%quadratic(i)%init(r,r)
+       this%quadratic(i)%x = quadratic(i)%x
+    end do
+  end subroutine rom_operators_set_forward_blocks
 
   !> Assemble the velocity/scalar state metric, optionally reusing an invariant
   !! scalar contribution cached by the caller.

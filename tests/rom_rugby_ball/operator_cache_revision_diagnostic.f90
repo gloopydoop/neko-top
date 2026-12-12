@@ -1,6 +1,7 @@
 program rom_operator_cache_revision_diagnostic
   use num_types, only: rp, i8
   use matrix, only: matrix_t
+  use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
   implicit none
@@ -8,6 +9,8 @@ program rom_operator_cache_revision_diagnostic
   type(rom_operators_t) :: operators
   type(rom_basis_t) :: basis
   type(matrix_t) :: assembled(2), copied(2)
+  type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
+  type(vector_t) :: constant_local
   integer(kind=i8) :: value_revision, storage_revision
   integer :: i
 
@@ -52,7 +55,35 @@ program rom_operator_cache_revision_diagnostic
   call operators%invalidate_projected_tensor()
   call require_reuse(.false., 2, 2, 17_i8, 29_i8, .false., .false., 0)
 
+  call mass_local%init(2,2); call trial_local%init(2,2)
+  call linear_local%init(2,2); call implicit_local%init(2,2)
+  call constant_local%init(2)
+  do i = 1,2
+     call quadratic_local(i)%init(2,2)
+  end do
+  mass_local%x = 1.0_rp; trial_local%x = 2.0_rp
+  linear_local%x = 3.0_rp; implicit_local%x = 4.0_rp
+  constant_local%x = 5.0_rp
+  quadratic_local(1)%x = 6.0_rp; quadratic_local(2)%x = 7.0_rp
+  call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
+       implicit_local,constant_local,quadratic_local)
+  if (any(operators%mass%x /= mass_local%x) .or. &
+       any(operators%trial_mass%x /= trial_local%x) .or. &
+       any(operators%fixed_linear%x /= linear_local%x) .or. &
+       any(operators%fixed_implicit%x /= implicit_local%x) .or. &
+       any(operators%fixed_constant%x /= constant_local%x) .or. &
+       any(operators%quadratic(2)%x /= quadratic_local(2)%x)) &
+       error stop 'ROM forward block publication changed assembled values'
+  mass_local%x = 8.0_rp
+  call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
+       implicit_local,constant_local,quadratic_local)
+  if (any(operators%mass%x /= mass_local%x)) &
+       error stop 'ROM forward block replacement retained stale storage'
+
   call operators%free()
+  call mass_local%free(); call trial_local%free(); call linear_local%free()
+  call implicit_local%free(); call constant_local%free()
+  do i = 1,2; call quadratic_local(i)%free(); end do
   do i = 1, size(assembled)
      call assembled(i)%free()
      call copied(i)%free()

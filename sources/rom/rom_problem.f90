@@ -2770,16 +2770,10 @@ contains
     end if
     if (this%spatial_closure%enabled) call rom_problem_fit_spatial_closure( &
          this, simulation, trial_mass_local, linear_local, implicit_local, quad_local)
-    call this%operators%mass%init(r,r); call this%operators%trial_mass%init(r,r)
-    call this%operators%fixed_linear%init(r,r)
-    call this%operators%fixed_implicit%init(r,r); call this%operators%fixed_constant%init(r)
-    ! The reduced operators are host-owned dense data.  Keep the host mirror
-    ! authoritative instead of assigning the (unused) device mirrors.
-    this%operators%mass%x = mass_local%x
-    this%operators%trial_mass%x = trial_mass_local%x
-    this%operators%fixed_linear%x = linear_local%x
-    this%operators%fixed_implicit%x = implicit_local%x
-    this%operators%fixed_constant%x = constant_local%x
+    ! Reduced operators are host-owned dense data; publish the common forward
+    ! system through its owner after local fixed/adaptive assembly completes.
+    call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
+         linear_local,implicit_local,constant_local,quad_local)
     if (this%forward_constrained_enriched) then
        call this%operators%enriched_mass%init(e,e)
        call this%operators%enriched_fixed_linear%init(e,e)
@@ -2789,11 +2783,6 @@ contains
        this%operators%enriched_fixed_implicit%x = enriched_implicit_local%x
        this%basis%enriched_adjoint_rank = e
     end if
-    allocate(this%operators%quadratic(r))
-    do i = 1, r
-       call this%operators%quadratic(i)%init(r,r)
-       this%operators%quadratic(i)%x = quad_local(i)%x
-    end do
     call this%operators%viscous_constant%init(r); call this%operators%viscous_linear%init(r)
     call this%operators%viscous_quadratic%init(r,r); this%operators%viscous_constant%x = 0.0_rp
     this%operators%viscous_linear%x = 0.0_rp; this%operators%viscous_quadratic%x = 0.0_rp
@@ -3584,18 +3573,8 @@ contains
        this%basis%enriched_adjoint_rank = e
     end if
 
-    call this%operators%mass%init(r,r); call this%operators%trial_mass%init(r,r)
-    call this%operators%fixed_linear%init(r,r); call this%operators%fixed_implicit%init(r,r)
-    call this%operators%fixed_constant%init(r)
-    this%operators%mass%x = mass_local%x; this%operators%trial_mass%x = trial_mass_local%x
-    this%operators%fixed_linear%x = linear_local%x
-    this%operators%fixed_implicit%x = implicit_local%x
-    this%operators%fixed_constant%x = constant_local%x
-    allocate(this%operators%quadratic(r))
-    do i = 1, r
-       call this%operators%quadratic(i)%init(r,r)
-       this%operators%quadratic(i)%x = quad_local(i)%x
-    end do
+    call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
+         linear_local,implicit_local,constant_local,quad_local)
 
     ! Reproject the canonical Neko initial state using the candidate Gram
     ! matrix.  The live simulation is reset by the surrounding lifecycle, so
