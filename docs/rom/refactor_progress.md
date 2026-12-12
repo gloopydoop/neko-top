@@ -1,24 +1,65 @@
-# ROM refactor progress
+# ROM refactor progress ledger
 
-The refactor remains **active**. The canonical package and gate ledger is
-[.agents/PROGRESS.md](../../.agents/PROGRESS.md); implementation decisions are
-in [.agents/DECISIONS.md](../../.agents/DECISIONS.md), and frozen-baseline and
-numerical evidence is in [refactor_validation.md](refactor_validation.md).
+State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
+implementation: `f5c960b` (adaptive initial-state storage reuse); latest ledger
+commit: `f286050`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
+The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
+untracked instructions, archives and closure CSVs are preserved.
 
-The integrated CPU architecture now has concrete owners for trial/test basis
-storage, projection, reconstruction, metrics, transforms and reference
-lifecycle; fixed/adaptive spatial operators; closure-specific configuration
-and fitting; objective definitions and volume constraints; sensitivity; dense
-algebra; and ROM IO. `rom_config` and the production modules are grouped under
-the basis, operators, schemes, closures, objectives, sensitivity, math and IO
-directories. Recent CPU cleanups removed unused assembly storage and the
-obsolete BDF1 closure alias. The latest implementation SHA is recorded in the
-canonical ledger.
+## Phase and gate status
 
-Remaining work is substantive. The large problem routines still need review for
-any mathematical responsibility or duplicated assembly that can move behind a
-narrow owner API without passing the whole problem object. Fixed/constrained
-production assembly and streamed memory/eddy/spatial closure fits still need
-the applicable integrated CPU comparisons. G2, G6, G7 and G8 remain partial;
-GPU/HIP and HPC coverage remain unverified. These gaps do not block unrelated
-CPU architecture work. No completion or unverified accelerator claim is made.
+| Phase / gate | State | Current evidence and remaining work |
+|---|---|---|
+| G0–G1 | PASS, available representative CPU scope | Frozen baseline and representative comparisons are documented in [refactor_validation.md](refactor_validation.md). |
+| G2 basis | PARTIAL | Basis owns storage, role/index sharing, projection, reconstruction, metrics, transforms and references. Equal-space sharing and nonorthogonal F:A coordinate tests pass. Baseline-reproducing F:F validation failure, F:A/F:E admissibility warnings and projection-transpose/cotangent discrepancies remain unresolved. Constrained streamed handoff still lacks an integrated production comparison. |
+| G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
+| G4–G5 time, adjoint, transforms and sensitivity | PARTIAL / UNVERIFIED | Reduced BDF1 and nonorthogonal exact-adjoint/sensitivity regressions pass. The production mapped pullback diagnostic still fails its existing pairing gate; projected-adjoint runtime remains unverified. Adaptive exact-sensitivity smoke passes with the existing experimental algebraic admissibility warning. |
+| G6 closures and objectives | PARTIAL | Concrete closure fitting/configuration owners and objective/constraint definitions are implemented. Objective trajectory scratch is now objective-owned; native objective-definition diagnostic passes. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
+| G7 native reuse | PARTIAL | CPU `dp` LAPACK and bounded `mxm` paths have focused equivalence evidence. Host contraction and allocation cleanups pass 1/2-rank CPU assembly equivalence. Persistent device table ownership is retained, but GPU/HIP kernels, allocation lifetimes and accelerator timing are unverified. Native SEM replacement remains optional absent equivalence/performance evidence. |
+| G8 integration and final review | PARTIAL | `neko-top`, `ROM_low_Re_mini` and the complete diagnostic aggregate compile on CPU. Focused diagnostics pass; the aggregate is not an executable suite. Final integrated scientific comparisons and independent final review remain open. HPC remains unverified and is not submitted without established permission. |
+
+## Current implementation
+
+The production source is grouped under `basis/`, `operators/`, `schemes/`,
+`closures/`, `objectives/`, `sensitivity/`, `math/` and `io/`. Basis, closure,
+objective, sensitivity, dense algebra and output responsibilities have
+meaningful owners. Fixed and adaptive paths share low-level forward spatial
+assembly and basis metric operations. No scientific formula, weighting,
+normalization, admissibility threshold, closure calibration or optimizer policy
+was changed in the continuation after P8.
+
+Recent CPU architecture work at source `f5c960b` moved constrained basis
+reception/projection/provenance installation into `rom_basis_reader`, scalar
+transport cache lifecycle into `rom_operators_t`, and objective temporary
+vector lifecycle into `rom_objective_config_t`. It also removed redundant
+assembly fallbacks and repeated descriptor/state allocation. Latest focused
+CPU evidence is recorded in [refactor_validation.md](refactor_validation.md);
+interface and rationale choices are in [DECISIONS.md](../../.agents/DECISIONS.md).
+
+## First unfinished package
+
+Continue the problem-driver decomposition with `rom_problem_assemble_fixed`
+and `rom_problem_reassemble_adaptive_operators`. Review each remaining block
+for mathematical ownership and fixed/adaptive duplication; extend the existing
+operator and basis owners through narrow data interfaces. Keep the routines as
+sequencers where they only coordinate basis, lift, operator, model and Neko
+lifecycles. Do not pass the entire problem object to a relocated routine or
+introduce a catch-all context.
+
+Then inspect `rom_problem_add_adaptive_mode_density` and
+`rom_problem_update_adaptive_modes` for any sensitivity/transform/derivative
+work still performed directly instead of through existing owners. Preserve
+current contracts and verify each bounded change with targeted CPU diagnostics.
+At the next major operator boundary, run the established integrated CPU
+comparisons when the available MPMD resources permit. A pre-existing 2+2
+`ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
+not evidence for the current source and a competing full run is deferred while
+it consumes the local CPUs.
+
+## Resume and records
+
+`.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`
+records accepted interface choices and rationale. This ledger summarizes phase
+gates; exact commands, fixture changes, outputs, tolerances and failures are in
+[refactor_validation.md](refactor_validation.md). No completion claim is made
+while required gates or substantive packages remain open.
