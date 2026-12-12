@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `24280a0` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `194d6d3` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -152,4 +152,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Integration follow-up at `24280a0`: `ROM_low_Re_mini` and the complete `ROM_rugby_ball_diagnostics` aggregate target rebuild successfully after contraction storage changes. Aggregate diagnostics were not run as a suite.
 
-- Architecture continuation, commit pending: move temporary state and gradient scratch allocation/lifecycle into the objective owner. CPU app, objective-definition diagnostic and nonorthogonal BDF1/objective/sensitivity regression pass; native objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No window, weight or formula changes.
+- Architecture continuation, commit `194d6d3`: move temporary state and gradient scratch allocation/lifecycle into the objective owner. CPU app, objective-definition diagnostic and nonorthogonal BDF1/objective/sensitivity regression pass; native objective diagnostic reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. No window, weight or formula changes.
