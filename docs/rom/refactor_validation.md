@@ -1931,3 +1931,8 @@ and device. `ROM_low_Re_mini` builds, and scalar transport plus nonorthogonal
 BDF1/objective/sensitivity diagnostics pass at their recorded roundoff errors.
 No performance claim; the field operation is API-reviewed but the streamed
 production setup path was not run in this diagnostic.
+
+The CPU assembly diagnostic now directly compares `field_invcol3(lambda_tot,
+rho*cp)` with the prior copy-then-`field_invcol2` sequence using the live
+scalar fields. On one rank the field relative error is exactly `0.0`; the full
+assembly regression exits 0 below its `5.0e-13` tolerance.

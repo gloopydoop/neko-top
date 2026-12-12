@@ -10,6 +10,7 @@ program rom_cpu_assembly_regression_diagnostic
   use fluid_pnpn, only: fluid_pnpn_t
   use coefs, only: coef_t
   use field, only: field_t
+  use field_math, only: field_col3, field_copy, field_invcol2, field_invcol3
   use operators, only: grad
   use num_types, only: rp
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -34,6 +35,7 @@ program rom_cpu_assembly_regression_diagnostic
   type(json_file) :: parameters
   type(fluid_pnpn_t), pointer :: fluid
   type(field_t) :: u, v, w, gx, gy, gz
+  type(field_t) :: scalar_rho_cp_check, scalar_diffusivity_old, scalar_diffusivity_new
   real(kind=rp), allocatable :: weights(:), chi(:), lift(:, :)
   real(kind=rp), allocatable :: modes(:, :, :), gradients(:, :, :, :)
   real(kind=rp), allocatable :: test_modes(:, :, :)
@@ -68,8 +70,10 @@ program rom_cpu_assembly_regression_diagnostic
   real(kind=rp) :: dgemm_mean, dgemm_spread
   real(kind=rp) :: scalar_weight
   real(kind=rp) :: scale
+  real(kind=rp) :: scalar_diffusivity_local_error, scalar_diffusivity_global_error
   integer :: argc, n, i, mode, nranks, ierr, csv_unit, io_status
   integer :: benchmark_repeats, bench_iter, gemm_block_size
+  integer :: scalar_diffusivity_ierr
   logical :: found
   logical :: write_csv
   logical :: run_gemm_benchmark
@@ -105,6 +109,32 @@ program rom_cpu_assembly_regression_diagnostic
   class default
      call neko_error('CPU assembly regression requires a Pn/Pn fluid')
   end select
+
+  if (NEKO_BCKND_DEVICE == 0) then
+     call scalar_rho_cp_check%init(simulation%scalars%scalar_fields(1)%scalar%s%dof)
+     call scalar_diffusivity_old%init(simulation%scalars%scalar_fields(1)%scalar%s%dof)
+     call scalar_diffusivity_new%init(simulation%scalars%scalar_fields(1)%scalar%s%dof)
+     call field_col3(scalar_rho_cp_check, simulation%scalars%scalar_fields(1)%scalar%rho, &
+          simulation%scalars%scalar_fields(1)%scalar%cp)
+     call field_copy(scalar_diffusivity_old, &
+          simulation%scalars%scalar_fields(1)%scalar%lambda_tot)
+     call field_invcol2(scalar_diffusivity_old, scalar_rho_cp_check)
+     call field_invcol3(scalar_diffusivity_new, &
+          simulation%scalars%scalar_fields(1)%scalar%lambda_tot, scalar_rho_cp_check)
+     scalar_diffusivity_local_error = maxval(abs( &
+          scalar_diffusivity_old%x - scalar_diffusivity_new%x))
+     call MPI_Allreduce(scalar_diffusivity_local_error, scalar_diffusivity_global_error, &
+          1, MPI_DOUBLE_PRECISION, MPI_MAX, NEKO_COMM, scalar_diffusivity_ierr)
+     if (scalar_diffusivity_ierr /= 0) call neko_error( &
+          'MPI_Allreduce failed for scalar diffusivity field check')
+     if (scalar_diffusivity_global_error > 4.0_rp*epsilon(1.0_rp)) &
+          call neko_error('Neko field_invcol3 changed scalar diffusivity values')
+     if (pe_rank == 0) write(*,'(A,ES12.4)') &
+          'Scalar diffusivity field relative error: ', scalar_diffusivity_global_error
+     call scalar_rho_cp_check%free()
+     call scalar_diffusivity_old%free()
+     call scalar_diffusivity_new%free()
+  end if
 
   n = fluid%u%dof%size()
   allocate(weights(n), chi(n), lift(n,3), modes(n,3,rank_basis), &

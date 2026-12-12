@@ -19,3 +19,5 @@ comparisons at major boundaries.
 - Architecture continuation, commit pending: replace copy-then-divide scalar diffusivity setup with linked Neko `field_invcol3`, retaining `rho*cp`, division order and vector conversion. CPU mini-app builds; scalar transport and nonorthogonal regressions pass. Streamed production setup runtime and performance are unclaimed.
 
 Latest bounded source change: `field_invcol3` now forms the scalar diffusivity field without copying `lambda_tot`; see the validation ledger. Continue with the first unfinished package in `docs/rom/refactor_progress.md`.
+
+The scalar diffusivity field operation now has direct regression coverage in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`: on the one-rank CPU fixture `field_invcol3` vs copy/`field_invcol2` relative error is `0.0`; full assembly equivalence exits 0 under `5e-13`.
