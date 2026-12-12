@@ -1936,3 +1936,9 @@ The CPU assembly diagnostic now directly compares `field_invcol3(lambda_tot,
 rho*cp)` with the prior copy-then-`field_invcol2` sequence using the live
 scalar fields. On one rank the field relative error is exactly `0.0`; the full
 assembly regression exits 0 below its `5.0e-13` tolerance.
+
+The direct scalar-diffusivity field equivalence assertion and full packed-vs-
+legacy assembly diagnostic also pass on two CPU ranks with `OMP_NUM_THREADS=1`:
+field relative error `0.0`, comparison tolerance `5.0e-13`, exit code 0. Output
+CSV and filtered log are `/tmp/rom_cpu_assembly_field_invcol3_2rank.csv` and
+`/tmp/rom_cpu_assembly_field_invcol3_2rank.log`.
