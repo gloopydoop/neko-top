@@ -11,7 +11,7 @@ module rom_basis
   use coefs, only: coef_t
   use operators, only: grad
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
-       rom_assemble_cross_mass
+       rom_assemble_cross_mass, rom_glsc3_local, rom_reduce_buffer
   use neko_ext, only: vector_to_field, field_to_vector
   use vector_math, only: vector_copy, vector_add2s2
   use scratch_registry, only: neko_scratch_registry
@@ -126,9 +126,74 @@ module rom_basis
      procedure, pass(this) :: reconstruct_scalar => rom_basis_reconstruct_scalar
      procedure, pass(this) :: project_trial_modes => rom_basis_project_trial_modes
      procedure, pass(this) :: project_test_modes => rom_basis_project_test_modes
+     procedure, pass(this) :: family_is_mass_orthonormal => &
+          rom_basis_family_is_mass_orthonormal
   end type rom_basis_t
 
 contains
+
+  !> Check a projected family using its coupled native GLL mass metric.
+  !! Device input uses the existing backend orthogonalizer; this cheap reuse
+  !! check is intentionally CPU-only, matching the prior handoff policy.
+  logical function rom_basis_family_is_mass_orthonormal(this, packed_modes, &
+       n, mass, scalar_weight, tolerance) result(is_orthonormal)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), intent(in) :: packed_modes(:, :), mass(:)
+    integer, intent(in) :: n
+    real(kind=rp), intent(in) :: scalar_weight, tolerance
+    type(vector_t), allocatable :: modes(:, :)
+    type(vector_t) :: weights
+    real(kind=rp), allocatable :: gram(:)
+    integer :: r, fields, i, j, c, k
+    real(kind=rp) :: error, value
+
+    is_orthonormal = .false.
+    if (NEKO_BCKND_DEVICE .eq. 1 .or. n < 1) return
+    r = size(packed_modes,2); fields = size(packed_modes,1)/n
+    if (r < 1 .or. size(packed_modes,1) /= n*fields .or. &
+         (fields /= 3 .and. fields /= 4) .or. size(mass) < n) return
+    allocate(modes(fields,r), gram(r*r))
+    call weights%init(n)
+    weights%x = mass(1:n)
+    do j = 1,r
+       do c = 1,fields
+          call modes(c,j)%init(n)
+          modes(c,j)%x = packed_modes((c-1)*n+1:c*n,j)
+       end do
+    end do
+    do j = 1,r
+       do i = 1,r
+          value = 0.0_rp
+          do c = 1,3
+             value = value+rom_glsc3_local(modes(c,i),weights,modes(c,j))
+          end do
+          if (fields == 4) value = value+scalar_weight* &
+               rom_glsc3_local(modes(4,i),weights,modes(4,j))
+          k = i+(j-1)*r
+          gram(k) = value
+       end do
+    end do
+    call rom_reduce_buffer(gram)
+    error = 0.0_rp
+    do j = 1,r
+       do i = 1,r
+          k = i+(j-1)*r
+          if (i == j) then
+             error = max(error,abs(gram(k)-1.0_rp))
+          else
+             error = max(error,abs(gram(k)))
+          end if
+       end do
+    end do
+    is_orthonormal = error <= tolerance
+    do j = 1,r
+       do c = 1,fields
+          call modes(c,j)%free()
+       end do
+    end do
+    call weights%free()
+    deallocate(modes,gram)
+  end function rom_basis_family_is_mass_orthonormal
 
   !> Apply the existing Neko-backed forward basis admissibility handoff.
   !! Reception and source provenance remain outside this operation.

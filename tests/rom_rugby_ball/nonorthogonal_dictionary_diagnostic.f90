@@ -123,6 +123,7 @@ contains
 
   subroutine check_basis_owned_metrics()
     integer :: component, mode
+    real(kind=rp) :: packed_modes(3*n,2)
     type(vector_t) :: reconstruction, zero_lift(3)
     real(kind=rp) :: coefficients(2)
     allocate(metric_basis%velocity_modes(3,2), &
@@ -151,6 +152,15 @@ contains
          maxval(abs(basis_test_metric%x-identity(2))) > tol .or. &
          maxval(abs(basis_cross_metric%x-cross%x)) > tol) &
          call neko_error('basis-owned trial/test/cross metric changed the nonorthogonal dictionary')
+    packed_modes = 0.0_rp
+    packed_modes(1:n,:) = v%x
+    if (.not. metric_basis%family_is_mass_orthonormal(packed_modes,n, &
+         metric,1.0_rp,tol)) call neko_error( &
+         'basis-owned weighted family metric rejected an orthonormal forward family')
+    packed_modes(1:n,:) = a%x
+    if (.not. metric_basis%family_is_mass_orthonormal(packed_modes,n, &
+         metric,1.0_rp,tol)) call neko_error( &
+         'basis-owned weighted family metric rejected an orthonormal adjoint family')
     coefficients = [0.35_rp, -0.6_rp]
     call reconstruction%init(n)
     do component = 1, 3

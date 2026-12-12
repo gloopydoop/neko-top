@@ -2666,67 +2666,6 @@ contains
          1 + merge(1, 0, this%has_scalar), simulation%current_design_iteration)
   end subroutine rom_problem_receive_urans_closure
 
-  !> Check a handoff family with Neko's weighted native contractions.  This
-  !! avoids rerunning within-family MGS when CPU input modes remain orthonormal
-  !! after boundary projection.  Device builds deliberately use the existing
-  !! backend orthonormalizer, which owns its transfers and collective rules.
-  logical function rom_problem_family_mass_orthonormal(basis, n, mass, &
-       scalar_weight, tolerance) result(is_orthonormal)
-    real(kind=rp), intent(in) :: basis(:, :), mass(:), scalar_weight, tolerance
-    integer, intent(in) :: n
-    type(vector_t), allocatable :: modes(:, :)
-    type(vector_t) :: weights
-    real(kind=rp), allocatable :: local(:)
-    integer :: r, n_fields, i, j, c, index
-    real(kind=rp) :: error, value
-
-    is_orthonormal = .false.
-    if (NEKO_BCKND_DEVICE .eq. 1 .or. n < 1) return
-    r = size(basis,2); n_fields = size(basis,1)/n
-    if (r < 1 .or. size(basis,1) /= n*n_fields .or. &
-         (n_fields /= 3 .and. n_fields /= 4) .or. size(mass) < n) return
-    allocate(modes(n_fields,r), local(r*r))
-    call weights%init(n)
-    weights%x = mass(1:n)
-    do j = 1, r
-       do c = 1, n_fields
-          call modes(c,j)%init(n)
-          modes(c,j)%x = basis((c-1)*n+1:c*n,j)
-       end do
-    end do
-    do j = 1, r
-       do i = 1, r
-          value = 0.0_rp
-          do c = 1, 3
-             value = value + rom_glsc3_local(modes(c,i), weights, modes(c,j))
-          end do
-          if (n_fields == 4) value = value + scalar_weight * &
-               rom_glsc3_local(modes(4,i), weights, modes(4,j))
-          index = i + (j-1)*r
-          local(index) = value
-       end do
-    end do
-    call rom_reduce_buffer(local)
-    error = 0.0_rp
-    do j = 1, r
-       do i = 1, r
-          if (i == j) then
-             error = max(error, abs(local(i+(j-1)*r)-1.0_rp))
-          else
-             error = max(error, abs(local(i+(j-1)*r)))
-          end if
-       end do
-    end do
-    is_orthonormal = error <= tolerance
-    do j = 1, r
-       do c = 1, n_fields
-          call modes(c,j)%free()
-       end do
-    end do
-    call weights%free()
-    deallocate(modes, local)
-  end function rom_problem_family_mass_orthonormal
-
   !> Assemble only the small E-to-POD overlap matrices.  The streamed modes
   !! and retained E modes share Neko's local GLL decomposition here, so each
   !! rank forms its quadrature contraction and the native MPI reduction
@@ -2880,7 +2819,7 @@ contains
        adjoint_velocity = adjoint_basis(1:3*n,:)
        trial_scalar = trial_basis(3*n+1:4*n,:)
        adjoint_scalar = adjoint_basis(3*n+1:4*n,:)
-       if (rom_problem_family_mass_orthonormal(trial_basis, n, mass, &
+       if (this%basis%family_is_mass_orthonormal(trial_basis, n, mass, &
             scalar_weight, tolerance)) then
           trial_retained = trial_modes; trial_ok = .true.
           trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
@@ -2890,7 +2829,7 @@ contains
                trial_modes, mass, scalar_weight, tolerance, trial_retained, &
                trial_mode_index, trial_norms, trial_crosses, trial_ok)
        end if
-       if (rom_problem_family_mass_orthonormal(adjoint_basis, n, mass, &
+       if (this%basis%family_is_mass_orthonormal(adjoint_basis, n, mass, &
             scalar_weight, tolerance)) then
           adjoint_retained = adjoint_modes; adjoint_ok = .true.
           adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
@@ -2907,7 +2846,7 @@ contains
        trial_basis(3*n+1:4*n,1:trial_retained) = trial_scalar
        adjoint_basis(3*n+1:4*n,1:adjoint_retained) = adjoint_scalar
     else
-       if (rom_problem_family_mass_orthonormal(trial_basis, n, mass, &
+       if (this%basis%family_is_mass_orthonormal(trial_basis, n, mass, &
             scalar_weight, tolerance)) then
           trial_retained = trial_modes; trial_ok = .true.
           trial_mode_index(1:trial_modes) = [(i, i=1,trial_modes)]
@@ -2916,7 +2855,7 @@ contains
           call rom_orthonormalize_projected_device(trial_basis, n, trial_modes, mass, &
                tolerance, trial_retained, trial_mode_index, trial_norms, trial_crosses, trial_ok)
        end if
-       if (rom_problem_family_mass_orthonormal(adjoint_basis, n, mass, &
+       if (this%basis%family_is_mass_orthonormal(adjoint_basis, n, mass, &
             scalar_weight, tolerance)) then
           adjoint_retained = adjoint_modes; adjoint_ok = .true.
           adjoint_mode_index(1:adjoint_modes) = [(i, i=1,adjoint_modes)]
