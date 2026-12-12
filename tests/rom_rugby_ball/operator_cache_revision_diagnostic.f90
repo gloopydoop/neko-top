@@ -46,6 +46,7 @@ program rom_operator_cache_revision_diagnostic
        any(mode_cotangent_workspace%values(1,1)%x /= 0.0_rp)) &
        error stop 'ROM cotangent workspace rank change did not reset storage'
   call mode_cotangent_workspace%free()
+  call mode_cotangent_workspace%free()
   call basis%mark_active_values_changed()
   call basis%mark_active_storage_changed()
   call basis%configure_transform('algebraic')
