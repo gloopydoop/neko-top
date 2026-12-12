@@ -1022,3 +1022,87 @@ datasets differ by at most `5.55e-16`. The baseline and current logs both
 contain forward and adjoint admissibility warnings, so this is engineering
 equivalence only and does not establish scientific validation. Integrated
 F:F runtime, GPU/HIP and HPC coverage remain UNVERIFIED; G8 remains partial.
+
+## Post-P8 architecture continuation: closure fit and basis operations
+
+At commit `8d1ff18`, the frozen eddy-viscosity trajectory fit moved from
+`rom_problem` into `rom_eddy_viscosity_closure_t` in
+`sources/rom/closures/rom_eddy_viscosity.f90`. The problem driver retains POD
+recovery and objective-window selection; the closure receives those explicit
+inputs and owns Gram solve, bounded ratio search, trial BDF1 trajectories,
+fitted ratio/error state and calibration CSV output. The 9-point coarse grid,
+12 golden-section refinements, mass metric, state limit, fit interval and
+reported fields are unchanged. The closure-owner diagnostic recovers a known
+grid-aligned ratio of `2.5` with zero relative fit error.
+
+`rom_basis_t` now owns fixed-basis GLL derivative allocation/preparation and
+trial, test and cross metric assembly. Derivative kernels and gradient reuse
+conditions are unchanged from the former driver path. Metric methods call the
+existing `rom_assemble_mass`, `rom_assemble_mass_coupled` and
+`rom_assemble_cross_mass` kernels, preserving the nonorthogonal F:A metric and
+scalar metric weight. No F/A orthogonalisation or storage aliasing was added
+by this slice.
+
+Checks on the integrated CPU build:
+
+- `cmake --build build --target ROM_low_Re_mini -j4` — exit 0.
+- `cmake --build build --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; physical trajectory error `1.11e-16`, objective error `1.73e-18`, exact sensitivity error `1.08e-19`, finite-difference error `3.06e-13`. Its added basis-owned trial/test/cross metric check passes.
+- `ROM_rugby_ball_memory_closure_owner_diagnostic` — exit 0; the fitted eddy ratio is `2.5` and its manufactured relative fit error is zero.
+- A 2+2 F:F run using `prepare.env` exercised the gradient-preparation extraction. Compared with the immediately preceding integrated F:F run, all 93 output artifact paths match; stable CSVs, basis arrays and checkpoint datasets are identical. Both runs retain `validation_passed=F`, objective error `1.58773961329e-4` and gradient error `7.29902464475e-2`. This is engineering equivalence only and repeats the frozen F:F validation failure. The run preceded the final commit's basis metric wrapper additions; those wrappers are covered by the focused nonorthogonal dictionary diagnostic, while a full case rerun on `8d1ff18` has not been made.
+
+F:F comparison details: `/tmp/neko-top-arch-basis-ff-comparison.txt`; run log:
+`/tmp/neko-top-arch-basis-ff/mpmd_arch_basis.log`. G2/G6/G7 and G8 remain
+partial. The next implementation work is basis dictionary sharing and
+responsibility migration, closure-specific fit/config ownership, and narrow
+decomposition of the listed `rom_problem` routines. GPU/HIP and HPC remain
+unverified; no performance claim is made.
+
+## Equal-space basis storage sharing (`d9cf05f`)
+
+Active trial/test vector tables in `rom_basis_t` are now pointer views. The
+fixed assembly path selects shared mode and gradient tables only for equal-rank
+same-space CPU Galerkin construction. Petrov, constrained-enriched,
+rank-mismatched and device paths keep distinct role storage. Adaptive mode
+refresh avoids copying a shared trial table onto itself; basis teardown
+nullifies aliased test views before releasing the owning trial vectors.
+
+Focused check:
+
+- `cmake --build build --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; the explicit shared mode/gradient owner lifecycle check passes. The nonorthogonal F:A oracle remains at trajectory/objective/sensitivity errors `1.11e-16`/`1.73e-18`/`1.08e-19`; finite-difference sensitivity error is `3.06e-13`.
+
+Integrated boundary check: build `ROM_low_Re_mini` and run the preserved F:F
+case with two Python and two Neko ranks under the user-designated
+`prepare.env`. The run completed with four `Normal end` markers and both
+control peers finalized. Against `/tmp/neko-top-g8-ff-integrated`, all 93
+artifact paths match; stable CSV numeric values have zero differences, basis
+arrays are bitwise identical, and all checkpoint numeric datasets are
+identical. Both runs record `validation_checked=T`, `validation_passed=F`,
+objective error `1.5877396132900871e-4`, and gradient error
+`7.2990246447518559e-2`. This establishes CPU engineering equivalence for the
+shared storage path and repeats the frozen F:F scientific validation failure.
+It does not establish GPU/HIP behavior or a performance improvement.
+
+Run directory: `/tmp/neko-top-shared-basis-ff/`; comparison was made against
+the immediately preceding integrated F:F run. The Conda activation helper
+reported an inaccessible user `.condarc` during the later offline comparison
+attempt; the comparison then ran successfully using the environment's Python
+executable directly. This did not affect the completed MPMD run.
+
+## Basis-owned state reconstruction (`efba4de`)
+
+`rom_basis_t` now owns trial/test velocity and scalar coefficient
+reconstruction. The problem driver keeps the physical lift choice and conversion
+from the resulting vector to a Neko field. Trial coefficients must match the
+retained trial rank; test coefficients may use the existing enriched test rank.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; basis-owned trial and test velocity reconstruction each matches its original dictionary in the nonorthogonal F:A fixture. The BDF1/adjoint oracle remains at trajectory/objective/sensitivity errors `1.11e-16`/`1.73e-18`/`1.08e-19`; finite-difference sensitivity error is `3.06e-13`.
+
+This extraction has focused coverage; no second full MPMD comparison was run
+because the immediately preceding shared-storage boundary already completed
+its integrated F:F comparison. GPU/HIP and broader scalar reconstruction paths
+remain unverified.
