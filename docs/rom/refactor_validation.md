@@ -1613,3 +1613,12 @@ lifecycle diagnostic build/pass. The transform contract passes its algebraic
 JVP/VJP check (`3.47e-18`); the vector-potential manufactured diagnostic
 passes its Poisson, reference/free, and pullback checks. The user-level
 transform selection and problem-owned scratch/timing policy are unchanged.
+
+## Adaptive transform pullback factors
+
+Move preparation of `tau/(1+tau*chi)^2` and the vector-potential
+`D_reference/D_candidate - 1` factor into the selected transform implementation.
+The expanded CPU transform contract checks both factors and retains the
+algebraic JVP/VJP error `3.47e-18`; the nonorthogonal BDF1/objective/sensitivity
+regression passes. The implementation preserves Neko's vector helper order,
+and the problem driver no longer assembles these transform-specific factors.
