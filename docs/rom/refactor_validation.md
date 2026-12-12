@@ -1251,3 +1251,29 @@ passes the new family metric checks and the existing BDF1/objective/adjoint
 coordinate-invariance regression (errors `1.11e-16`, `1.73e-18`, `1.08e-19`;
 FD sensitivity error `3.06e-13`). No cross-family orthogonalization or metric
 weighting changed.
+
+
+## Shared quadratic state derivatives (`827ef10`)
+
+Add the common reduced quadratic gradient operation in `rom_objectives` and use
+it for viscous, Brinkman, scalar-mixing and enriched cross-space state
+derivatives. It retains the existing `Q*x` matrix action, explicit denominator
+choice, and fitted viscous multiplier.
+
+Checks: CPU mini-app and objective-definition diagnostic build; objective
+diagnostic passes its manufactured gradient assertion, and the nonorthogonal
+dictionary trajectory/objective/adjoint regression passes (objective error
+`1.73e-18`, exact sensitivity error `1.08e-19`, finite-difference error
+`3.06e-13`).
+
+## Closure runtime switch ownership (`5e0e48a`)
+
+Move memory, spatial and URANS enable flags to their closure owners, and move
+the spatial closure FD-check flag alongside its cutoff and fitted operator.
+`rom_config` still validates cross-closure compatibility and unsupported
+combinations; the problem driver no longer duplicates runtime closure flags.
+
+Checks: CPU mini-app and memory/spatial/URANS closure owner diagnostic targets
+build. Memory and spatial manufactured diagnostics pass with residuals
+`3.88e-16` and `0`; the URANS owner projection diagnostic passes with three
+zero errors.
