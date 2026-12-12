@@ -1829,3 +1829,23 @@ containers, so the extra call duplicated the same teardown. The Release CPU
 mini-app builds, and the nonorthogonal BDF1/objective/sensitivity regression
 passes at the established errors (`1.1102e-16`, `1.7347e-18`, `1.0842e-19`; FD
 `3.0570e-13`). No model contents or initialization order changed.
+
+## Batched contraction pointer descriptor storage
+
+In the three `rom_glsc3_many_*` wrappers, replace per-call heap allocation of
+short host `c_ptr` descriptor arrays with automatic arrays whose extent matches
+the contraction batch. The device pointer copy remains synchronous and the
+Neko batch kernel and its global-reduction semantics are unchanged. The CPU
+fallback still performs local contractions followed by the existing packed
+reduction; CPU diagnostics cannot verify the device-only pointer-table branch.
+
+The Release CPU build of `ROM_low_Re_mini`, scalar transport and CPU assembly
+regression targets passes. The scalar diagnostic reports relative errors
+`6.9389e-18`/`1.7347e-18`/`3.4694e-18`. The one-rank CPU assembly regression
+passes at tolerance `5.0e-13`; maximum relative Frobenius errors are `0` for
+mass, `7.13e-18` diffusion, `7.58e-18` Brinkman, `9.23e-17` convection,
+`0` for the four scalar blocks, and at most `4.24e-16` across Petrov terms.
+The diagnostic required a temporary case with checkpoint state recovery because
+the original URANS case opens an ADIOS2 SST writer and waits for a Python peer;
+no production case or thresholds were changed. GPU/HIP behavior remains
+unverified, and no performance claim is made.

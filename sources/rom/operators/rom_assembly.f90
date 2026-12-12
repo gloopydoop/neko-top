@@ -199,19 +199,17 @@ contains
     type(vector_t), intent(in) :: a, modes(:, :), c
     integer, intent(in) :: component
     real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), allocatable, target :: mode_ptrs(:)
+    type(c_ptr), target :: mode_ptrs(size(values))
     integer :: mode
 
     if (component < 1 .or. component > size(modes,1) .or. &
          size(values) /= size(modes,2)) error stop 'ROM batch contraction shape mismatch'
     if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
          size(values) <= 1024) then
-       allocate(mode_ptrs(size(values)))
        do mode = 1, size(values)
           mode_ptrs(mode) = modes(component,mode)%x_d
        end do
        call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-       deallocate(mode_ptrs)
     else if (NEKO_BCKND_DEVICE .eq. 1) then
        do mode = 1, size(values)
           values(mode) = rom_glsc3_local(a, c, modes(component,mode))
@@ -228,7 +226,7 @@ contains
     type(vector_t), intent(in) :: a, gradients(:, :, :), c
     integer, intent(in) :: component, direction
     real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), allocatable, target :: mode_ptrs(:)
+    type(c_ptr), target :: mode_ptrs(size(values))
     integer :: mode
 
     if (component < 1 .or. component > size(gradients,1) .or. &
@@ -237,12 +235,10 @@ contains
          error stop 'ROM batch gradient contraction shape mismatch'
     if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
          size(values) <= 1024) then
-       allocate(mode_ptrs(size(values)))
        do mode = 1, size(values)
           mode_ptrs(mode) = gradients(component,mode,direction)%x_d
        end do
        call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-       deallocate(mode_ptrs)
     else if (NEKO_BCKND_DEVICE .eq. 1) then
        do mode = 1, size(values)
           values(mode) = rom_glsc3_local(a, c, gradients(component,mode,direction))
@@ -258,18 +254,16 @@ contains
   subroutine rom_glsc3_many_scalar_modes(a, modes, c, values)
     type(vector_t), intent(in) :: a, modes(:), c
     real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), allocatable, target :: mode_ptrs(:)
+    type(c_ptr), target :: mode_ptrs(size(values))
     integer :: mode
 
     if (size(values) /= size(modes)) error stop 'ROM batch scalar contraction shape mismatch'
     if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
          size(values) <= 1024) then
-       allocate(mode_ptrs(size(values)))
        do mode = 1, size(values)
           mode_ptrs(mode) = modes(mode)%x_d
        end do
        call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-       deallocate(mode_ptrs)
     else if (NEKO_BCKND_DEVICE .eq. 1) then
        do mode = 1, size(values)
           values(mode) = rom_glsc3_local(a, c, modes(mode))
