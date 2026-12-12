@@ -107,6 +107,13 @@ contains
     class(rom_memory_closure_t), intent(inout) :: this
     logical, intent(in) :: enabled, use_history
     real(kind=rp), intent(in) :: tau, relative_ridge
+    if (enabled .and. use_history) then
+       if (.not. ieee_is_finite(tau) .or. tau <= 0.0_rp) &
+            call neko_error('memory_closure history requires positive finite tau')
+    end if
+    if (enabled .and. (.not. ieee_is_finite(relative_ridge) .or. &
+         relative_ridge < 0.0_rp)) &
+         call neko_error('memory_closure requires nonnegative finite ridge')
     this%enabled = enabled
     this%use_history = use_history
     this%tau = tau
@@ -117,6 +124,11 @@ contains
     class(rom_spatial_closure_t), intent(inout) :: this
     logical, intent(in) :: enabled, fd_check
     real(kind=rp), intent(in) :: relative_cutoff
+    if (relative_cutoff < 0.0_rp) call neko_error( &
+         'ROM spatial_closure.relative_cutoff must be nonnegative')
+    if (fd_check .and. .not. enabled) call neko_error( &
+         'spatial closure frozen directional FD check requires '// &
+         'spatial_closure.enabled=true')
     this%enabled = enabled
     this%fd_check = fd_check
     this%relative_cutoff = relative_cutoff

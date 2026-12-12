@@ -40,6 +40,10 @@ contains
     class(rom_eddy_viscosity_closure_t), intent(inout) :: this
     real(kind=rp), intent(in) :: requested_ratio, max_ratio
     logical, intent(in) :: contributes_to_objective
+    if (requested_ratio < 0.0_rp .and. requested_ratio /= -1.0_rp) &
+         call neko_error('ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
+    if (max_ratio <= 0.0_rp) &
+         call neko_error('ROM eddy_viscosity.max_ratio must be positive')
     this%requested_ratio = requested_ratio
     this%max_ratio = max_ratio
     this%contributes_to_objective = contributes_to_objective

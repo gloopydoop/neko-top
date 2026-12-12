@@ -156,11 +156,6 @@ contains
          urans_objective_statistics /= 'mean_only') call neko_error( &
          'urans_closure.objective_statistics must be reference or mean_only')
     this%urans_objective_statistics = urans_objective_statistics
-    if (this%eddy_viscosity_ratio < 0.0_rp .and. &
-         this%eddy_viscosity_ratio /= -1.0_rp) call neko_error( &
-         'ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
-    if (this%eddy_viscosity_max_ratio <= 0.0_rp) call neko_error( &
-         'ROM eddy_viscosity.max_ratio must be positive')
 
     if (rom_parameters%valid_path('formulation') .or. &
          ('sensitivity_source' .in. rom_parameters) .or. &
@@ -220,8 +215,6 @@ contains
          this%spatial_closure_fd_check, .false.)
     call json_get_or_default(rom_parameters, 'spatial_closure.relative_cutoff', &
          this%spatial_closure_relative_cutoff, 0.0_rp)
-    if (this%spatial_closure_relative_cutoff < 0.0_rp) call neko_error( &
-         'ROM spatial_closure.relative_cutoff must be nonnegative')
     if (this%urans_closure_enabled .and. this%history_outer_iterations /= 1) &
          call neko_error('URANS ROM currently requires history_outer_iterations=1')
     call json_get_or_default(rom_parameters, 'substeps', this%substeps, 1)
@@ -300,14 +293,6 @@ contains
             this%history_outer_iterations /= 1 .or. this%diagnostic_audit .or. &
             this%sensitivity_source /= 'exact_galerkin' .or. this%time_scheme /= 'bdf1') &
             call neko_error('memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
-       if (this%memory_closure_use_history) then
-          if (.not. ieee_is_finite(this%memory_closure_tau) .or. &
-               this%memory_closure_tau <= 0.0_rp) &
-               call neko_error('memory_closure history requires positive finite tau')
-       end if
-       if (.not. ieee_is_finite(this%memory_closure_relative_ridge) .or. &
-            this%memory_closure_relative_ridge < 0.0_rp) &
-            call neko_error('memory_closure requires nonnegative finite ridge')
     end if
     if (this%spatial_closure_enabled) then
        if (.not. ((this%basis_forward == 'forward' .and. &
@@ -337,9 +322,6 @@ contains
             'spatial POD closure requires ordinary POD/ROM state recovery')
        if (this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
             'spatial POD closure cannot be combined with molecular eddy_viscosity')
-    else if (this%spatial_closure_fd_check) then
-       call neko_error('spatial closure frozen directional FD check requires '// &
-            'spatial_closure.enabled=true')
     end if
     if (this%experimental_algebraic) then
        if (this%differentiate_basis) then

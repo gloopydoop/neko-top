@@ -1983,3 +1983,13 @@ the sign/domain formula without changing the later Brinkman design projection
 or its avg-B convention. The objective-definition diagnostic builds and
 passes with exact checks for disabled, maximum and minimum constraint scales;
 it reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+
+## Closure-local configuration validation
+
+Move closure-local value checks for the eddy-viscosity ratio/bound, memory
+history time/ridge, and spatial cutoff/FD-enable dependency into the matching
+closure `configure` methods. `rom_config` retains cross-closure, basis,
+recovery and time-scheme compatibility checks, which need the whole selected
+configuration. The integrated Release CPU `neko-top` target and objective
+definition diagnostic build; the one-rank diagnostic exits 0 with
+`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
