@@ -1124,3 +1124,21 @@ Checks:
 The root CSV-writing branch is structurally moved with filenames, field order,
 precision and family-index labels preserved; it has not received a fresh full
 production closure-fit comparison. No scientific fit rule changed.
+
+## Spatial closure residual ownership (`bbe604c`)
+
+`rom_spatial_closure_t%form_residual_targets` now owns the reduced spatial
+closure defect equation. The problem driver still recovers each spatial POD
+state, forms gradients and evaluates the high-order reduced convection. It
+passes the sampled convection and lift contribution together with the existing
+linear and quadratic ROM operators; the closure returns the target matrix
+before its existing weighted SVD fit.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_spatial_closure_owner_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_spatial_closure_owner_diagnostic` — exit 0; a manufactured case with nonzero linear and quadratic reduced terms reconstructs the prescribed residual and the fitted operator has zero relative residual.
+
+This keeps snapshot generation and output coordination with the problem
+because they depend on streamed POD recovery, live Neko fields and the ROM
+output context. No full spatial-closure production fit comparison was run.
