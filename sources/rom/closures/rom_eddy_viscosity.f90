@@ -27,6 +27,7 @@ module rom_eddy_viscosity
      logical :: contributes_to_objective = .true.
      logical :: calibrated = .false.
    contains
+     procedure, public :: configure => rom_eddy_viscosity_configure
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
      procedure, public :: objective_fit_window => rom_eddy_viscosity_objective_fit_window
      procedure, public :: add_operator => rom_eddy_viscosity_add_operator
@@ -34,6 +35,15 @@ module rom_eddy_viscosity
   end type rom_eddy_viscosity_closure_t
 
 contains
+
+  subroutine rom_eddy_viscosity_configure(this, requested_ratio, max_ratio, contributes_to_objective)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: requested_ratio, max_ratio
+    logical, intent(in) :: contributes_to_objective
+    this%requested_ratio = requested_ratio
+    this%max_ratio = max_ratio
+    this%contributes_to_objective = contributes_to_objective
+  end subroutine rom_eddy_viscosity_configure
 
   !> Select the time interval covered by the configured objectives.
   !! The fit is bounded by the simulation interval when objective windows

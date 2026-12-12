@@ -389,13 +389,11 @@ contains
     this%basis%basis_adjoint = trim(config%basis_adjoint)
     this%basis%basis_forward_modes = config%basis_forward_modes
     this%basis%basis_adjoint_modes = config%basis_adjoint_modes
-    this%memory_closure%enabled = config%memory_closure_enabled
-    this%memory_closure%use_history = config%memory_closure_use_history
-    this%memory_closure%tau = config%memory_closure_tau
-    this%memory_closure%relative_ridge = config%memory_closure_relative_ridge
-    this%spatial_closure%enabled = config%spatial_closure_enabled
-    this%spatial_closure%fd_check = config%spatial_closure_fd_check
-    this%spatial_closure%relative_cutoff = config%spatial_closure_relative_cutoff
+    call this%memory_closure%configure(config%memory_closure_enabled, &
+         config%memory_closure_use_history,config%memory_closure_tau, &
+         config%memory_closure_relative_ridge)
+    call this%spatial_closure%configure(config%spatial_closure_enabled, &
+         config%spatial_closure_fd_check,config%spatial_closure_relative_cutoff)
     this%formulation = trim(config%formulation)
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
@@ -435,9 +433,8 @@ contains
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call this%basis%configure_transform(this%basis_transform)
     this%dealias = config%dealias
-    this%eddy_viscosity%requested_ratio = config%eddy_viscosity_ratio
-    this%eddy_viscosity%max_ratio = config%eddy_viscosity_max_ratio
-    this%eddy_viscosity%contributes_to_objective = config%eddy_viscosity_objective
+    call this%eddy_viscosity%configure(config%eddy_viscosity_ratio, &
+         config%eddy_viscosity_max_ratio,config%eddy_viscosity_objective)
     if (this%dealias .and. this%basis_transform_adaptive) call neko_error( &
          'ROM dealiasing currently requires a fixed basis (basis_transform=none)')
     this%dealias_gl_order = 0

@@ -58,6 +58,7 @@ module rom_closures
      real(kind=rp), allocatable, private :: runtime_operator(:,:)
      real(kind=rp), private :: runtime_tau = 0.0_rp
    contains
+     procedure, public :: configure => rom_memory_closure_configure
      procedure, public :: fit => rom_memory_closure_fit
      procedure, public :: project_reference => rom_memory_closure_project_reference
      procedure, public :: set_runtime => rom_memory_closure_set_runtime
@@ -93,6 +94,7 @@ module rom_closures
      real(kind=rp) :: actual_energy = 0.0_rp, predicted_energy = 0.0_rp
      real(kind=rp) :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
    contains
+     procedure, public :: configure => rom_spatial_closure_configure
      procedure, public :: fit => rom_spatial_closure_fit
      procedure, public :: form_residual_targets => rom_spatial_closure_form_residual_targets
      procedure, public :: project_reference => rom_spatial_closure_project_reference
@@ -100,6 +102,25 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  subroutine rom_memory_closure_configure(this, enabled, use_history, tau, relative_ridge)
+    class(rom_memory_closure_t), intent(inout) :: this
+    logical, intent(in) :: enabled, use_history
+    real(kind=rp), intent(in) :: tau, relative_ridge
+    this%enabled = enabled
+    this%use_history = use_history
+    this%tau = tau
+    this%relative_ridge = relative_ridge
+  end subroutine rom_memory_closure_configure
+
+  subroutine rom_spatial_closure_configure(this, enabled, fd_check, relative_cutoff)
+    class(rom_spatial_closure_t), intent(inout) :: this
+    logical, intent(in) :: enabled, fd_check
+    real(kind=rp), intent(in) :: relative_cutoff
+    this%enabled = enabled
+    this%fd_check = fd_check
+    this%relative_cutoff = relative_cutoff
+  end subroutine rom_spatial_closure_configure
 
   !> Store the runtime part of the frozen temporal memory closure.
   subroutine rom_memory_closure_set_runtime(this, indices, operator, tau)
