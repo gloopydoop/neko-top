@@ -42,8 +42,6 @@ module rom_problem
   use rom_basis, only: rom_basis_t
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
-  use rom_basis_transform, only: rom_basis_transform_t, &
-       rom_vector_potential_basis_transform_t, rom_create_basis_transform
   use rom_assembly, only: rom_assemble_brinkman, rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
        rom_assemble_convection, rom_assemble_cross_mass, &
@@ -185,7 +183,6 @@ module rom_problem
      ! outer basis rather than compounded from the previous candidate.
      logical :: basis_transform_adaptive = .false.
      character(len=32) :: basis_transform = 'none'
-     class(rom_basis_transform_t), allocatable :: basis_transformer
      logical :: differentiate_basis = .false.
      logical :: experimental_algebraic = .false.
      ! Diagnostic mode: evaluate candidate design terms with spatial modes held
@@ -437,7 +434,7 @@ contains
          this%forward_enriched_adjoint .or. this%enriched_galerkin
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
-    call rom_create_basis_transform(this%basis_transform, this%basis_transformer)
+    call this%basis%configure_transform(this%basis_transform)
     this%dealias = config%dealias
     this%eddy_viscosity%requested_ratio = config%eddy_viscosity_ratio
     this%eddy_viscosity%max_ratio = config%eddy_viscosity_max_ratio
@@ -542,7 +539,6 @@ contains
     call rom_problem_free_outputs(this)
     call rom_problem_free_trajectories(this)
     call this%lift%free()
-    if (allocated(this%basis_transformer)) deallocate(this%basis_transformer)
     nullify(this%simulation)
     this%rom_ready = .false.
     this%reduced_system_exported = .false.
@@ -1960,7 +1956,7 @@ contains
     call vector_invcol2(inv_D2, product)
     call vector_cmult(inv_D2, this%basis_transform_tau)
     if (this%basis_transform == 'vector_potential') then
-       call vector_copy(transform_factor, this%basis_transformer%reference_D)
+       call vector_copy(transform_factor, this%basis%transformer%reference_D)
        call vector_invcol2(transform_factor, candidate_D)
        call vector_cadd(transform_factor, -1.0_rp)
     end if
@@ -2032,7 +2028,7 @@ contains
          real(MPI_WTIME(),rp) - timer_start
     do i = 1,r
        timer_start = real(MPI_WTIME(),rp)
-       call this%basis_transformer%pullback_velocity_column(fluid, &
+       call this%basis%transformer%pullback_velocity_column(fluid, &
             this%basis%reference_velocity_modes(:,i), transform_factor, &
             inv_D2, this%weights, product, product_two, &
             total, density, projected_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
@@ -3508,7 +3504,7 @@ contains
     shared_trial_test_modes = NEKO_BCKND_DEVICE .eq. 0 .and. &
          .not. this%petrov_galerkin .and. &
          .not. this%forward_constrained_enriched .and. e == r
-    if (n /= this%basis_transformer%reference_D%size()) call neko_error( &
+    if (n /= this%basis%transformer%reference_D%size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
     call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
     call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)
@@ -3519,14 +3515,14 @@ contains
          transform_factor_index, n, .true.)
     timer_start = real(MPI_WTIME(),rp)
     if (this%basis_transform == 'vector_potential') then
-       call this%basis_transformer%prepare_candidate_design(mapped, &
+       call this%basis%transformer%prepare_candidate_design(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
             project_candidate,transform_factor)
        do c = 1, 3
           call potential_correction(c)%init(n)
        end do
     else
-       call this%basis_transformer%prepare_candidate_design(mapped, &
+       call this%basis%transformer%prepare_candidate_design(mapped, &
             this%basis_transform_tau,candidate_D,ratio,reference_difference, &
             project_candidate)
     end if
@@ -3541,11 +3537,11 @@ contains
     call neko_scratch_registry%request_field(gz, gz_index, &
          this%simulation%fluid%u%dof, .true.)
     if (this%basis_transform == 'vector_potential') then
-       call this%basis%apply_adaptive_velocity(this%basis_transformer, &
+       call this%basis%apply_adaptive_velocity(&
             this%simulation%fluid,ratio,this%admissibility_tolerance, &
             project_candidate,field,gx,gy,potential_correction,transform_factor)
     else
-       call this%basis%apply_adaptive_velocity(this%basis_transformer, &
+       call this%basis%apply_adaptive_velocity(&
             this%simulation%fluid,ratio,this%admissibility_tolerance, &
             project_candidate,field,gx,gy,potential_correction)
     end if
@@ -4026,16 +4022,16 @@ contains
     if (this%basis_transform == 'vector_potential') then
        select type (fluid => this%simulation%fluid)
        type is (fluid_pnpn_t)
-          call this%basis%capture_adaptive_reference(this%basis_transformer, &
-               chi_field, this%basis_transform_tau, this%weights, &
+          call this%basis%capture_adaptive_reference(chi_field, &
+               this%basis_transform_tau, this%weights, &
                this%potential_construction_seconds, solve_count, fluid)
           this%potential_poisson_solves = real(solve_count,rp)
        class default
           call neko_error('vector-potential ROM requires a Pn/Pn fluid')
        end select
     else
-       call this%basis%capture_adaptive_reference(this%basis_transformer, &
-            chi_field, this%basis_transform_tau, this%weights, &
+       call this%basis%capture_adaptive_reference(chi_field, &
+            this%basis_transform_tau, this%weights, &
             this%potential_construction_seconds, solve_count)
     end if
     nullify(chi_field)
@@ -4046,8 +4042,7 @@ contains
   !> Release the immutable adaptive reference basis and its design field.
   subroutine rom_problem_free_reference_basis(this)
     class(rom_problem_t), intent(inout) :: this
-    if (allocated(this%basis_transformer)) &
-         call this%basis%free_adaptive_reference(this%basis_transformer)
+    call this%basis%free_adaptive_reference()
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
   end subroutine rom_problem_free_reference_basis

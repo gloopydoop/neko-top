@@ -23,7 +23,7 @@ module rom_basis
   use num_types, only: rp, i8
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_basis_transform, only: rom_basis_transform_t, &
-       rom_vector_potential_basis_transform_t
+       rom_vector_potential_basis_transform_t, rom_create_basis_transform
   use fluid_pnpn, only: fluid_pnpn_t
   use simulation_m, only: simulation_t
   use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
@@ -110,6 +110,7 @@ module rom_basis
      type(vector_t), allocatable :: reference_test_velocity_modes(:, :)
      type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
      logical :: reference_modes_saved = .false.
+     class(rom_basis_transform_t), allocatable :: transformer
    contains
      procedure, pass(this) :: free_working => rom_basis_free_working
      procedure, pass(this) :: free_working_velocity => rom_basis_free_working_velocity
@@ -156,6 +157,8 @@ module rom_basis
           rom_basis_set_family_provenance
      procedure, pass(this) :: append_family_columns => &
           rom_basis_append_family_columns
+     procedure, pass(this) :: configure_transform => &
+          rom_basis_configure_transform
   end type rom_basis_t
 
 contains
@@ -322,10 +325,9 @@ contains
   !> Apply the candidate spatial transform to trial and test velocity modes.
   !! Independent constrained test references are transformed with their own
   !! boundary role; equal-space tests select or refresh the trial result.
-  subroutine rom_basis_apply_adaptive_velocity(this, transformer, fluid, ratio, &
+  subroutine rom_basis_apply_adaptive_velocity(this, fluid, ratio, &
        admissibility_tolerance, project_trial, u, v, w, correction, transform_factor)
     class(rom_basis_t), intent(inout) :: this
-    class(rom_basis_transform_t), intent(in) :: transformer
     class(*), intent(inout) :: fluid
     type(vector_t), intent(in) :: ratio
     real(kind=rp), intent(in) :: admissibility_tolerance
@@ -335,6 +337,8 @@ contains
     type(vector_t), intent(in), optional :: transform_factor
     integer :: r, e, i, c
 
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'adaptive basis transform has not been configured')
     if (.not. this%reference_modes_saved .or. &
          .not. allocated(this%reference_velocity_modes)) &
          call neko_error('adaptive basis transform has no reference trial modes')
@@ -343,12 +347,12 @@ contains
          call neko_error('adaptive basis trial transform rank mismatch')
     do i = 1,r
        if (present(transform_factor)) then
-          call transformer%apply_velocity_column(fluid, &
+          call this%transformer%apply_velocity_column(fluid, &
                this%reference_velocity_modes(:,i),transform_factor, &
                this%velocity_modes(:,i),admissibility_tolerance,project_trial, &
                u,v,w,correction,mode_index=i)
        else
-          call transformer%apply_velocity_column(fluid, &
+          call this%transformer%apply_velocity_column(fluid, &
                this%reference_velocity_modes(:,i),ratio,this%velocity_modes(:,i), &
                admissibility_tolerance,project_trial,u,v,w,correction)
        end if
@@ -359,12 +363,12 @@ contains
             'adaptive basis test transform rank mismatch')
        do i = 1,e
           if (present(transform_factor)) then
-             call transformer%apply_velocity_column(fluid, &
+             call this%transformer%apply_velocity_column(fluid, &
                   this%reference_test_velocity_modes(:,i),transform_factor, &
                   this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
                   u,v,w,correction,mode_index=i,test_mode=.true.)
           else
-             call transformer%apply_velocity_column(fluid, &
+             call this%transformer%apply_velocity_column(fluid, &
                   this%reference_test_velocity_modes(:,i),ratio, &
                   this%test_velocity_modes(:,i),admissibility_tolerance,.false., &
                   u,v,w,correction)
@@ -637,10 +641,9 @@ contains
   end subroutine rom_basis_project_test_modes
 
   !> Capture one immutable basis/design reference and prepare transform caches.
-  subroutine rom_basis_capture_adaptive_reference(this, transformer, &
-       chi_field, tau, weights, construction_seconds, solve_count, fluid)
+  subroutine rom_basis_capture_adaptive_reference(this, chi_field, tau, weights, &
+       construction_seconds, solve_count, fluid)
     class(rom_basis_t), intent(inout) :: this
-    class(rom_basis_transform_t), intent(inout) :: transformer
     type(field_t), intent(in) :: chi_field
     real(kind=rp), intent(in) :: tau
     type(vector_t), intent(in) :: weights
@@ -650,11 +653,13 @@ contains
     integer :: n
 
     n = weights%size()
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'adaptive basis reference capture has no configured transform')
     construction_seconds = 0.0_rp
     solve_count = 0
     call this%save_reference(n)
-    call transformer%set_reference_design(chi_field, tau, n)
-    select type (transformer)
+    call this%transformer%set_reference_design(chi_field, tau, n)
+    select type (transformer => this%transformer)
     type is (rom_vector_potential_basis_transform_t)
        if (.not. present(fluid)) call neko_error( &
             'vector-potential reference capture requires a Pn/Pn fluid')
@@ -667,19 +672,31 @@ contains
   end subroutine rom_basis_capture_adaptive_reference
 
   !> Release basis snapshots and every transform cache tied to that snapshot.
-  subroutine rom_basis_free_adaptive_reference(this, transformer)
+  subroutine rom_basis_free_adaptive_reference(this)
     class(rom_basis_t), intent(inout) :: this
-    class(rom_basis_transform_t), intent(inout) :: transformer
-    select type (transformer)
+    if (allocated(this%transformer)) then
+       select type (transformer => this%transformer)
     type is (rom_vector_potential_basis_transform_t)
        call transformer%free_reference()
     class default
        continue
-    end select
-    call transformer%free_reference_design()
+       end select
+       call this%transformer%free_reference_design()
+    end if
     call this%free_reference()
     this%reference_modes_saved = .false.
   end subroutine rom_basis_free_adaptive_reference
+
+  !> Configure the runtime-selected transform owned by this basis.
+  subroutine rom_basis_configure_transform(this, name)
+    class(rom_basis_t), intent(inout) :: this
+    character(len=*), intent(in) :: name
+    if (allocated(this%transformer)) then
+       call this%free_adaptive_reference()
+       deallocate(this%transformer)
+    end if
+    call rom_create_basis_transform(name,this%transformer)
+  end subroutine rom_basis_configure_transform
 
   !> Expand trial or test coefficients into a physical velocity vector.
   !! The caller owns lift selection and field conversion; this operation owns
@@ -1351,11 +1368,13 @@ contains
   !> Idempotently free all basis-owned storage.
   subroutine rom_basis_free(this)
     class(rom_basis_t), intent(inout) :: this
+    call this%free_adaptive_reference()
     if (allocated(this%modes%x) .or. allocated(this%test_basis%modes%x) .or. &
          this%test_basis%aliases_trial) &
          call this%mark_active_storage_changed()
     call this%free_working()
     call this%free_reference()
+    if (allocated(this%transformer)) deallocate(this%transformer)
     call this%modes%free()
     if (.not. this%test_basis%aliases_trial) call this%test_basis%modes%free()
     if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)

@@ -22,6 +22,9 @@ program rom_operator_cache_revision_diagnostic
   call neko_init()
   call basis%mark_active_values_changed()
   call basis%mark_active_storage_changed()
+  call basis%configure_transform('algebraic')
+  if (.not. allocated(basis%transformer)) &
+       error stop 'ROM basis did not retain its configured transform'
   if (basis%active_value_revision /= 1_i8 .or. &
        basis%active_storage_revision /= 1_i8) error stop 'ROM basis revisions did not advance'
 
@@ -30,6 +33,8 @@ program rom_operator_cache_revision_diagnostic
   value_revision = basis%active_value_revision
   storage_revision = basis%active_storage_revision
   call basis%free()
+  if (allocated(basis%transformer)) &
+       error stop 'ROM basis free retained its configured transform'
   if (basis%active_value_revision /= value_revision .or. &
        basis%active_storage_revision /= storage_revision + 1_i8) &
        error stop 'ROM basis free did not retain monotonic revisions'
