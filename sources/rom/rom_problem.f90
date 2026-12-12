@@ -5,7 +5,6 @@
 !! MMA and full-order trust decisions remain in rom_optimizer.
 module rom_problem
   use problem, only: problem_t
-  use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
@@ -54,7 +53,7 @@ module rom_problem
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
        rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value, &
-       rom_volume_constraint_t
+       rom_volume_constraint_t, rom_objective_config_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_project_basis, rom_project_test_basis, &
        rom_restrict_scalar_basis, &
@@ -70,7 +69,7 @@ module rom_problem
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
-       json_extract_item, json_get_or_lookup_or_default
+       json_get_or_lookup_or_default
   use vector, only: vector_t
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
@@ -225,28 +224,13 @@ module rom_problem
      real(kind=rp) :: viscosity = 0.0_rp
      real(kind=rp) :: density = 1.0_rp
 
-     logical :: has_viscous = .false.
-     logical :: has_brinkman = .false.
      logical :: has_scalar = .false.
-     logical :: has_scalar_mixing = .false.
-     real(kind=rp) :: viscous_weight = 0.0_rp
-     real(kind=rp) :: brinkman_weight = 0.0_rp
-     real(kind=rp) :: scalar_mixing_weight = 0.0_rp
-     real(kind=rp) :: viscous_start = 0.0_rp
-     real(kind=rp) :: viscous_end = huge(0.0_rp)
-     real(kind=rp) :: brinkman_start = 0.0_rp
-     real(kind=rp) :: brinkman_end = huge(0.0_rp)
-     real(kind=rp) :: scalar_mixing_start = 0.0_rp
-     real(kind=rp) :: scalar_mixing_end = huge(0.0_rp)
-     character(len=80) :: viscous_mask_name = ''
-     character(len=80) :: brinkman_mask_name = ''
-     character(len=80) :: scalar_mixing_mask_name = ''
+     type(rom_objective_config_t) :: objective_config
      type(rom_volume_constraint_t) :: volume_constraint
      real(kind=rp) :: volume_domain = 0.0_rp
      real(kind=rp) :: viscous_domain = 0.0_rp
      real(kind=rp) :: brinkman_domain = 0.0_rp
      real(kind=rp) :: scalar_mixing_domain = 0.0_rp
-     real(kind=rp) :: scalar_reference_value = 0.5_rp
 
      type(rom_overintegration_t) :: convection_gl
      type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
@@ -490,7 +474,7 @@ contains
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call read_rom_objectives(this, parameters, problem, dealias)
+    call this%objective_config%configure(parameters, problem, dealias)
     call this%volume_constraint%configure(parameters)
   end subroutine rom_problem_init_from_json
 
@@ -512,7 +496,7 @@ contains
           call neko_error('rom_mma supports exactly one passive scalar')
        end if
     end if
-    if (this%has_scalar_mixing .and. .not. this%has_scalar) then
+    if (this%objective_config%has_scalar_mixing .and. .not. this%has_scalar) then
        call neko_error('scalar_mixing objective requires one passive scalar')
     end if
     ! Reset Neko before constructing the lift so its retained reference fields
@@ -724,9 +708,9 @@ contains
     result%scalar_mixing = this%scalar_mixing_value
     result%viscous = this%viscous_value
     result%brinkman = this%brinkman_value
-    result%scalar_mixing_weight = this%scalar_mixing_weight
-    result%viscous_weight = this%viscous_weight
-    result%brinkman_weight = this%brinkman_weight
+    result%scalar_mixing_weight = this%objective_config%scalar_mixing_weight
+    result%viscous_weight = this%objective_config%viscous_weight
+    result%brinkman_weight = this%objective_config%brinkman_weight
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
 
@@ -1600,17 +1584,17 @@ contains
     ! interval as explicit calibration data.
     fit_start = this%time_end
     fit_end = this%time_start
-    if (this%has_scalar_mixing) then
-       fit_start = min(fit_start, this%scalar_mixing_start)
-       fit_end = max(fit_end, this%scalar_mixing_end)
+    if (this%objective_config%has_scalar_mixing) then
+       fit_start = min(fit_start, this%objective_config%scalar_mixing_start)
+       fit_end = max(fit_end, this%objective_config%scalar_mixing_end)
     end if
-    if (this%has_viscous) then
-       fit_start = min(fit_start, this%viscous_start)
-       fit_end = max(fit_end, this%viscous_end)
+    if (this%objective_config%has_viscous) then
+       fit_start = min(fit_start, this%objective_config%viscous_start)
+       fit_end = max(fit_end, this%objective_config%viscous_end)
     end if
-    if (this%has_brinkman) then
-       fit_start = min(fit_start, this%brinkman_start)
-       fit_end = max(fit_end, this%brinkman_end)
+    if (this%objective_config%has_brinkman) then
+       fit_start = min(fit_start, this%objective_config%brinkman_start)
+       fit_end = max(fit_end, this%objective_config%brinkman_end)
     end if
     if (fit_end <= fit_start) then
        fit_start = this%time_start
@@ -1660,15 +1644,15 @@ contains
     if (this%eddy_viscosity%contributes_to_objective) objective_ratio = this%eddy_viscosity%ratio
     this%brinkman_value = 0.0_rp
     this%scalar_mixing_value = 0.0_rp
-    viscous_volume = window_measure(this, this%viscous_start, this%viscous_end)
-    brinkman_volume = window_measure(this, this%brinkman_start, this%brinkman_end)
-    scalar_mixing_volume = window_measure(this, this%scalar_mixing_start, &
-         this%scalar_mixing_end)
-    if (this%has_viscous .and. viscous_volume <= 0.0_rp) call neko_error( &
+    viscous_volume = window_measure(this, this%objective_config%viscous_start, this%objective_config%viscous_end)
+    brinkman_volume = window_measure(this, this%objective_config%brinkman_start, this%objective_config%brinkman_end)
+    scalar_mixing_volume = window_measure(this, this%objective_config%scalar_mixing_start, &
+         this%objective_config%scalar_mixing_end)
+    if (this%objective_config%has_viscous .and. viscous_volume <= 0.0_rp) call neko_error( &
          'ROM viscous objective time window contains no timestep')
-    if (this%has_brinkman .and. brinkman_volume <= 0.0_rp) call neko_error( &
+    if (this%objective_config%has_brinkman .and. brinkman_volume <= 0.0_rp) call neko_error( &
          'ROM Brinkman objective time window contains no timestep')
-    if (this%has_scalar_mixing .and. scalar_mixing_volume <= 0.0_rp) &
+    if (this%objective_config%has_scalar_mixing .and. scalar_mixing_volume <= 0.0_rp) &
          call neko_error('ROM scalar mixing objective time window contains no timestep')
     call neko_scratch_registry%request_vector(state, state_index, &
          this%trajectory%states%get_nrows(), .true.)
@@ -1684,19 +1668,19 @@ contains
        viscous_time_weight = 0.0_rp
        brinkman_time_weight = 0.0_rp
        scalar_mixing_time_weight = 0.0_rp
-       if (this%has_viscous) viscous_time_weight = objective_time_weight( &
-            this%viscous_start, this%viscous_end, time_value, viscous_volume, &
+       if (this%objective_config%has_viscous) viscous_time_weight = objective_time_weight( &
+            this%objective_config%viscous_start, this%objective_config%viscous_end, time_value, viscous_volume, &
             this%dt)
-       if (this%has_brinkman) brinkman_time_weight = objective_time_weight( &
-            this%brinkman_start, this%brinkman_end, time_value, brinkman_volume, &
+       if (this%objective_config%has_brinkman) brinkman_time_weight = objective_time_weight( &
+            this%objective_config%brinkman_start, this%objective_config%brinkman_end, time_value, brinkman_volume, &
             this%dt)
-       if (this%has_scalar_mixing) scalar_mixing_time_weight = objective_time_weight( &
-            this%scalar_mixing_start, this%scalar_mixing_end, time_value, &
+       if (this%objective_config%has_scalar_mixing) scalar_mixing_time_weight = objective_time_weight( &
+            this%objective_config%scalar_mixing_start, this%objective_config%scalar_mixing_end, time_value, &
             scalar_mixing_volume, this%dt)
-       wv = viscous_time_weight * this%viscous_weight
-       wb = brinkman_time_weight * this%brinkman_weight
-       ws = scalar_mixing_time_weight * this%scalar_mixing_weight
-       if (this%has_viscous) then
+       wv = viscous_time_weight * this%objective_config%viscous_weight
+       wb = brinkman_time_weight * this%objective_config%brinkman_weight
+       ws = scalar_mixing_time_weight * this%objective_config%scalar_mixing_weight
+       if (this%objective_config%has_viscous) then
           molecular_cost = rom_viscous_value(state, &
                this%operators%viscous_constant%x(1), this%operators%viscous_linear, &
                this%operators%viscous_quadratic, this%viscous_domain)
@@ -1733,7 +1717,7 @@ contains
           if (step == this%n_steps) this%terminal_gradient%x = &
                this%terminal_gradient%x + this%dt * wv * state_gradient%x
        end if
-       if (this%has_brinkman) then
+       if (this%objective_config%has_brinkman) then
           state_cost = rom_brinkman_value(state, &
                this%operators%candidate_objective_constant, this%operators%candidate_objective_lift, &
                this%operators%candidate_objective_brinkman, this%brinkman_domain)
@@ -1762,7 +1746,7 @@ contains
           call add_outer_product(this%cost_sum_aa, state, state, this%dt * wb)
           this%cost_total = this%cost_total + this%dt * wb
        end if
-       if (this%has_scalar_mixing) then
+       if (this%objective_config%has_scalar_mixing) then
           state_cost = rom_scalar_mixing_value(state, this%operators%scalar_mixing_constant%x(1), &
                this%operators%scalar_mixing_linear, this%operators%scalar_mixing_quadratic, &
                this%scalar_mixing_domain)
@@ -2044,7 +2028,7 @@ contains
 
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
-    call rom_sensitivity_compute_density(this%basis, this%lift, this%has_brinkman, &
+    call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config%has_brinkman, &
          this%brinkman_mask, this%brinkman_domain, this%cost_total, this%cost_sum_a, &
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
@@ -2236,8 +2220,8 @@ contains
        end do
     end do
 
-    viscous_volume = window_measure(this, this%viscous_start, this%viscous_end)
-    brinkman_volume = window_measure(this, this%brinkman_start, this%brinkman_end)
+    viscous_volume = window_measure(this, this%objective_config%viscous_start, this%objective_config%viscous_end)
+    brinkman_volume = window_measure(this, this%objective_config%brinkman_start, this%objective_config%brinkman_end)
     ! Accumulate only reduced temporal moments in this sweep.  The adjoint and
     ! ROM states are reduced vectors, so no mesh-sized vector operation belongs
     ! in this loop.  The spatial cotangents below apply these moments once.
@@ -2263,15 +2247,15 @@ contains
        dt_step = this%time_start + real(step, rp) * this%dt
        viscous_time_weight = 0.0_rp
        brinkman_time_weight = 0.0_rp
-       if (this%has_viscous) viscous_time_weight = objective_time_weight( &
-            this%viscous_start, this%viscous_end, dt_step, viscous_volume, this%dt)
-       if (this%has_brinkman) brinkman_time_weight = objective_time_weight( &
-            this%brinkman_start, this%brinkman_end, dt_step, brinkman_volume, this%dt)
-       wv = this%dt * viscous_time_weight * this%viscous_weight * this%viscosity / &
+       if (this%objective_config%has_viscous) viscous_time_weight = objective_time_weight( &
+            this%objective_config%viscous_start, this%objective_config%viscous_end, dt_step, viscous_volume, this%dt)
+       if (this%objective_config%has_brinkman) brinkman_time_weight = objective_time_weight( &
+            this%objective_config%brinkman_start, this%objective_config%brinkman_end, dt_step, brinkman_volume, this%dt)
+       wv = this%dt * viscous_time_weight * this%objective_config%viscous_weight * this%viscosity / &
             max(this%viscous_domain, tiny(1.0_rp))
-       wb = this%dt * brinkman_time_weight * this%brinkman_weight / &
+       wb = this%dt * brinkman_time_weight * this%objective_config%brinkman_weight / &
             max(this%brinkman_domain, tiny(1.0_rp))
-       if (this%has_viscous) then
+       if (this%objective_config%has_viscous) then
           do i = 1, r
              viscous_first(i) = viscous_first(i) + wv * state_new%x(i)
              do j = 1, r
@@ -2280,7 +2264,7 @@ contains
              end do
           end do
        end if
-       if (this%has_brinkman) then
+       if (this%objective_config%has_brinkman) then
           do i = 1, r
              brinkman_first(i) = brinkman_first(i) + wb * state_new%x(i)
              do j = 1, r
@@ -2621,89 +2605,6 @@ contains
     if (measure > 0.0_rp .and. functional_window_contains(start_time, &
          end_time, time_value, dt)) value = 1.0_rp / measure
   end function objective_time_weight
-
-  !> Parse the supported viscous and Brinkman objective configurations.
-  subroutine read_rom_objectives(this, parameters, problem, dealias_fallback)
-    class(rom_problem_t), intent(inout) :: this
-    type(json_file), intent(inout) :: parameters
-    class(problem_t), intent(in) :: problem
-    logical, intent(in) :: dealias_fallback
-    type(json_file) :: item
-    character(len=:), allocatable :: typ, mask_name
-    real(kind=rp) :: weight, start_time, end_time
-    type(objective_rom_definition_t) :: definition
-    integer :: n_items, i
-
-    this%has_viscous = .false.
-    this%has_brinkman = .false.
-    this%has_scalar_mixing = .false.
-    if (.not. parameters%valid_path('optimization.objectives')) then
-       call neko_error('rom_mma requires a supported objective')
-    end if
-    call parameters%info('optimization.objectives', n_children = n_items)
-    ! problem_t appends its built-in augmented-Lagrangian objective when a
-    ! simulation is supplied; the JSON objectives remain the leading entries.
-    if (problem%get_n_objectives() < n_items .or. &
-         problem%get_n_objectives() > n_items + 1) &
-         call neko_error('ROM objective count differs from initialized objective list')
-    do i = 1, n_items
-       call json_extract_item(parameters, 'optimization.objectives', i, item)
-       call json_get(item, 'type', typ)
-       call json_get_or_default(item, 'weight', weight, 1.0_rp)
-       call problem%get_rom_objective_definition(i, definition)
-       if (.not. definition%supported .or. trim(definition%kind) /= trim(typ)) &
-            call neko_error('unsupported objective in rom_mma: ' // trim(typ))
-       mask_name = definition%mask_name
-       start_time = real(definition%start_time, rp)
-       end_time = real(definition%end_time, rp)
-       select case (trim(typ))
-       case ('viscous_dissipation')
-          if (this%has_viscous) call neko_error('duplicate viscous objective')
-          this%has_viscous = .true.
-          this%viscous_weight = weight
-          this%viscous_start = start_time
-          this%viscous_end = end_time
-          this%viscous_mask_name = trim(mask_name)
-       case ('brinkman_dissipation')
-          if (this%has_brinkman) call neko_error('duplicate Brinkman objective')
-          this%has_brinkman = .true.
-          this%brinkman_weight = weight
-          this%brinkman_start = start_time
-          this%brinkman_end = end_time
-          this%brinkman_mask_name = trim(mask_name)
-          block
-             logical :: dealias_sensitivity, dealias_forcing
-             ! Match the full-order objective's actual defaults.  With
-             ! dealiased DNS convection, explicitly disable both options
-             ! to retain the native-GLL Brinkman objective.
-             call json_get_or_default(item, 'dealias_sensitivity', &
-                  dealias_sensitivity, dealias_fallback)
-             call json_get_or_default(item, 'dealias_forcing', &
-                  dealias_forcing, dealias_fallback)
-             if (dealias_sensitivity .or. dealias_forcing .or. &
-                  dealias_sensitivity .neqv. dealias_forcing) then
-                call neko_error('ROM Brinkman objective requires identical '&
-                     //'native-GLL dealias_sensitivity=false and '&
-                     //'dealias_forcing=false')
-             end if
-          end block
-       case ('scalar_mixing')
-          if (this%has_scalar_mixing) call neko_error('duplicate scalar mixing objective')
-          this%has_scalar_mixing = .true.
-          this%scalar_mixing_weight = weight
-          this%scalar_mixing_start = start_time
-          this%scalar_mixing_end = end_time
-          this%scalar_mixing_mask_name = trim(mask_name)
-          this%scalar_reference_value = definition%scalar_reference
-       case default
-          call neko_error('unsupported objective in rom_mma: ' // trim(typ))
-       end select
-    end do
-    if (.not. this%has_viscous .and. .not. this%has_brinkman .and. &
-         .not. this%has_scalar_mixing) then
-       call neko_error('rom_mma found no supported objective')
-    end if
-  end subroutine read_rom_objectives
 
   !> Rebuild basis and fixed operators after a full-order refresh.
   subroutine rom_problem_refresh(this, simulation)
@@ -3768,9 +3669,9 @@ contains
     integer :: n
     this%operators%scalar_mixing_cache_valid = .false.
     n = simulation%fluid%u%dof%size()
-    call get_zone_mask(this%viscous_mask_name, n, this%viscous_mask)
-    call get_zone_mask(this%brinkman_mask_name, n, this%brinkman_mask)
-    call get_zone_mask(this%scalar_mixing_mask_name, n, this%scalar_mixing_mask)
+    call get_zone_mask(this%objective_config%viscous_mask_name, n, this%viscous_mask)
+    call get_zone_mask(this%objective_config%brinkman_mask_name, n, this%brinkman_mask)
+    call get_zone_mask(this%objective_config%scalar_mixing_mask_name, n, this%scalar_mixing_mask)
     this%viscous_domain = vector_glsc2(this%weights, this%viscous_mask)
     this%brinkman_domain = vector_glsc2(this%weights, this%brinkman_mask)
     this%scalar_mixing_domain = vector_glsc2(this%weights, this%scalar_mixing_mask)
@@ -3783,11 +3684,11 @@ contains
        call this%volume_mask%free()
        this%volume_domain = 0.0_rp
     end if
-    if (this%has_viscous .and. this%viscous_domain <= 0.0_rp) &
+    if (this%objective_config%has_viscous .and. this%viscous_domain <= 0.0_rp) &
          call neko_error('ROM viscous objective mask has zero measure')
-    if (this%has_brinkman .and. this%brinkman_domain <= 0.0_rp) &
+    if (this%objective_config%has_brinkman .and. this%brinkman_domain <= 0.0_rp) &
          call neko_error('ROM Brinkman objective mask has zero measure')
-    if (this%has_scalar_mixing .and. this%scalar_mixing_domain <= 0.0_rp) &
+    if (this%objective_config%has_scalar_mixing .and. this%scalar_mixing_domain <= 0.0_rp) &
          call neko_error('ROM scalar mixing objective mask has zero measure')
   end subroutine rom_problem_setup_masks
 
@@ -3886,14 +3787,14 @@ contains
        this%operators%scalar_mixing_linear%x = 0.0_rp
        this%operators%scalar_mixing_quadratic%x = 0.0_rp
     end if
-    if (this%has_viscous) then
+    if (this%objective_config%has_viscous) then
        call rom_assemble_viscous_terms(this%weights, this%viscous_mask, &
             this%viscosity, this%basis%velocity_gradients, this%lift%gradient_vectors, &
             this%operators%viscous_constant, this%operators%viscous_linear, this%operators%viscous_quadratic)
     end if
-    if (this%has_scalar_mixing .and. .not. reuse_scalar) then
+    if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(this%weights, this%scalar_mixing_mask, &
-            this%lift%scalar_vector, this%basis%scalar_modes, this%scalar_reference_value, &
+            this%lift%scalar_vector, this%basis%scalar_modes, this%objective_config%scalar_reference_value, &
             this%operators%scalar_mixing_constant, this%operators%scalar_mixing_linear, &
             this%operators%scalar_mixing_quadratic)
     end if
@@ -3910,7 +3811,7 @@ contains
           call this%operators%enriched_scalar_mixing_cross%init(this%basis%test_basis%n_modes, &
                this%operators%mass%get_nrows())
        end if
-       if (this%has_viscous) then
+       if (this%objective_config%has_viscous) then
           call rom_assemble_viscous_cross_terms(this%weights, this%viscous_mask, &
                this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
                this%lift%gradient_vectors, this%operators%enriched_viscous_linear, &
@@ -3919,10 +3820,10 @@ contains
           this%operators%enriched_viscous_linear%x = 0.0_rp
           this%operators%enriched_viscous_cross%x = 0.0_rp
        end if
-       if (this%has_scalar_mixing .and. .not. reuse_scalar) then
+       if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(this%weights, &
                this%scalar_mixing_mask, this%lift%scalar_vector, this%basis%scalar_modes, &
-               this%basis%test_scalar_modes, this%scalar_reference_value, &
+               this%basis%test_scalar_modes, this%objective_config%scalar_reference_value, &
                this%operators%enriched_scalar_mixing_linear, this%operators%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
           this%operators%enriched_scalar_mixing_linear%x = 0.0_rp

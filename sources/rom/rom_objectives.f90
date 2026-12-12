@@ -12,6 +12,8 @@ module rom_objectives
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_extract_item
+  use problem, only: problem_t
+  use objective, only: objective_rom_definition_t
   use utils, only: neko_error
   implicit none
   private
@@ -29,6 +31,24 @@ module rom_objectives
   public :: rom_quadratic_value
   public :: rom_brinkman_density
   public :: rom_volume_constraint_t
+  public :: rom_objective_config_t
+
+  !> Supported ROM objective switches and their native-space windows.
+  type :: rom_objective_config_t
+     logical :: has_viscous = .false.
+     logical :: has_brinkman = .false.
+     logical :: has_scalar_mixing = .false.
+     real(kind=rp) :: viscous_weight = 0.0_rp, brinkman_weight = 0.0_rp
+     real(kind=rp) :: scalar_mixing_weight = 0.0_rp
+     real(kind=rp) :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
+     real(kind=rp) :: brinkman_start = 0.0_rp, brinkman_end = huge(0.0_rp)
+     real(kind=rp) :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
+     character(len=80) :: viscous_mask_name = '', brinkman_mask_name = ''
+     character(len=80) :: scalar_mixing_mask_name = ''
+     real(kind=rp) :: scalar_reference_value = 0.5_rp
+   contains
+     procedure :: configure => rom_objective_configure
+  end type rom_objective_config_t
 
   !> Supported unmapped design-volume constraint definition and algebra.
   type :: rom_volume_constraint_t
@@ -43,6 +63,80 @@ module rom_objectives
   end type rom_volume_constraint_t
 
 contains
+
+  !> Build ROM objective settings from native objective definitions plus the
+  !! ROM-only weights and Brinkman dealias overrides in case JSON.
+  subroutine rom_objective_configure(this, parameters, problem, dealias_fallback)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    class(problem_t), intent(in) :: problem
+    logical, intent(in) :: dealias_fallback
+    type(json_file) :: item
+    character(len=:), allocatable :: typ
+    real(kind=rp) :: weight
+    type(objective_rom_definition_t) :: definition
+    integer :: n_items, i
+
+    this%has_viscous = .false.
+    this%has_brinkman = .false.
+    this%has_scalar_mixing = .false.
+    if (.not. parameters%valid_path('optimization.objectives')) &
+         call neko_error('rom_mma requires a supported objective')
+    call parameters%info('optimization.objectives', n_children=n_items)
+    ! problem_t may append its built-in augmented-Lagrangian objective.
+    if (problem%get_n_objectives() < n_items .or. &
+         problem%get_n_objectives() > n_items+1) &
+         call neko_error('ROM objective count differs from initialized objective list')
+    do i = 1, n_items
+       call json_extract_item(parameters, 'optimization.objectives', i, item)
+       call json_get_or_default(item, 'weight', weight, 1.0_rp)
+       call problem%get_rom_objective_definition(i, definition)
+       if (.not. definition%supported) call neko_error( &
+            'unsupported objective in rom_mma: '//trim(definition%kind))
+       typ = definition%kind
+       select case (trim(typ))
+       case ('viscous_dissipation')
+          if (this%has_viscous) call neko_error('duplicate viscous objective')
+          this%has_viscous = .true.
+          this%viscous_weight = weight
+          this%viscous_start = real(definition%start_time,rp)
+          this%viscous_end = real(definition%end_time,rp)
+          this%viscous_mask_name = definition%mask_name
+       case ('brinkman_dissipation')
+          if (this%has_brinkman) call neko_error('duplicate Brinkman objective')
+          this%has_brinkman = .true.
+          this%brinkman_weight = weight
+          this%brinkman_start = real(definition%start_time,rp)
+          this%brinkman_end = real(definition%end_time,rp)
+          this%brinkman_mask_name = definition%mask_name
+          block
+             logical :: dealias_sensitivity, dealias_forcing
+             call json_get_or_default(item, 'dealias_sensitivity', &
+                  dealias_sensitivity, dealias_fallback)
+             call json_get_or_default(item, 'dealias_forcing', &
+                  dealias_forcing, dealias_fallback)
+             if (dealias_sensitivity .or. dealias_forcing .or. &
+                  dealias_sensitivity .neqv. dealias_forcing) &
+                  call neko_error('ROM Brinkman objective requires identical '// &
+                       'native-GLL dealias_sensitivity=false and '// &
+                       'dealias_forcing=false')
+          end block
+       case ('scalar_mixing')
+          if (this%has_scalar_mixing) call neko_error('duplicate scalar mixing objective')
+          this%has_scalar_mixing = .true.
+          this%scalar_mixing_weight = weight
+          this%scalar_mixing_start = real(definition%start_time,rp)
+          this%scalar_mixing_end = real(definition%end_time,rp)
+          this%scalar_mixing_mask_name = definition%mask_name
+          this%scalar_reference_value = definition%scalar_reference
+       case default
+          call neko_error('unsupported objective in rom_mma: '//trim(typ))
+       end select
+    end do
+    if (.not. this%has_viscous .and. .not. this%has_brinkman .and. &
+         .not. this%has_scalar_mixing) &
+         call neko_error('rom_mma found no supported objective')
+  end subroutine rom_objective_configure
 
   !> Read the one supported ROM constraint from the common case JSON.
   subroutine rom_volume_constraint_configure(this, parameters)

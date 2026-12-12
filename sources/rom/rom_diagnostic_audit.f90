@@ -152,13 +152,17 @@ contains
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
             rom%basis%scalar_metric_weight, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_mixing_weight": ', &
-            rom%scalar_mixing_weight, ','
-       write(unit, '(A,ES24.16,A)') '  "viscous_weight": ', rom%viscous_weight, ','
-       write(unit, '(A,ES24.16,A)') '  "brinkman_weight": ', rom%brinkman_weight, ','
+            rom%objective_config%scalar_mixing_weight, ','
+       write(unit, '(A,ES24.16,A)') '  "viscous_weight": ', &
+            rom%objective_config%viscous_weight, ','
+       write(unit, '(A,ES24.16,A)') '  "brinkman_weight": ', &
+            rom%objective_config%brinkman_weight, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_mixing_start": ', &
-            rom%scalar_mixing_start, ','
-       write(unit, '(A,ES24.16,A)') '  "viscous_start": ', rom%viscous_start, ','
-       write(unit, '(A,ES24.16,A)') '  "brinkman_start": ', rom%brinkman_start, ','
+            rom%objective_config%scalar_mixing_start, ','
+       write(unit, '(A,ES24.16,A)') '  "viscous_start": ', &
+            rom%objective_config%viscous_start, ','
+       write(unit, '(A,ES24.16,A)') '  "brinkman_start": ', &
+            rom%objective_config%brinkman_start, ','
        write(unit, '(A,I0,A)') '  "outer_max_iterations": ', &
             this%outer_max_iterations, ','
        write(unit, '(A,I0,A)') '  "inner_iterations": ', this%inner_iterations, ','

@@ -92,9 +92,10 @@ program rom_objective_definition_diagnostic
 
   ! Exercise the production adapter that populates ROM objective configuration.
   call rom_problem%init_from_json(parameters, problem)
-  if (.not. rom_problem%has_viscous .or. .not. rom_problem%has_brinkman .or. &
-       .not. rom_problem%has_scalar_mixing .or. &
-       rom_problem%scalar_reference_value /= expected_reference) &
+  if (.not. rom_problem%objective_config%has_viscous .or. &
+       .not. rom_problem%objective_config%has_brinkman .or. &
+       .not. rom_problem%objective_config%has_scalar_mixing .or. &
+       rom_problem%objective_config%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
   if (rom_volume%value(0.7_rp,1.0_rp) /= -1.0_rp .or. &
        rom_volume%gradient_sign() /= 0.0_rp) &
