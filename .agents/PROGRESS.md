@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `a94dc80` (automatic fixed/adaptive quadratic descriptors). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `b3233d4` (automatic projected Jacobian descriptors). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -129,3 +129,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Source organization follow-up, commit `610494b`: place the pure validation trust policy in `math/`; CMake, CPU app and value/gradient validation diagnostic pass. Public module API is unchanged.
 
 - Architecture continuation, commit `a94dc80`: use automatic quadratic block descriptor arrays in fixed and adaptive assembly. CPU app, basis/cache, scalar transport and adaptive sensitivity smoke pass; errors/objective as recorded in `DECISIONS.md`. This removes descriptor-array heap allocation only; no performance claim.
+
+- Architecture continuation, commit `b3233d4`: use automatic descriptors for enriched projected Jacobian slices; preserve conditional matrix allocation. CPU build and exact BDF1/nonorthogonal regressions pass. Projected production runtime remains unverified: the manufactured gradient harness fails with `ROM BDF1 closure is not initialized` after the existing admissibility warning. No equation or cache policy changed.

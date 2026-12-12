@@ -1764,3 +1764,13 @@ one-rank adaptive exact-sensitivity smoke pass. Scalar transport/diffusion/
 cross relative errors are `6.94e-18`/`1.73e-18`/`3.47e-18`; the adaptive smoke
 objective is `1.88349396E+01`. This removes heap allocation of the descriptor
 arrays only; no timing claim is made.
+
+## Projected Jacobian descriptor storage (`b3233d4`)
+
+The local array of enriched projected convection Jacobian slices is now
+automatic, while the actual `e x e` matrices are still initialized only when
+projected-adjoint work is selected. CPU app and exact BDF1/nonorthogonal
+regressions pass. A production manufactured-gradient attempt stopped after
+native admissibility warnings with `ROM BDF1 closure is not initialized`, so it
+does not verify the projected-Jacobian runtime path. The descriptor change
+preserves equations and cache policy; no performance claim is made.
