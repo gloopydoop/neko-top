@@ -136,9 +136,49 @@ module rom_basis
      procedure, pass(this) :: prepare_projected_family => &
           rom_basis_prepare_projected_family
      procedure, pass(this) :: copy_test_rows => rom_basis_copy_test_rows
+     procedure, pass(this) :: set_mode_representations => &
+          rom_basis_set_mode_representations
   end type rom_basis_t
 
 contains
+
+  !> Replace the ordered trial/test host dictionaries and their ownership map.
+  !! Equal-space representations select trial storage and do not allocate a
+  !! second matrix. Independent projection or boundary treatment retains its
+  !! own matrix. The equality check prevents an invalid alias request.
+  subroutine rom_basis_set_mode_representations(this, trial_modes, test_modes, &
+       n_fields, alias_test)
+    class(rom_basis_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: trial_modes(:,:), test_modes(:,:)
+    integer, intent(in) :: n_fields
+    logical, intent(in) :: alias_test
+    if (size(trial_modes,1) < 1 .or. size(trial_modes,2) < 1 .or. &
+         size(test_modes,1) /= size(trial_modes,1) .or. &
+         size(test_modes,2) < 1 .or. n_fields < 1) &
+         call neko_error('ROM trial/test dictionary dimensions are inconsistent')
+    if (alias_test) then
+       if (any(shape(test_modes) /= shape(trial_modes))) &
+            call neko_error('ROM trial/test alias requires equal dictionary shapes')
+       if (any(test_modes /= trial_modes)) &
+            call neko_error('ROM trial/test storage alias requested for distinct representations')
+    end if
+    call this%modes%free()
+    if (.not. this%test_basis%aliases_trial) call this%test_basis%modes%free()
+    this%test_basis%aliases_trial = alias_test
+    this%n_rows = size(trial_modes,1)
+    this%n_modes = size(trial_modes,2)
+    this%n_fields = n_fields
+    this%test_basis%n_rows = size(test_modes,1)
+    this%test_basis%n_modes = size(test_modes,2)
+    this%test_basis%n_fields = n_fields
+    call this%modes%init(size(trial_modes,1),size(trial_modes,2))
+    this%modes%x = trial_modes
+    if (.not. alias_test) then
+       call this%test_basis%modes%init(size(test_modes,1),size(test_modes,2))
+       this%test_basis%modes%x = test_modes
+    end if
+    call this%mark_active_storage_changed()
+  end subroutine rom_basis_set_mode_representations
 
   !> Copy a row interval from the selected test dictionary into caller storage.
   !! An aliased equal-space representation has no second spatial allocation.

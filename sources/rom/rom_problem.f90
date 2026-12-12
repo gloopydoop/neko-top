@@ -619,13 +619,6 @@ contains
     if (.not. this%lift%enabled) call this%lift%init(simulation%neko_case)
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
-    call this%basis%modes%free()
-    if (.not. this%basis%test_basis%aliases_trial) &
-         call this%basis%test_basis%modes%free()
-    this%basis%test_basis%aliases_trial = .false.
-    this%basis%n_rows = size(basis, 1)
-    this%basis%n_modes = n_modes
-    this%basis%n_fields = n_fields
     this%basis%rank_forward = n_modes
     this%basis%rank_adjoint = n_modes
     this%basis%rank_enriched = n_modes
@@ -636,9 +629,7 @@ contains
     allocate(this%basis%forward_family_indices(n_modes), this%basis%adjoint_family_indices(n_modes))
     this%basis%forward_family_indices = [(i, i=1,n_modes)]
     this%basis%adjoint_family_indices = this%basis%forward_family_indices
-    call this%basis%modes%init(size(basis,1), size(basis,2))
-    call this%basis%mark_active_storage_changed()
-    this%basis%modes%x = basis
+    call this%basis%set_mode_representations(basis,basis,n_fields,.true.)
     call rom_problem_restrict_scalar_basis(this, simulation)
     ! This matrix remains host staging.  assemble_fixed performs the one
     ! basis-refresh upload for each retained mesh mode vector; a second device
@@ -2242,10 +2233,7 @@ contains
        local_basis = local_basis(:,1:this%basis%basis_forward_modes)
        n_modes = this%basis%basis_forward_modes
     end if
-    this%basis%n_fields = n_fields
     if (n_modes < 1) call neko_error('Python ROM peer returned an empty basis')
-    this%basis%n_rows = size(local_basis, 1)
-    this%basis%n_modes = n_modes
     this%basis%rank_forward = n_modes
     this%basis%rank_adjoint = n_modes
     this%basis%rank_enriched = n_modes
@@ -2255,10 +2243,7 @@ contains
     if (this%basis%n_rows /= n_fields * simulation%fluid%u%dof%size()) then
        call neko_error('ROM basis rows do not match local velocity fields')
     end if
-    call this%basis%modes%free()
-    call this%basis%modes%init(size(local_basis,1), size(local_basis,2))
-    call this%basis%mark_active_storage_changed()
-    this%basis%modes%x = local_basis
+    call this%basis%set_mode_representations(local_basis,local_basis,n_fields,.true.)
     ! The received matrix is host staging.  Retained mode vectors are uploaded
     ! once by assemble_fixed at the basis-refresh boundary.
     deallocate(local_basis)
@@ -2363,6 +2348,7 @@ contains
     real(kind=rp), allocatable :: raw_trial_basis(:, :), raw_adjoint_basis(:, :)
     real(kind=rp), allocatable :: mass(:)
     real(kind=rp), allocatable :: enriched_velocity(:, :), enriched_scalar(:,:)
+    real(kind=rp), allocatable :: enriched_basis(:, :)
     real(kind=rp), allocatable :: trial_norms(:), trial_crosses(:)
     real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:)
     real(kind=rp) :: scalar_weight, tolerance
@@ -2464,44 +2450,28 @@ contains
        enriched_use = 0
     end if
 
-    call this%basis%modes%free()
-    if (.not. this%basis%test_basis%aliases_trial) &
-         call this%basis%test_basis%modes%free()
-    this%basis%test_basis%aliases_trial = this%enriched_galerkin
     if (this%enriched_galerkin) then
-       this%basis%n_rows = fields*n; this%basis%n_modes = enriched_use
-       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = enriched_use
+       allocate(enriched_basis(fields*n,enriched_use))
+       enriched_basis(1:3*n,:) = enriched_velocity(:,1:enriched_use)
+       if (fields == 4) then
+          enriched_basis(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
+       end if
+       call this%basis%set_mode_representations(enriched_basis, &
+            enriched_basis,fields,.true.)
     else if (this%forward_enriched_adjoint) then
-       this%basis%n_rows = fields*n; this%basis%n_modes = trial_modes
-       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = enriched_use
+       allocate(enriched_basis(fields*n,enriched_use))
+       enriched_basis(1:3*n,:) = enriched_velocity(:,1:enriched_use)
+       if (fields == 4) enriched_basis(3*n+1:4*n,:) = &
+            enriched_scalar(:,1:enriched_use)
+       call this%basis%set_mode_representations(trial_basis, &
+            enriched_basis,fields,.false.)
     else
-       this%basis%n_rows = fields*n; this%basis%n_modes = trial_modes
-       this%basis%test_basis%n_rows = fields*n; this%basis%test_basis%n_modes = adjoint_modes
+       call this%basis%set_mode_representations(trial_basis, &
+            adjoint_basis,fields,.false.)
     end if
-    this%basis%n_fields = fields
-    this%basis%test_basis%n_fields = fields
-    call this%basis%modes%init(fields*n, this%basis%n_modes)
-    if (.not. this%basis%test_basis%aliases_trial) &
-         call this%basis%test_basis%modes%init(fields*n, this%basis%test_basis%n_modes)
-    call this%basis%mark_active_storage_changed()
-    if (size(this%basis%modes%x,1) /= fields*n .or. &
+    if (this%basis%n_rows /= fields*n .or. &
          this%basis%test_basis%n_rows /= fields*n) call neko_error( &
          'forward_constrained_enriched output basis shape mismatch')
-    if (this%enriched_galerkin) then
-       this%basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       ! The E:E trial/test dictionary is the same ordered matrix.
-       if (fields == 4) then
-          this%basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
-       end if
-    else if (this%forward_enriched_adjoint) then
-       this%basis%modes%x = trial_basis
-       this%basis%test_basis%modes%x(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       if (fields == 4) this%basis%test_basis%modes%x(3*n+1:4*n,:) = &
-            enriched_scalar(:,1:enriched_use)
-    else
-       this%basis%modes%x = trial_basis
-       this%basis%test_basis%modes%x = adjoint_basis
-    end if
     this%has_scalar = fields == 4
     if (allocated(this%basis%pod_overlap_forward)) deallocate(this%basis%pod_overlap_forward)
     if (allocated(this%basis%pod_overlap_adjoint)) deallocate(this%basis%pod_overlap_adjoint)
@@ -2539,6 +2509,7 @@ contains
          trial_norms, trial_crosses, adjoint_norms, adjoint_crosses)
     if (allocated(enriched_velocity)) deallocate(enriched_velocity)
     if (allocated(enriched_scalar)) deallocate(enriched_scalar)
+    if (allocated(enriched_basis)) deallocate(enriched_basis)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
   !> Receive and independently prepare the forward trial and adjoint test
@@ -2602,24 +2573,11 @@ contains
     n = simulation%fluid%u%dof%size()
     if (size(trial_basis,1) /= trial_fields*n .or. size(test_basis,1) /= test_fields*n) &
          call neko_error('Petrov basis rows do not match local velocity fields')
-    call this%basis%modes%free()
-    if (.not. this%basis%test_basis%aliases_trial) &
-         call this%basis%test_basis%modes%free()
-    this%basis%test_basis%aliases_trial = .false.
-    this%basis%n_rows = size(trial_basis,1)
-    this%basis%n_modes = trial_modes
-    this%basis%n_fields = trial_fields
-    this%basis%test_basis%n_rows = size(test_basis,1)
-    this%basis%test_basis%n_modes = test_modes
-    this%basis%test_basis%n_fields = test_fields
     this%basis%rank_forward = trial_modes
     this%basis%rank_adjoint = test_modes
     this%basis%rank_enriched = max(trial_modes, test_modes)
-    call this%basis%modes%init(size(trial_basis,1), trial_modes)
-    call this%basis%test_basis%modes%init(size(test_basis,1), test_modes)
-    call this%basis%mark_active_storage_changed()
-    this%basis%modes%x = trial_basis
-    this%basis%test_basis%modes%x = test_basis
+    call this%basis%set_mode_representations(trial_basis,test_basis, &
+         trial_fields,.false.)
     this%has_scalar = trial_fields == 4
     deallocate(trial_basis, test_basis)
   end subroutine rom_problem_load_local_petrov_basis

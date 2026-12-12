@@ -292,6 +292,7 @@ contains
   subroutine check_basis_owned_metrics()
     integer :: component, mode
     real(kind=rp) :: selected_rows(n)
+    real(kind=rp) :: selected_matrix(3*n,1), selected_test_matrix(3*n,1)
     real(kind=rp) :: packed_modes(3*n,2)
     type(vector_t) :: reconstruction, zero_lift(3)
     real(kind=rp) :: coefficients(2)
@@ -378,15 +379,19 @@ contains
        'shared equal-space basis storage was not released once')
   ! Equal E:E representations select the trial matrix by owner metadata and
   ! allocate no second spatial test matrix.
-  call shared_basis%modes%init(3*n,1)
-  shared_basis%modes%x(:,1) = [(real(i,rp),i=1,3*n)]
-  shared_basis%test_basis%n_rows = 3*n
-  shared_basis%test_basis%n_modes = 1
-  shared_basis%test_basis%aliases_trial = .true.
+  selected_matrix(:,1) = [(real(i,rp),i=1,3*n)]
+  call shared_basis%set_mode_representations(selected_matrix,selected_matrix,3,.true.)
   call shared_basis%copy_test_rows(1,1,n,selected_rows)
   if (maxval(abs(selected_rows-shared_basis%modes%x(1:n,1))) > tol .or. &
        allocated(shared_basis%test_basis%modes%x)) call neko_error( &
        'equal-space test matrix did not resolve through its trial storage owner')
+  selected_test_matrix(:,1) = -selected_matrix(:,1)
+  call shared_basis%set_mode_representations(selected_matrix,selected_test_matrix,3,.false.)
+  if (.not. allocated(shared_basis%test_basis%modes%x) .or. &
+       shared_basis%test_basis%aliases_trial) call neko_error( &
+       'independent test matrix was not retained by basis storage')
+  if (maxval(abs(shared_basis%test_basis%modes%x(:,1)-selected_test_matrix(:,1))) > tol) &
+       call neko_error('independent test matrix was not retained by basis storage')
   call shared_basis%free()
     call basis_weights%free()
     call basis_trial_metric%free(); call basis_test_metric%free()

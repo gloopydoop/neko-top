@@ -1478,3 +1478,16 @@ full-order initial field plus reduced cotangent. The CPU mini-app and
 nonorthogonal dictionary diagnostic build; a manufactured contraction check
 and coordinate-invariance/sensitivity finite-difference regression pass. The
 initial-condition and adjoint conventions are unchanged.
+
+## Basis dictionary replacement and lifecycle (pending integration)
+
+Centralize trial/test host matrix installation in
+`rom_basis_t%set_mode_representations`. Ordinary F:F and supplied diagnostic
+bases select one shared matrix; E:E selects the combined enriched matrix;
+FE and Petrov paths retain separate matrices. The owner validates an alias
+request against exact shape and values, handles prior storage teardown, and
+advances the active storage revision. CPU app and nonorthogonal dictionary
+diagnostic build; manufactured checks verify shared and independent lifecycle
+paths, while coordinate-invariance and finite-difference errors remain
+`1.11e-16/1.73e-18/1.08e-19` and `3.06e-13`. Projectors and BC handling are
+unchanged.
