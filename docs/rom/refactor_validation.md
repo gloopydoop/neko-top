@@ -2274,7 +2274,7 @@ These are CPU lifecycle and execution checks. The adaptive smoke does not
 establish derivative acceptance; GPU and full vector-potential ROM sensitivity
 remain unverified. No performance claim is made.
 
-## Retained host reduction conversion workspace (D150, `2aff0b1`)
+## Retained host reduction conversion and packing workspaces (D150/D151, `38de3e9`)
 
 `rom_reduce_buffer` now retains its extended-precision conversion array in the
 ROM assembly module and grows the allocation only when the packed reduction is
@@ -2296,3 +2296,14 @@ Artifacts: `/tmp/rom_cpu_assembly_reused_reduce_1rank.csv` and
 `/tmp/rom_cpu_assembly_reused_reduce_2rank.csv`. This verifies CPU equivalence
 and rank behavior only. GPU coverage and performance measurement are not
 claimed. The retained buffer follows the existing serial host assembly path.
+
+The same owner now also retains one `rp` packing workspace used by host matrix,
+matrix-plus-vector, and matrix-tensor reductions. Each helper grows capacity
+only when its packed shape exceeds the current allocation, and continues to
+pack/unpack in the original matrix/vector order. Rebuilt
+`ROM_rugby_ball_cpu_assembly_regression_diagnostic` at the same Release CPU
+build and reran the same fixture at one and two ranks. Both runs exit 0 with
+maximum relative errors `4.24e-16` and `2.07e-16`, respectively, against
+`5e-13`; artifacts are `/tmp/rom_cpu_assembly_reused_pack_1rank.csv` and
+`/tmp/rom_cpu_assembly_reused_pack_2rank.csv`. This is CPU equivalence only;
+GPU behavior and performance are unverified.
