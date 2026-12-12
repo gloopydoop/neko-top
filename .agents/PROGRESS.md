@@ -6,12 +6,13 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `3a58a52`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `ec040aa`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
-policies. Next inspect closure fitting/configuration call sites and
-`rom_problem_add_adaptive_mode_density` for residual math or duplicate paths
-that can move behind narrow existing owner APIs. Keep working serially in the existing
+policies. Closure value checks, active basis metric validation, volume
+constraint scaling and adaptive reduced-block storage now reside with their
+owners. Continue targeted CPU closure/operator owner diagnostics and the open
+G2/G3/G6/G8 integration evidence. Keep working serially in the existing
 CPU checkout; preserve all untracked user artifacts. Current gate states and
 open integration resources are in the canonical ledger. Do not repeat a full
 regression after mechanical changes; use targeted CPU checks and integrated
@@ -30,3 +31,7 @@ or diagnostic fields when diagnostics are disabled. The modified `neko-top`
 target and adaptive smoke diagnostic build; the one-rank smoke exits 0 with 8
 modes and objective `1.88349396E+01`. The existing experimental algebraic
 warning remains; this is not derivative verification.
+
+Adaptive operator reassembly retains same-rank reduced blocks until the
+operator owner replaces them. One-rank smoke output is unchanged, and the
+operator owner diagnostic passes same-rank replacement and rank-change checks.
