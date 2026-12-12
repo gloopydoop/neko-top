@@ -20,7 +20,8 @@ program rom_nonorthogonal_dictionary_diagnostic
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
-       rom_sensitivity_accumulate_initial_projection_cotangents
+       rom_sensitivity_accumulate_initial_projection_cotangents, &
+       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
@@ -155,9 +156,12 @@ contains
     type(rom_basis_t) :: basis
     type(rom_lift_t) :: lift
     type(rom_adaptive_bdf1_moments_t) :: moments
-    type(vector_t) :: values(3,1), gradients(3,1,3), product
+    type(vector_t) :: values(3,1), gradients(3,1,3), product, product_two
     type(vector_t) :: initial_homogeneous(3), initial_state, initial_cotangent
+    type(vector_t) :: chi, viscous_mask, brinkman_mask
     real(kind=rp) :: expected_values(3,n), expected_gradients(3,3,n)
+    real(kind=rp) :: viscous_first(1), viscous_second(1,1)
+    real(kind=rp) :: brinkman_first(1), brinkman_second(1,1)
     real(kind=rp), parameter :: local_dt = 0.25_rp, scalar_weight = 1.7_rp
     integer :: c, d, p
 
@@ -172,6 +176,8 @@ contains
           basis%velocity_gradients(c,1,d)%x = real(c+d,rp)*[0.4_rp,0.8_rp]
           call gradients(c,1,d)%init(n); gradients(c,1,d)%x = 0.0_rp
           call lift%scalar_gradient_vectors(d)%init(n)
+          call lift%gradient_vectors(c,d)%init(n)
+          lift%gradient_vectors(c,d)%x = real(c+d,rp)*[0.15_rp,0.35_rp]
        end do
     end do
     call basis%scalar_modes(1)%init(n)
@@ -182,12 +188,21 @@ contains
        lift%scalar_gradient_vectors(d)%x = real(d,rp)*[0.5_rp,0.25_rp]
        call initial_homogeneous(d)%init(n)
        initial_homogeneous(d)%x = real(d,rp)*[0.3_rp,0.9_rp]
+       call lift%velocity_vectors(d)%init(n)
+       lift%velocity_vectors(d)%x = real(d,rp)*[0.4_rp,0.2_rp]
     end do
+    call chi%init(n); chi%x = [0.8_rp,0.6_rp]
+    call viscous_mask%init(n); viscous_mask%x = [1.0_rp,0.5_rp]
+    call brinkman_mask%init(n); brinkman_mask%x = [0.25_rp,1.0_rp]
     call initial_state%init(1); initial_state%x(1) = 0.7_rp
     call initial_cotangent%init(1); initial_cotangent%x(1) = 0.8_rp
-    allocate(moments%quadratic(1,1,1),moments%old_state(1,1))
+    allocate(moments%quadratic(1,1,1),moments%old_state(1,1), &
+         moments%new_state(1,1),moments%lambda(1))
     moments%quadratic = 2.0_rp; moments%old_state = 3.0_rp
-    call product%init(n)
+    moments%new_state = 1.2_rp; moments%lambda = 0.6_rp
+    viscous_first = 0.4_rp; viscous_second = 0.2_rp
+    brinkman_first = 0.3_rp; brinkman_second = 0.5_rp
+    call product%init(n); call product_two%init(n)
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
          basis,moments,local_dt,values,gradients,product)
     expected_values = 0.0_rp; expected_gradients = 0.0_rp
@@ -222,6 +237,28 @@ contains
        end do
     end do
     do c = 1,3
+       do d = 1,3
+          do p = 1,n
+             expected_gradients(c,d,p) = expected_gradients(c,d,p)- &
+                  2.0_rp*local_dt*0.9_rp*1.2_rp* &
+                  basis%velocity_gradients(c,1,d)%x(p)+ &
+                  viscous_mask%x(p)*(0.4_rp*lift%gradient_vectors(c,d)%x(p)+ &
+                  0.2_rp*basis%velocity_gradients(c,1,d)%x(p))
+          end do
+       end do
+       do p = 1,n
+          expected_values(c,p) = expected_values(c,p)- &
+               2.0_rp*local_dt*1.2_rp*chi%x(p)*basis%velocity_modes(c,1)%x(p)- &
+               local_dt*0.6_rp*chi%x(p)*lift%velocity_vectors(c)%x(p)+ &
+               chi%x(p)*brinkman_mask%x(p)*(0.3_rp*lift%velocity_vectors(c)%x(p)+ &
+               0.5_rp*basis%velocity_modes(c,1)%x(p))
+       end do
+    end do
+    call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
+         basis,lift,moments,local_dt,0.9_rp,chi,viscous_mask,brinkman_mask, &
+         viscous_first,viscous_second,brinkman_first,brinkman_second, &
+         values,gradients,product,product_two)
+    do c = 1,3
        if (maxval(abs(values(c,1)%x-expected_values(c,:))) > tol) &
             call neko_error('BDF1 velocity/scalar quadratic mode cotangent changed')
        do d = 1,3
@@ -229,12 +266,14 @@ contains
                call neko_error('BDF1 velocity quadratic gradient cotangent changed')
        end do
     end do
-    call product%free()
+    call product%free(); call product_two%free()
     do c = 1,3
        call basis%velocity_modes(c,1)%free(); call values(c,1)%free()
+       call lift%velocity_vectors(c)%free()
        do d = 1,3
           call basis%velocity_gradients(c,1,d)%free()
           call gradients(c,1,d)%free()
+          call lift%gradient_vectors(c,d)%free()
        end do
     end do
     do d = 1,3

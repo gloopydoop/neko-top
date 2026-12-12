@@ -29,7 +29,8 @@ module rom_problem
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
-       rom_sensitivity_accumulate_initial_projection_cotangents
+       rom_sensitivity_accumulate_initial_projection_cotangents, &
+       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -2017,51 +2018,12 @@ contains
     this%velocity_mode_cotangent_seconds = this%velocity_mode_cotangent_seconds + &
          real(MPI_WTIME(),rp) - timer_start
 
-    ! Implicit viscous and Brinkman terms at the new BDF1 state.
-    do i = 1, r
-       do j = 1, r
-          do c = 1, 3
-             do d = 1, 3
-                call vector_add2s2(mode_gradient(c,i,d), this%basis%velocity_gradients(c,j,d), &
-                     -this%dt * nu * bdf1_moments%new_state(i,j))
-                call vector_add2s2(mode_gradient(c,j,d), this%basis%velocity_gradients(c,i,d), &
-                     -this%dt * nu * bdf1_moments%new_state(i,j))
-             end do
-             call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
-             call vector_add2s2(mode_value(c,i), product, -this%dt * bdf1_moments%new_state(i,j))
-             call vector_col3(product, current_chi, this%basis%velocity_modes(c,i))
-             call vector_add2s2(mode_value(c,j), product, -this%dt * bdf1_moments%new_state(i,j))
-          end do
-       end do
-    end do
-    do i = 1, r
-       do c = 1, 3
-          call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
-          call vector_add2s2(mode_value(c,i), product, -this%dt * bdf1_moments%lambda(i))
-       end do
-    end do
-
-    ! Windowed objective moments, applied once to each spatial mode.
-    do i = 1, r
-       do c = 1, 3
-          do d = 1, 3
-             call vector_col3(product, this%viscous_mask, this%lift%gradient_vectors(c,d))
-             call vector_add2s2(mode_gradient(c,i,d), product, objective_moments%viscous_first(i))
-             do j = 1, r
-                call vector_col3(product, this%viscous_mask, this%basis%velocity_gradients(c,j,d))
-                call vector_add2s2(mode_gradient(c,i,d), product, objective_moments%viscous_second(i,j))
-             end do
-          end do
-          call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
-          call vector_col3(product_two, this%brinkman_mask, product)
-          call vector_add2s2(mode_value(c,i), product_two, objective_moments%brinkman_first(i))
-          do j = 1, r
-             call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
-             call vector_col3(product_two, this%brinkman_mask, product)
-             call vector_add2s2(mode_value(c,i), product_two, objective_moments%brinkman_second(i,j))
-          end do
-       end do
-    end do
+    call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
+         this%basis,this%lift,bdf1_moments,this%dt,nu,current_chi, &
+         this%viscous_mask,this%brinkman_mask, &
+         objective_moments%viscous_first,objective_moments%viscous_second, &
+         objective_moments%brinkman_first,objective_moments%brinkman_second, &
+         mode_value,mode_gradient,product,product_two)
 
     ! Scalar advection is contracted by the sensitivity owner using the
     ! same replicated BDF1 moments and explicit scalar metric weight.

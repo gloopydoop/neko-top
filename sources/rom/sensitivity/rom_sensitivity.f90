@@ -30,6 +30,7 @@ module rom_sensitivity
   public :: rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents
   public :: rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
   public :: rom_sensitivity_accumulate_initial_projection_cotangents
+  public :: rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
 
   !> Replicated coefficient moments for differentiating the BDF1 ROM residual.
   type :: rom_adaptive_bdf1_moments_t
@@ -342,6 +343,76 @@ contains
        end do
     end do
   end subroutine rom_sensitivity_accumulate_initial_projection_cotangents
+
+  !> Accumulate BDF1 implicit diffusion/Brinkman and objective mode cotangents.
+  !! These spatial products are local; replicated temporal/objective moments
+  !! and masks are consumed without an MPI reduction.
+  subroutine rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
+       basis, lift, moments, dt, nu, chi, viscous_mask, brinkman_mask, &
+       viscous_first, viscous_second, brinkman_first, brinkman_second, &
+       mode_value, mode_gradient, product, product_two)
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(rom_adaptive_bdf1_moments_t), intent(in) :: moments
+    real(kind=rp), intent(in) :: dt, nu
+    type(vector_t), intent(in) :: chi, viscous_mask, brinkman_mask
+    real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
+    real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
+    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
+    type(vector_t), intent(inout) :: product, product_two
+    integer :: r, i, j, c, d
+
+    r = size(basis%velocity_modes,2)
+    if (r < 1 .or. size(mode_value,1) /= 3 .or. size(mode_value,2) /= r .or. &
+         size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
+         size(mode_gradient,3) /= 3 .or. any(shape(moments%new_state) /= [r,r]) .or. &
+         size(moments%lambda) /= r .or. any(shape(viscous_second) /= [r,r]) .or. &
+         any(shape(brinkman_second) /= [r,r]) .or. size(viscous_first) /= r .or. &
+         size(brinkman_first) /= r) call neko_error( &
+         'adaptive implicit/objective mode cotangent dimensions are inconsistent')
+    do i = 1,r
+       do j = 1,r
+          do c = 1,3
+             do d = 1,3
+                call vector_add2s2(mode_gradient(c,i,d), &
+                     basis%velocity_gradients(c,j,d),-dt*nu*moments%new_state(i,j))
+                call vector_add2s2(mode_gradient(c,j,d), &
+                     basis%velocity_gradients(c,i,d),-dt*nu*moments%new_state(i,j))
+             end do
+             call vector_col3(product,chi,basis%velocity_modes(c,j))
+             call vector_add2s2(mode_value(c,i),product,-dt*moments%new_state(i,j))
+             call vector_col3(product,chi,basis%velocity_modes(c,i))
+             call vector_add2s2(mode_value(c,j),product,-dt*moments%new_state(i,j))
+          end do
+       end do
+    end do
+    do i = 1,r
+       do c = 1,3
+          call vector_col3(product,chi,lift%velocity_vectors(c))
+          call vector_add2s2(mode_value(c,i),product,-dt*moments%lambda(i))
+       end do
+    end do
+    do i = 1,r
+       do c = 1,3
+          do d = 1,3
+             call vector_col3(product,viscous_mask,lift%gradient_vectors(c,d))
+             call vector_add2s2(mode_gradient(c,i,d),product,viscous_first(i))
+             do j = 1,r
+                call vector_col3(product,viscous_mask,basis%velocity_gradients(c,j,d))
+                call vector_add2s2(mode_gradient(c,i,d),product,viscous_second(i,j))
+             end do
+          end do
+          call vector_col3(product,chi,lift%velocity_vectors(c))
+          call vector_col3(product_two,brinkman_mask,product)
+          call vector_add2s2(mode_value(c,i),product_two,brinkman_first(i))
+          do j = 1,r
+             call vector_col3(product,chi,basis%velocity_modes(c,j))
+             call vector_col3(product_two,brinkman_mask,product)
+             call vector_add2s2(mode_value(c,i),product_two,brinkman_second(i,j))
+          end do
+       end do
+    end do
+  end subroutine rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
 
   !> Accumulate coefficient-space temporal sums and outer-product correlations.
   !! These ROM quantities are replicated on each rank and must not be reduced.
