@@ -2108,4 +2108,6 @@ passes those arrays to the existing sensitivity kernels and releases them at
 its full array teardown. Release CPU smoke passes with objective
 `1.88349396E+01`; the operator/cache diagnostic verifies same-shape reset,
 rank-change rebuild and repeated free lifecycle. No cotangent formula or
-device policy changed.
+cotangent formula changed. Workspace reset uses Neko `vector_cfill` so the
+host and device mirrors follow the same zeroing contract; GPU runtime remains
+unverified.

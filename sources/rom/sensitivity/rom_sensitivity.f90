@@ -16,7 +16,7 @@ module rom_sensitivity
   use neko_ext, only: field_to_vector, vector_to_field
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, &
-       vector_cmult2, vector_vdot3, vector_copy
+       vector_cmult2, vector_vdot3, vector_copy, vector_cfill
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
   use neko_config, only: NEKO_BCKND_DEVICE, NEKO_BCKND_XSMM
   use mxm_wrapper, only: mxm
@@ -91,9 +91,9 @@ contains
     this%rank = rank
     do i = 1,rank
        do c = 1,3
-          this%values(c,i)%x = 0.0_rp
+          call vector_cfill(this%values(c,i),0.0_rp)
           do d = 1,3
-             this%gradients(c,i,d)%x = 0.0_rp
+             call vector_cfill(this%gradients(c,i,d),0.0_rp)
           end do
        end do
     end do

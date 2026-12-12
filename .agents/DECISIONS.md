@@ -264,3 +264,5 @@ D140 — 2026-12-12 / post-P8 architecture / integrated at `96cae9c`: Reuse same
 D141 — 2026-12-12 / post-P8 architecture / integrated at `435776f`: Keep candidate operator blocks alive when `rom_problem_free_trajectories` clears per-evaluation state; full owner teardown still frees them. Adaptive one-rank CPU smoke passes with unchanged objective. This restores the intended shape-aware reuse across optimizer candidates; no performance claim.
 
 D142 — 2026-12-12 / post-P8 architecture / integrated at `81366e1`: Put adaptive mode-value and gradient cotangent storage under a shape-aware sensitivity workspace, retain same-shape spatial vectors across evaluations, clear before accumulation and rebuild on dimension changes. CPU adaptive smoke and workspace/cache diagnostic pass. Pullback formulas and device policy are unchanged; no performance claim.
+
+D143 — 2026-12-12 / post-P8 architecture / follow-up: Zero reused cotangent vectors through Neko `vector_cfill`, matching the original init behavior for both host and device mirrors. CPU workspace/cache diagnostic and adaptive smoke pass again; GPU runtime remains unverified.
