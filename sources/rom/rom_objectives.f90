@@ -10,6 +10,9 @@ module rom_objectives
        vector_cadd
   use rom_assembly, only: rom_glsc2_local, rom_glsc3_local, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
+  use json_file_module, only: json_file
+  use json_utils, only: json_get, json_get_or_default, json_extract_item
+  use utils, only: neko_error
   implicit none
   private
 
@@ -25,8 +28,73 @@ module rom_objectives
   public :: rom_brinkman_value
   public :: rom_quadratic_value
   public :: rom_brinkman_density
+  public :: rom_volume_constraint_t
+
+  !> Supported unmapped design-volume constraint definition and algebra.
+  type :: rom_volume_constraint_t
+     character(len=80) :: mask_name = ''
+     logical :: enabled = .false.
+     logical :: is_max = .false.
+     real(kind=rp) :: limit = 0.0_rp
+   contains
+     procedure :: configure => rom_volume_constraint_configure
+     procedure :: value => rom_volume_constraint_value
+     procedure :: gradient_sign => rom_volume_constraint_gradient_sign
+  end type rom_volume_constraint_t
 
 contains
+
+  !> Read the one supported ROM constraint from the common case JSON.
+  subroutine rom_volume_constraint_configure(this, parameters)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    type(json_file) :: item
+    character(len=:), allocatable :: typ, mask_name
+    integer :: n_items
+
+    this%enabled = .false.
+    this%mask_name = ''
+    this%limit = 0.0_rp
+    this%is_max = .false.
+    if (.not. parameters%valid_path('optimization.constraints')) return
+    call parameters%info('optimization.constraints', n_children=n_items)
+    if (n_items == 0) return
+    if (n_items /= 1) call neko_error('rom_mma requires one volume constraint')
+    call json_extract_item(parameters, 'optimization.constraints', 1, item)
+    call json_get(item, 'type', typ)
+    if (trim(typ) /= 'volume') call neko_error('rom_mma only supports a volume constraint')
+    call json_get_or_default(item, 'mask_name', mask_name, '')
+    call json_get(item, 'limit', this%limit)
+    call json_get_or_default(item, 'is_max', this%is_max, .false.)
+    if ('mapping' .in. item) call neko_error( &
+         'ROM volume constraint does not support a separate mapping')
+    this%mask_name = trim(mask_name)
+    this%enabled = .true.
+  end subroutine rom_volume_constraint_configure
+
+  !> Evaluate the configured inequality using the production sign convention.
+  function rom_volume_constraint_value(this, volume, domain) result(value)
+    class(rom_volume_constraint_t), intent(in) :: this
+    real(kind=rp), intent(in) :: volume, domain
+    real(kind=rp) :: value
+    if (.not. this%enabled) then
+       value = -1.0_rp
+    else if (this%is_max) then
+       value = volume/domain-this%limit
+    else
+       value = this%limit-volume/domain
+    end if
+  end function rom_volume_constraint_value
+
+  !> Return the raw constant MMA density scale before design projection.
+  function rom_volume_constraint_gradient_sign(this) result(sign)
+    class(rom_volume_constraint_t), intent(in) :: this
+    real(kind=rp) :: sign
+    sign = 0.0_rp
+    if (.not. this%enabled) return
+    sign = 1.0_rp
+    if (.not. this%is_max) sign = -1.0_rp
+  end function rom_volume_constraint_gradient_sign
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!

@@ -53,7 +53,8 @@ module rom_problem
        rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
-       rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value
+       rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value, &
+       rom_volume_constraint_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_project_basis, rom_project_test_basis, &
        rom_restrict_scalar_basis, &
@@ -240,10 +241,7 @@ module rom_problem
      character(len=80) :: viscous_mask_name = ''
      character(len=80) :: brinkman_mask_name = ''
      character(len=80) :: scalar_mixing_mask_name = ''
-     character(len=80) :: volume_mask_name = ''
-     logical :: has_volume_constraint = .false.
-     logical :: volume_is_max = .false.
-     real(kind=rp) :: volume_limit = 0.0_rp
+     type(rom_volume_constraint_t) :: volume_constraint
      real(kind=rp) :: volume_domain = 0.0_rp
      real(kind=rp) :: viscous_domain = 0.0_rp
      real(kind=rp) :: brinkman_domain = 0.0_rp
@@ -493,7 +491,7 @@ contains
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
     call read_rom_objectives(this, parameters, problem, dealias)
-    call read_rom_constraint(this, parameters)
+    call this%volume_constraint%configure(parameters)
   end subroutine rom_problem_init_from_json
 
   !> Initialise the ROM time grid and problem-dependent physical metadata.
@@ -742,8 +740,8 @@ contains
     policy%spatial_closure_enabled = this%spatial_closure_enabled
     policy%spatial_closure_fd_check = this%spatial_closure_fd_check
     policy%urans_closure_enabled = this%urans_closure_enabled
-    policy%volume_is_max = this%volume_is_max
-    policy%volume_limit = this%volume_limit
+    policy%volume_is_max = this%volume_constraint%is_max
+    policy%volume_limit = this%volume_constraint%limit
   end subroutine rom_problem_get_optimizer_policy
 
   !> Copy the scalar performance values currently owned by this ROM problem.
@@ -820,7 +818,7 @@ contains
     this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp) - timer_start
     call vector_copy(density, density_vector)
     if (present(constraint_density)) then
-       if (.not. this%has_volume_constraint) then
+       if (.not. this%volume_constraint%enabled) then
           constraint_density = 0.0_rp
        else
           ! This legacy array output is a standalone diagnostic adapter, not
@@ -829,11 +827,8 @@ contains
           ! assembled by compute_volume_constraint below.
           if (NEKO_BCKND_DEVICE .eq. 1) call this%volume_mask%copy_from( &
                DEVICE_TO_HOST, sync = .true.)
-          if (this%volume_is_max) then
-             constraint_density(1,:) = this%volume_mask%x / this%volume_domain
-          else
-             constraint_density(1,:) = -this%volume_mask%x / this%volume_domain
-          end if
+          constraint_density(1,:) = this%volume_constraint%gradient_sign() * &
+               this%volume_mask%x / this%volume_domain
        end if
     end if
     call neko_scratch_registry%relinquish_vector(density_index)
@@ -865,7 +860,7 @@ contains
     integer :: raw_index, derivative_index, n
     real(kind=rp) :: volume
 
-    if (.not. this%has_volume_constraint) then
+    if (.not. this%volume_constraint%enabled) then
        value = -1.0_rp
        ! This is a host-small dummy return.  Keep its host mirror explicit;
        ! the unconstrained MMA path never consumes a device derivative row.
@@ -888,11 +883,7 @@ contains
 
     ! vector_glsc3 is already a global Neko contraction.
     volume = vector_glsc3(this%weights, this%volume_mask, raw_design)
-    if (this%volume_is_max) then
-       value = volume / this%volume_domain - this%volume_limit
-    else
-       value = this%volume_limit - volume / this%volume_domain
-    end if
+    value = this%volume_constraint%value(volume, this%volume_domain)
 
     call neko_scratch_registry%request_vector(derivative, derivative_index, &
          n, .true.)
@@ -904,11 +895,8 @@ contains
     ! the mathematically exact quadrature derivative while the full-order MMA
     ! path intentionally uses the smoothed constant-weight convention.
     call vector_copy(derivative, this%volume_mask)
-    if (this%volume_is_max) then
-       call vector_cmult(derivative, 1.0_rp / this%volume_domain)
-    else
-       call vector_cmult(derivative, -1.0_rp / this%volume_domain)
-    end if
+    call vector_cmult(derivative, this%volume_constraint%gradient_sign() / &
+         this%volume_domain)
     if (NEKO_BCKND_DEVICE .eq. 1) then
        ! The ROM currently exposes one design-only volume constraint.  The
        ! one-row matrix is contiguous, so this is a direct device copy.
@@ -1802,13 +1790,8 @@ contains
        end if
     end do
     if (present(constraints)) then
-       if (.not. this%has_volume_constraint) then
-          constraints(1) = -1.0_rp
-       else if (this%volume_is_max) then
-          constraints(1) = this%candidate_volume / this%volume_domain - this%volume_limit
-       else
-          constraints(1) = this%volume_limit - this%candidate_volume / this%volume_domain
-       end if
+       constraints(1) = this%volume_constraint%value(this%candidate_volume, &
+            this%volume_domain)
     end if
     objective = this%objective_value
     this%objectives_ready = .true.
@@ -2721,38 +2704,6 @@ contains
        call neko_error('rom_mma found no supported objective')
     end if
   end subroutine read_rom_objectives
-
-  !> Parse the optional supported volume constraint configuration.
-  subroutine read_rom_constraint(this, parameters)
-    class(rom_problem_t), intent(inout) :: this
-    type(json_file), intent(inout) :: parameters
-    type(json_file) :: item
-    character(len=:), allocatable :: typ, mask_name
-    logical :: is_max
-    real(kind=rp) :: limit
-    integer :: n_items
-
-    this%has_volume_constraint = .false.
-    this%volume_mask_name = ''
-    this%volume_limit = 0.0_rp
-    this%volume_is_max = .false.
-    if (.not. parameters%valid_path('optimization.constraints')) return
-    call parameters%info('optimization.constraints', n_children = n_items)
-    if (n_items == 0) return
-    if (n_items /= 1) call neko_error('rom_mma requires one volume constraint')
-    call json_extract_item(parameters, 'optimization.constraints', 1, item)
-    call json_get(item, 'type', typ)
-    if (trim(typ) /= 'volume') call neko_error('rom_mma only supports a volume constraint')
-    call json_get_or_default(item, 'mask_name', mask_name, '')
-    call json_get(item, 'limit', limit)
-    call json_get_or_default(item, 'is_max', is_max, .false.)
-    if ('mapping' .in. item) call neko_error( &
-         'ROM volume constraint does not support a separate mapping')
-    this%volume_mask_name = trim(mask_name)
-    this%volume_limit = limit
-    this%volume_is_max = is_max
-    this%has_volume_constraint = .true.
-  end subroutine read_rom_constraint
 
   !> Rebuild basis and fixed operators after a full-order refresh.
   subroutine rom_problem_refresh(this, simulation)
@@ -3824,8 +3775,8 @@ contains
     this%brinkman_domain = vector_glsc2(this%weights, this%brinkman_mask)
     this%scalar_mixing_domain = vector_glsc2(this%weights, this%scalar_mixing_mask)
     ! vector_glsc2 performs the global MPI reduction internally.
-    if (this%has_volume_constraint) then
-       call get_zone_mask(this%volume_mask_name, n, this%volume_mask)
+    if (this%volume_constraint%enabled) then
+       call get_zone_mask(this%volume_constraint%mask_name, n, this%volume_mask)
        this%volume_domain = vector_glsc2(this%weights, this%volume_mask)
        if (this%volume_domain <= 0.0_rp) call neko_error('ROM volume mask has zero measure')
     else
@@ -4320,7 +4271,7 @@ contains
     if (present(volume)) then
        ! The production volume constraint integrates the unfiltered design
        ! variable, not the mapped Brinkman coefficient used by the PDE.
-       if (this%has_volume_constraint) then
+       if (this%volume_constraint%enabled) then
           call neko_scratch_registry%request_vector(raw_design, raw_design_index, &
                n, .true.)
           call design%get_values(raw_design)

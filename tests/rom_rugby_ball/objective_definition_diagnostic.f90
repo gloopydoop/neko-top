@@ -15,6 +15,7 @@ program rom_objective_definition_diagnostic
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
+  use rom_objectives, only: rom_volume_constraint_t
   use user, only: user_setup
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -24,6 +25,7 @@ program rom_objective_definition_diagnostic
   type(simulation_t) :: simulation
   type(problem_t) :: problem
   type(rom_problem_t) :: rom_problem
+  type(rom_volume_constraint_t) :: rom_volume
   class(constraint_t), allocatable :: volume_constraint
   type(vector_t) :: constraint_values
   type(matrix_t) :: constraint_sensitivities
@@ -94,6 +96,17 @@ program rom_objective_definition_diagnostic
        .not. rom_problem%has_scalar_mixing .or. &
        rom_problem%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
+  if (rom_volume%value(0.7_rp,1.0_rp) /= -1.0_rp .or. &
+       rom_volume%gradient_sign() /= 0.0_rp) &
+       call neko_error('disabled ROM volume constraint changed its sentinel contract')
+  rom_volume%enabled = .true.; rom_volume%is_max = .true.; rom_volume%limit = 0.5_rp
+  if (abs(rom_volume%value(0.7_rp,1.0_rp)-0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+       rom_volume%gradient_sign() /= 1.0_rp) &
+       call neko_error('ROM maximum volume constraint sign changed')
+  rom_volume%is_max = .false.
+  if (abs(rom_volume%value(0.7_rp,1.0_rp)+0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+       rom_volume%gradient_sign() /= -1.0_rp) &
+       call neko_error('ROM minimum volume constraint sign changed')
   call rom_problem%free()
   call constraint_values%free()
   call constraint_sensitivities%free()
