@@ -994,10 +994,10 @@ contains
        call enriched_implicit%free()
        call this%enriched_time_scheme%prepare(this%enriched_adjoint_model, this%dt)
     end if
-    if (allocated(this%rom%memory_indices)) then
+    if (this%rom%memory_closure%has_runtime()) then
        call this%trajectory%init(r, this%n_steps, this%rom%revision, &
             this%basis%active_value_revision, this%time_start, this%dt, &
-            memory_rank=size(this%rom%memory_indices), &
+            memory_rank=this%rom%memory_closure%runtime_size(), &
             basis_storage_revision=this%basis%active_storage_revision)
     else
        call this%trajectory%init(r, this%n_steps, this%rom%revision, &

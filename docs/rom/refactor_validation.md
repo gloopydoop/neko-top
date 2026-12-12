@@ -1428,3 +1428,19 @@ Checks: CPU mini-app and nonorthogonal dictionary diagnostic build. A
 manufactured one-state case checks the two mass occurrences; trajectory,
 objective and sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, with FD
 error `3.06e-13`. No residual derivative formula changed.
+
+## Memory closure runtime ownership (pending integration)
+
+Move the frozen memory runtime indices/operator/timescale and its forward
+recurrence, explicit residual and exact adjoint recurrence into
+`rom_memory_closure_t`. `rom_model_t` owns the closure object; the BDF1
+integrator and adjoint delegate closure-specific updates. The URANS
+(time-varying) closure remains a separate contract and the existing explicit
+combination rejection stays in place. Model export obtains a read-only copy of
+the closure runtime data.
+
+Checks: CPU mini-app, memory closure owner and nonorthogonal dictionary targets
+build. The memory diagnostic checks manufactured residual/update/adjoint
+contributions and the actual two-step model forward-adjoint initial-state
+finite-difference pair; the temporal fit residual remains `3.88e-16`. No
+memory or BDF1 equation changed.

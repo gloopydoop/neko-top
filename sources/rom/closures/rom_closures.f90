@@ -53,9 +53,25 @@ module rom_closures
      integer, allocatable :: fit_indices(:)
      real(kind=rp), allocatable :: singular_values(:), fit_times(:)
      real(kind=rp), allocatable :: fit_reference(:,:), target(:,:), predicted(:,:)
+     logical, private :: runtime_enabled = .false.
+     integer, allocatable, private :: runtime_indices(:)
+     real(kind=rp), allocatable, private :: runtime_operator(:,:)
+     real(kind=rp), private :: runtime_tau = 0.0_rp
    contains
      procedure, public :: fit => rom_memory_closure_fit
      procedure, public :: project_reference => rom_memory_closure_project_reference
+     procedure, public :: set_runtime => rom_memory_closure_set_runtime
+     procedure, public :: clear_runtime => rom_memory_closure_clear_runtime
+     procedure, public :: has_runtime => rom_memory_closure_has_runtime
+     procedure, public :: runtime_size => rom_memory_closure_runtime_size
+     procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
+     procedure, public :: memory_alpha => rom_memory_closure_alpha
+     procedure, public :: memory_beta => rom_memory_closure_beta
+     procedure, public :: init_memory_state => rom_memory_closure_init_state
+     procedure, public :: add_explicit_residual => rom_memory_closure_add_residual
+     procedure, public :: advance_memory_state => rom_memory_closure_advance_state
+     procedure, public :: add_future_adjoint => rom_memory_closure_add_future_adjoint
+     procedure, public :: add_current_adjoint => rom_memory_closure_add_current_adjoint
      procedure, public :: write_fit_diagnostics => rom_memory_closure_write_fit_diagnostics
      procedure, public :: clear_fit_data => rom_memory_closure_clear_fit_data
      procedure, public :: free => rom_memory_closure_free
@@ -84,6 +100,138 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Store the runtime part of the frozen temporal memory closure.
+  subroutine rom_memory_closure_set_runtime(this, indices, operator, tau)
+    class(rom_memory_closure_t), intent(inout) :: this
+    integer, intent(in) :: indices(:)
+    real(kind=rp), intent(in) :: operator(:,:), tau
+    integer :: i
+    if (size(indices) < 1 .or. size(operator,1) < 1 .or. &
+         size(operator,2) /= size(indices) .or. any(indices < 1) .or. &
+         any(indices > size(operator,1)) .or. .not. ieee_is_finite(tau) .or. tau <= 0.0_rp .or. &
+         any(.not. ieee_is_finite(operator))) &
+         call neko_error('invalid ROM memory closure runtime data')
+    do i = 1,size(indices)
+       if (count(indices == indices(i)) /= 1) &
+            call neko_error('duplicate ROM memory closure state index')
+    end do
+    this%runtime_indices = indices
+    this%runtime_operator = operator
+    this%runtime_tau = tau
+    this%runtime_enabled = .true.
+  end subroutine rom_memory_closure_set_runtime
+
+  subroutine rom_memory_closure_clear_runtime(this)
+    class(rom_memory_closure_t), intent(inout) :: this
+    if (allocated(this%runtime_indices)) deallocate(this%runtime_indices)
+    if (allocated(this%runtime_operator)) deallocate(this%runtime_operator)
+    this%runtime_tau = 0.0_rp
+    this%runtime_enabled = .false.
+  end subroutine rom_memory_closure_clear_runtime
+
+  logical function rom_memory_closure_has_runtime(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_has_runtime = this%runtime_enabled
+  end function rom_memory_closure_has_runtime
+
+  integer function rom_memory_closure_runtime_size(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_runtime_size = 0
+    if (this%runtime_enabled) rom_memory_closure_runtime_size = size(this%runtime_indices)
+  end function rom_memory_closure_runtime_size
+
+  subroutine rom_memory_closure_copy_runtime(this, indices, operator, tau)
+    class(rom_memory_closure_t), intent(in) :: this
+    integer, allocatable, intent(out) :: indices(:)
+    real(kind=rp), allocatable, intent(out) :: operator(:,:)
+    real(kind=rp), intent(out) :: tau
+    if (.not. this%runtime_enabled) then
+       tau = 0.0_rp
+       return
+    end if
+    indices = this%runtime_indices
+    operator = this%runtime_operator
+    tau = this%runtime_tau
+  end subroutine rom_memory_closure_copy_runtime
+
+  real(kind=rp) function rom_memory_closure_alpha(this, dt) result(alpha)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: dt
+    if (.not. this%runtime_enabled .or. dt <= 0.0_rp) &
+         call neko_error('invalid ROM memory closure time integration')
+    alpha = this%runtime_tau/(this%runtime_tau+dt)
+  end function rom_memory_closure_alpha
+
+  real(kind=rp) function rom_memory_closure_beta(this, dt) result(beta)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: dt
+    if (.not. this%runtime_enabled .or. dt <= 0.0_rp) &
+         call neko_error('invalid ROM memory closure time integration')
+    beta = dt/(this%runtime_tau+dt)
+  end function rom_memory_closure_beta
+
+  subroutine rom_memory_closure_init_state(this, initial, memory_state)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: initial(:)
+    real(kind=rp), intent(out) :: memory_state(:)
+    if (.not. this%runtime_enabled .or. size(initial) /= size(this%runtime_operator,1) .or. &
+         size(memory_state) /= size(this%runtime_indices)) &
+         call neko_error('ROM memory closure initial state shape mismatch')
+    memory_state = initial(this%runtime_indices)
+  end subroutine rom_memory_closure_init_state
+
+  subroutine rom_memory_closure_add_residual(this, state, memory_state, residual)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: state(:), memory_state(:)
+    real(kind=rp), intent(inout) :: residual(:)
+    if (.not. this%runtime_enabled .or. size(state) /= size(this%runtime_operator,1) .or. &
+         size(memory_state) /= size(this%runtime_indices) .or. size(residual) /= size(state)) &
+         call neko_error('ROM memory closure residual shape mismatch')
+    residual = residual+matmul(this%runtime_operator, &
+         memory_state-state(this%runtime_indices))
+  end subroutine rom_memory_closure_add_residual
+
+  subroutine rom_memory_closure_advance_state(this, state, memory_state, dt)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: state(:), dt
+    real(kind=rp), intent(inout) :: memory_state(:)
+    if (.not. this%runtime_enabled .or. size(state) /= size(this%runtime_operator,1) .or. &
+         size(memory_state) /= size(this%runtime_indices)) &
+         call neko_error('ROM memory closure update shape mismatch')
+    memory_state = this%memory_alpha(dt)*memory_state+ &
+         this%memory_beta(dt)*state(this%runtime_indices)
+  end subroutine rom_memory_closure_advance_state
+
+  subroutine rom_memory_closure_add_future_adjoint(this, next_adjoint, pz, dt)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(inout) :: next_adjoint(:)
+    real(kind=rp), intent(in) :: pz(:), dt
+    if (.not. this%runtime_enabled .or. size(next_adjoint) /= size(this%runtime_operator,1) .or. &
+         size(pz) /= size(this%runtime_indices)) &
+         call neko_error('ROM memory closure future adjoint shape mismatch')
+    next_adjoint(this%runtime_indices) = next_adjoint(this%runtime_indices)+ &
+         this%memory_beta(dt)*pz
+  end subroutine rom_memory_closure_add_future_adjoint
+
+  subroutine rom_memory_closure_add_current_adjoint(this, current_adjoint, lambda, &
+       pz, memory_pullback, dt, step)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), intent(inout) :: current_adjoint(:), pz(:)
+    real(kind=rp), intent(in) :: lambda(:), dt
+    real(kind=rp), intent(out) :: memory_pullback(:)
+    integer, intent(in) :: step
+    if (.not. this%runtime_enabled .or. size(current_adjoint) /= size(this%runtime_operator,1) .or. &
+         size(lambda) /= size(current_adjoint) .or. size(pz) /= size(this%runtime_indices) .or. &
+         size(memory_pullback) /= size(this%runtime_indices)) &
+         call neko_error('ROM memory closure adjoint shape mismatch')
+    memory_pullback = dt*matmul(transpose(this%runtime_operator),lambda)
+    current_adjoint(this%runtime_indices) = &
+         current_adjoint(this%runtime_indices)-memory_pullback
+    pz = this%memory_alpha(dt)*pz+memory_pullback
+    if (step == 1) current_adjoint(this%runtime_indices) = &
+         current_adjoint(this%runtime_indices)+pz
+  end subroutine rom_memory_closure_add_current_adjoint
 
   !> Project streamed high-order memory-closure states into retained ROM
   !! coordinates using the trial state metric.
@@ -392,6 +540,7 @@ contains
   subroutine rom_memory_closure_free(this)
     class(rom_memory_closure_t), intent(inout) :: this
     call this%clear_fit_data()
+    call this%clear_runtime()
     if (allocated(this%explicit_operator)) deallocate(this%explicit_operator)
     if (allocated(this%history_operator)) deallocate(this%history_operator)
     this%relative_error=0.0_rp

@@ -8,7 +8,7 @@ module rom_model
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_closures, only: rom_urans_closure_t
+  use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
@@ -43,9 +43,7 @@ module rom_model
      integer :: n_state = 0
      ! Memory has no spatial basis. The explicit residual receives D*(z-S*a),
      ! where S selects the forward-family coordinates; z has only size(S,1) entries.
-     integer, allocatable :: memory_indices(:)
-     real(kind=rp), allocatable :: memory_operator(:,:)
-     real(kind=rp) :: memory_tau = 0.0_rp
+     type(rom_memory_closure_t) :: memory_closure
      integer(i8) :: revision = 0_i8
      type(matrix_t) :: mass
      type(vector_t) :: constant
@@ -157,17 +155,8 @@ contains
     class(rom_model_t), intent(inout) :: this
     integer, intent(in) :: indices(:)
     real(kind=rp), intent(in) :: operator(:,:), tau
-    integer :: i
-    if (size(indices) < 1 .or. any(indices < 1) .or. any(indices > this%n_state) .or. &
-         size(operator,1) /= this%n_state .or. size(operator,2) /= size(indices) .or. &
-         .not. ieee_is_finite(tau) .or. tau <= 0.0_rp .or. &
-         any(.not. ieee_is_finite(operator))) error stop 'invalid ROM memory closure'
-    do i = 1, size(indices)
-       if (count(indices == indices(i)) /= 1) error stop 'duplicate memory index'
-    end do
-    this%memory_indices = indices
-    this%memory_operator = operator
-    this%memory_tau = tau
+    if (size(operator,1) /= this%n_state) error stop 'ROM memory closure state size mismatch'
+    call this%memory_closure%set_runtime(indices,operator,tau)
     this%revision = rom_model_next_revision()
   end subroutine rom_model_set_memory
 
@@ -175,9 +164,7 @@ contains
   subroutine rom_model_free(this)
     class(rom_model_t), intent(inout) :: this
     integer :: i
-    if (allocated(this%memory_indices)) deallocate(this%memory_indices)
-    if (allocated(this%memory_operator)) deallocate(this%memory_operator)
-    this%memory_tau = 0.0_rp
+    call this%memory_closure%clear_runtime()
     call this%mass%free()
     call this%constant%free()
     call this%linear%free()

@@ -91,14 +91,14 @@ contains
     integer :: lambda_index, mass_adjoint_index, jacobian_index
     integer :: n_steps, step
     real(kind=rp), allocatable :: pz(:), memory_pullback(:)
-    real(kind=rp) :: alpha, beta
 
     if (present(step_factor)) then
        if (.not. step_factor%matches(dt, this%revision)) &
             error stop 'stale ROM BDF1 factor passed to exact adjoint'
     end if
     if (present(closure)) then
-       if (allocated(this%memory_indices)) error stop 'memory and time-varying closure are exclusive'
+       if (this%memory_closure%has_runtime()) &
+            error stop 'memory and time-varying closure are exclusive'
        call rom_adjoint_bdf1_timevarying_closure(this, states, dt, &
             running_state_gradient, terminal_state_gradient, adjoint, lambda_history, closure)
        return
@@ -127,10 +127,9 @@ contains
          this%n_state, .true.)
     ! Reverse the actual split update: a_new=K^{-1}(M*a+dt*(F+D*(z-S*a))),
     ! z_new=alpha*z+beta*S*a_new. No objective depends directly on z.
-    if (allocated(this%memory_indices)) then
-       alpha = this%memory_tau / (this%memory_tau + dt)
-       beta = dt / (this%memory_tau + dt)
-       allocate(pz(size(this%memory_indices)), memory_pullback(size(this%memory_indices)))
+    if (this%memory_closure%has_runtime()) then
+       allocate(pz(this%memory_closure%runtime_size()), &
+            memory_pullback(this%memory_closure%runtime_size()))
        pz = 0.0_rp
     end if
     terminal%x = terminal_state_gradient%x
@@ -145,8 +144,8 @@ contains
        next_adjoint%x = adjoint%x(:,step+1)
        running%x = running_state_gradient%x(:,step)
        call this%jacobian_residual_state(state, residual_jacobian)
-       if (allocated(pz)) next_adjoint%x(this%memory_indices) = &
-            next_adjoint%x(this%memory_indices) + beta*pz
+       if (allocated(pz)) call this%memory_closure%add_future_adjoint( &
+            next_adjoint%x,pz,dt)
        if (present(step_factor)) then
           call step_factor%solve_transpose(next_adjoint, lambda)
        else
@@ -157,13 +156,8 @@ contains
        current_adjoint%x = mass_adjoint%x + dt * &
             matmul(transpose(residual_jacobian%x), lambda%x) + dt * running%x
        if (allocated(pz)) then
-          memory_pullback = dt*matmul(transpose(this%memory_operator), lambda%x)
-          current_adjoint%x(this%memory_indices) = &
-               current_adjoint%x(this%memory_indices) - memory_pullback
-          pz = alpha*pz + memory_pullback
-          ! z0=S*a0 is part of the forward map, not an independent initial state.
-          if (step == 1) current_adjoint%x(this%memory_indices) = &
-               current_adjoint%x(this%memory_indices) + pz
+          call this%memory_closure%add_current_adjoint(current_adjoint%x, &
+               lambda%x,pz,memory_pullback,dt,step)
           if (any(.not. ieee_is_finite(pz))) error stop 'non-finite ROM memory adjoint'
        end if
        if (any(.not. ieee_is_finite(current_adjoint%x))) then

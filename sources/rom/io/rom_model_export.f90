@@ -46,6 +46,9 @@ contains
     type(rom_bdf1_export_context_t), intent(in) :: context
     class(rom_urans_closure_t), intent(in), optional :: closure
     integer :: unit, ios, i, j, k, knot
+    integer, allocatable :: memory_indices(:)
+    real(kind=rp), allocatable :: memory_operator(:,:)
+    real(kind=rp) :: memory_tau
     character(len=1024) :: filename
 
     if (pe_rank /= 0) return
@@ -100,11 +103,12 @@ contains
        close(unit)
     end if
 
-    if (allocated(this%memory_indices)) then
+    if (this%memory_closure%has_runtime()) then
+       call this%memory_closure%copy_runtime(memory_indices,memory_operator,memory_tau)
        call rom_model_write_matrix_csv(trim(context%directory)//'/memory_D.csv', &
-            this%memory_operator)
+            memory_operator)
        call rom_model_write_vector_csv(trim(context%directory)//'/memory_indices.csv', &
-            real(this%memory_indices,rp))
+            real(memory_indices,rp))
     end if
     filename = trim(context%directory)//'/Q.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
@@ -150,8 +154,8 @@ contains
     write(unit, '(A)') '  "linear_implicit_definition": "implicit BDF1 residual matrix",'
     write(unit, '(A)') '  "time_varying_closure": '// &
          trim(rom_model_json_logical(present(closure)))//','
-    if (allocated(this%memory_indices)) then
-       write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', this%memory_tau, ','
+    if (this%memory_closure%has_runtime()) then
+       write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', memory_tau, ','
        write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
        write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
        write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'

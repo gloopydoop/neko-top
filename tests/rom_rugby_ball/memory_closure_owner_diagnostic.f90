@@ -1,11 +1,14 @@
 !> Verify the owned memory fit recovers a known temporal defect map.
 program rom_memory_closure_owner_diagnostic
   use neko, only: neko_init, neko_finalize
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_closures, only: rom_memory_closure_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
+  use rom_model, only: rom_model_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
+  use rom_adjoint, only: rom_adjoint_bdf1
   use utils, only: neko_error
   implicit none
 
@@ -70,6 +73,37 @@ program rom_memory_closure_owner_diagnostic
        maxval(abs(linear_closure%predicted-linear_closure%target)) > tolerance) &
        call neko_error('owned temporal-only closure changed the fitted defect map')
   call linear_closure%free()
+  block
+    integer :: memory_indices(1)
+    real(kind=rp) :: memory_operator(2,1), state(2), memory_state(1)
+    real(kind=rp) :: residual(2), next_adjoint(2), current_adjoint(2)
+    real(kind=rp) :: lambda(2), pz(1), pullback(1)
+    memory_indices = [1]
+    memory_operator(:,1) = [2.0_rp,3.0_rp]
+    call closure%set_runtime(memory_indices,memory_operator,2.0_rp)
+    state = [3.0_rp,4.0_rp]
+    call closure%init_memory_state(state,memory_state)
+    if (abs(memory_state(1)-3.0_rp) > tolerance .or. &
+         abs(closure%memory_alpha(1.0_rp)-2.0_rp/3.0_rp) > tolerance .or. &
+         abs(closure%memory_beta(1.0_rp)-1.0_rp/3.0_rp) > tolerance) &
+         call neko_error('memory closure initial state or BDF1 factors changed')
+    state = [4.0_rp,5.0_rp]
+    call closure%advance_memory_state(state,memory_state,1.0_rp)
+    residual = 0.0_rp
+    call closure%add_explicit_residual(state,memory_state,residual)
+    if (maxval(abs(memory_state-[10.0_rp/3.0_rp])) > tolerance .or. &
+         maxval(abs(residual-[-4.0_rp/3.0_rp,-2.0_rp])) > tolerance) &
+         call neko_error('memory closure forward residual or recurrence changed')
+    next_adjoint = 0.0_rp; current_adjoint = 0.0_rp
+    lambda = [2.0_rp,3.0_rp]; pz = 1.0_rp
+    call closure%add_future_adjoint(next_adjoint,pz,1.0_rp)
+    call closure%add_current_adjoint(current_adjoint,lambda,pz,pullback,1.0_rp,1)
+    if (maxval(abs(next_adjoint-[1.0_rp/3.0_rp,0.0_rp])) > tolerance .or. &
+         abs(current_adjoint(1)-2.0_rp/3.0_rp) > tolerance .or. &
+         abs(pullback(1)-13.0_rp) > tolerance) &
+         call neko_error('memory closure adjoint residual derivative changed')
+    call closure%clear_runtime()
+  end block
   call quadratic(1)%free()
   call projection_mass%free()
   call molecular%init(2,2)
@@ -114,6 +148,64 @@ program rom_memory_closure_owner_diagnostic
   call fit_quadratic(1)%free(); call fit_molecular%free()
   call fit_implicit%free(); call fit_linear%free(); call fit_metric%free(); call fit_mass%free()
   call fit_initial%free(); call fit_constant%free()
+  block
+    type(rom_model_t) :: dynamic_model
+    type(rom_bdf1_integrator_t) :: integrator
+    type(rom_trajectory_t) :: trajectory
+    type(matrix_t) :: dynamic_mass, dynamic_linear, dynamic_implicit
+    type(matrix_t) :: dynamic_quadratic(1), running_gradient, adjoint
+    type(vector_t) :: dynamic_constant, dynamic_initial, terminal_gradient
+    real(kind=rp) :: expected_state, expected_memory, residual_value
+    real(kind=rp) :: plus_value, minus_value, finite_difference, eps
+    integer :: step
+    call dynamic_mass%init(1,1); dynamic_mass%x = 1.0_rp
+    call dynamic_linear%init(1,1); dynamic_linear%x = 0.0_rp
+    call dynamic_implicit%init(1,1); dynamic_implicit%x = 0.0_rp
+    call dynamic_quadratic(1)%init(1,1); dynamic_quadratic(1)%x = 0.0_rp
+    call dynamic_constant%init(1); dynamic_constant%x = 0.4_rp
+    call dynamic_initial%init(1); dynamic_initial%x = 1.0_rp
+    call dynamic_model%init(dynamic_mass,dynamic_constant,dynamic_linear, &
+         dynamic_quadratic,dynamic_implicit)
+    call dynamic_model%set_memory([1],reshape([0.3_rp],[1,1]),0.5_rp)
+    call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
+         memory_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+    expected_state = 1.0_rp; expected_memory = 1.0_rp
+    do step = 1,2
+       residual_value = 0.4_rp+0.3_rp*(expected_memory-expected_state)
+       expected_state = expected_state+0.1_rp*residual_value
+       expected_memory = (0.5_rp/(0.5_rp+0.1_rp))*expected_memory+ &
+            (0.1_rp/(0.5_rp+0.1_rp))*expected_state
+    end do
+    if (abs(trajectory%states%x(1,3)-expected_state) > tolerance .or. &
+         abs(trajectory%memory_states%x(1,3)-expected_memory) > tolerance) &
+         call neko_error('memory closure BDF1 integrator changed its forward map')
+    call running_gradient%init(1,2); running_gradient%x = 0.0_rp
+    call terminal_gradient%init(1); terminal_gradient%x = 1.0_rp
+    call rom_adjoint_bdf1(dynamic_model,trajectory%states,0.1_rp, &
+         running_gradient,terminal_gradient,adjoint)
+    eps = 1.0e-6_rp
+    dynamic_initial%x(1) = 1.0_rp+eps
+    call trajectory%free()
+    call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
+         memory_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+    plus_value = trajectory%states%x(1,3)
+    dynamic_initial%x(1) = 1.0_rp-eps
+    call trajectory%free()
+    call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
+         memory_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+    minus_value = trajectory%states%x(1,3)
+    finite_difference = (plus_value-minus_value)/(2.0_rp*eps)
+    if (abs(finite_difference-adjoint%x(1,1)) > 1.0e-8_rp) &
+         call neko_error('memory closure BDF1 adjoint changed its recurrence derivative')
+    call dynamic_model%free(); call trajectory%free(); call integrator%free()
+    call dynamic_mass%free(); call dynamic_linear%free(); call dynamic_implicit%free()
+    call dynamic_quadratic(1)%free(); call dynamic_constant%free()
+    call dynamic_initial%free(); call running_gradient%free()
+    call terminal_gradient%free(); call adjoint%free()
+  end block
   call neko_finalize()
   write(*,'(A)') 'MEMORY_CLOSURE_OWNER_PASSED'
 end program rom_memory_closure_owner_diagnostic

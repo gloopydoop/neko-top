@@ -123,7 +123,6 @@ contains
     integer :: state_index, residual_index, rhs_index
     integer :: n_steps, step
     real(kind=rp), allocatable :: z(:)
-    real(kind=rp) :: alpha, beta
 
     if (present(success)) success = .false.
     n_steps = trajectory%states%get_ncols() - 1
@@ -148,7 +147,8 @@ contains
             error stop 'invalid ROM BDF1 state limit'
     end if
     if (present(closure)) then
-       if (allocated(model%memory_indices)) error stop 'memory and time-varying closure are exclusive'
+       if (model%memory_closure%has_runtime()) &
+            error stop 'memory and time-varying closure are exclusive'
        call rom_bdf1_integrate_timevarying(model, initial_state, dt, trajectory, &
             closure, success, state_limit)
        return
@@ -159,14 +159,13 @@ contains
     call neko_scratch_registry%request_vector(rhs, rhs_index, model%n_state, .true.)
     call this%prepare(model, dt)
     trajectory%states%x(:,1) = initial_state%x
-    if (allocated(model%memory_indices)) then
+    if (model%memory_closure%has_runtime()) then
        if (.not. trajectory%has_memory .or. &
-            trajectory%memory_states%get_nrows() /= size(model%memory_indices) .or. &
+            trajectory%memory_states%get_nrows() /= model%memory_closure%runtime_size() .or. &
             trajectory%memory_states%get_ncols() /= n_steps + 1) &
             error stop 'ROM memory trajectory shape mismatch'
-       alpha = model%memory_tau / (model%memory_tau + dt)
-       beta = dt / (model%memory_tau + dt)
-       z = initial_state%x(model%memory_indices)
+       allocate(z(model%memory_closure%runtime_size()))
+       call model%memory_closure%init_memory_state(initial_state%x,z)
        trajectory%memory_states%x(:,1) = z
     else if (trajectory%has_memory) then
        error stop 'ROM trajectory has unexpected memory state'
@@ -182,8 +181,8 @@ contains
     do step = 1, n_steps
        state%x = trajectory%states%x(:,step)
        call model%explicit_residual(state, residual)
-       if (allocated(z)) residual%x = residual%x + &
-            matmul(model%memory_operator, z - state%x(model%memory_indices))
+       if (allocated(z)) call model%memory_closure%add_explicit_residual( &
+            state%x,z,residual%x)
        if (any(.not. ieee_is_finite(residual%x))) then
           if (present(success)) exit
           write(*,'(A,I0,A,ES14.6)') 'ROM BDF1 failure: non-finite residual at step ', &
@@ -210,7 +209,7 @@ contains
        end if
        trajectory%states%x(:,step+1) = state%x
        if (allocated(z)) then
-          z = alpha*z + beta*state%x(model%memory_indices)
+          call model%memory_closure%advance_memory_state(state%x,z,dt)
           trajectory%memory_states%x(:,step+1) = z
        end if
     end do
