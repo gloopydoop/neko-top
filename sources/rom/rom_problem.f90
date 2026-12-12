@@ -921,7 +921,7 @@ contains
     end if
     call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
     if (this%memory_closure%enabled) then
-       if (.not. allocated(this%memory_closure%explicit_operator)) &
+       if (.not. this%memory_closure%is_fitted()) &
             call rom_memory_closure_fit_from_pod(this%memory_closure,this%simulation, &
             this%basis,this%weights,this%lift,this%operators%mass,this%operators%trial_mass, &
             candidate_constant,candidate_linear,candidate_implicit,this%operators%quadratic, &

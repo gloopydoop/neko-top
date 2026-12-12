@@ -66,6 +66,7 @@ module rom_closures
      procedure, public :: has_runtime => rom_memory_closure_has_runtime
      procedure, public :: runtime_size => rom_memory_closure_runtime_size
      procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
+     procedure, public :: is_fitted => rom_memory_closure_is_fitted
      procedure, public :: memory_alpha => rom_memory_closure_alpha
      procedure, public :: memory_beta => rom_memory_closure_beta
      procedure, public :: init_memory_state => rom_memory_closure_init_state
@@ -173,6 +174,13 @@ contains
     rom_memory_closure_runtime_size = 0
     if (this%runtime_enabled) rom_memory_closure_runtime_size = size(this%runtime_indices)
   end function rom_memory_closure_runtime_size
+
+  !> Report whether the online reduced closure operators are installed.
+  logical function rom_memory_closure_is_fitted(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_is_fitted = allocated(this%explicit_operator) .and. &
+         allocated(this%history_operator)
+  end function rom_memory_closure_is_fitted
 
   subroutine rom_memory_closure_copy_runtime(this, indices, operator, tau)
     class(rom_memory_closure_t), intent(in) :: this

@@ -50,7 +50,8 @@ program rom_memory_closure_owner_diagnostic
   call closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
 
-  if (.not. allocated(closure%explicit_operator) .or. &
+  if (.not. closure%is_fitted() .or. &
+       .not. allocated(closure%explicit_operator) .or. &
        .not. allocated(closure%history_operator) .or. &
        .not. allocated(closure%target) .or. &
        maxval(abs(closure%explicit_operator-1.0_rp)) > tolerance .or. &
@@ -61,9 +62,10 @@ program rom_memory_closure_owner_diagnostic
 
   call closure%write_fit_diagnostics(reference_count=size(times), time_offset=0.0_rp, &
        outer_id=0, export_reference=.false., is_root=.false., setup_seconds=0.0_rp)
-  if (allocated(closure%target) .or. .not. allocated(closure%explicit_operator)) &
+  if (allocated(closure%target) .or. .not. closure%is_fitted()) &
        call neko_error('memory closure diagnostic storage lifecycle is inconsistent')
   call closure%free()
+  if (closure%is_fitted()) call neko_error('freed memory closure still reports fitted')
   linear_closure%use_history = .false.
   linear_closure%relative_ridge = 0.0_rp
   call linear_closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
