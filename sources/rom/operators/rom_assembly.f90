@@ -91,7 +91,7 @@ contains
     class(rom_snapshot_projector_t), intent(inout) :: this
     type(vector_t), intent(in) :: test_velocity(:,:)
     type(vector_t), optional, intent(in) :: test_scalar(:)
-    type(c_ptr), allocatable, target :: pointers(:)
+    type(c_ptr), target :: pointers(size(test_velocity,2))
     type(c_ptr) :: pointers_h
     integer(c_size_t) :: bytes
     integer :: c, j, nf
@@ -106,7 +106,6 @@ contains
        nf = 4
     end if
     if (NEKO_BCKND_DEVICE /= 1 .or. this%n_tests <= 1 .or. this%n_tests > 1024) return
-    allocate(pointers(this%n_tests))
     bytes = int(this%n_tests,c_size_t)*c_sizeof(pointers(1))
     do c = 1, nf
        do j = 1, this%n_tests
@@ -294,7 +293,7 @@ contains
   subroutine rom_device_mode_table_init(this, modes)
     class(rom_device_mode_table_t), intent(inout) :: this
     type(vector_t), intent(in) :: modes(:)
-    type(c_ptr), allocatable, target :: pointers(:)
+    type(c_ptr), target :: pointers(size(modes))
     type(c_ptr) :: pointers_h
     integer(c_size_t) :: pointer_bytes
     integer :: mode
@@ -305,7 +304,6 @@ contains
     if (NEKO_BCKND_DEVICE /= 1 .or. this%n_modes <= 1 .or. &
          this%n_modes > 1024) return
     timer_start = real(MPI_Wtime(),rp)
-    allocate(pointers(this%n_modes))
     do mode = 1, this%n_modes
        pointers(mode) = modes(mode)%x_d
     end do

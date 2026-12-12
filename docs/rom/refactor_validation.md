@@ -1855,3 +1855,9 @@ was a duplicate of the scalar/vector batched fallbacks. Remove that private
 production routine; the snapshot projector continues using its operation-scoped
 cached device tables and existing local CPU fallback. The full scalar and CPU
 assembly regressions above were rerun after removal and pass unchanged.
+
+Follow-up allocation audit also changed the temporary host pointer arrays in
+`rom_snapshot_projector_init` and `rom_device_mode_table_init` to automatic
+arrays scoped to their synchronous copy operations. CPU mini-app, scalar
+transport and one-rank CPU assembly equivalence checks pass again. The device
+pointer-table initialization path still requires GPU/HIP verification.
