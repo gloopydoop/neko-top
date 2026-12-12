@@ -956,9 +956,9 @@ fixtures and their actual settings.
 Command: `python3 tests/rom_rugby_ball/formulation_configuration_diagnostic.py`
 exited 0. It reports two CASE files checked and four supported mappings
 checked. This is configuration and finite-dimensional algebra coverage; it
-does not run the missing F:F/F:E streamed cases or close the G8 alternate
-runtime-configuration gap. No production source, numerical reference or
-tolerance changed.
+does not launch any streamed CASE runtime and does not close the G8 alternate
+runtime-configuration gap by itself. No production source, numerical
+reference or tolerance changed.
 
 A fresh Release build from the integrated checkout also succeeded:
 `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top
@@ -966,16 +966,59 @@ ROM_low_Re_mini -j4` (exit 0; log
 `/tmp/neko-top-p8-g8-integrated-build.log`). It used linked CPU Neko 1.99.9,
 OpenMPI 5.0.9 wrappers, ADIOS2 2.11 and parallel HDF5 2.0.0.
 
-The F:E MPMD rerun was not launched. Its preserved case, mesh and prior
-candidate/baseline outputs are under `/tmp/neko-top-g2-matrix-fe-{candidate,
-baseline}/`. The configured Python 3.10 executable
-`/scratch/nobis/miniconda3/.conda/envs/python3.10/bin/python3.10` fails
-`mpmd_prepare_runtime`: NumPy, mpi4py, ADIOS2 Python bindings and pySEMTools
-are absent. The available Python 3.11 environment resolves a user-local
-ADIOS2 2.13 wheel, which fails to import because its bundled
-`libssl-7f59e8e2.so.1.1.1k` cannot be found; using it would also mismatch the
-case's established ADIOS2 2.11 runtime. Logs:
+Initial manual Python-environment attempts did not launch the F:E case. The
+user then directed use of the repository's `prepare.env`, which selects the
+matching Python/ADIOS2 runtime; the F:E rerun and comparison are recorded in
+the following subsection. The failed environment preflights remain in:
 `/tmp/neko-top-p8-g8-python310-runtime-check.log` and
 `/tmp/neko-top-p8-g8-python311-runtime-check.log`. No package was installed
-and no external checkout was changed. G8 alternate runtime coverage remains
-UNVERIFIED pending a working matching Python/ADIOS2 environment.
+and no external checkout was changed.
+
+### P8 integrated F:E CPU MPMD comparison
+
+At source checkout `216254b`, build targets `neko-top` and `ROM_low_Re_mini`
+passed in the fresh Release build above. The F:E case/mesh were copied from
+the established frozen baseline fixture into a clean temporary case directory
+without edits. Their SHA-256 values match baseline and prior candidate:
+case `9c0a804a6d69095842d3b5f4853107323a1e94b3b78ea58386086f23924de764`,
+mesh `e9ca2c0f104fa2a9ac85261fcb84a38a6a612a7da64a08de1f68dd21d91baef7`.
+The runtime used the user's requested `prepare.env`, exporting its shell
+assignments for child processes, and ran two Python plus two Neko CPU ranks:
+
+```bash
+repo_dir=$PWD
+cd /tmp/neko-top-p8-g8-fe-integrated
+set -o pipefail
+set -a
+source "$repo_dir/prepare.env"
+set +a
+export MAIN_DIR="$repo_dir"
+export NEKO_BIN="$repo_dir/examples/ROM_low_Re_mini/neko"
+export NEKO_RANKS=2 PY_RANKS=2 OMP_NUM_THREADS=1
+export LOG_FILE=mpmd_integrated.log
+"$repo_dir/examples/ROM_low_Re_mini/run.sh" 2>&1 \
+  | tee /tmp/neko-top-p8-g8-fe-integrated-launch.log
+```
+
+Neko logs four `Normal end` markers and
+both control peers finalize; the launcher exit code was not retained. The
+final F:E metadata has `Vf/Va/VE = 8/1/9`. Candidate log and comparison:
+`/tmp/neko-top-p8-g8-fe-integrated/mpmd_integrated.log` and
+`/tmp/neko-top-p8-g8-fe-integrated-comparison.txt`. The independent review
+accepted this as integrated CPU equivalence evidence with no blocking
+comparison flaw.
+
+Compared with frozen F:E baseline output
+`/tmp/neko-top-g2-matrix-fe-baseline/`, the 95 output artifact paths
+(excluding CASE, mesh, launcher script and logs) match. The validation flags
+are all `T` on both runs. The current
+objective error is `3.874458246148251e-3` and gradient error is
+`1.682448338906400e-2`; baseline/current validation CSV numeric differences
+are at most `3.55e-15`, gradient diagnostic differences at most `1.07e-14`,
+and the largest non-timing CSV difference is `1.41e-10` in projection
+diagnostics. Retained basis arrays differ by at most `1.49e-12` relative L2;
+the reduced tensor Q absolute difference is `2.14e-13`; 11 checkpoint
+datasets differ by at most `5.55e-16`. The baseline and current logs both
+contain forward and adjoint admissibility warnings, so this is engineering
+equivalence only and does not establish scientific validation. Integrated
+F:F runtime, GPU/HIP and HPC coverage remain UNVERIFIED; G8 remains partial.
