@@ -2340,3 +2340,17 @@ The problem driver no longer reads that closure array directly for this step.
 The CPU owner diagnostic builds and exits 0; a unit contribution test checks
 that a fitted `1` operator adds to a `2` matrix entry to produce `3`. The
 temporal defect, memory recurrence and adjoint derivative remain unchanged.
+
+## Integrated CPU compile after closure and reduction-owner updates
+
+At integrated source/doc SHA `c8981b7`, the Release CPU aggregate command
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+```
+
+exits 0. This verifies compilation of the mini app and complete diagnostic
+aggregate after the retained reduction workspaces and memory/eddy closure
+ownership changes. The aggregate target is compile evidence only; focused
+runtime evidence and still-open gates are listed separately.
