@@ -5,9 +5,11 @@ program rom_operator_cache_revision_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
+  use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
   implicit none
 
   type(rom_operators_t) :: operators
+  type(rom_adaptive_mode_cotangent_workspace_t) :: mode_cotangent_workspace
   type(rom_basis_t) :: basis
   type(matrix_t) :: assembled(2), copied(2)
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
@@ -31,6 +33,19 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp) :: metric_condition
 
   call neko_init()
+  call mode_cotangent_workspace%init(4,2)
+  mode_cotangent_workspace%values(1,1)%x = 3.0_rp
+  mode_cotangent_workspace%gradients(2,2,3)%x = 4.0_rp
+  call mode_cotangent_workspace%init(4,2)
+  if (any(mode_cotangent_workspace%values(1,1)%x /= 0.0_rp) .or. &
+       any(mode_cotangent_workspace%gradients(2,2,3)%x /= 0.0_rp)) &
+       error stop 'ROM cotangent workspace retained same-shape candidate values'
+  call mode_cotangent_workspace%init(4,1)
+  if (size(mode_cotangent_workspace%values,2) /= 1 .or. &
+       size(mode_cotangent_workspace%gradients,2) /= 1 .or. &
+       any(mode_cotangent_workspace%values(1,1)%x /= 0.0_rp)) &
+       error stop 'ROM cotangent workspace rank change did not reset storage'
+  call mode_cotangent_workspace%free()
   call basis%mark_active_values_changed()
   call basis%mark_active_storage_changed()
   call basis%configure_transform('algebraic')

@@ -30,6 +30,7 @@ module rom_sensitivity
   public :: rom_sensitivity_project_density
   public :: rom_sensitivity_project_density_row
   public :: rom_adaptive_bdf1_moments_t
+  public :: rom_adaptive_mode_cotangent_workspace_t
   public :: rom_sensitivity_adaptive_bdf1_moments
   public :: rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
   public :: rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents
@@ -45,7 +46,77 @@ module rom_sensitivity
      real(kind=rp), allocatable :: new_state(:,:), quadratic(:,:,:)
   end type rom_adaptive_bdf1_moments_t
 
+  !> Reusable spatial storage for the exact adaptive mode pullback.
+  !! Its owner is the sensitivity component; the problem driver only provides
+  !! candidate dimensions and passes the active arrays to cotangent kernels.
+  type :: rom_adaptive_mode_cotangent_workspace_t
+     type(vector_t), pointer :: values(:, :) => null()
+     type(vector_t), pointer :: gradients(:, :, :) => null()
+     integer :: local_points = 0
+     integer :: rank = 0
+   contains
+     procedure :: init => rom_adaptive_mode_workspace_init
+     procedure :: free => rom_adaptive_mode_workspace_free
+  end type rom_adaptive_mode_cotangent_workspace_t
+
 contains
+
+  subroutine rom_adaptive_mode_workspace_init(this, local_points, rank)
+    class(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: this
+    integer, intent(in) :: local_points, rank
+    integer :: i, c, d
+    logical :: reuse
+    if (local_points < 1 .or. rank < 1) &
+         call neko_error('adaptive mode cotangent workspace has invalid dimensions')
+    reuse = associated(this%values) .and. associated(this%gradients)
+    if (reuse) then
+       reuse = size(this%values,1) == 3 .and. size(this%values,2) == rank .and. &
+            size(this%gradients,1) == 3 .and. size(this%gradients,2) == rank .and. &
+            size(this%gradients,3) == 3 .and. this%local_points == local_points .and. &
+            this%rank == rank
+    end if
+    if (.not. reuse) then
+       call this%free()
+       allocate(this%values(3,rank),this%gradients(3,rank,3))
+       do i = 1,rank
+          do c = 1,3
+             call this%values(c,i)%init(local_points)
+             do d = 1,3
+                call this%gradients(c,i,d)%init(local_points)
+             end do
+          end do
+       end do
+    end if
+    this%local_points = local_points
+    this%rank = rank
+    do i = 1,rank
+       do c = 1,3
+          this%values(c,i)%x = 0.0_rp
+          do d = 1,3
+             this%gradients(c,i,d)%x = 0.0_rp
+          end do
+       end do
+    end do
+  end subroutine rom_adaptive_mode_workspace_init
+
+  subroutine rom_adaptive_mode_workspace_free(this)
+    class(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: this
+    integer :: i, c, d
+    if (associated(this%values)) then
+       do i = 1,size(this%values,2)
+          do c = 1,size(this%values,1)
+             call this%values(c,i)%free()
+             do d = 1,3
+                call this%gradients(c,i,d)%free()
+             end do
+          end do
+       end do
+       deallocate(this%values,this%gradients)
+       nullify(this%values,this%gradients)
+    end if
+    this%local_points = 0
+    this%rank = 0
+  end subroutine rom_adaptive_mode_workspace_free
 
   !> Pull spatial mode cotangents through Neko's weighted SEM gradient.
   !! The resulting three fields are local and unweighted in vector storage;

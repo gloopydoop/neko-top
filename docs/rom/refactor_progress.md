@@ -54,6 +54,9 @@ the CPU assembly adapters explicitly test zero-and-refill on the same objects.
 Candidate blocks now also survive per-candidate trajectory cleanup and remain
 owned until `rom_operators_t` teardown, so the existing shape-aware reuse is
 effective across optimizer evaluations.
+Adaptive mode-value and mode-gradient cotangent storage is now owned by a
+shape-aware sensitivity workspace and reused across same-rank evaluations;
+its targeted CPU smoke and lifecycle diagnostic pass.
 
 ## First unfinished package
 

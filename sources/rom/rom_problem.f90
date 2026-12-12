@@ -28,6 +28,7 @@ module rom_problem
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
        rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments, &
+       rom_adaptive_mode_cotangent_workspace_t, &
        rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
@@ -231,6 +232,7 @@ module rom_problem
      type(vector_t) :: scalar_diffusivity
      type(rom_lift_t) :: lift
      type(rom_operators_t) :: operators
+     type(rom_adaptive_mode_cotangent_workspace_t) :: adaptive_mode_cotangents
      ! Global overlap contractions from the processed E basis to the original
      ! streamed POD families.  These compact matrices preserve coefficient
      ! provenance without reconstructing Neko's distributed spatial layout.
@@ -1456,7 +1458,7 @@ contains
   subroutine rom_problem_add_adaptive_mode_density(this, density)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
-    type(vector_t), allocatable :: mode_value(:, :), mode_gradient(:, :, :)
+    type(vector_t), pointer :: mode_value(:, :), mode_gradient(:, :, :)
     type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
     type(rom_objective_pullback_moments_t) :: objective_moments
     type(vector_t), pointer :: adjoint_initial, initial_cotangent
@@ -1467,7 +1469,7 @@ contains
     type(field_t), pointer :: field_work, transpose_work, cot_x, cot_y, cot_z
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
-    integer :: n, r, c, d, i, j
+    integer :: n, r, c, i
     integer :: adjoint_initial_index, initial_cotangent_index
     integer :: product_index, product_two_index, current_chi_index, candidate_D_index
     integer :: inv_D2_index, total_index, projected_cotangent_index
@@ -1499,16 +1501,9 @@ contains
          call neko_error('adaptive mode pullback rank mismatch')
 
     nu = this%viscosity / this%density
-    allocate(mode_value(3,r), mode_gradient(3,r,3))
-    do i = 1, r
-       do c = 1, 3
-          call mode_value(c,i)%init(n); mode_value(c,i) = 0.0_rp
-          do d = 1, 3
-             call mode_gradient(c,i,d)%init(n)
-             mode_gradient(c,i,d) = 0.0_rp
-          end do
-       end do
-    end do
+    call this%adaptive_mode_cotangents%init(n,r)
+    mode_value => this%adaptive_mode_cotangents%values
+    mode_gradient => this%adaptive_mode_cotangents%gradients
 
     call neko_scratch_registry%request_vector(adjoint_initial, adjoint_initial_index, r, .true.)
     call neko_scratch_registry%request_vector(initial_cotangent, initial_cotangent_index, r, .true.)
@@ -1628,13 +1623,7 @@ contains
           call correction_cotangent(c)%free()
        end do
     end if
-    do i = 1, r
-       do c = 1, 3
-          call mode_value(c,i)%free()
-          do d = 1, 3; call mode_gradient(c,i,d)%free(); end do
-       end do
-    end do
-    deallocate(mode_value, mode_gradient)
+    nullify(mode_value,mode_gradient)
     nullify(adjoint_initial); nullify(initial_cotangent)
     nullify(product); nullify(product_two); nullify(current_chi); nullify(candidate_D)
     nullify(inv_D2); nullify(total); nullify(projected_cotangent); nullify(transform_factor)
@@ -3287,6 +3276,7 @@ contains
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     call this%operators%free()
+    call this%adaptive_mode_cotangents%free()
     call this%weights%free(); call this%viscous_mask%free()
     call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
     call this%volume_mask%free()

@@ -2096,3 +2096,16 @@ rebuilt Release CPU mini-app target and one-rank adaptive sensitivity smoke
 pass; the smoke objective remains `1.88349396E+01` with the known experimental
 algebraic warning. No storage crosses basis-rank changes without the operator
 owner's shape check.
+
+## Adaptive mode cotangent workspace ownership
+
+The exact adaptive sensitivity path previously allocated and freed three
+velocity mode-value vectors and nine mode-gradient vectors per retained mode
+on every evaluation. `rom_sensitivity` now owns a reusable workspace that
+retains those spatial vectors for equal local point count and rank, clears
+values before each accumulation, and rebuilds on shape change. `rom_problem`
+passes those arrays to the existing sensitivity kernels and releases them at
+its full array teardown. Release CPU smoke passes with objective
+`1.88349396E+01`; the operator/cache diagnostic verifies same-shape reset,
+rank-change rebuild and repeated free lifecycle. No cotangent formula or
+device policy changed.
