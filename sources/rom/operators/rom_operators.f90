@@ -91,6 +91,7 @@ module rom_operators
      procedure :: invalidate_scalar_transport_cache => &
           rom_operators_invalidate_scalar_transport_cache
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
+     procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
@@ -216,6 +217,31 @@ contains
        this%quadratic(i)%x = quadratic(i)%x
     end do
   end subroutine rom_operators_set_forward_blocks
+
+  !> Replace the independent enriched test-space mass and linear blocks.
+  !! Same-rank adaptive updates keep their dense storage; rank changes rebuild it.
+  subroutine rom_operators_set_enriched_blocks(this, mass, linear, implicit_linear)
+    class(rom_operators_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass, linear, implicit_linear
+    integer :: r
+
+    r = mass%get_nrows()
+    if (r < 1 .or. mass%get_ncols() /= r .or. &
+         linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
+         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r) &
+         call neko_error('assembled ROM enriched blocks have inconsistent dimensions')
+    if (this%enriched_mass%get_nrows() /= r .or. &
+         this%enriched_mass%get_ncols() /= r) call this%enriched_mass%init(r,r)
+    if (this%enriched_fixed_linear%get_nrows() /= r .or. &
+         this%enriched_fixed_linear%get_ncols() /= r) &
+         call this%enriched_fixed_linear%init(r,r)
+    if (this%enriched_fixed_implicit%get_nrows() /= r .or. &
+         this%enriched_fixed_implicit%get_ncols() /= r) &
+         call this%enriched_fixed_implicit%init(r,r)
+    this%enriched_mass%x = mass%x
+    this%enriched_fixed_linear%x = linear%x
+    this%enriched_fixed_implicit%x = implicit_linear%x
+  end subroutine rom_operators_set_enriched_blocks
 
   !> Add the molecular full-stress diffusion block to local reduced operators.
   !! The supplied basis gradients and lift remain owned by the basis/lift;

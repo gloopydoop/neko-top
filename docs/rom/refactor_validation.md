@@ -2000,6 +2000,12 @@ Adaptive operator reassembly no longer frees the existing common reduced
 blocks before publishing the replacement. Its one-rank smoke still exits 0
 with the same objective and the explicit experimental-algebraic limitation.
 
+The independent enriched test-space mass, linear and implicit blocks now use
+`rom_operators_t%set_enriched_blocks` from both fixed assembly and adaptive
+reassembly. Same-rank storage is reused and shape changes are rebuilt. The
+operator ownership diagnostic covers equal-rank replacement and a 2-to-1 rank
+change; the adaptive smoke remains numerically unchanged.
+
 ## Closure-local configuration validation
 
 Move closure-local value checks for the eddy-viscosity ratio/bound, memory

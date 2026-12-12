@@ -123,12 +123,15 @@ program rom_operator_cache_revision_diagnostic
   quadratic_local(1)%x = 6.0_rp; quadratic_local(2)%x = 7.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local,quadratic_local)
+  call operators%set_enriched_blocks(mass_local,linear_local,implicit_local)
   if (any(operators%mass%x /= mass_local%x) .or. &
        any(operators%trial_mass%x /= trial_local%x) .or. &
        any(operators%fixed_linear%x /= linear_local%x) .or. &
        any(operators%fixed_implicit%x /= implicit_local%x) .or. &
        any(operators%fixed_constant%x /= constant_local%x) .or. &
-       any(operators%quadratic(2)%x /= quadratic_local(2)%x)) &
+       any(operators%quadratic(2)%x /= quadratic_local(2)%x) .or. &
+       any(operators%enriched_mass%x /= mass_local%x) .or. &
+       any(operators%enriched_fixed_linear%x /= linear_local%x)) &
        error stop 'ROM forward block publication changed assembled values'
   mass_local%x = 0.0_rp
   mass_local%x(1,1) = 1.0_rp; mass_local%x(2,2) = 2.0_rp
@@ -230,13 +233,17 @@ program rom_operator_cache_revision_diagnostic
   changed_constant%x = 15.0_rp; changed_quadratic(1)%x = 16.0_rp
   call operators%set_forward_blocks(changed_mass,changed_trial,changed_linear, &
        changed_implicit,changed_constant,changed_quadratic)
+  call operators%set_enriched_blocks(changed_mass,changed_linear,changed_implicit)
   if (operators%mass%get_nrows() /= 1 .or. &
        operators%trial_mass%get_nrows() /= 1 .or. &
        operators%fixed_linear%get_nrows() /= 1 .or. &
        operators%fixed_implicit%get_nrows() /= 1 .or. &
        size(operators%quadratic) /= 1 .or. &
        any(operators%mass%x /= changed_mass%x) .or. &
-       any(operators%quadratic(1)%x /= changed_quadratic(1)%x)) &
+       any(operators%quadratic(1)%x /= changed_quadratic(1)%x) .or. &
+       operators%enriched_mass%get_nrows() /= 1 .or. &
+       operators%enriched_fixed_linear%get_nrows() /= 1 .or. &
+       any(operators%enriched_fixed_implicit%x /= changed_implicit%x)) &
        error stop 'ROM forward block rank change did not rebuild storage'
 
   call operators%free()

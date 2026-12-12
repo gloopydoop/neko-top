@@ -2122,12 +2122,8 @@ contains
     call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
          linear_local,implicit_local,constant_local,quad_local)
     if (this%forward_constrained_enriched) then
-       call this%operators%enriched_mass%init(e,e)
-       call this%operators%enriched_fixed_linear%init(e,e)
-       call this%operators%enriched_fixed_implicit%init(e,e)
-       this%operators%enriched_mass%x = enriched_mass_local%x
-       this%operators%enriched_fixed_linear%x = enriched_linear_local%x
-       this%operators%enriched_fixed_implicit%x = enriched_implicit_local%x
+       call this%operators%set_enriched_blocks(enriched_mass_local, &
+            enriched_linear_local,enriched_implicit_local)
        this%basis%enriched_adjoint_rank = e
     end if
     call this%operators%viscous_constant%init(r); call this%operators%viscous_linear%init(r)
@@ -2682,15 +2678,8 @@ contains
        this%adjoint_local_operator_assembly_seconds = &
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
-       call this%operators%enriched_mass%free()
-       call this%operators%enriched_fixed_linear%free()
-       call this%operators%enriched_fixed_implicit%free()
-       call this%operators%enriched_mass%init(e,e)
-       call this%operators%enriched_fixed_linear%init(e,e)
-       call this%operators%enriched_fixed_implicit%init(e,e)
-       this%operators%enriched_mass%x = e_mass_local%x
-       this%operators%enriched_fixed_linear%x = e_linear_local%x
-       this%operators%enriched_fixed_implicit%x = e_implicit_local%x
+       call this%operators%set_enriched_blocks(e_mass_local,e_linear_local, &
+            e_implicit_local)
        this%basis%enriched_adjoint_rank = e
     end if
 
