@@ -8,6 +8,7 @@ module rom_eddy_viscosity
   use vector, only: vector_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
+  use rom_objectives, only: rom_objective_config_t
   use lapack_interfaces, only: dgesv
   use logger, only: neko_log
   use utils, only: neko_error
@@ -27,11 +28,44 @@ module rom_eddy_viscosity
      logical :: calibrated = .false.
    contains
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
+     procedure, public :: objective_fit_window => rom_eddy_viscosity_objective_fit_window
      procedure, public :: add_operator => rom_eddy_viscosity_add_operator
      procedure, public :: energy => rom_eddy_viscosity_energy
   end type rom_eddy_viscosity_closure_t
 
 contains
+
+  !> Select the time interval covered by the configured objectives.
+  !! The fit is bounded by the simulation interval when objective windows
+  !! extend beyond it; an empty selection falls back to the full trajectory.
+  subroutine rom_eddy_viscosity_objective_fit_window(this, objectives, &
+       time_start, time_end, fit_start, fit_end)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    type(rom_objective_config_t), intent(in) :: objectives
+    real(kind=rp), intent(in) :: time_start, time_end
+    real(kind=rp), intent(out) :: fit_start, fit_end
+
+    fit_start = time_end
+    fit_end = time_start
+    if (objectives%has_scalar_mixing) then
+       fit_start = min(fit_start, objectives%scalar_mixing_start)
+       fit_end = max(fit_end, objectives%scalar_mixing_end)
+    end if
+    if (objectives%has_viscous) then
+       fit_start = min(fit_start, objectives%viscous_start)
+       fit_end = max(fit_end, objectives%viscous_end)
+    end if
+    if (objectives%has_brinkman) then
+       fit_start = min(fit_start, objectives%brinkman_start)
+       fit_end = max(fit_end, objectives%brinkman_end)
+    end if
+    if (fit_end <= fit_start) then
+       fit_start = time_start
+       fit_end = time_end
+    end if
+    fit_start = max(fit_start, time_start)
+    fit_end = min(fit_end, time_end)
+  end subroutine rom_eddy_viscosity_objective_fit_window
 
   !> Calibrate the frozen multiplier from projected POD states.
   !! `reference` is the weighted projection RHS in trial coordinates, as

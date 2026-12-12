@@ -1579,29 +1579,8 @@ contains
        call neko_error('ROM eddy viscosity fit requires streamed POD state recovery')
     end select
 
-    ! The closure fits only the portion of the trajectory used by configured
-    ! objectives. Keep functional-window ownership here and pass the resulting
-    ! interval as explicit calibration data.
-    fit_start = this%time_end
-    fit_end = this%time_start
-    if (this%objective_config%has_scalar_mixing) then
-       fit_start = min(fit_start, this%objective_config%scalar_mixing_start)
-       fit_end = max(fit_end, this%objective_config%scalar_mixing_end)
-    end if
-    if (this%objective_config%has_viscous) then
-       fit_start = min(fit_start, this%objective_config%viscous_start)
-       fit_end = max(fit_end, this%objective_config%viscous_end)
-    end if
-    if (this%objective_config%has_brinkman) then
-       fit_start = min(fit_start, this%objective_config%brinkman_start)
-       fit_end = max(fit_end, this%objective_config%brinkman_end)
-    end if
-    if (fit_end <= fit_start) then
-       fit_start = this%time_start
-       fit_end = this%time_end
-    end if
-    fit_start = max(fit_start, this%time_start)
-    fit_end = min(fit_end, this%time_end)
+    call this%eddy_viscosity%objective_fit_window(this%objective_config, &
+         this%time_start, this%time_end, fit_start, fit_end)
 
     call this%eddy_viscosity%calibrate(this%operators%mass, this%operators%trial_mass, &
          constant, linear, implicit_linear, this%operators%fixed_implicit, &

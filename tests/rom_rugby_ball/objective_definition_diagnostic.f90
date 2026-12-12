@@ -15,7 +15,8 @@ program rom_objective_definition_diagnostic
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
-  use rom_objectives, only: rom_volume_constraint_t
+  use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t
+  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -26,6 +27,8 @@ program rom_objective_definition_diagnostic
   type(problem_t) :: problem
   type(rom_problem_t) :: rom_problem
   type(rom_volume_constraint_t) :: rom_volume
+  type(rom_objective_config_t) :: objective_config
+  type(rom_eddy_viscosity_closure_t) :: eddy_closure
   class(constraint_t), allocatable :: volume_constraint
   type(vector_t) :: constraint_values
   type(matrix_t) :: constraint_sensitivities
@@ -33,6 +36,7 @@ program rom_objective_definition_diagnostic
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: expected_kind, expected_mask
   real(kind=rp) :: expected_start, expected_end, expected_reference
+  real(kind=rp) :: fit_start, fit_end
   integer :: argc, n_objectives, i
   logical :: found
   character(len=1024) :: case_file
@@ -97,6 +101,22 @@ program rom_objective_definition_diagnostic
        .not. rom_problem%objective_config%has_scalar_mixing .or. &
        rom_problem%objective_config%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
+  objective_config%has_viscous = .true.
+  objective_config%viscous_start = -1.0_rp
+  objective_config%viscous_end = 2.0_rp
+  objective_config%has_brinkman = .true.
+  objective_config%brinkman_start = 1.0_rp
+  objective_config%brinkman_end = 5.0_rp
+  call eddy_closure%objective_fit_window(objective_config, 0.0_rp, 4.0_rp, &
+       fit_start, fit_end)
+  if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
+       call neko_error('eddy-viscosity objective window changed')
+  objective_config%has_viscous = .false.
+  objective_config%has_brinkman = .false.
+  call eddy_closure%objective_fit_window(objective_config, 0.0_rp, 4.0_rp, &
+       fit_start, fit_end)
+  if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
+       call neko_error('eddy-viscosity empty objective window fallback changed')
   if (rom_volume%value(0.7_rp,1.0_rp) /= -1.0_rp .or. &
        rom_volume%gradient_sign() /= 0.0_rp) &
        call neko_error('disabled ROM volume constraint changed its sentinel contract')
