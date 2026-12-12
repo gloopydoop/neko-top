@@ -14,7 +14,7 @@ program rom_projection_cotangent_pairing_diagnostic
   use num_types, only: rp
   use comm, only: pe_rank
   use utils, only: neko_error
-  use rom_basis_handoff, only: rom_project_velocity_column, &
+  use rom_basis_projection, only: rom_project_velocity_column, &
        rom_project_velocity_cotangent
   implicit none
 

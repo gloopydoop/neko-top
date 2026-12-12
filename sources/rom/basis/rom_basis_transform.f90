@@ -9,7 +9,7 @@ module rom_basis_transform
   use field, only: field_t
   use fluid_pnpn, only: fluid_pnpn_t
   use rom_vector_potential, only: rom_vector_potential_t
-  use rom_basis_handoff, only: rom_project_velocity_column, &
+  use rom_basis_projection, only: rom_project_velocity_column, &
        rom_project_velocity_cotangent
   use operators, only: grad
   use neko_ext, only: field_to_vector, vector_to_field

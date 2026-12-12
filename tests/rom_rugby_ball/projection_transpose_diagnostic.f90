@@ -14,7 +14,7 @@ program rom_projection_transpose_diagnostic
   use math, only: col2, glsc2, glsc3
   use num_types, only: rp
   use utils, only: neko_error
-  use rom_basis_handoff, only: rom_project_velocity_column, &
+  use rom_basis_projection, only: rom_project_velocity_column, &
        rom_project_velocity_cotangent, rom_bc_residual_norm
   use, intrinsic :: iso_c_binding, only: c_ptr
   implicit none

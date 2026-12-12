@@ -17,7 +17,7 @@ program rom_projection_algebra_diagnostic
   use logger, only: neko_log
   use utils, only: neko_error
   use rom_projection_operator, only: rom_projection_ax_t
-  use rom_basis_handoff, only: rom_project_velocity_column
+  use rom_basis_projection, only: rom_project_velocity_column
   use rom_basis_orthogonalization, only: rom_mass_orthonormalize
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
 

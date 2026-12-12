@@ -59,9 +59,7 @@ module rom_problem
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
-  use rom_basis_handoff, only: rom_restrict_scalar_basis, &
-       rom_project_velocity_column, rom_project_velocity_cotangent, &
-       rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
+  use rom_basis_projection, only: rom_restrict_scalar_basis
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t

@@ -5,7 +5,7 @@ program production_rom_step_diagnostic
   use design, only: design_t, design_factory
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
-  use rom_basis_handoff, only: rom_project_basis
+  use rom_basis_projection, only: rom_project_basis
   use fluid_pnpn, only: fluid_pnpn_t
   use file, only: file_t
   use fld_file_data, only: fld_file_data_t

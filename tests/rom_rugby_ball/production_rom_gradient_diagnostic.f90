@@ -7,7 +7,7 @@ program production_rom_gradient_diagnostic
   use brinkman_design, only: brinkman_design_t
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
-  use rom_basis_handoff, only: rom_project_basis
+  use rom_basis_projection, only: rom_project_basis
   use fluid_pnpn, only: fluid_pnpn_t
   use file, only: file_t
   use fld_file_data, only: fld_file_data_t
@@ -89,15 +89,15 @@ program production_rom_gradient_diagnostic
   case ('all')
      continue
   case ('viscous')
-     optimizer%rom_problem%has_brinkman = .false.
-     optimizer%rom_problem%brinkman_weight = 0.0_rp
-     optimizer%rom_problem%has_scalar_mixing = .false.
-     optimizer%rom_problem%scalar_mixing_weight = 0.0_rp
+     optimizer%rom_problem%objective_config%has_brinkman = .false.
+     optimizer%rom_problem%objective_config%brinkman_weight = 0.0_rp
+     optimizer%rom_problem%objective_config%has_scalar_mixing = .false.
+     optimizer%rom_problem%objective_config%scalar_mixing_weight = 0.0_rp
   case ('brinkman')
-     optimizer%rom_problem%has_viscous = .false.
-     optimizer%rom_problem%viscous_weight = 0.0_rp
-     optimizer%rom_problem%has_scalar_mixing = .false.
-     optimizer%rom_problem%scalar_mixing_weight = 0.0_rp
+     optimizer%rom_problem%objective_config%has_viscous = .false.
+     optimizer%rom_problem%objective_config%viscous_weight = 0.0_rp
+     optimizer%rom_problem%objective_config%has_scalar_mixing = .false.
+     optimizer%rom_problem%objective_config%scalar_mixing_weight = 0.0_rp
   case default
      call neko_error('Unknown production ROM objective diagnostic mode')
   end select
