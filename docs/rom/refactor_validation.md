@@ -1770,7 +1770,11 @@ arrays only; no timing claim is made.
 The local array of enriched projected convection Jacobian slices is now
 automatic, while the actual `e x e` matrices are still initialized only when
 projected-adjoint work is selected. CPU app and exact BDF1/nonorthogonal
-regressions pass. A production manufactured-gradient attempt stopped after
-native admissibility warnings with `ROM BDF1 closure is not initialized`, so it
-does not verify the projected-Jacobian runtime path. The descriptor change
-preserves equations and cache policy; no performance claim is made.
+regressions pass. The standalone manufactured-gradient harness now disables streamed URANS in
+its in-memory case because no Python recovery peer is present. It reaches
+finite-difference checks but fails the existing map-pullback gate at all tested
+step sizes; at `1e-6`, mapped-density pairing error is `1.107e-7` and optimizer
+pairing gap is `2.069e-6`. Native admissibility warnings remain. This is not a
+pass and does not verify projected-Jacobian runtime. Do not change formulas or
+tolerances based on this run. The descriptor change preserves equations and
+cache policy; no performance claim is made.
