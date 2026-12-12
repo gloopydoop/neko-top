@@ -1405,7 +1405,7 @@ passes both its existing fit/residual case and new manufactured reduced
 projection, velocity diffusion, scalar diffusion, and scalar-block correction
 checks. The mass solve and all previous residual terms are unchanged.
 
-## Memory closure reference projection (pending integration)
+## Memory closure reference projection (`fad1b21`)
 
 Move the reduced trial-metric solve for the streamed memory-closure reference
 into `rom_memory_closure_t%project_reference`. Streamed recovery, basis-family
