@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `a7f65dc`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `4ed7da1`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -71,3 +71,15 @@ remains an open G6 integration check.
 The memory closure now owns adding its fitted explicit operator to the reduced
 linear block and checks its fitted state and shape. Its CPU owner diagnostic
 passes; the streamed production fit remains unverified.
+
+Equal trial/test mode tables now share storage across backends only when the
+basis owner marks them identical. Independent equal-rank test representations
+retain separate data. CPU basis lifecycle and nonorthogonal F:A regressions
+pass; GPU execution remains unverified.
+
+Identical active trial/test representations now also share one immutable
+reference-mode snapshot; distinct equal-rank test dictionaries keep their own
+snapshot. The CPU basis/operator lifecycle check and nonorthogonal F:A
+regression pass, and the complete diagnostic aggregate compiles. Resume with
+independent architecture work while G2/G4–G8 integration evidence remains
+open.

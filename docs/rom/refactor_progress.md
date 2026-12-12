@@ -1,8 +1,9 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bdc76bc` (vector-potential apply workspace reuse); latest architecture
-commit recorded in `.agents/DECISIONS.md`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
+implementation: `4ed7da1` (shared immutable trial/test reference snapshots);
+latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
+`ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
 untracked instructions, archives and closure CSVs are preserved.
 
@@ -28,7 +29,7 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work through source `a7f65dc` moved constrained basis
+Recent CPU architecture work through source `63187db` moved constrained basis
 reception/projection/provenance installation into `rom_basis_reader`, scalar
 transport cache lifecycle into `rom_operators_t`, and objective temporary
 vector lifecycle into `rom_objective_config_t`. It also removed redundant
@@ -61,6 +62,10 @@ its targeted CPU smoke and lifecycle diagnostic pass.
 runtime memory state and advances revisions, with rank changes rebuilding its
 containers. Nonorthogonal, adaptive, URANS BDF1/adjoint and memory-closure CPU
 diagnostics pass.
+Identical active trial/test representations now share both working mode
+storage and one immutable reference snapshot. Independent test dictionaries
+retain separate storage and snapshots even when their ranks match. CPU
+lifecycle and nonorthogonal F:A checks pass; GPU runtime remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
@@ -75,8 +80,9 @@ whole-routine merge was identified in the read-only review. Closure fitting,
 local configuration checks, adaptive transform/cotangent math, objective
 evaluation, constrained basis handoff and active metric checks now route
 through their owners; their driver routines remain sequencers over narrow
-interfaces. Continue with targeted CPU closure/operator owner diagnostics and
-the remaining G2/G3/G6/G8 integration evidence. Run established integrated
+interfaces. Continue with independent architecture work, beginning with
+remaining problem-driver sequencing around adaptive basis updates and closure
+setup. Also pursue the remaining G2/G3/G6/G8 integration evidence. Run established integrated
 CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
 not evidence for the current source and a competing full run is deferred while
