@@ -120,4 +120,6 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture continuation, commit `779e8bd`: remove the unused BDF1/URANS closure alias and diagnostic helper branch. CPU app and reduced BDF1 adjoint diagnostic pass; FD/predicted/relative error `2.92025357e-03`/`2.92025357e-03`/`1.0598e-12`. No closure or time-integration behavior changed.
 
-- Architecture continuation, commit `0a37170`: move homogeneous initial-field extraction and lift subtraction next to the initial projection cotangent in sensitivity. CPU mini-app builds and nonorthogonal regression passes (trajectory/objective/sensitivity `1.11e-16`/`1.73e-18`/`1.08e-19`; FD `3.06e-13`). The vector formula is exercised; direct field-adapter invocation in an adaptive production case remains unverified.
+- Architecture continuation, commit `0a37170`: move homogeneous initial-field extraction and lift subtraction next to the initial projection cotangent in sensitivity. CPU mini-app builds and nonorthogonal regression passes (trajectory/objective/sensitivity `1.11e-16`/`1.73e-18`/`1.08e-19`; FD `3.06e-13`). The matching one-rank adaptive sensitivity smoke exercises the field adapter and passes; experimental algebraic admissibility remains a scientific warning.
+
+- Verification follow-up at source `0a37170`: the matching one-rank adaptive exact-sensitivity smoke passes on CPU with finite objective/state/density checks (objective `1.88349396E+01`). The existing experimental algebraic admissibility warning remains; see `docs/rom/refactor_validation.md`.

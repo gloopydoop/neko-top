@@ -1721,3 +1721,23 @@ flags through `rom_objective_config_t`. The CPU app and all affected projection,
 production-step/gradient and transform targets build; the transform contract
 retains its JVP/VJP error `3.47e-18`. No projection API or handoff behavior
 changed.
+
+## Sensitivity-owned initial projection preparation (`0a37170`)
+
+The adaptive sensitivity smoke diagnostic exercises the new sensitivity-owned
+homogeneous initial velocity preparation and initial projection cotangent on a
+single CPU rank. The case and mesh are the preserved mini F:F fixture copied to
+`/tmp/neko-top-adaptive-smoke-current`; the basis is the matching one-rank
+8-mode, four-field input from `/tmp/neko-top-p5b-algebraic-smoke-root-final/`.
+The diagnostic command, run from that temporary case directory, was:
+
+```bash
+/tmp/neko-top-g0-parallel-hdf5/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic \
+  ROM_low_Re_mini.case trial_basis.bin
+```
+
+It exited 0 with `Adaptive exact sensitivity smoke completed, modes=8,
+objective=1.88349396E+01`; finite objective, final state and density checks
+passed. The existing experimental algebraic admissibility warning was emitted.
+This verifies CPU runtime coverage of the field adapter, not scientific
+acceptance of the exact algebraic adaptive model or GPU/HIP behavior.
