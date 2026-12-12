@@ -2151,3 +2151,22 @@ The diagnostics were run from `examples/ROM_low_Re_mini` using the local
 Release binaries. These results validate owner-level CPU behavior only; they
 do not establish streamed production fitting, accelerator behavior or a full
 MPMD comparison. The older MPMD job was still active during these checks.
+
+## Direct physical-density output at `06c1d8c`
+
+`rom_problem_compute_sensitivity` now computes the raw physical density
+directly into the caller's `vector_t`, removing one mesh-sized scratch vector
+and a full pointwise vector copy per sensitivity evaluation. The existing
+`rom_sensitivity_compute_density` owner already initializes a wrong-sized
+destination and clears it before assembly; the adaptive mode-motion
+contribution is accumulated into that same output. Optional legacy
+`constraint_density` behavior and sensitivity timing boundaries are
+unchanged.
+
+The Release CPU build of `neko-top`, the adaptive smoke and the nonorthogonal
+dictionary diagnostic succeeds. The nonorthogonal trajectory/objective/
+sensitivity errors remain `1.1102e-16`/`1.7347e-18`/`1.0842e-19`; its
+finite-difference error is `3.0570e-13`. The adaptive eight-mode sensitivity
+smoke exits 0 with objective `1.88349396E+01`; its existing experimental
+algebraic admissibility warning remains, so this is not derivative acceptance.
+No GPU behavior or performance claim is made.
