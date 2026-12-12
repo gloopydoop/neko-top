@@ -55,6 +55,7 @@ module rom_closures
      real(kind=rp), allocatable :: fit_reference(:,:), target(:,:), predicted(:,:)
    contains
      procedure, public :: fit => rom_memory_closure_fit
+     procedure, public :: project_reference => rom_memory_closure_project_reference
      procedure, public :: write_fit_diagnostics => rom_memory_closure_write_fit_diagnostics
      procedure, public :: clear_fit_data => rom_memory_closure_clear_fit_data
      procedure, public :: free => rom_memory_closure_free
@@ -83,6 +84,26 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Project streamed high-order memory-closure states into retained ROM
+  !! coordinates using the trial state metric.
+  subroutine rom_memory_closure_project_reference(this, trial_mass, reference)
+    class(rom_memory_closure_t), intent(in) :: this
+    type(matrix_t), intent(in) :: trial_mass
+    real(kind=rp), intent(inout) :: reference(:,:)
+    real(kind=rp), allocatable :: system(:,:)
+    integer, allocatable :: pivots(:)
+    integer :: r, nt, info
+
+    r = size(reference,1); nt = size(reference,2)
+    if (r < 1 .or. nt < 1 .or. trial_mass%get_nrows() /= r .or. &
+         trial_mass%get_ncols() /= r) &
+         call neko_error('memory closure reference projection dimensions are inconsistent')
+    allocate(system(r,r),pivots(r)); system = trial_mass%x
+    call dgesv(r,nt,system,r,pivots,reference,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(reference))) &
+         call neko_error('invalid memory closure reference projection')
+  end subroutine rom_memory_closure_project_reference
 
   !> Project streamed high-order states into retained coordinates and form
   !! the closure-owned high-minus-low diffusion residual diagnostics.

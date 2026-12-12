@@ -1501,9 +1501,9 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(in) :: constant
     type(matrix_t), intent(in) :: linear, implicit_linear
-    real(kind=rp), allocatable :: times(:), reference(:,:), system(:,:)
-    integer, allocatable :: pivots(:), indices(:)
-    integer :: r, rf, nt, info
+    real(kind=rp), allocatable :: times(:), reference(:,:)
+    integer, allocatable :: indices(:)
+    integer :: r, rf, nt
     real(kind=rp) :: timer
 
     timer = real(MPI_WTIME(),rp)
@@ -1526,11 +1526,9 @@ contains
        call neko_error('memory closure requires ordinary streamed POD state recovery')
     end select
     nt = size(times)
-    allocate(system(r,r), pivots(r))
-    system = this%operators%trial_mass%x
-    call dgesv(r, nt, system, r, pivots, reference, r, info)
-    if (info /= 0 .or. any(.not. ieee_is_finite(reference)) .or. &
-         any(.not. ieee_is_finite(times))) call neko_error('invalid memory closure reference projection')
+    call this%memory_closure%project_reference(this%operators%trial_mass,reference)
+    if (any(.not. ieee_is_finite(times))) call neko_error( &
+         'memory closure reference times are nonfinite')
     call this%memory_closure%fit(this%operators%mass%x, constant%x, linear%x, &
          implicit_linear%x, this%operators%quadratic, this%initial_state%x, &
          this%dt, this%n_steps, times, reference, indices)

@@ -1366,7 +1366,7 @@ runtime fixture is unavailable, so this call path is compile-verified but
 runtime-unverified. Forward and adjoint families remain independent; there is
 no cross-family orthogonalization.
 
-## Adaptive derivative preparation reuse (pending integration)
+## Adaptive derivative preparation reuse (`019acaa`)
 
 Route adaptive velocity/scalar mode derivative preparation through the same
 `rom_basis_t%prepare_gradients` method already used during fixed assembly.
@@ -1380,7 +1380,7 @@ regression passes at `1.11e-16/1.73e-18/1.08e-19`; algebraic transform
 JVP/VJP error is `3.47e-18`. A production adaptive mode update fixture is
 unavailable, so runtime remains unverified for this call path.
 
-## Adaptive BDF1 temporal pullback moments (pending integration)
+## Adaptive BDF1 temporal pullback moments (`493f4ae`)
 
 Move the reduced state/adjoint temporal contractions for adaptive mode-density
 pullback into `rom_sensitivity_adaptive_bdf1_moments`. It returns replicated
@@ -1393,7 +1393,7 @@ manufactured two-step test passes each moment; physical trajectory/objective/
 exact sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, and FD error is
 `3.06e-13`. No BDF1 derivative formula changed.
 
-## Spatial closure retained-coordinate projection (pending integration)
+## Spatial closure retained-coordinate projection (`8a90fe5`)
 
 Move the retained-coordinate solve for streamed spatial-POD snapshots and the
 high-minus-low velocity/scalar diffusion residual algebra into
@@ -1404,3 +1404,13 @@ Checks: CPU mini-app and spatial closure owner diagnostic build. The diagnostic
 passes both its existing fit/residual case and new manufactured reduced
 projection, velocity diffusion, scalar diffusion, and scalar-block correction
 checks. The mass solve and all previous residual terms are unchanged.
+
+## Memory closure reference projection (pending integration)
+
+Move the reduced trial-metric solve for the streamed memory-closure reference
+into `rom_memory_closure_t%project_reference`. Streamed recovery, basis-family
+selection and fit diagnostics remain in the problem driver.
+
+Checks: CPU mini-app and memory/spatial owner diagnostics build and pass. The
+memory diagnostic verifies a manufactured nonunit-mass projection before
+running the unchanged temporal defect fit. No fit or SVD policy changed.

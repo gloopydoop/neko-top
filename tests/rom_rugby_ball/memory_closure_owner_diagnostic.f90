@@ -16,8 +16,10 @@ program rom_memory_closure_owner_diagnostic
   type(matrix_t) :: molecular, candidate
   type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
   type(matrix_t) :: fit_molecular, fit_quadratic(1)
+  type(matrix_t) :: projection_mass
   type(vector_t) :: fit_constant, fit_initial
   real(kind=rp) :: fit_times(5), fit_reference(1,5), fit_value
+  real(kind=rp) :: projection_reference(1,5)
   real(kind=rp) :: mass(1,1), constant(1), linear(1,1), implicit_linear(1,1)
   real(kind=rp) :: initial(1), times(5), reference(1,5)
   integer :: indices(1), i
@@ -25,6 +27,7 @@ program rom_memory_closure_owner_diagnostic
 
   call neko_init()
   call quadratic(1)%init(1,1)
+  call projection_mass%init(1,1); projection_mass%x = 2.0_rp
   quadratic(1)%x = 0.0_rp
   mass = 1.0_rp
   constant = 0.0_rp
@@ -33,6 +36,10 @@ program rom_memory_closure_owner_diagnostic
   initial = 1.0_rp
   times = [0.0_rp,1.0_rp,2.0_rp,3.0_rp,4.0_rp]
   reference(1,:) = [1.0_rp,2.0_rp,4.0_rp,8.0_rp,16.0_rp]
+  projection_reference(1,:) = 2.0_rp*reference(1,:)
+  call closure%project_reference(projection_mass,projection_reference)
+  if (maxval(abs(projection_reference-reference)) > tolerance) &
+       call neko_error('memory closure reference projection changed trial coordinates')
   indices = [1]
   closure%use_history = .true.
   closure%tau = 1.0_rp
@@ -64,6 +71,7 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('owned temporal-only closure changed the fitted defect map')
   call linear_closure%free()
   call quadratic(1)%free()
+  call projection_mass%free()
   call molecular%init(2,2)
   call candidate%init(2,2)
   molecular%x = reshape([2.0_rp,-1.0_rp,-1.0_rp,3.0_rp],[2,2])
