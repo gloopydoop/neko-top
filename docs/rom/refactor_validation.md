@@ -1106,3 +1106,21 @@ This extraction has focused coverage; no second full MPMD comparison was run
 because the immediately preceding shared-storage boundary already completed
 its integrated F:F comparison. GPU/HIP and broader scalar reconstruction paths
 remain unverified.
+
+## Memory closure evidence ownership (`0534a97`)
+
+The memory closure now owns fit logging, calibration CSV export and cleanup of
+its temporary training arrays. `rom_problem` keeps reference streaming,
+recovery and retained-coordinate mass projection, then passes explicit outer
+iteration, time origin, root/output policy and setup duration. The closure
+retains the original forward-family index map so exported target headers keep
+the same labels.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_memory_closure_owner_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_memory_closure_owner_diagnostic` — exit 0; fit evidence reporting on the non-root path clears fit arrays while retaining the operator. The manufactured fit residual is `3.88e-16`; eddy-viscosity calibration still recovers ratio `2.5` with zero error.
+
+The root CSV-writing branch is structurally moved with filenames, field order,
+precision and family-index labels preserved; it has not received a fresh full
+production closure-fit comparison. No scientific fit rule changed.
