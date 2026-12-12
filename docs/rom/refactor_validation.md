@@ -1160,3 +1160,37 @@ Checks:
 
 No constrained full-order/ROM MPMD comparison was run; native constraint
 sensitivity equivalence remains a separate open objective.
+
+## ROM objective configuration ownership (`28f3720`)
+
+`rom_objective_config_t` now owns ROM objective switches, weights, masks, time
+windows and scalar reference value. Configuration reads objective kind, mask,
+window and scalar reference from Neko's initialized native objective
+definitions, then reads ROM-only weights and Brinkman dealias overrides from
+case JSON. `rom_problem_t` no longer parses objective JSON or stores duplicate
+objective switches/windows/masks. The diagnostic audit reads the new owner.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini/` — exit 0; reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+
+No objective formula, weight, window or dealias policy changed.
+
+## Adaptive basis reference lifecycle (`d3c26de`)
+
+`rom_basis_t` now captures its immutable adaptive mode snapshot, the reference
+design factor and transform-specific vector-potential reference cache as one
+operation, and releases those resources through a matching owner method. The
+problem driver supplies the selected transform, design field, quadrature
+weights and only supplies the Pn/Pn fluid for vector-potential preparation.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic -j4` — exit 0.
+- Build `ROM_rugby_ball_basis_transform_contract_diagnostic` and `ROM_rugby_ball_vector_potential_rom_directional_diagnostic` — exit 0.
+- Objective-definition diagnostic on `ROM_low_Re_mini.case` — exit 0.
+- `ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; algebraic transform JVP/VJP relative error `3.4694e-18`.
+
+The vector-potential directional diagnostic was built but not run. No transform
+equation, mode ordering or reference policy changed.
