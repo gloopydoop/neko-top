@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `a10e272` (basis rank selection ownership). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `dda2990` (eddy-viscosity reference fitting ownership). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
 ## Gate status
 
@@ -102,4 +102,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Architecture continuation, commit `a10e272`: move configured forward/adjoint mode truncation into `rom_basis_t` and use the owner from standard, constrained and Petrov basis reception. Preserve each caller's existing truncation point relative to native admissibility projection. The CPU mini-app, basis/operator ownership diagnostic and nonorthogonal BDF1/objective/sensitivity regression build/pass; manufactured selector checks verify the retained columns. No rank or projection policy changed.
 
-- Architecture continuation, commit pending: move eddy-viscosity streamed POD reference projection and objective-window selection into `rom_eddy_viscosity_fit_from_pod`, with explicit closure, simulation, basis, lift, objective, operator and trajectory/output inputs. CPU mini-app, memory-closure owner and native objective-definition diagnostic build/pass. The focused closure fit retains its prior manufactured calibration result; an end-to-end streamed eddy-viscosity production comparison has not been run.
+- Architecture continuation, commit `dda2990`: move eddy-viscosity streamed POD reference projection and objective-window selection into `rom_eddy_viscosity_fit_from_pod`, with explicit closure, simulation, basis, lift, objective, operator and trajectory/output inputs. CPU mini-app, memory-closure owner and native objective-definition diagnostic build/pass. The focused closure fit retains its prior manufactured calibration result; an end-to-end streamed eddy-viscosity production comparison has not been run.
