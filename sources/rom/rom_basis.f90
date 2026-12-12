@@ -9,6 +9,17 @@
 module rom_basis
   use matrix, only: matrix_t
   use vector, only: vector_t
+  use field, only: field_t
+  use dofmap, only: dofmap_t
+  use coefs, only: coef_t
+  use operators, only: grad
+  use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
+       rom_assemble_cross_mass
+  use neko_ext, only: vector_to_field, field_to_vector
+  use vector_math, only: vector_copy
+  use scratch_registry, only: neko_scratch_registry
+  use neko_config, only: NEKO_BCKND_DEVICE
+  use utils, only: neko_error
   use num_types, only: rp, i8
   implicit none
   private
@@ -96,6 +107,11 @@ module rom_basis
           rom_basis_mark_active_values_changed
      procedure, pass(this) :: mark_active_storage_changed => &
           rom_basis_mark_active_storage_changed
+     procedure, pass(this) :: prepare_gradients => rom_basis_prepare_gradients
+     procedure, pass(this) :: assemble_trial_metric => rom_basis_assemble_trial_metric
+     procedure, pass(this) :: assemble_test_metric => rom_basis_assemble_test_metric
+     procedure, pass(this) :: assemble_trial_test_metric => &
+          rom_basis_assemble_trial_test_metric
   end type rom_basis_t
 
 contains
@@ -111,6 +127,237 @@ contains
     class(rom_basis_t), intent(inout) :: this
     this%active_storage_revision = this%active_storage_revision + 1_i8
   end subroutine rom_basis_mark_active_storage_changed
+
+  !> Materialise the GLL derivatives used by reduced assembly for this active
+  !! basis. Trial/test roles share derivative work only when the caller has
+  !! established identical host representations; independently projected
+  !! roles and device paths keep their existing separate preparation.
+  subroutine rom_basis_prepare_gradients(this, velocity_dof, velocity_coefs, &
+       scalar_dof, scalar_coefs, share_trial_test)
+    class(rom_basis_t), intent(inout) :: this
+    type(dofmap_t), intent(in) :: velocity_dof
+    type(coef_t), intent(in) :: velocity_coefs
+    type(dofmap_t), intent(in), optional :: scalar_dof
+    type(coef_t), intent(in), optional :: scalar_coefs
+    logical, intent(in) :: share_trial_test
+    type(field_t), pointer :: field, gx, gy, gz
+    type(field_t), pointer :: scalar_field, scalar_gx, scalar_gy, scalar_gz
+    integer :: n, r, e, c, d, i
+    integer :: field_index, gx_index, gy_index, gz_index
+    integer :: scalar_field_index, scalar_gx_index, scalar_gy_index, scalar_gz_index
+    logical :: has_scalar
+    logical :: storage_changed
+
+    if (.not. allocated(this%velocity_modes) .or. &
+         .not. allocated(this%test_velocity_modes)) &
+         call neko_error('ROM basis gradients require active velocity modes')
+    n = this%velocity_modes(1,1)%size()
+    r = size(this%velocity_modes,2)
+    e = size(this%test_velocity_modes,2)
+    has_scalar = allocated(this%scalar_modes)
+    if (n < 1 .or. r < 1 .or. e < 1 .or. &
+         size(this%velocity_modes,1) /= 3 .or. &
+         size(this%test_velocity_modes,1) /= 3) &
+         call neko_error('ROM basis gradient dimensions are invalid')
+    if (has_scalar .neqv. present(scalar_coefs)) &
+         call neko_error('ROM basis scalar coefficient/mode mismatch')
+    if (has_scalar .neqv. present(scalar_dof)) &
+         call neko_error('ROM basis scalar dofmap/mode mismatch')
+    storage_changed = .false.
+
+    if (.not. allocated(this%velocity_gradients)) then
+       allocate(this%velocity_gradients(3,r,3))
+       storage_changed = .true.
+       do i = 1, r
+          do c = 1, 3
+             do d = 1, 3
+                call this%velocity_gradients(c,i,d)%init(n)
+             end do
+          end do
+       end do
+    else if (size(this%velocity_gradients,1) /= 3 .or. &
+         size(this%velocity_gradients,2) /= r .or. &
+         size(this%velocity_gradients,3) /= 3) then
+       call neko_error('ROM trial gradient storage has stale dimensions')
+    end if
+    if (.not. allocated(this%test_velocity_gradients)) then
+       allocate(this%test_velocity_gradients(3,e,3))
+       storage_changed = .true.
+       do i = 1, e
+          do c = 1, 3
+             do d = 1, 3
+                call this%test_velocity_gradients(c,i,d)%init(n)
+             end do
+          end do
+       end do
+    else if (size(this%test_velocity_gradients,1) /= 3 .or. &
+         size(this%test_velocity_gradients,2) /= e .or. &
+         size(this%test_velocity_gradients,3) /= 3) then
+       call neko_error('ROM test gradient storage has stale dimensions')
+    end if
+    if (has_scalar) then
+       if (.not. allocated(this%scalar_gradients)) then
+          allocate(this%scalar_gradients(r,3))
+          storage_changed = .true.
+          do i = 1, r
+             do d = 1, 3
+                call this%scalar_gradients(i,d)%init(n)
+             end do
+          end do
+       else if (size(this%scalar_gradients,1) /= r .or. &
+            size(this%scalar_gradients,2) /= 3) then
+          call neko_error('ROM scalar gradient storage has stale dimensions')
+       end if
+       if (.not. allocated(this%test_scalar_gradients)) then
+          allocate(this%test_scalar_gradients(e,3))
+          storage_changed = .true.
+          do i = 1, e
+             do d = 1, 3
+                call this%test_scalar_gradients(i,d)%init(n)
+             end do
+          end do
+       else if (size(this%test_scalar_gradients,1) /= e .or. &
+            size(this%test_scalar_gradients,2) /= 3) then
+          call neko_error('ROM test scalar gradient storage has stale dimensions')
+       end if
+    end if
+    if (storage_changed) call this%mark_active_storage_changed()
+
+    call neko_scratch_registry%request_field(field,field_index,velocity_dof,.true.)
+    call neko_scratch_registry%request_field(gx,gx_index,velocity_dof,.true.)
+    call neko_scratch_registry%request_field(gy,gy_index,velocity_dof,.true.)
+    call neko_scratch_registry%request_field(gz,gz_index,velocity_dof,.true.)
+    if (has_scalar) then
+       if (.not. present(scalar_dof)) &
+            call neko_error('ROM scalar gradient preparation is missing its dofmap')
+       call neko_scratch_registry%request_field(scalar_field,scalar_field_index, &
+            scalar_dof,.true.)
+       call neko_scratch_registry%request_field(scalar_gx,scalar_gx_index, &
+            scalar_dof,.true.)
+       call neko_scratch_registry%request_field(scalar_gy,scalar_gy_index, &
+            scalar_dof,.true.)
+       call neko_scratch_registry%request_field(scalar_gz,scalar_gz_index, &
+            scalar_dof,.true.)
+    end if
+    do i = 1, r
+       do c = 1, 3
+          call vector_to_field(field,this%velocity_modes(c,i))
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call grad(gx%x_d,gy%x_d,gz%x_d,field%x_d,velocity_coefs)
+          else
+             call grad(gx%x,gy%x,gz%x,field%x,velocity_coefs)
+          end if
+          call field_to_vector(this%velocity_gradients(c,i,1),gx)
+          call field_to_vector(this%velocity_gradients(c,i,2),gy)
+          call field_to_vector(this%velocity_gradients(c,i,3),gz)
+       end do
+    end do
+    do i = 1, e
+       if (share_trial_test .and. i <= r) then
+          do c = 1, 3
+             do d = 1, 3
+                call vector_copy(this%test_velocity_gradients(c,i,d), &
+                     this%velocity_gradients(c,i,d))
+             end do
+          end do
+          cycle
+       end if
+       do c = 1, 3
+          call vector_to_field(field,this%test_velocity_modes(c,i))
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call grad(gx%x_d,gy%x_d,gz%x_d,field%x_d,velocity_coefs)
+          else
+             call grad(gx%x,gy%x,gz%x,field%x,velocity_coefs)
+          end if
+          call field_to_vector(this%test_velocity_gradients(c,i,1),gx)
+          call field_to_vector(this%test_velocity_gradients(c,i,2),gy)
+          call field_to_vector(this%test_velocity_gradients(c,i,3),gz)
+       end do
+    end do
+    if (has_scalar) then
+       do i = 1, r
+          call vector_to_field(scalar_field,this%scalar_modes(i))
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call grad(scalar_gx%x_d,scalar_gy%x_d,scalar_gz%x_d, &
+                  scalar_field%x_d,scalar_coefs)
+          else
+             call grad(scalar_gx%x,scalar_gy%x,scalar_gz%x, &
+                  scalar_field%x,scalar_coefs)
+          end if
+          call field_to_vector(this%scalar_gradients(i,1),scalar_gx)
+          call field_to_vector(this%scalar_gradients(i,2),scalar_gy)
+          call field_to_vector(this%scalar_gradients(i,3),scalar_gz)
+       end do
+       do i = 1, e
+          if (share_trial_test .and. i <= r) then
+             do d = 1, 3
+                call vector_copy(this%test_scalar_gradients(i,d), &
+                     this%scalar_gradients(i,d))
+             end do
+             cycle
+          end if
+          call vector_to_field(scalar_field,this%test_scalar_modes(i))
+          if (NEKO_BCKND_DEVICE .eq. 1) then
+             call grad(scalar_gx%x_d,scalar_gy%x_d,scalar_gz%x_d, &
+                  scalar_field%x_d,scalar_coefs)
+          else
+             call grad(scalar_gx%x,scalar_gy%x,scalar_gz%x, &
+                  scalar_field%x,scalar_coefs)
+          end if
+          call field_to_vector(this%test_scalar_gradients(i,1),scalar_gx)
+          call field_to_vector(this%test_scalar_gradients(i,2),scalar_gy)
+          call field_to_vector(this%test_scalar_gradients(i,3),scalar_gz)
+       end do
+    end if
+    call this%mark_active_values_changed()
+    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
+    if (has_scalar) call neko_scratch_registry%relinquish_field( &
+         [scalar_field_index,scalar_gx_index,scalar_gy_index,scalar_gz_index])
+    nullify(field,gx,gy,gz,scalar_field,scalar_gx,scalar_gy,scalar_gz)
+  end subroutine rom_basis_prepare_gradients
+
+  !> Assemble the trial-space Gram matrix in the basis-owned state metric.
+  subroutine rom_basis_assemble_trial_metric(this, weights, mass)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(inout) :: mass
+    if (allocated(this%scalar_modes)) then
+       call rom_assemble_mass_coupled(weights,this%velocity_modes,this%scalar_modes, &
+            this%scalar_metric_weight,mass)
+    else
+       call rom_assemble_mass(weights,this%velocity_modes,mass)
+    end if
+  end subroutine rom_basis_assemble_trial_metric
+
+  !> Assemble the test-space Gram matrix in the basis-owned state metric.
+  subroutine rom_basis_assemble_test_metric(this, weights, mass)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(inout) :: mass
+    if (allocated(this%test_scalar_modes)) then
+       call rom_assemble_mass_coupled(weights,this%test_velocity_modes, &
+            this%test_scalar_modes,this%scalar_metric_weight,mass)
+    else
+       call rom_assemble_mass(weights,this%test_velocity_modes,mass)
+    end if
+  end subroutine rom_basis_assemble_test_metric
+
+  !> Assemble the test-by-trial cross metric without assuming orthogonality.
+  subroutine rom_basis_assemble_trial_test_metric(this, weights, mass)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(inout) :: mass
+    if (allocated(this%scalar_modes) .neqv. allocated(this%test_scalar_modes)) &
+         call neko_error('ROM cross metric scalar trial/test roles do not match')
+    if (allocated(this%scalar_modes)) then
+       call rom_assemble_cross_mass(weights,this%velocity_modes, &
+            this%test_velocity_modes,mass,this%scalar_modes, &
+            this%test_scalar_modes,this%scalar_metric_weight)
+    else
+       call rom_assemble_cross_mass(weights,this%velocity_modes, &
+            this%test_velocity_modes,mass)
+    end if
+  end subroutine rom_basis_assemble_trial_test_metric
 
   !> Free active backend vectors and gradients; retain received host matrices.
   subroutine rom_basis_free_working(this, preserve_family_indices)

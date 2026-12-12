@@ -6,6 +6,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_config.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_dense_algebra.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_closures.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_model.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_time_scheme.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_adjoint.f90

@@ -3,7 +3,9 @@ program rom_memory_closure_owner_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp
   use matrix, only: matrix_t
-  use rom_closures, only: rom_memory_closure_t, rom_eddy_viscosity_closure_t
+  use vector, only: vector_t
+  use rom_closures, only: rom_memory_closure_t
+  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use utils, only: neko_error
   implicit none
 
@@ -12,9 +14,13 @@ program rom_memory_closure_owner_diagnostic
   type(rom_eddy_viscosity_closure_t) :: eddy
   type(matrix_t) :: quadratic(1)
   type(matrix_t) :: molecular, candidate
+  type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
+  type(matrix_t) :: fit_molecular, fit_quadratic(1)
+  type(vector_t) :: fit_constant, fit_initial
+  real(kind=rp) :: fit_times(5), fit_reference(1,5), fit_value
   real(kind=rp) :: mass(1,1), constant(1), linear(1,1), implicit_linear(1,1)
   real(kind=rp) :: initial(1), times(5), reference(1,5)
-  integer :: indices(1)
+  integer :: indices(1), i
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
 
   call neko_init()
@@ -72,6 +78,33 @@ program rom_memory_closure_owner_diagnostic
        [2,2]),2.0_rp) /= 0.0_rp) &
        call neko_error('disabled eddy-viscosity owner contributes nonzero energy')
   call molecular%free(); call candidate%free()
+
+  ! Recover a known grid-aligned ratio from a manufactured BDF1 trajectory.
+  call fit_mass%init(1,1); call fit_metric%init(1,1)
+  call fit_linear%init(1,1); call fit_implicit%init(1,1)
+  call fit_molecular%init(1,1); call fit_quadratic(1)%init(1,1)
+  call fit_constant%init(1); call fit_initial%init(1)
+  fit_mass%x = 1.0_rp; fit_metric%x = 1.0_rp
+  fit_linear%x = 0.0_rp; fit_implicit%x = 0.0_rp
+  fit_molecular%x = 1.0_rp; fit_quadratic(1)%x = 0.0_rp
+  fit_constant%x = 0.0_rp; fit_initial%x = 1.0_rp
+  fit_times = [0.0_rp,1.0e-3_rp,2.0e-3_rp,3.0e-3_rp,4.0e-3_rp]
+  fit_reference(1,1) = fit_initial%x(1)
+  do i = 2, size(fit_times)
+     fit_reference(1,i) = fit_reference(1,i-1)/(1.0_rp-2.5_rp*1.0e-3_rp)
+  end do
+  eddy%requested_ratio = -1.0_rp
+  eddy%max_ratio = 20.0_rp
+  call eddy%calibrate(fit_mass,fit_metric,fit_constant,fit_linear,fit_implicit, &
+       fit_molecular,fit_quadratic,fit_initial,1.0e-3_rp,4,0.0_rp,fit_times, &
+       fit_reference,0.0_rp,4.0e-3_rp,'',.false.)
+  fit_value = abs(eddy%ratio-2.5_rp)
+  if (.not. eddy%calibrated .or. fit_value > tolerance .or. &
+       eddy%fit_error > tolerance) &
+       call neko_error('eddy-viscosity closure did not recover its manufactured ratio')
+  call fit_quadratic(1)%free(); call fit_molecular%free()
+  call fit_implicit%free(); call fit_linear%free(); call fit_metric%free(); call fit_mass%free()
+  call fit_initial%free(); call fit_constant%free()
   call neko_finalize()
   write(*,'(A)') 'MEMORY_CLOSURE_OWNER_PASSED'
 end program rom_memory_closure_owner_diagnostic

@@ -1,0 +1,230 @@
+!> Frozen scalar eddy-viscosity closure and its reference calibration.
+!! The ROM problem supplies the projected reference trajectory and objective
+!! window. This component owns the bounded trajectory fit, fitted ratio and
+!! calibration evidence; no candidate trajectory is modified during fitting.
+module rom_eddy_viscosity
+  use num_types, only: rp, i8
+  use matrix, only: matrix_t
+  use vector, only: vector_t
+  use rom_model, only: rom_model_t
+  use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
+  use lapack_interfaces, only: dgesv
+  use logger, only: neko_log
+  use utils, only: neko_error
+  use mpi_f08, only: MPI_WTIME
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+  implicit none
+  private
+
+  public :: rom_eddy_viscosity_closure_t
+
+  type :: rom_eddy_viscosity_closure_t
+     real(kind=rp) :: requested_ratio = 0.0_rp
+     real(kind=rp) :: max_ratio = 20.0_rp
+     real(kind=rp) :: ratio = 0.0_rp
+     real(kind=rp) :: fit_error = -1.0_rp
+     logical :: contributes_to_objective = .true.
+     logical :: calibrated = .false.
+   contains
+     procedure, public :: calibrate => rom_eddy_viscosity_calibrate
+     procedure, public :: add_operator => rom_eddy_viscosity_add_operator
+     procedure, public :: energy => rom_eddy_viscosity_energy
+  end type rom_eddy_viscosity_closure_t
+
+contains
+
+  !> Calibrate the frozen multiplier from projected POD states.
+  !! `reference` is the weighted projection RHS in trial coordinates, as
+  !! returned by POD_state_recover_t; this routine solves the trial Gram
+  !! system before comparing reconstructed coefficient trajectories.
+  subroutine rom_eddy_viscosity_calibrate(this, mass, trial_mass, constant, linear, &
+       implicit_linear, molecular, quadratic, initial, dt, n_steps, time_start, &
+       times, reference, fit_start, fit_end, output_directory, is_root)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, molecular
+    type(vector_t), intent(in) :: constant, initial
+    type(matrix_t), intent(in) :: quadratic(:)
+    real(kind=rp), intent(in) :: dt, time_start, times(:), reference(:,:)
+    integer, intent(in) :: n_steps
+    real(kind=rp), intent(in) :: fit_start, fit_end
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+    type(rom_model_t) :: fit_model
+    type(rom_bdf1_integrator_t) :: fit_scheme
+    type(rom_trajectory_t) :: fit_trajectory
+    type(matrix_t) :: fit_implicit, fit_states
+    real(kind=rp), allocatable :: sample_times(:), reference_states(:,:), system(:,:)
+    real(kind=rp), allocatable :: sample_weights(:), errors(:), samples(:)
+    integer, allocatable :: pivots(:)
+    integer :: r, nt, info, j, lo, hi, best_index, i, unit, ios
+    real(kind=rp) :: denom, best, best_ratio, a, b, x, y, fx, fy
+    real(kind=rp) :: state_limit, zero_error, timer
+    real(kind=rp), parameter :: golden = 0.6180339887498948482_rp
+    integer, parameter :: ngrid = 9, nrefine = 12
+    character(len=256) :: message
+
+    timer = real(MPI_WTIME(),rp)
+    r = mass%get_nrows(); nt = size(times)
+    if (r < 1 .or. mass%get_ncols() /= r .or. trial_mass%get_nrows() /= r .or. &
+         trial_mass%get_ncols() /= r .or. constant%size() /= r .or. initial%size() /= r .or. &
+         size(quadratic) /= r .or. size(reference,1) /= r .or. size(reference,2) /= nt .or. &
+         linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
+         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r .or. &
+         molecular%get_nrows() /= r .or. molecular%get_ncols() /= r .or. nt < 2 .or. &
+         dt <= 0.0_rp .or. n_steps < 1 .or. this%max_ratio <= 0.0_rp) &
+         call neko_error('invalid ROM eddy-viscosity fit dimensions or settings')
+    if (any(.not. ieee_is_finite(times)) .or. any(.not. ieee_is_finite(reference)) .or. &
+         any(.not. ieee_is_finite(initial%x)) .or. any(times(2:nt) <= times(1:nt-1))) &
+         call neko_error('invalid ROM eddy-viscosity reference trajectory')
+
+    allocate(sample_times(nt), reference_states(r,nt), system(r,r), pivots(r), &
+         sample_weights(nt))
+    sample_times = times + time_start
+    reference_states = reference
+    system = trial_mass%x
+    call dgesv(r,nt,system,r,pivots,reference_states,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(reference_states))) &
+         call neko_error('invalid ROM eddy-viscosity reference projection')
+    if (any(sample_times(2:nt) <= sample_times(1:nt-1))) &
+         call neko_error('ROM eddy-viscosity reference times must increase')
+
+    sample_weights = 0.0_rp
+    do j = 1, nt-1
+       if (sample_times(j) < fit_start .or. sample_times(j+1) > fit_end) cycle
+       sample_weights(j:j+1) = sample_weights(j:j+1) + &
+            0.5_rp * (sample_times(j+1)-sample_times(j))
+    end do
+    if (sum(sample_weights) <= 0.0_rp) &
+         call neko_error('ROM eddy viscosity fit window has fewer than two POD samples')
+    denom = 0.0_rp
+    do j = 1, nt
+       denom = denom + sample_weights(j) * dot_product(reference_states(:,j), &
+            matmul(trial_mass%x,reference_states(:,j)))
+    end do
+    if (denom <= tiny(1.0_rp) .or. .not. ieee_is_finite(denom)) &
+         call neko_error('ROM eddy viscosity fit reference has zero or invalid norm')
+
+    state_limit = 1.0e6_rp * max(1.0_rp,maxval(abs(reference_states)),maxval(abs(initial%x)))
+    call fit_implicit%init(r,r)
+    call fit_states%init(r,n_steps+1)
+    allocate(samples(ngrid),errors(ngrid))
+    best = huge(1.0_rp); best_ratio = 0.0_rp; best_index = 1
+    do i = 1, ngrid
+       samples(i) = this%max_ratio * real(i-1,rp) / real(ngrid-1,rp)
+       errors(i) = fit_error(samples(i))
+       if (errors(i) < best) then
+          best = errors(i); best_ratio = samples(i); best_index = i
+       end if
+    end do
+    zero_error = errors(1)
+    lo = max(1,best_index-1); hi = min(ngrid,best_index+1)
+    a = samples(lo); b = samples(hi)
+    x = b - golden*(b-a); y = a + golden*(b-a)
+    fx = fit_error(x); fy = fit_error(y)
+    call consider(x,fx); call consider(y,fy)
+    do i = 1, nrefine
+       if (fx <= fy) then
+          b = y; y = x; fy = fx
+          x = b - golden*(b-a); fx = fit_error(x)
+          call consider(x,fx)
+       else
+          a = x; x = y; fx = fy
+          y = a + golden*(b-a); fy = fit_error(y)
+          call consider(y,fy)
+       end if
+    end do
+    if (best >= huge(1.0_rp)) &
+         call neko_error('ROM eddy viscosity fit failed for all trial viscosities')
+    this%ratio = best_ratio
+    this%fit_error = sqrt(max(0.0_rp,best))
+    this%calibrated = .true.
+    write(message,'(A,ES13.5,A,ES13.5,A,F9.3,A)') &
+         'ROM eddy viscosity ratio=', best_ratio, ', relative fit error=', &
+         this%fit_error, ', calibration seconds=', real(MPI_WTIME(),rp)-timer, &
+         ' (frozen for inner iterations)'
+    call neko_log%message(trim(message))
+    if (is_root .and. len_trim(output_directory) > 0) then
+       open(newunit=unit,file=trim(output_directory)//'/eddy_viscosity_fit.csv', &
+            status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('cannot write ROM eddy viscosity fit')
+       write(unit,'(A)') 'ratio,relative_error,zero_ratio_error,fit_start,fit_end,seconds,max_ratio'
+       write(unit,'(*(G0,:,","))') best_ratio,this%fit_error, &
+            sqrt(max(0.0_rp,zero_error)),fit_start,fit_end, &
+            real(MPI_WTIME(),rp)-timer,this%max_ratio
+       close(unit)
+       open(newunit=unit,file=trim(output_directory)//'/eddy_viscosity_reference.csv', &
+            status='replace',action='write',iostat=ios)
+       if (ios /= 0) call neko_error('cannot write ROM eddy viscosity reference')
+       write(unit,'(A)',advance='no') 'time,fit_weight'
+       do i = 1, r
+          write(unit,'(A,I0)',advance='no') ',a_',i
+       end do
+       write(unit,'(A)') ''
+       do j = 1, nt
+          write(unit,'(*(G0,:,","))') sample_times(j),sample_weights(j),reference_states(:,j)
+       end do
+       close(unit)
+    end if
+    call fit_model%free()
+    call fit_states%free(); call fit_implicit%free()
+
+  contains
+
+    subroutine consider(ratio, error)
+      real(kind=rp), intent(in) :: ratio, error
+      if (error < best) then
+         best = error; best_ratio = ratio
+      end if
+    end subroutine consider
+
+    function fit_error(ratio) result(value)
+      real(kind=rp), intent(in) :: ratio
+      real(kind=rp) :: value, t, fraction, delta(r)
+      integer :: sample, k
+      logical :: success
+      fit_implicit%x = implicit_linear%x + ratio*molecular%x
+      call fit_model%init(mass,constant,linear,quadratic,fit_implicit)
+      call fit_trajectory%init(r,n_steps,fit_model%revision,0_i8,time_start,dt)
+      call fit_scheme%forward(fit_model,initial,dt,fit_trajectory, &
+           success=success,state_limit=state_limit)
+      fit_states%x = fit_trajectory%states%x
+      call fit_trajectory%free()
+      value = huge(1.0_rp)
+      if (.not. success) return
+      value = 0.0_rp
+      do sample = 1, nt
+         if (sample_weights(sample) <= 0.0_rp) cycle
+         t = max(0.0_rp,min(real(n_steps,rp),(sample_times(sample)-time_start)/dt))
+         k = min(n_steps-1,int(t))
+         fraction = t-real(k,rp)
+         delta = (1.0_rp-fraction)*fit_states%x(:,k+1) + &
+              fraction*fit_states%x(:,k+2) - reference_states(:,sample)
+         value = value + sample_weights(sample) * &
+              dot_product(delta,matmul(trial_mass%x,delta))
+      end do
+      value = value/denom
+      if (.not. ieee_is_finite(value)) value = huge(1.0_rp)
+    end function fit_error
+  end subroutine rom_eddy_viscosity_calibrate
+
+  !> Add the frozen eddy-viscosity multiple to a molecular implicit block.
+  subroutine rom_eddy_viscosity_add_operator(this,molecular,candidate)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    type(matrix_t), intent(in) :: molecular
+    type(matrix_t), intent(inout) :: candidate
+    if (any(shape(molecular%x) /= shape(candidate%x))) &
+         error stop 'ROM eddy-viscosity operator shape mismatch'
+    if (this%ratio > 0.0_rp) candidate%x = candidate%x + this%ratio*molecular%x
+  end subroutine rom_eddy_viscosity_add_operator
+
+  !> Return the modeled homogeneous viscous energy in the objective norm.
+  pure function rom_eddy_viscosity_energy(this,state,viscous_quadratic,domain) result(value)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: state(:),viscous_quadratic(:,:),domain
+    real(kind=rp) :: value
+    value = 0.0_rp
+    if (this%ratio > 0.0_rp) value = 0.5_rp*this%ratio * &
+         dot_product(state,matmul(viscous_quadratic,state))/max(domain,tiny(1.0_rp))
+  end function rom_eddy_viscosity_energy
+
+end module rom_eddy_viscosity

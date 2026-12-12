@@ -56,19 +56,6 @@ module rom_closures
      procedure, public :: free => rom_memory_closure_free
   end type rom_memory_closure_t
 
-  !> Frozen scalar eddy-viscosity contribution shared by both ROM models.
-  type, public :: rom_eddy_viscosity_closure_t
-     real(kind=rp) :: requested_ratio = 0.0_rp
-     real(kind=rp) :: max_ratio = 20.0_rp
-     real(kind=rp) :: ratio = 0.0_rp
-     real(kind=rp) :: fit_error = -1.0_rp
-     logical :: contributes_to_objective = .true.
-     logical :: calibrated = .false.
-   contains
-     procedure, public :: add_operator => rom_eddy_viscosity_add_operator
-     procedure, public :: energy => rom_eddy_viscosity_energy
-  end type rom_eddy_viscosity_closure_t
-
   !> Weighted spatial POD residual fit and its owned reduced contribution.
   type, public :: rom_spatial_closure_t
      real(kind=rp) :: relative_cutoff = 0.0_rp
@@ -216,16 +203,6 @@ contains
     this%relative_error=0.0_rp
     this%retained_rank=0
   end subroutine rom_memory_closure_free
-
-  !> Add the frozen eddy-viscosity multiple to a molecular implicit block.
-  subroutine rom_eddy_viscosity_add_operator(this, molecular, candidate)
-    class(rom_eddy_viscosity_closure_t), intent(in) :: this
-    type(matrix_t), intent(in) :: molecular
-    type(matrix_t), intent(inout) :: candidate
-    if (any(shape(molecular%x) /= shape(candidate%x))) &
-         error stop 'ROM eddy-viscosity operator shape mismatch'
-    if (this%ratio > 0.0_rp) candidate%x = candidate%x + this%ratio*molecular%x
-  end subroutine rom_eddy_viscosity_add_operator
 
   !> Fit the spatial transport residual on the observed forward-family block.
   !! The fitted operator and its sample-space evidence remain closure-owned.
@@ -434,16 +411,6 @@ contains
     this%diffusion_cosine=0.0_rp
     this%diffusion_scale=0.0_rp
   end subroutine rom_spatial_closure_free
-
-  !> Return the modeled homogeneous viscous energy in the objective norm.
-  pure function rom_eddy_viscosity_energy(this, state, viscous_quadratic, domain) result(value)
-    class(rom_eddy_viscosity_closure_t), intent(in) :: this
-    real(kind=rp), intent(in) :: state(:), viscous_quadratic(:,:), domain
-    real(kind=rp) :: value
-    value = 0.0_rp
-    if (this%ratio > 0.0_rp) value = 0.5_rp*this%ratio* &
-         dot_product(state,matmul(viscous_quadratic,state))/max(domain,tiny(1.0_rp))
-  end function rom_eddy_viscosity_energy
 
   !> Copy reduced operators and lifts into closure-owned host containers.
   subroutine rom_urans_closure_init_reduced(this, integration_start_rel, knot_times, &

@@ -11,6 +11,7 @@ program rom_nonorthogonal_dictionary_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
+  use rom_basis, only: rom_basis_t
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -27,12 +28,16 @@ program rom_nonorthogonal_dictionary_diagnostic
   real(kind=rp) :: qplus, qminus, eplus, eminus, finite_difference, efd, fd_error
   real(kind=rp) :: unused_sensitivity
   type(matrix_t) :: scratch_states, scratch_adjoint
+  type(rom_basis_t) :: metric_basis
+  type(matrix_t) :: basis_trial_metric, basis_test_metric, basis_cross_metric
+  type(vector_t) :: basis_weights
   real(kind=rp), parameter :: metric(n) = [0.8_rp,1.3_rp,1.1_rp,1.7_rp]
   integer :: i
 
   call neko_init()
   call build_dictionary()
   call check_family_and_cross_gram()
+  call check_basis_owned_metrics()
   call build_coordinate_map()
 
   call evaluate_and_sensitivity(.false., p0, qobjective, qstates, qsensitivity, qadj)
@@ -115,6 +120,38 @@ contains
     if(maxval(abs(gram%x(3:4,1:2)-transpose(cross%x)))>tol) &
          call neko_error('general reduced mass omitted the A^T M V block')
   end subroutine check_family_and_cross_gram
+
+  subroutine check_basis_owned_metrics()
+    integer :: component, mode
+    allocate(metric_basis%velocity_modes(3,2), &
+         metric_basis%test_velocity_modes(3,2))
+    do mode = 1, 2
+       do component = 1, 3
+          call metric_basis%velocity_modes(component,mode)%init(n)
+          call metric_basis%test_velocity_modes(component,mode)%init(n)
+          if (component == 1) then
+             metric_basis%velocity_modes(component,mode)%x = v%x(:,mode)
+             metric_basis%test_velocity_modes(component,mode)%x = a%x(:,mode)
+          else
+             metric_basis%velocity_modes(component,mode)%x = 0.0_rp
+             metric_basis%test_velocity_modes(component,mode)%x = 0.0_rp
+          end if
+       end do
+    end do
+    call basis_weights%init(n)
+    basis_weights%x = metric
+    call metric_basis%assemble_trial_metric(basis_weights,basis_trial_metric)
+    call metric_basis%assemble_test_metric(basis_weights,basis_test_metric)
+    call metric_basis%assemble_trial_test_metric(basis_weights,basis_cross_metric)
+    if (maxval(abs(basis_trial_metric%x-identity(2))) > tol .or. &
+         maxval(abs(basis_test_metric%x-identity(2))) > tol .or. &
+         maxval(abs(basis_cross_metric%x-cross%x)) > tol) &
+         call neko_error('basis-owned trial/test/cross metric changed the nonorthogonal dictionary')
+    call metric_basis%free_working_velocity()
+    call basis_weights%free()
+    call basis_trial_metric%free(); call basis_test_metric%free()
+    call basis_cross_metric%free()
+  end subroutine check_basis_owned_metrics
 
   subroutine build_coordinate_map()
     type(matrix_t) :: l
