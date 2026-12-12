@@ -31,6 +31,7 @@ module rom_assembly
   ! Reused host-side conversion buffer for packed reductions. Assembly is
   ! sequential on the host; device contractions bypass this buffer entirely.
   real(kind=xp), allocatable, save :: rom_reduce_workspace(:)
+  real(kind=rp), allocatable, save :: rom_reduce_pack_workspace(:)
 
   public :: rom_assemble_mass
   public :: rom_assemble_mass_coupled
@@ -384,6 +385,18 @@ contains
     end do
   end subroutine rom_reduce_buffer
 
+  !> Ensure coefficient-space packing storage is large enough for a reduction.
+  subroutine rom_reserve_reduction_pack(n)
+    integer, intent(in) :: n
+    if (n < 0) error stop 'negative ROM reduction workspace size'
+    if (.not. allocated(rom_reduce_pack_workspace)) then
+       allocate(rom_reduce_pack_workspace(n))
+    else if (size(rom_reduce_pack_workspace) < n) then
+       deallocate(rom_reduce_pack_workspace)
+       allocate(rom_reduce_pack_workspace(n))
+    end if
+  end subroutine rom_reserve_reduction_pack
+
   !> Reset/read assembly communication counters. Host counts record packed
   !! MPI_Allreduce calls and xp buffer sizes. Device counts separately record
   !! backend-global scalar vector_glsc contractions and xp result sizes; their
@@ -426,51 +439,47 @@ contains
   subroutine rom_reduce_matrix_array(matrix, values)
     type(matrix_t), intent(inout) :: matrix
     real(kind=rp), intent(inout) :: values(:)
-    real(kind=rp), allocatable :: buffer(:)
-    integer :: i, n_matrix, nrows
+    integer :: i, n_matrix, nrows, n_total
 
     if (NEKO_BCKND_DEVICE .eq. 1) return
     n_matrix = size(matrix%x)
     nrows = matrix%get_nrows()
-    allocate(buffer(n_matrix + size(values)))
+    n_total = n_matrix + size(values)
+    call rom_reserve_reduction_pack(n_total)
     do i = 1, n_matrix
-       buffer(i) = matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1)
+       rom_reduce_pack_workspace(i) = matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1)
     end do
     do i = 1, size(values)
-       buffer(n_matrix+i) = values(i)
+       rom_reduce_pack_workspace(n_matrix+i) = values(i)
     end do
-    call rom_reduce_buffer(buffer)
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_total))
     do i = 1, n_matrix
-       matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = buffer(i)
+       matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = rom_reduce_pack_workspace(i)
     end do
     do i = 1, size(values)
-       values(i) = buffer(n_matrix+i)
+       values(i) = rom_reduce_pack_workspace(n_matrix+i)
     end do
-    deallocate(buffer)
   end subroutine rom_reduce_matrix_array
 
   !> Sum a locally assembled matrix over the Neko communicator.
   subroutine rom_reduce_matrix(matrix)
     type(matrix_t), intent(inout) :: matrix
-    real(kind=rp), allocatable :: buffer(:)
     integer :: i, nrows
     if (NEKO_BCKND_DEVICE .eq. 1) return
-    allocate(buffer(size(matrix%x)))
+    call rom_reserve_reduction_pack(size(matrix%x))
     nrows = matrix%get_nrows()
     do i = 1, size(matrix%x)
-       buffer(i) = matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1)
+       rom_reduce_pack_workspace(i) = matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1)
     end do
-    call rom_reduce_buffer(buffer)
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:size(matrix%x)))
     do i = 1, size(matrix%x)
-       matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = buffer(i)
+       matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = rom_reduce_pack_workspace(i)
     end do
-    deallocate(buffer)
   end subroutine rom_reduce_matrix
 
   !> Sum a locally assembled tensor represented by reduced matrices.
   subroutine rom_reduce_matrix_tensor(tensor)
     type(matrix_t), intent(inout) :: tensor(:)
-    real(kind=rp), allocatable :: buffer(:)
     integer :: i, j, k, n_matrix, nrows
 
     if (NEKO_BCKND_DEVICE .eq. 1) return
@@ -478,25 +487,26 @@ contains
     do i = 1, size(tensor)
        n_matrix = n_matrix + size(tensor(i)%x)
     end do
-    allocate(buffer(n_matrix))
+    call rom_reserve_reduction_pack(n_matrix)
     n_matrix = 0
     do i = 1, size(tensor)
        nrows = tensor(i)%get_nrows()
        do j = 1, size(tensor(i)%x)
           n_matrix = n_matrix + 1
-          buffer(n_matrix) = tensor(i)%x(mod(j-1,nrows)+1,(j-1)/nrows+1)
+          rom_reduce_pack_workspace(n_matrix) = &
+               tensor(i)%x(mod(j-1,nrows)+1,(j-1)/nrows+1)
        end do
     end do
-    call rom_reduce_buffer(buffer)
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_matrix))
     n_matrix = 0
     do i = 1, size(tensor)
        nrows = tensor(i)%get_nrows()
        do j = 1, size(tensor(i)%x)
           n_matrix = n_matrix + 1
-          tensor(i)%x(mod(j-1,nrows)+1,(j-1)/nrows+1) = buffer(n_matrix)
+          tensor(i)%x(mod(j-1,nrows)+1,(j-1)/nrows+1) = &
+               rom_reduce_pack_workspace(n_matrix)
        end do
     end do
-    deallocate(buffer)
   end subroutine rom_reduce_matrix_tensor
 
   !> Assemble the SEM mass matrix in the reduced velocity basis.
