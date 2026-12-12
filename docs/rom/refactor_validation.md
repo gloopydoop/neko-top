@@ -1491,3 +1491,12 @@ diagnostic build; manufactured checks verify shared and independent lifecycle
 paths, while coordinate-invariance and finite-difference errors remain
 `1.11e-16/1.73e-18/1.08e-19` and `3.06e-13`. Projectors and BC handling are
 unchanged.
+
+## Basis teardown lifecycle (pending integration)
+
+Route `rom_problem_free` through `rom_basis_t%free` after releasing the
+transformer's adaptive reference state. Remove the driver's duplicate trial
+and test matrix cleanup, including alias branching. CPU app and
+nonorthogonal dictionary diagnostic build/pass; the manufactured lifecycle
+check verifies both shared and independent matrix teardown. Transform
+reference and revision behavior are unchanged.

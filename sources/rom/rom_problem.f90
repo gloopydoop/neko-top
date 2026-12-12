@@ -538,16 +538,9 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
-    if (allocated(this%basis%modes%x) .or. &
-         allocated(this%basis%test_basis%modes%x) .or. &
-         this%basis%test_basis%aliases_trial) &
-         call this%basis%mark_active_storage_changed()
-    call this%basis%modes%free()
-    if (.not. this%basis%test_basis%aliases_trial) &
-         call this%basis%test_basis%modes%free()
-    this%basis%test_basis%aliases_trial = .false.
     call rom_problem_free_urans_closure(this)
     call rom_problem_free_reference_basis(this)
+    call this%basis%free()
     call rom_problem_free_arrays(this)
     call rom_problem_free_outputs(this)
     call rom_problem_free_trajectories(this)
