@@ -2170,3 +2170,17 @@ finite-difference error is `3.0570e-13`. The adaptive eight-mode sensitivity
 smoke exits 0 with objective `1.88349396E+01`; its existing experimental
 algebraic admissibility warning remains, so this is not derivative acceptance.
 No GPU behavior or performance claim is made.
+
+## Reuse same-rank projected initial state at `54d92b1`
+
+Both fixed and adaptive assembly no longer call `initial_state%init(r)` before
+the mass solve. `rom_dense_solve` already initializes a solution only when its
+size differs from the RHS and writes every solution entry. Same-rank operator
+reassembly therefore reuses the existing initial-state vector, while rank
+changes still resize through the solver owner. The Release CPU builds of
+`neko-top`, the adaptive smoke and nonorthogonal dictionary diagnostic pass.
+The nonorthogonal trajectory/objective/sensitivity errors remain
+`1.1102e-16`/`1.7347e-18`/`1.0842e-19` with finite-difference error
+`3.0570e-13`; the adaptive smoke exits 0 with its previous objective
+`1.88349396E+01` and existing experimental algebraic warning. No basis
+projection or solve behavior changed.
