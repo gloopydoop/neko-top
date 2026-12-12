@@ -4,7 +4,6 @@ program rom_reduced_system_export_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
-  use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
@@ -72,12 +71,11 @@ program rom_reduced_system_export_diagnostic
 contains
 
   subroutine integrate_model(local_model, initial_state, timestep, output_states, &
-       closure, success, state_limit)
+       success, state_limit)
     type(rom_model_t), intent(inout) :: local_model
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: timestep
     type(matrix_t), intent(inout) :: output_states
-    type(rom_bdf1_closure_t), intent(in), optional :: closure
     logical, intent(out), optional :: success
     real(kind=rp), intent(in), optional :: state_limit
     type(rom_bdf1_integrator_t) :: integrator
@@ -86,13 +84,8 @@ contains
     steps = output_states%get_ncols()-1
     call trajectory%init(output_states%get_nrows(), steps, local_model%revision, &
          0_i8, 0.0_rp, timestep)
-    if (present(closure)) then
-       call integrator%forward(local_model, initial_state, timestep, trajectory, &
-            closure=closure, success=success, state_limit=state_limit)
-    else
-       call integrator%forward(local_model, initial_state, timestep, trajectory, &
-            success=success, state_limit=state_limit)
-    end if
+    call integrator%forward(local_model, initial_state, timestep, trajectory, &
+         success=success, state_limit=state_limit)
     output_states%x = trajectory%states%x
     call trajectory%free()
     call integrator%free()

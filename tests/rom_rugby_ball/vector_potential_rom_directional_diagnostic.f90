@@ -235,7 +235,7 @@ program vector_potential_rom_directional_diagnostic
        call neko_error('Nonfinite ROM objective gradient at interior design')
   reference_divergence_ratio = mode_divergence_ratio( &
        optimizer%rom_problem%basis%reference_velocity_modes(:,1))
-  select type (transform => optimizer%rom_problem%basis_transformer)
+  select type (transform => optimizer%rom_problem%basis%transformer)
   type is (rom_vector_potential_basis_transform_t)
      poisson_true_residual = maxval(transform%potential%solve_true_residual)
   class default
@@ -302,11 +302,11 @@ program vector_potential_rom_directional_diagnostic
      ! feasible design direction and R=D0/D.
      do i = 1, design%size()
         ratio_direction%x(i) = -tau * &
-             optimizer%rom_problem%basis_transformer%reference_D%x(i) / &
+             optimizer%rom_problem%basis%transformer%reference_D%x(i) / &
              (1.0_rp + tau*mapped0%x(i))**2 * &
              (mapped_plus%x(i)-mapped_minus%x(i))/(2.0_rp*epsilons(k))
      end do
-     select type (transform => optimizer%rom_problem%basis_transformer)
+     select type (transform => optimizer%rom_problem%basis%transformer)
      type is (rom_vector_potential_basis_transform_t)
         mode_map = transform%forward_map(1)
         call transform%potential%apply(mode_map, ratio_direction, mode_tangent)
@@ -408,7 +408,7 @@ contains
                cos(0.237_rp*real(point+17*comp,rp))
        end do
     end do
-    select type (transform => opt%rom_problem%basis_transformer)
+    select type (transform => opt%rom_problem%basis%transformer)
     type is (rom_vector_potential_basis_transform_t)
        potential_index = transform%forward_map(1)
        call transform%potential%apply(potential_index, factor, correction)
