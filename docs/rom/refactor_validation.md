@@ -2189,3 +2189,26 @@ A fresh incremental Release CPU build after this package completed for
 `neko-top`, `ROM_low_Re_mini` and the full `ROM_rugby_ball_diagnostics`
 target aggregate (exit 0). This confirms current integrated compilation; the
 aggregate was not executed as a suite.
+
+## Vector-potential correction workspace ownership at `5966516`
+
+`rom_basis_t` now retains the three vector-potential curl-correction vectors
+used while transforming trial and test modes. `rom_problem` no longer
+initializes and frees three mesh-sized vectors on every candidate update;
+`rom_vector_potential_t%apply` prepares the vectors on first use and rebuilds
+them if the local size changes. Basis teardown releases this workspace.
+Transform, BC and curl order are unchanged. This removes repeated full-field
+allocation on this path; no measured performance claim is made.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+diagnostic aggregate passes. The basis transform contract diagnostic passes
+with algebraic JVP/VJP error `3.4694e-18`. The manufactured vector-potential
+diagnostic exits 0: native curl reconstruction error `3.1970e-8`, divergence
+ratio `2.9931e-8`, zero normal-boundary residual, and three construct/free
+cycles. Its third Poisson relative residual is `3.3906e-2`; the diagnostic
+does not assert a threshold on that reported quantity. The full ROM
+vector-potential directional diagnostic remains **UNVERIFIED**: the available
+fixture first rejected its enabled URANS closure, and an isolated copy with
+URANS disabled and ROM dealiasing off then stopped at the pre-existing
+vector-potential Poisson nonconvergence before candidate mode update. GPU
+runtime remains unverified.

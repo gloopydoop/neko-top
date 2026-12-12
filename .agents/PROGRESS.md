@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `54d92b1`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `5966516`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -27,7 +27,7 @@ The scalar diffusivity field operation now has direct regression coverage in `RO
 The scalar diffusivity field assertion and full CPU assembly regression also pass on two ranks (`OMP_NUM_THREADS=1`): field relative error `0.0`, packed-vs-legacy tolerance `5e-13`, exit 0. Output artifacts are under `/tmp/rom_cpu_assembly_field_invcol3_2rank.*`.
 
 Volume constraint integration is now owned by `rom_volume_constraint_t%evaluate`; candidate Brinkman and objective assembly retain same-shape reduced storage. Focused one-rank CPU objective and assembly regressions pass; details are in the canonical validation ledger.
-Reduced model operators and adaptive cotangent arrays now retain same-shape storage across evaluations; same-rank replacement, rank rebuild and closure-backed CPU regressions pass. Physical density writes directly into the caller's vector, and fixed/adaptive assembly reuses same-rank initial-state storage. Nonorthogonal sensitivity and adaptive CPU smoke pass.
+Reduced model operators, adaptive cotangents and vector-potential curl corrections now retain reusable storage. Physical density writes directly into the caller's vector, and fixed/adaptive assembly reuses same-rank initial-state storage. Nonorthogonal sensitivity, adaptive algebraic smoke and vector-potential owner diagnostics pass; ROM vector-potential directional execution remains unverified because its available fixture fails during Poisson setup.
 
 Adaptive candidate updates no longer request the unused fourth transform field
 or diagnostic fields when diagnostics are disabled. The modified `neko-top`
