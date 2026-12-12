@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest implementation commit: pending (scalar-free spatial closure storage). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest implementation commit: `5863ad2` (scalar-free spatial closure storage). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; the disliked sibling checkout was not modified.
 
 ## Gate status
 
@@ -93,3 +93,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit pending: move the enriched-to-POD weighted overlap matrices and their packed reductions into the basis owner; remove the problem-level kernel. CPU app and nonorthogonal diagnostic build/pass, including direct weighted overlap comparisons.
 
 - Architecture continuation, commit pending: move append-only forward/adjoint family maps and retained-rank provenance into the basis owner for supplied and constrained basis handoffs. CPU app and nonorthogonal diagnostic build/pass; manufactured shared/distinct family maps pass.
+
+- Architecture continuation, commit `5863ad2`: make spatial POD closure scalar temporaries and reduced scalar-diffusion storage conditional. The owner fit accepts an optional scalar diagnostic and defaults it to zero. CPU mini-app and spatial closure owner diagnostic build; scalar-enabled and scalar-free API paths pass. The available mini case does not exercise the streamed production fitter, so end-to-end equivalence remains unverified.
