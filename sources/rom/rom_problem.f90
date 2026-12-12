@@ -1995,14 +1995,14 @@ contains
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t), allocatable :: quad_local(:)
     type(vector_t), pointer :: rhs_local, constant_local, enriched_constant_local, initial_difference
-    type(field_t), pointer :: field, scalar_field
+    type(field_t), pointer :: field
     type(field_t), pointer :: scalar_diff_field, scalar_rho_cp
     integer :: mass_local_index, trial_mass_local_index, linear_local_index, implicit_local_index
     integer :: enriched_mass_local_index, enriched_linear_local_index
     integer :: enriched_implicit_local_index
     integer :: rhs_local_index, constant_local_index, enriched_constant_local_index
     integer :: initial_difference_index
-    integer :: field_index, scalar_field_index
+    integer :: field_index
     integer :: scalar_diff_index, scalar_rho_cp_index
     real(kind=rp) :: nu
     logical :: shared_trial_test_modes
@@ -2054,9 +2054,6 @@ contains
     ! by the basis owner.
     call neko_scratch_registry%request_field(field, field_index, &
          simulation%fluid%u%dof, .true.)
-    if (this%has_scalar) call neko_scratch_registry%request_field(scalar_field, &
-         scalar_field_index, simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
-
     call neko_scratch_registry%request_matrix(mass_local, mass_local_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_local_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(linear_local, linear_local_index, r, r, .true.)
@@ -2231,8 +2228,8 @@ contains
     this%rom_ready = .true.
     call neko_scratch_registry%relinquish_field(field_index)
     if (this%has_scalar) call neko_scratch_registry%relinquish_field([ &
-         scalar_field_index, scalar_diff_index, scalar_rho_cp_index])
-    nullify(field, scalar_field)
+         scalar_diff_index, scalar_rho_cp_index])
+    nullify(field)
     nullify(scalar_diff_field); nullify(scalar_rho_cp)
     call neko_scratch_registry%relinquish_matrix([mass_local_index, trial_mass_local_index, &
          linear_local_index, implicit_local_index])
