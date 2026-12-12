@@ -8,6 +8,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_closures.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_memory_closure_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/schemes/rom_model.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/schemes/rom_time_scheme.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/schemes/rom_adjoint.f90

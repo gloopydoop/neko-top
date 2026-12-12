@@ -9,7 +9,6 @@ module rom_problem
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
-  use simulation_POD_state_recover, only: POD_state_recover_t
   use fluid_pnpn, only: fluid_pnpn_t
   use adjoint_fluid_pnpn, only: adjoint_fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
@@ -21,6 +20,7 @@ module rom_problem
        rom_spatial_closure_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_memory_closure_fit, only: rom_memory_closure_fit_from_pod
+  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_fit_from_pod
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
@@ -929,8 +929,12 @@ contains
     if (.not. this%eddy_viscosity%calibrated) then
        this%eddy_viscosity%ratio = this%eddy_viscosity%requested_ratio
        if (this%eddy_viscosity%requested_ratio == -1.0_rp) then
-            call rom_problem_fit_eddy_viscosity(this, candidate_constant, &
-                 candidate_linear, candidate_implicit)
+          call rom_eddy_viscosity_fit_from_pod(this%eddy_viscosity,this%simulation, &
+               this%basis,this%weights,this%lift,this%objective_config, &
+               this%operators%mass,this%operators%trial_mass,candidate_constant, &
+               candidate_linear,candidate_implicit,this%operators%fixed_implicit, &
+               this%operators%quadratic,this%initial_state,this%dt,this%n_steps, &
+               this%time_start,this%time_end,this%output%get_outer_directory(),pe_rank == 0)
        else
           this%eddy_viscosity%calibrated = .true.
        end if
@@ -1172,43 +1176,6 @@ contains
 
 
 
-
-  !> Fit the ordinary POD trajectory defect, once per frozen ROM basis/design.
-  !! Uses the existing retained forward recovery modes and their time coefficients.
-  !! This does not evaluate missing spatial interactions or use a high-rank POD.
-  !> Calibrate a single nonnegative molecular-diffusion multiplier against
-  !! the current FOM POD reconstruction, in the final Galerkin coordinates.
-  !! A small coarse search plus bounded golden-section refinement avoids
-  !! assuming that the trajectory error is globally unimodal.  Neither the
-  !! actual candidate trajectory nor the objective cache is touched.
-  subroutine rom_problem_fit_eddy_viscosity(this, constant, linear, implicit_linear)
-    class(rom_problem_t), intent(inout) :: this
-    type(vector_t), intent(in) :: constant
-    type(matrix_t), intent(in) :: linear, implicit_linear
-    real(kind=rp), allocatable :: times(:), reference(:,:)
-    real(kind=rp) :: fit_start, fit_end
-
-    if (.not. allocated(this%simulation%state_recover)) &
-         call neko_error('ROM eddy viscosity fit requires POD state recovery')
-    if (NEKO_BCKND_DEVICE .eq. 1) &
-         call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
-    select type (recovery => this%simulation%state_recover)
-    type is (POD_state_recover_t)
-       call recovery%project_rom_reference(this%basis%modes%x, this%weights%x, &
-            this%basis%scalar_metric_weight, this%lift, times, reference)
-    class default
-       call neko_error('ROM eddy viscosity fit requires streamed POD state recovery')
-    end select
-
-    call this%eddy_viscosity%objective_fit_window(this%objective_config, &
-         this%time_start, this%time_end, fit_start, fit_end)
-
-    call this%eddy_viscosity%calibrate(this%operators%mass, this%operators%trial_mass, &
-         constant, linear, implicit_linear, this%operators%fixed_implicit, &
-         this%operators%quadratic, this%initial_state, this%dt, this%n_steps, &
-         this%time_start, times, reference, fit_start, fit_end, &
-         this%output%get_outer_directory(), pe_rank == 0)
-  end subroutine rom_problem_fit_eddy_viscosity
 
   !> Evaluate time-integrated ROM objectives and their state derivatives.
   subroutine rom_problem_compute_objectives(this, objective, constraints)
