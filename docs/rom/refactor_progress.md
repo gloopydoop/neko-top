@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `6307367` (scalar diffusivity field copy removal); latest architecture
+implementation: `3a58a52` (adaptive mode scratch ownership); latest architecture
 commit recorded in `.agents/DECISIONS.md`. Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
 untracked instructions, archives and closure CSVs are preserved.
@@ -28,30 +28,32 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work at source `6307367` moved constrained basis
+Recent CPU architecture work through source `3a58a52` moved constrained basis
 reception/projection/provenance installation into `rom_basis_reader`, scalar
 transport cache lifecycle into `rom_operators_t`, and objective temporary
 vector lifecycle into `rom_objective_config_t`. It also removed redundant
 assembly fallbacks and repeated descriptor/state allocation. Latest focused
 CPU evidence is recorded in [refactor_validation.md](refactor_validation.md);
 interface and rationale choices are in [DECISIONS.md](../../.agents/DECISIONS.md).
+Adaptive mode updates now acquire only fields consumed by the transform or
+the enabled diagnostics. The one-rank smoke passes, with its experimental
+algebraic scientific limitation retained.
 
 ## First unfinished package
 
-Continue the problem-driver decomposition with `rom_problem_assemble_fixed`
-and `rom_problem_reassemble_adaptive_operators`. Review each remaining block
-for mathematical ownership and fixed/adaptive duplication; extend the existing
-operator and basis owners through narrow data interfaces. Keep the routines as
-sequencers where they only coordinate basis, lift, operator, model and Neko
-lifecycles. Do not pass the entire problem object to a relocated routine or
-introduce a catch-all context.
-
-Then inspect `rom_problem_add_adaptive_mode_density` and
-`rom_problem_update_adaptive_modes` for any sensitivity/transform/derivative
-work still performed directly instead of through existing owners. Preserve
-current contracts and verify each bounded change with targeted CPU diagnostics.
-At the next major operator boundary, run the established integrated CPU
-comparisons when the available MPMD resources permit. A pre-existing 2+2
+The fixed and adaptive assembly drivers already share basis metrics and the
+forward spatial operator kernel. Their remaining branches encode distinct
+dealiasing, full-stress, scalar-cache, and constrained-test policies; no safe
+whole-routine merge was identified in the read-only review. Continue the
+problem-driver audit with closure fitting/configuration call sites and
+`rom_problem_add_adaptive_mode_density`, looking for residual mathematics or
+duplicated production paths that can move behind narrow existing owner APIs.
+The adaptive update and objective trajectory lifecycle now delegate to basis
+and objective owners; retain those routines as sequencers where they only
+coordinate existing components. Preserve current contracts and verify each
+bounded change with targeted CPU diagnostics. At the next major operator
+boundary, run the established integrated CPU comparisons when the available
+MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
 not evidence for the current source and a competing full run is deferred while
 it consumes the local CPUs.

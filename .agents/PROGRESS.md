@@ -6,11 +6,12 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `6307367`.
-The next package is the narrow ownership/de-duplication review of
-`rom_problem_assemble_fixed` and `rom_problem_reassemble_adaptive_operators`,
-then remaining sensitivity/transform work in `rom_problem_add_adaptive_mode_density`
-and `rom_problem_update_adaptive_modes`. Keep working serially in the existing
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `3a58a52`.
+The fixed/adaptive assembly review found their shared basis metrics and spatial
+kernel are already owned by components; the remaining branches encode distinct
+policies. Next inspect closure fitting/configuration call sites and
+`rom_problem_add_adaptive_mode_density` for residual math or duplicate paths
+that can move behind narrow existing owner APIs. Keep working serially in the existing
 CPU checkout; preserve all untracked user artifacts. Current gate states and
 open integration resources are in the canonical ledger. Do not repeat a full
 regression after mechanical changes; use targeted CPU checks and integrated
@@ -23,3 +24,9 @@ Latest bounded source change: `field_invcol3` now forms the scalar diffusivity f
 The scalar diffusivity field operation now has direct regression coverage in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`: on the one-rank CPU fixture `field_invcol3` vs copy/`field_invcol2` relative error is `0.0`; full assembly equivalence exits 0 under `5e-13`.
 
 The scalar diffusivity field assertion and full CPU assembly regression also pass on two ranks (`OMP_NUM_THREADS=1`): field relative error `0.0`, packed-vs-legacy tolerance `5e-13`, exit 0. Output artifacts are under `/tmp/rom_cpu_assembly_field_invcol3_2rank.*`.
+
+Adaptive candidate updates no longer request the unused fourth transform field
+or diagnostic fields when diagnostics are disabled. The modified `neko-top`
+target and adaptive smoke diagnostic build; the one-rank smoke exits 0 with 8
+modes and objective `1.88349396E+01`. The existing experimental algebraic
+warning remains; this is not derivative verification.
