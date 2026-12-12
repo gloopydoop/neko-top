@@ -24,7 +24,8 @@ module rom_problem
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
-       rom_sensitivity_project_density_row
+       rom_sensitivity_project_density_row, &
+       rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -1902,14 +1903,12 @@ contains
     type(vector_t), intent(inout) :: density
     type(vector_t), allocatable :: mode_value(:, :), mode_gradient(:, :, :)
     type(vector_t), allocatable :: initial_hom(:)
-    real(kind=rp), allocatable :: mass_moment(:, :), lambda_moment(:), old_moment(:, :)
-    real(kind=rp), allocatable :: quadratic_moment(:, :, :), new_moment(:, :)
+    type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
     type(rom_objective_pullback_moments_t) :: objective_moments
     real(kind=rp), allocatable :: velocity_panel(:, :, :), scalar_panel(:, :)
     real(kind=rp), allocatable :: test_panel(:, :, :), advect_panel(:, :, :)
     real(kind=rp), allocatable :: scalar_contract_panel(:, :)
     real(kind=rp), allocatable :: k_panel(:, :), kt_panel(:, :)
-    type(vector_t), pointer :: lambda, state_old, state_new, delta_state
     type(vector_t), pointer :: adjoint_initial, initial_cotangent
     type(vector_t), pointer :: product, product_two, current_chi, candidate_D, inv_D2
     type(vector_t), pointer :: total, projected_cotangent, transform_factor
@@ -1918,9 +1917,8 @@ contains
     type(field_t), pointer :: field_work, transpose_work, cot_x, cot_y, cot_z
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
-    integer :: n, r, c, d, i, j, k, p, pp, nb, panel_start, step
-    integer :: lambda_index, state_old_index, state_new_index
-    integer :: delta_state_index, adjoint_initial_index, initial_cotangent_index
+    integer :: n, r, c, d, i, j, k, p, pp, nb, panel_start
+    integer :: adjoint_initial_index, initial_cotangent_index
     integer :: product_index, product_two_index, current_chi_index, candidate_D_index
     integer :: inv_D2_index, total_index, projected_cotangent_index
     integer :: transform_factor_index, field_work_index, transpose_work_index
@@ -1959,13 +1957,6 @@ contains
 
     nu = this%viscosity / this%density
     allocate(mode_value(3,r), mode_gradient(3,r,3), initial_hom(3))
-    allocate(mass_moment(r,r), lambda_moment(r), old_moment(r,r), &
-         quadratic_moment(r,r,r), new_moment(r,r))
-    mass_moment = 0.0_rp
-    lambda_moment = 0.0_rp
-    old_moment = 0.0_rp
-    quadratic_moment = 0.0_rp
-    new_moment = 0.0_rp
     do i = 1, r
        do c = 1, 3
           call mode_value(c,i)%init(n); mode_value(c,i) = 0.0_rp
@@ -1977,10 +1968,6 @@ contains
     end do
     do c = 1, 3; call initial_hom(c)%init(n); end do
 
-    call neko_scratch_registry%request_vector(lambda, lambda_index, r, .true.)
-    call neko_scratch_registry%request_vector(state_old, state_old_index, r, .true.)
-    call neko_scratch_registry%request_vector(state_new, state_new_index, r, .true.)
-    call neko_scratch_registry%request_vector(delta_state, delta_state_index, r, .true.)
     call neko_scratch_registry%request_vector(adjoint_initial, adjoint_initial_index, r, .true.)
     call neko_scratch_registry%request_vector(initial_cotangent, initial_cotangent_index, r, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
@@ -2059,36 +2046,15 @@ contains
     call this%objective_config%pullback_moments(this%trajectory%states, &
          this%time_start, this%dt, this%n_steps, this%viscous_domain, &
          this%brinkman_domain, this%viscosity, objective_moments)
-    ! Accumulate only reduced temporal moments in this sweep.  The adjoint and
-    ! ROM states are reduced vectors, so no mesh-sized vector operation belongs
-    ! in this loop.  The spatial cotangents below apply these moments once.
-    do step = 1, this%n_steps
-       state_old%x = this%trajectory%states%x(:,step)
-       state_new%x = this%trajectory%states%x(:,step+1)
-       delta_state%x = state_new%x - state_old%x
-       lambda%x = this%lambda_history%x(:,step)
-
-       do i = 1, r
-          lambda_moment(i) = lambda_moment(i) + lambda%x(i)
-          do j = 1, r
-             mass_moment(i,j) = mass_moment(i,j) + lambda%x(i) * delta_state%x(j)
-             old_moment(i,j) = old_moment(i,j) + lambda%x(i) * state_old%x(j)
-             new_moment(i,j) = new_moment(i,j) + lambda%x(i) * state_new%x(j)
-             do k = 1, r
-                quadratic_moment(i,j,k) = quadratic_moment(i,j,k) + &
-                     lambda%x(i) * state_old%x(j) * state_old%x(k)
-             end do
-          end do
-       end do
-
-    end do
+    call rom_sensitivity_adaptive_bdf1_moments(this%trajectory%states, &
+         this%lambda_history,this%n_steps,bdf1_moments)
 
     ! BDF mass matrix dependence: both test and trial mode occurrences.
     do i = 1, r
        do j = 1, r
           do c = 1, 3
-             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), -mass_moment(i,j))
-             call vector_add2s2(mode_value(c,j), this%basis%velocity_modes(c,i), -mass_moment(i,j))
+             call vector_add2s2(mode_value(c,i), this%basis%velocity_modes(c,j), -bdf1_moments%mass(i,j))
+             call vector_add2s2(mode_value(c,j), this%basis%velocity_modes(c,i), -bdf1_moments%mass(i,j))
           end do
        end do
     end do
@@ -2098,9 +2064,9 @@ contains
        do c = 1, 3
           do d = 1, 3
              call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
-                  this%lift%gradient_vectors(c,d), -this%dt * lambda_moment(i), product)
+                  this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%lambda(i), product)
              call vector_add2s2(mode_gradient(c,i,d), this%lift%gradient_vectors(c,d), &
-                  -this%dt * lambda_moment(i) * nu)
+                  -this%dt * bdf1_moments%lambda(i) * nu)
           end do
        end do
     end do
@@ -2109,13 +2075,13 @@ contains
           do c = 1, 3
              do d = 1, 3
                 call rom_problem_add_product(mode_value(c,i), this%lift%velocity_vectors(d), &
-                     this%basis%velocity_gradients(c,j,d), -this%dt * old_moment(i,j), product)
+                     this%basis%velocity_gradients(c,j,d), -this%dt * bdf1_moments%old_state(i,j), product)
                 call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
-                     this%lift%gradient_vectors(c,d), -this%dt * old_moment(i,j), product)
+                     this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%old_state(i,j), product)
                 call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
-                     this%lift%gradient_vectors(c,d), -this%dt * old_moment(i,j), product)
+                     this%lift%gradient_vectors(c,d), -this%dt * bdf1_moments%old_state(i,j), product)
                 call rom_problem_add_product(mode_gradient(c,j,d), this%basis%velocity_modes(c,i), &
-                     this%lift%velocity_vectors(d), -this%dt * old_moment(i,j), product)
+                     this%lift%velocity_vectors(d), -this%dt * bdf1_moments%old_state(i,j), product)
              end do
           end do
        end do
@@ -2142,7 +2108,7 @@ contains
              end do
           end do
           do k = 1, r
-             k_panel = quadratic_moment(:,:,k)
+             k_panel = bdf1_moments%quadratic(:,:,k)
              kt_panel = transpose(k_panel)
              do d = 1, 3
                 call mxm(k_panel, r, velocity_panel(:,:,d), r, test_panel(:,:,d), nb)
@@ -2184,11 +2150,11 @@ contains
                 do c = 1, 3
                    do d = 1, 3
                       call rom_problem_add_product(mode_value(c,i), this%basis%velocity_modes(d,j), &
-                           this%basis%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
+                           this%basis%velocity_gradients(c,k,d), -this%dt * bdf1_moments%quadratic(i,j,k), product)
                       call rom_problem_add_product(mode_value(d,j), this%basis%velocity_modes(c,i), &
-                           this%basis%velocity_gradients(c,k,d), -this%dt * quadratic_moment(i,j,k), product)
+                           this%basis%velocity_gradients(c,k,d), -this%dt * bdf1_moments%quadratic(i,j,k), product)
                       call rom_problem_add_product(mode_gradient(c,k,d), this%basis%velocity_modes(c,i), &
-                           this%basis%velocity_modes(d,j), -this%dt * quadratic_moment(i,j,k), product)
+                           this%basis%velocity_modes(d,j), -this%dt * bdf1_moments%quadratic(i,j,k), product)
                    end do
                 end do
              end do
@@ -2204,21 +2170,21 @@ contains
           do c = 1, 3
              do d = 1, 3
                 call vector_add2s2(mode_gradient(c,i,d), this%basis%velocity_gradients(c,j,d), &
-                     -this%dt * nu * new_moment(i,j))
+                     -this%dt * nu * bdf1_moments%new_state(i,j))
                 call vector_add2s2(mode_gradient(c,j,d), this%basis%velocity_gradients(c,i,d), &
-                     -this%dt * nu * new_moment(i,j))
+                     -this%dt * nu * bdf1_moments%new_state(i,j))
              end do
              call vector_col3(product, current_chi, this%basis%velocity_modes(c,j))
-             call vector_add2s2(mode_value(c,i), product, -this%dt * new_moment(i,j))
+             call vector_add2s2(mode_value(c,i), product, -this%dt * bdf1_moments%new_state(i,j))
              call vector_col3(product, current_chi, this%basis%velocity_modes(c,i))
-             call vector_add2s2(mode_value(c,j), product, -this%dt * new_moment(i,j))
+             call vector_add2s2(mode_value(c,j), product, -this%dt * bdf1_moments%new_state(i,j))
           end do
        end do
     end do
     do i = 1, r
        do c = 1, 3
           call vector_col3(product, current_chi, this%lift%velocity_vectors(c))
-          call vector_add2s2(mode_value(c,i), product, -this%dt * lambda_moment(i))
+          call vector_add2s2(mode_value(c,i), product, -this%dt * bdf1_moments%lambda(i))
        end do
     end do
 
@@ -2252,7 +2218,7 @@ contains
              do d = 1, 3
                 call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
                      this%lift%scalar_gradient_vectors(d), -this%dt * this%basis%scalar_metric_weight * &
-                     old_moment(i,j), product)
+                     bdf1_moments%old_state(i,j), product)
              end do
           end do
        end do
@@ -2269,7 +2235,7 @@ contains
              do j = 1, r
                 do i = 1, r
                    do k = 1, r
-                      k_panel(i,k) = quadratic_moment(i,j,k)
+                      k_panel(i,k) = bdf1_moments%quadratic(i,j,k)
                    end do
                 end do
                 kt_panel = transpose(k_panel)
@@ -2296,7 +2262,7 @@ contains
                    do k = 1, r
                       call rom_problem_add_product(mode_value(d,j), this%basis%scalar_modes(i), &
                            this%basis%scalar_gradients(k,d), -this%dt * this%basis%scalar_metric_weight * &
-                           quadratic_moment(i,j,k), product)
+                           bdf1_moments%quadratic(i,j,k), product)
                    end do
                 end do
              end do
@@ -2355,8 +2321,7 @@ contains
 
     call neko_scratch_registry%relinquish_field([field_work_index, transpose_work_index, &
          cot_x_index, cot_y_index, cot_z_index])
-    call neko_scratch_registry%relinquish_vector([lambda_index, &
-         state_old_index, state_new_index, delta_state_index, adjoint_initial_index, &
+    call neko_scratch_registry%relinquish_vector([adjoint_initial_index, &
          initial_cotangent_index, product_index, product_two_index, current_chi_index, &
          candidate_D_index, inv_D2_index, total_index, projected_cotangent_index, &
          transform_factor_index])
@@ -2377,8 +2342,7 @@ contains
        call initial_hom(c)%free()
     end do
     deallocate(mode_value, mode_gradient, initial_hom)
-    nullify(lambda); nullify(state_old); nullify(state_new)
-    nullify(delta_state); nullify(adjoint_initial); nullify(initial_cotangent)
+    nullify(adjoint_initial); nullify(initial_cotangent)
     nullify(product); nullify(product_two); nullify(current_chi); nullify(candidate_D)
     nullify(inv_D2); nullify(total); nullify(projected_cotangent); nullify(transform_factor)
     nullify(factor_cotangent)

@@ -1379,3 +1379,16 @@ targets build. The nonorthogonal physical trajectory/objective/sensitivity
 regression passes at `1.11e-16/1.73e-18/1.08e-19`; algebraic transform
 JVP/VJP error is `3.47e-18`. A production adaptive mode update fixture is
 unavailable, so runtime remains unverified for this call path.
+
+## Adaptive BDF1 temporal pullback moments (pending integration)
+
+Move the reduced state/adjoint temporal contractions for adaptive mode-density
+pullback into `rom_sensitivity_adaptive_bdf1_moments`. It returns replicated
+coefficient-space mass, lambda, old/new state and quadratic moments and does
+not perform MPI reductions. Spatial mode cotangent assembly stays in
+`rom_problem`.
+
+Checks: CPU mini-app and nonorthogonal dictionary diagnostic build. A
+manufactured two-step test passes each moment; physical trajectory/objective/
+exact sensitivity errors remain `1.11e-16/1.73e-18/1.08e-19`, and FD error is
+`3.06e-13`. No BDF1 derivative formula changed.

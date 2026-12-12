@@ -15,6 +15,8 @@ program rom_nonorthogonal_dictionary_diagnostic
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_model, only: rom_bdf1_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
+  use rom_sensitivity, only: rom_adaptive_bdf1_moments_t, &
+       rom_sensitivity_adaptive_bdf1_moments
   use utils, only: neko_error
   implicit none
 
@@ -35,6 +37,22 @@ program rom_nonorthogonal_dictionary_diagnostic
   integer :: i, k
 
   call neko_init()
+  block
+    type(matrix_t) :: moments_states, moments_lambda
+    type(rom_adaptive_bdf1_moments_t) :: moments
+    call moments_states%init(1,3); call moments_lambda%init(1,2)
+    moments_states%x(1,:) = [2.0_rp,3.0_rp,4.0_rp]
+    moments_lambda%x(1,:) = [0.5_rp,-1.0_rp]
+    call rom_sensitivity_adaptive_bdf1_moments(moments_states, &
+         moments_lambda,2,moments)
+    if (abs(moments%mass(1,1)+0.5_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(moments%lambda(1)+0.5_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(moments%old_state(1,1)+2.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(moments%new_state(1,1)+2.5_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(moments%quadratic(1,1,1)+7.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('adaptive BDF1 sensitivity moments changed their contractions')
+    call moments_states%free(); call moments_lambda%free()
+  end block
   call build_dictionary()
   call check_family_and_cross_gram()
   call check_basis_owned_metrics()

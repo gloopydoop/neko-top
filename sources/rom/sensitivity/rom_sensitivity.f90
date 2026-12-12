@@ -23,8 +23,57 @@ module rom_sensitivity
   public :: rom_sensitivity_compute_density
   public :: rom_sensitivity_project_density
   public :: rom_sensitivity_project_density_row
+  public :: rom_adaptive_bdf1_moments_t
+  public :: rom_sensitivity_adaptive_bdf1_moments
+
+  !> Replicated coefficient moments for differentiating the BDF1 ROM residual.
+  type :: rom_adaptive_bdf1_moments_t
+     real(kind=rp), allocatable :: mass(:,:), lambda(:), old_state(:,:)
+     real(kind=rp), allocatable :: new_state(:,:), quadratic(:,:,:)
+  end type rom_adaptive_bdf1_moments_t
 
 contains
+
+  !> Contract the stored BDF1 trajectory and adjoint into design-independent
+  !! temporal moments. These coefficient-space quantities are replicated and
+  !! intentionally do not use MPI reductions.
+  subroutine rom_sensitivity_adaptive_bdf1_moments(states, lambda_history, &
+       steps, moments)
+    type(matrix_t), intent(in) :: states, lambda_history
+    integer, intent(in) :: steps
+    type(rom_adaptive_bdf1_moments_t), intent(out) :: moments
+    integer :: r, step, i, j, k
+
+    r = states%get_nrows()
+    if (r < 1 .or. steps < 1 .or. states%get_ncols() < steps+1 .or. &
+         lambda_history%get_nrows() /= r .or. &
+         lambda_history%get_ncols() < steps) &
+         call neko_error('adaptive BDF1 sensitivity history dimensions are inconsistent')
+    allocate(moments%mass(r,r),moments%lambda(r),moments%old_state(r,r), &
+         moments%new_state(r,r),moments%quadratic(r,r,r))
+    moments%mass = 0.0_rp
+    moments%lambda = 0.0_rp
+    moments%old_state = 0.0_rp
+    moments%new_state = 0.0_rp
+    moments%quadratic = 0.0_rp
+    do step = 1,steps
+       do i = 1,r
+          moments%lambda(i) = moments%lambda(i)+lambda_history%x(i,step)
+          do j = 1,r
+             moments%mass(i,j) = moments%mass(i,j)+lambda_history%x(i,step)* &
+                  (states%x(j,step+1)-states%x(j,step))
+             moments%old_state(i,j) = moments%old_state(i,j)+ &
+                  lambda_history%x(i,step)*states%x(j,step)
+             moments%new_state(i,j) = moments%new_state(i,j)+ &
+                  lambda_history%x(i,step)*states%x(j,step+1)
+             do k = 1,r
+                moments%quadratic(i,j,k) = moments%quadratic(i,j,k)+ &
+                     lambda_history%x(i,step)*states%x(j,step)*states%x(k,step)
+             end do
+          end do
+       end do
+    end do
+  end subroutine rom_sensitivity_adaptive_bdf1_moments
 
   !> Accumulate coefficient-space temporal sums and outer-product correlations.
   !! These ROM quantities are replicated on each rank and must not be reduced.
