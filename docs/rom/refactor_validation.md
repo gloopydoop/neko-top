@@ -2184,3 +2184,8 @@ The nonorthogonal trajectory/objective/sensitivity errors remain
 `3.0570e-13`; the adaptive smoke exits 0 with its previous objective
 `1.88349396E+01` and existing experimental algebraic warning. No basis
 projection or solve behavior changed.
+
+A fresh incremental Release CPU build after this package completed for
+`neko-top`, `ROM_low_Re_mini` and the full `ROM_rugby_ball_diagnostics`
+target aggregate (exit 0). This confirms current integrated compilation; the
+aggregate was not executed as a suite.
