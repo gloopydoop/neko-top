@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `f665f3c` (adaptive update diagnostic cleanup). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `779e8bd` (remove unused BDF1 closure alias). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -117,3 +117,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit `7dc7b81`: remove a scalar scratch field in fixed assembly that had no consumers. CPU mini-app, scalar transport and basis/cache diagnostics pass; scalar transport/diffusion/cross errors are `6.94e-18`/`1.73e-18`/`3.47e-18`. No scientific or performance claim.
 
 - Architecture continuation, commit `f665f3c`: remove stale diagnostic norm locals from adaptive mode update after diagnostic ownership moved to the basis. CPU mini-app and basis/cache diagnostic pass; no residual formula or threshold changed.
+
+- Architecture continuation, commit `779e8bd`: remove the unused BDF1/URANS closure alias and diagnostic helper branch. CPU app and reduced BDF1 adjoint diagnostic pass; FD/predicted/relative error `2.92025357e-03`/`2.92025357e-03`/`1.0598e-12`. No closure or time-integration behavior changed.
