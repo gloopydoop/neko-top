@@ -3600,30 +3600,10 @@ contains
        event = C_NULL_PTR
        select type (fluid => this%simulation%fluid)
        type is (fluid_pnpn_t)
-          do i = 1, r
-             call vector_to_field(field, this%basis%velocity_modes(1,i))
-             call vector_to_field(gx, this%basis%velocity_modes(2,i))
-             call vector_to_field(gy, this%basis%velocity_modes(3,i))
-             call rom_divergence_norm(fluid, field, gx, gy, gz, n, divergence_norm)
-             velocity_norm = sqrt(max(0.0_rp, &
-                  vector_glsc3(this%basis%velocity_modes(1,i), this%weights, &
-                  this%basis%velocity_modes(1,i)) + &
-                  vector_glsc3(this%basis%velocity_modes(2,i), this%weights, &
-                  this%basis%velocity_modes(2,i)) + &
-                  vector_glsc3(this%basis%velocity_modes(3,i), this%weights, &
-                  this%basis%velocity_modes(3,i))))
-             this%adaptive_strong_divergence = max( &
-                  this%adaptive_strong_divergence, &
-                  divergence_norm / max(velocity_norm, tiny(1.0_rp)))
-             call rom_weak_continuity_norm(fluid, field, gx, gy, p_work, p_rhs, &
-                  f_x, f_y, f_z, u_zero, v_zero, w_zero, event, n, weak_norm)
-             this%adaptive_weak_continuity = max( &
-                  this%adaptive_weak_continuity, weak_norm)
-             call rom_bc_residual_norm(fluid, field, gx, gy, p_work, p_rhs, &
-                  f_x, n, boundary_norm)
-             this%adaptive_boundary_residual = max( &
-                  this%adaptive_boundary_residual, boundary_norm)
-          end do
+          call this%basis%diagnose_velocity_modes(fluid,this%weights,n,field,gx,gy,gz, &
+               p_work,p_rhs,f_x,f_y,f_z,u_zero,v_zero,w_zero,event, &
+               this%adaptive_strong_divergence,this%adaptive_weak_continuity, &
+               this%adaptive_boundary_residual)
        class default
           call neko_error('adaptive ROM diagnostics require a Pn/Pn fluid')
        end select

@@ -15,12 +15,13 @@ module rom_basis
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
        rom_assemble_cross_mass, rom_glsc3_local, rom_reduce_buffer
   use neko_ext, only: vector_to_field, field_to_vector
-  use vector_math, only: vector_copy, vector_add2s2
+  use vector_math, only: vector_copy, vector_add2s2, vector_glsc3
   use scratch_registry, only: neko_scratch_registry
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
   use logger, only: neko_log
   use num_types, only: rp, i8
+  use, intrinsic :: iso_c_binding, only: c_ptr
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_basis_transform, only: rom_basis_transform_t, &
        rom_vector_potential_basis_transform_t, rom_create_basis_transform
@@ -29,6 +30,8 @@ module rom_basis
   use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device
+  use rom_projection_metrics, only: rom_divergence_norm, &
+       rom_weak_continuity_norm, rom_bc_residual_norm
   implicit none
   private
 
@@ -168,6 +171,8 @@ module rom_basis
           rom_basis_prepare_transform_pullback
      procedure, pass(this) :: pullback_transform_velocity_column => &
           rom_basis_pullback_transform_velocity_column
+     procedure, pass(this) :: diagnose_velocity_modes => &
+          rom_basis_diagnose_velocity_modes
   end type rom_basis_t
 
 contains
@@ -767,6 +772,51 @@ contains
          cot_x,cot_y,cot_z,factor_cotangent,correction_cotangent, &
          admissibility_tolerance,unweight_density,mode_index)
   end subroutine rom_basis_pullback_transform_velocity_column
+
+  !> Evaluate the physical continuity and boundary residuals of the active
+  !! velocity dictionary. The basis owns the per-mode diagnostic reduction;
+  !! callers own the reusable Neko fields and publish the resulting maxima.
+  subroutine rom_basis_diagnose_velocity_modes(this, fluid, weights, n, &
+       u, v, w, divergence, p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, &
+       w_zero, event, strong_divergence, weak_continuity, boundary_residual)
+    class(rom_basis_t), intent(in) :: this
+    type(fluid_pnpn_t), intent(inout) :: fluid
+    type(vector_t), intent(in) :: weights
+    integer, intent(in) :: n
+    type(field_t), intent(inout) :: u, v, w, divergence
+    type(field_t), intent(inout) :: p_work, p_rhs, f_x, f_y, f_z
+    type(field_t), intent(inout) :: u_zero, v_zero, w_zero
+    type(c_ptr), intent(inout) :: event
+    real(kind=rp), intent(out) :: strong_divergence, weak_continuity, boundary_residual
+    integer :: i, r
+    real(kind=rp) :: divergence_norm, velocity_norm, weak_norm, boundary_norm
+
+    if (.not. associated(this%velocity_modes)) call neko_error( &
+         'velocity-mode diagnostics requested before basis preparation')
+    r = size(this%velocity_modes,2)
+    if (r < 1 .or. weights%size() /= n) call neko_error( &
+         'velocity-mode diagnostics received inconsistent dimensions')
+    strong_divergence = 0.0_rp
+    weak_continuity = 0.0_rp
+    boundary_residual = 0.0_rp
+    do i = 1,r
+       call vector_to_field(u,this%velocity_modes(1,i))
+       call vector_to_field(v,this%velocity_modes(2,i))
+       call vector_to_field(w,this%velocity_modes(3,i))
+       call rom_divergence_norm(fluid,u,v,w,divergence,n,divergence_norm)
+       velocity_norm = sqrt(max(0.0_rp, &
+            vector_glsc3(this%velocity_modes(1,i),weights,this%velocity_modes(1,i)) + &
+            vector_glsc3(this%velocity_modes(2,i),weights,this%velocity_modes(2,i)) + &
+            vector_glsc3(this%velocity_modes(3,i),weights,this%velocity_modes(3,i))))
+       strong_divergence = max(strong_divergence, &
+            divergence_norm/max(velocity_norm,tiny(1.0_rp)))
+       call rom_weak_continuity_norm(fluid,u,v,w,p_work,p_rhs,f_x,f_y,f_z, &
+            u_zero,v_zero,w_zero,event,n,weak_norm)
+       weak_continuity = max(weak_continuity,weak_norm)
+       call rom_bc_residual_norm(fluid,u,v,w,p_work,p_rhs,f_x,n,boundary_norm)
+       boundary_residual = max(boundary_residual,boundary_norm)
+    end do
+  end subroutine rom_basis_diagnose_velocity_modes
 
   !> Expand trial or test coefficients into a physical velocity vector.
   !! The caller owns lift selection and field conversion; this operation owns
