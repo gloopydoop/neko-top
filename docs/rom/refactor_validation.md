@@ -1583,3 +1583,13 @@ rank-2 identity cross metric, and the selected family cross mass. The
 nonorthogonal trajectory/objective/sensitivity/FD errors remain
 `1.11e-16/1.73e-18/1.08e-19/3.06e-13`. MPI reduction placement, metric
 tolerances, and family ordering are unchanged.
+
+## Direct enriched-family composition
+
+Move append-only F/A dictionary composition into
+`rom_basis_t%append_family_columns`, constructing full velocity/scalar rows
+directly and removing separate intermediate velocity and scalar matrices.
+Each family is still projected and rank prepared independently first. The
+CPU app and focused diagnostics build/pass; a manufactured identical F/A
+family pair remains duplicated exactly in the appended output. The operation
+does not orthogonalize across families or alter boundary treatment.
