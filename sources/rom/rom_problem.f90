@@ -588,7 +588,7 @@ contains
     real(kind=rp), intent(in) :: basis(:, :)
     integer, intent(in) :: n_modes, n_fields
     type(simulation_t), target, intent(inout) :: simulation
-    integer :: expected_rows, i
+    integer :: expected_rows
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
     this%operators%scalar_transport_cache_valid = .false.
@@ -612,17 +612,8 @@ contains
     if (.not. this%lift%enabled) call this%lift%init(simulation%neko_case)
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
-    this%basis%rank_forward = n_modes
-    this%basis%rank_adjoint = n_modes
-    this%basis%rank_enriched = n_modes
-    this%basis%dictionary_n_forward = n_modes
-    this%basis%dictionary_n_adjoint = 0
-    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
-    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
-    allocate(this%basis%forward_family_indices(n_modes), this%basis%adjoint_family_indices(n_modes))
-    this%basis%forward_family_indices = [(i, i=1,n_modes)]
-    this%basis%adjoint_family_indices = this%basis%forward_family_indices
     call this%basis%set_mode_representations(basis,basis,n_fields,.true.)
+    call this%basis%set_family_provenance(n_modes,n_modes,n_modes,.true.)
     call rom_problem_restrict_scalar_basis(this, simulation)
     ! This matrix remains host staging.  assemble_fixed performs the one
     ! basis-refresh upload for each retained mesh mode vector; a second device
@@ -2409,25 +2400,9 @@ contains
        call this%basis%compute_pod_overlaps(this%basis%modes%x, raw_trial_basis, &
             raw_adjoint_basis,n,fields,mass,scalar_weight)
     end if
-    this%basis%rank_forward = trial_modes
-    this%basis%rank_adjoint = adjoint_modes
-    this%basis%rank_enriched = enriched_use
-    this%basis%dictionary_n_forward = trial_modes
-    this%basis%dictionary_n_adjoint = adjoint_modes
-    if (this%basis%basis_forward == 'forward' .and. this%basis%basis_adjoint == 'forward') &
-         this%basis%dictionary_n_adjoint = 0
-    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
-    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
-    allocate(this%basis%forward_family_indices(trial_modes), &
-         this%basis%adjoint_family_indices(adjoint_modes))
-    this%basis%forward_family_indices = [(i, i=1, trial_modes)]
-    if (this%basis%basis_forward == 'forward' .and. this%basis%basis_adjoint == 'forward') then
-       this%basis%adjoint_family_indices = this%basis%forward_family_indices
-    else
-       this%basis%adjoint_family_indices = [(i, i=trial_modes+1, &
-            trial_modes+adjoint_modes)]
-    end if
-    this%basis%enriched_adjoint_rank = this%basis%test_basis%n_modes
+    call this%basis%set_family_provenance(trial_modes,adjoint_modes,enriched_use, &
+         this%basis%basis_forward == 'forward' .and. &
+         this%basis%basis_adjoint == 'forward')
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
          trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward, &
          this%basis%rank_adjoint, this%basis%rank_enriched

@@ -145,9 +145,41 @@ module rom_basis
           rom_basis_apply_adaptive_velocity
      procedure, pass(this) :: compute_pod_overlaps => &
           rom_basis_compute_pod_overlaps
+     procedure, pass(this) :: set_family_provenance => &
+          rom_basis_set_family_provenance
   end type rom_basis_t
 
 contains
+
+  !> Own the append-only forward/adjoint family maps and their retained ranks.
+  subroutine rom_basis_set_family_provenance(this, forward_rank, adjoint_rank, &
+       enriched_rank, same_family)
+    class(rom_basis_t), intent(inout) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank, enriched_rank
+    logical, intent(in) :: same_family
+    integer :: i
+    if (forward_rank < 1 .or. adjoint_rank < 1 .or. enriched_rank < 1) &
+         call neko_error('ROM family provenance ranks must be positive')
+    if (same_family .and. forward_rank /= adjoint_rank) call neko_error( &
+         'shared ROM family provenance requires equal forward and adjoint ranks')
+    if (allocated(this%forward_family_indices)) deallocate(this%forward_family_indices)
+    if (allocated(this%adjoint_family_indices)) deallocate(this%adjoint_family_indices)
+    allocate(this%forward_family_indices(forward_rank), &
+         this%adjoint_family_indices(adjoint_rank))
+    this%forward_family_indices = [(i,i=1,forward_rank)]
+    if (same_family) then
+       this%adjoint_family_indices = this%forward_family_indices
+    else
+       this%adjoint_family_indices = [(i,i=forward_rank+1, &
+            forward_rank+adjoint_rank)]
+    end if
+    this%rank_forward = forward_rank
+    this%rank_adjoint = adjoint_rank
+    this%rank_enriched = enriched_rank
+    this%dictionary_n_forward = forward_rank
+    this%dictionary_n_adjoint = merge(0,adjoint_rank,same_family)
+    this%enriched_adjoint_rank = this%test_basis%n_modes
+  end subroutine rom_basis_set_family_provenance
 
   !> Compute reduced metric overlaps from the retained enriched dictionary to
   !! the original forward and adjoint POD families. Results are replicated

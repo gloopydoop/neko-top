@@ -406,6 +406,15 @@ contains
        'independent test matrix was not retained by basis storage')
   if (maxval(abs(shared_basis%test_basis%modes%x(:,1)-selected_test_matrix(:,1))) > tol) &
        call neko_error('independent test matrix was not retained by basis storage')
+  call shared_basis%set_family_provenance(2,2,4,.false.)
+  if (any(shared_basis%forward_family_indices /= [1,2]) .or. &
+       any(shared_basis%adjoint_family_indices /= [3,4]) .or. &
+       shared_basis%dictionary_n_adjoint /= 2) call neko_error( &
+       'basis-owned append-only family provenance changed')
+  call shared_basis%set_family_provenance(2,2,2,.true.)
+  if (any(shared_basis%adjoint_family_indices /= [1,2]) .or. &
+       shared_basis%dictionary_n_adjoint /= 0) call neko_error( &
+       'basis-owned shared-family provenance changed')
   call shared_basis%free()
     call basis_weights%free()
     call basis_trial_metric%free(); call basis_test_metric%free()

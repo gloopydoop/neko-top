@@ -89,3 +89,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit pending: reuse basis-owned homogeneous initial-state projection in adaptive operator reassembly, removing the second driver implementation. CPU app and nonorthogonal diagnostic build/pass; adaptive runtime verification is pending in the integrated mini-case.
 
 - Architecture continuation, commit pending: move the enriched-to-POD weighted overlap matrices and their packed reductions into the basis owner; remove the problem-level kernel. CPU app and nonorthogonal diagnostic build/pass, including direct weighted overlap comparisons.
+
+- Architecture continuation, commit pending: move append-only forward/adjoint family maps and retained-rank provenance into the basis owner for supplied and constrained basis handoffs. CPU app and nonorthogonal diagnostic build/pass; manufactured shared/distinct family maps pass.

@@ -1538,3 +1538,12 @@ and their packed global reductions. Remove the duplicate helper from
 `rom_problem`. CPU app and nonorthogonal diagnostic build/pass; manufactured
 overlaps match explicit weighted products. Original POD coefficients and
 metric weights are unchanged.
+
+## Forward/adjoint family provenance (pending integration)
+
+Move retained rank metadata and append-only F/A family maps into
+`rom_basis_t%set_family_provenance`. Shared F:F maps both roles to the same
+coordinates; distinct forward/adjoint families map the adjoint range after the
+forward range. CPU app and nonorthogonal diagnostic build/pass; manufactured
+checks cover both mapping policies. No family orthogonalization or cross-mass
+convention changed.
