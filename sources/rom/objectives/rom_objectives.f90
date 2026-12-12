@@ -27,9 +27,6 @@ module rom_objectives
   public :: rom_assemble_scalar_mixing_cross_terms
   public :: rom_assemble_brinkman_objective
   public :: rom_assemble_brinkman_objective_cross
-  public :: rom_viscous_value
-  public :: rom_scalar_mixing_value
-  public :: rom_brinkman_value
   public :: rom_quadratic_value
   public :: rom_quadratic_gradient
   public :: rom_objective_time_weight
@@ -311,7 +308,7 @@ contains
        wb = brinkman_time_weight*this%brinkman_weight
        ws = scalar_time_weight*this%scalar_mixing_weight
        if (this%has_viscous) then
-          molecular_cost = rom_viscous_value(state,operators%viscous_constant%x(1), &
+          molecular_cost = rom_quadratic_value(state,operators%viscous_constant%x(1), &
                operators%viscous_linear,operators%viscous_quadratic,viscous_domain)
           closure_cost = 0.0_rp
           if (eddy_ratio > 0.0_rp) closure_cost = 0.5_rp*eddy_ratio* &
@@ -344,7 +341,7 @@ contains
                terminal_gradient%x+dt*wv*state_gradient%x
        end if
        if (this%has_brinkman) then
-          state_cost = rom_brinkman_value(state,operators%candidate_objective_constant, &
+          state_cost = rom_quadratic_value(state,operators%candidate_objective_constant, &
                operators%candidate_objective_lift,operators%candidate_objective_brinkman, &
                brinkman_domain)
           values%brinkman = values%brinkman+dt*brinkman_time_weight*state_cost
@@ -374,7 +371,7 @@ contains
           values%cost_total = values%cost_total+dt*wb
        end if
        if (this%has_scalar_mixing) then
-          state_cost = rom_scalar_mixing_value(state, &
+          state_cost = rom_quadratic_value(state, &
                operators%scalar_mixing_constant%x(1),operators%scalar_mixing_linear, &
                operators%scalar_mixing_quadratic,scalar_mixing_domain)
           values%scalar_mixing = values%scalar_mixing+dt*scalar_time_weight*state_cost
@@ -843,13 +840,16 @@ contains
   end subroutine rom_assemble_brinkman_objective_cross
 
   !> Evaluate a lift-expanded reduced quadratic functional.
-  !! The three physical objective entry points below retain their own shape
-  !! checks and naming, while this shared kernel owns only the common algebra.
+  !! This shared evaluator owns the common algebra and checks the reduced
+  !! dimensions for all physical objective definitions.
   function rom_quadratic_value(state, constant, linear, quadratic, domain) result(value)
     type(vector_t), intent(in) :: state, linear
     real(kind=rp), intent(in) :: constant, domain
     type(matrix_t), intent(in) :: quadratic
     real(kind=rp) :: value
+    if (linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
+         quadratic%get_ncols() /= state%size()) &
+         error stop 'ROM quadratic objective value shape mismatch'
     value = 0.5_rp * (constant + 2.0_rp * dot_product(linear%x, state%x) + &
          dot_product(state%x, matmul(quadratic%x, state%x))) / &
          max(domain, tiny(1.0_rp))
@@ -872,46 +872,6 @@ contains
     if (present(quadratic_scale)) scale = quadratic_scale
     gradient = (linear+scale*matmul(quadratic,state))/denominator
   end subroutine rom_quadratic_gradient
-
-  !> Evaluate the reduced viscous-dissipation quadratic objective.
-  function rom_viscous_value(state, constant, linear, quadratic, domain) result(value)
-    type(vector_t), intent(in) :: state
-    real(kind=rp), intent(in) :: constant
-    type(vector_t), intent(in) :: linear
-    type(matrix_t), intent(in) :: quadratic
-    real(kind=rp), intent(in) :: domain
-    real(kind=rp) :: value
-    if (linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
-         quadratic%get_ncols() /= state%size()) error stop 'ROM viscous objective value shape mismatch'
-    value = rom_quadratic_value(state, constant, linear, quadratic, domain)
-  end function rom_viscous_value
-
-  !> Evaluate the reduced scalar-mixing quadratic objective.
-  !! The algebra is the same quadratic lift expansion as the viscous
-  !! objective, but the separate entry point keeps the physical objective
-  !! identity explicit at the ROM/problem boundary.
-  function rom_scalar_mixing_value(state, constant, linear, quadratic, domain) result(value)
-    type(vector_t), intent(in) :: state
-    real(kind=rp), intent(in) :: constant
-    type(vector_t), intent(in) :: linear
-    type(matrix_t), intent(in) :: quadratic
-    real(kind=rp), intent(in) :: domain
-    real(kind=rp) :: value
-    if (linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
-         quadratic%get_ncols() /= state%size()) error stop 'ROM scalar objective value shape mismatch'
-    value = rom_quadratic_value(state, constant, linear, quadratic, domain)
-  end function rom_scalar_mixing_value
-
-  !> Evaluate the reduced Brinkman-dissipation quadratic objective.
-  function rom_brinkman_value(state, constant, lift_linear, quadratic, domain) result(value)
-    type(vector_t), intent(in) :: state, lift_linear
-    real(kind=rp), intent(in) :: constant, domain
-    type(matrix_t), intent(in) :: quadratic
-    real(kind=rp) :: value
-    if (lift_linear%size() /= state%size() .or. quadratic%get_nrows() /= state%size() .or. &
-         quadratic%get_ncols() /= state%size()) error stop 'ROM Brinkman value shape mismatch'
-    value = rom_quadratic_value(state, constant, lift_linear, quadratic, domain)
-  end function rom_brinkman_value
 
   !> Return the normalized left-rectangle weight at one ROM time sample.
   real(kind=rp) function rom_objective_time_weight(start_time,end_time, &

@@ -17,8 +17,8 @@ module rom_array_test_adapters
        rom_assemble_convection_petrov, rom_glsc3_local, &
        rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_quadratic, &
-       rom_assemble_brinkman_objective, rom_viscous_value, rom_brinkman_value, &
-       rom_scalar_mixing_value, rom_brinkman_density, rom_assemble_scalar_mixing_terms
+       rom_assemble_brinkman_objective, rom_quadratic_value, &
+       rom_brinkman_density, rom_assemble_scalar_mixing_terms
   implicit none
   private
   public :: test_assemble_mass, test_assemble_brinkman
@@ -860,7 +860,7 @@ contains
     type(vector_t) :: s, l; type(matrix_t) :: q
     call s%init(size(state)); call l%init(size(state)); call q%init(size(state),size(state))
     s =state; l=0.0_rp; q%x =quadratic; constant=0.0_rp
-    value=rom_viscous_value(s,constant,l,q,domain)
+    value=rom_quadratic_value(s,constant,l,q,domain)
     call s%free(); call l%free(); call q%free()
   end function test_viscous_value
 
@@ -871,7 +871,7 @@ contains
     type(vector_t) :: s,l; type(matrix_t) :: q
     call s%init(size(state)); call l%init(size(state)); call q%init(size(state),size(state))
     s =state; l =lift_linear; q%x =quadratic
-    value=rom_brinkman_value(s,constant,l,q,domain); call s%free(); call l%free(); call q%free()
+    value=rom_quadratic_value(s,constant,l,q,domain); call s%free(); call l%free(); call q%free()
   end function test_brinkman_value
 
   !> Expose Brinkman density assembly to the array-based test harness.
@@ -931,7 +931,7 @@ contains
     call s%init(size(state)); call l%init(size(state))
     call q%init(size(state), size(state))
     s = state; l = linear; q%x = quadratic
-    value = rom_scalar_mixing_value(s, constant, l, q, domain)
+    value = rom_quadratic_value(s, constant, l, q, domain)
     call s%free(); call l%free(); call q%free()
   end function test_scalar_mixing_value
 

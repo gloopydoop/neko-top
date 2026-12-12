@@ -6,7 +6,7 @@ program rom_dense_algebra_diagnostic
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
-  use rom_objectives, only: rom_quadratic_value, rom_viscous_value
+  use rom_objectives, only: rom_quadratic_value
   implicit none
 
   type(matrix_t) :: a, lu, q, exact_many, rhs_many, solution_many, singular
@@ -22,7 +22,7 @@ program rom_dense_algebra_diagnostic
      call state%init(2); state%x = [0.2_rp, -0.1_rp]
      call bad_linear%init(1); bad_linear%x = 1.0_rp
      call q%init(2,2); q%x = 0.0_rp
-     objective = rom_viscous_value(state, 0.0_rp, bad_linear, q, 1.0_rp)
+     objective = rom_quadratic_value(state, 0.0_rp, bad_linear, q, 1.0_rp)
      write(*,*) objective
      error stop 'shape mismatch was not rejected'
   end if
