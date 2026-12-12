@@ -8,7 +8,7 @@ module rom_model
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t
+  use rom_closures, only: rom_memory_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
@@ -33,11 +33,6 @@ module rom_model
      procedure :: matches => rom_bdf1_factor_matches
      procedure :: free => rom_bdf1_factor_free
   end type rom_bdf1_factor_t
-
-  !> Source-compatible name for existing manufactured BDF1 diagnostics.
-  !! Production URANS ownership lives in rom_urans_closure_t.
-  type, extends(rom_urans_closure_t), public :: rom_bdf1_closure_t
-  end type rom_bdf1_closure_t
 
   type, public :: rom_model_t
      integer :: n_state = 0
