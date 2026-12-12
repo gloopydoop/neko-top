@@ -751,17 +751,12 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
     real(kind=rp), intent(out), optional :: constraint_density(:, :)
-    type(vector_t), pointer :: density_vector
-    integer :: density_index
     real(kind=rp) :: timer_start
     if (.not. this%backward_ready) call neko_error( &
          'ROM sensitivity requested before run_backward_unsteady')
-    call neko_scratch_registry%request_vector(density_vector, density_index, &
-         this%weights%size(), .true.)
     timer_start = real(MPI_WTIME(),rp)
-    call this%compute_density(density_vector)
+    call this%compute_density(density)
     this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp) - timer_start
-    call vector_copy(density, density_vector)
     if (present(constraint_density)) then
        if (.not. this%volume_constraint%enabled) then
           constraint_density = 0.0_rp
@@ -776,8 +771,6 @@ contains
                this%volume_constraint%gradient_scale(this%volume_domain)
        end if
     end if
-    call neko_scratch_registry%relinquish_vector(density_index)
-    nullify(density_vector)
   end subroutine rom_problem_compute_sensitivity
 
   !> Evaluate the design-only volume constraint and its MMA derivative.
