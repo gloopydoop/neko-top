@@ -1849,3 +1849,9 @@ The diagnostic required a temporary case with checkpoint state recovery because
 the original URANS case opens an ADIOS2 SST writer and waits for a Python peer;
 no production case or thresholds were changed. GPU/HIP behavior remains
 unverified, and no performance claim is made.
+
+Follow-up inspection found `rom_glsc3_many_gradient_modes` had no callsites and
+was a duplicate of the scalar/vector batched fallbacks. Remove that private
+production routine; the snapshot projector continues using its operation-scoped
+cached device tables and existing local CPU fallback. The full scalar and CPU
+assembly regressions above were rerun after removal and pass unchanged.

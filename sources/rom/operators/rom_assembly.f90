@@ -221,35 +221,6 @@ contains
     end if
   end subroutine rom_glsc3_many_modes
 
-  !> Batch contractions against one component/direction of a gradient basis.
-  subroutine rom_glsc3_many_gradient_modes(a, gradients, component, direction, c, values)
-    type(vector_t), intent(in) :: a, gradients(:, :, :), c
-    integer, intent(in) :: component, direction
-    real(kind=rp), intent(out) :: values(:)
-    type(c_ptr), target :: mode_ptrs(size(values))
-    integer :: mode
-
-    if (component < 1 .or. component > size(gradients,1) .or. &
-         direction < 1 .or. direction > size(gradients,3) .or. &
-         size(values) /= size(gradients,2)) &
-         error stop 'ROM batch gradient contraction shape mismatch'
-    if (NEKO_BCKND_DEVICE .eq. 1 .and. size(values) > 1 .and. &
-         size(values) <= 1024) then
-       do mode = 1, size(values)
-          mode_ptrs(mode) = gradients(component,mode,direction)%x_d
-       end do
-       call rom_glsc3_many_ptrs(a, mode_ptrs, c, values)
-    else if (NEKO_BCKND_DEVICE .eq. 1) then
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, gradients(component,mode,direction))
-       end do
-    else
-       do mode = 1, size(values)
-          values(mode) = rom_glsc3_local(a, c, gradients(component,mode,direction))
-       end do
-    end if
-  end subroutine rom_glsc3_many_gradient_modes
-
   !> Scalar-mode counterpart to rom_glsc3_many_modes.
   subroutine rom_glsc3_many_scalar_modes(a, modes, c, values)
     type(vector_t), intent(in) :: a, modes(:), c
