@@ -11,9 +11,12 @@ program rom_operator_cache_revision_diagnostic
   type(rom_basis_t) :: basis
   type(matrix_t) :: assembled(2), copied(2)
   type(matrix_t) :: mass_local, trial_local, linear_local, implicit_local, quadratic_local(2)
+  type(matrix_t) :: changed_mass, changed_trial, changed_linear, changed_implicit
+  type(matrix_t) :: changed_quadratic(1)
   type(matrix_t) :: family_cross
   type(matrix_t) :: cached_scalar_metric, selected_trial_metric, selected_test_metric
   type(vector_t) :: constant_local
+  type(vector_t) :: changed_constant
   type(vector_t) :: metric_weights
   real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
   real(kind=rp), allocatable :: constrained_forward(:,:), constrained_adjoint(:,:)
@@ -218,11 +221,31 @@ program rom_operator_cache_revision_diagnostic
        implicit_local,constant_local,quadratic_local)
   if (any(operators%mass%x /= mass_local%x)) &
        error stop 'ROM forward block replacement retained stale storage'
+  call changed_mass%init(1,1); call changed_trial%init(1,1)
+  call changed_linear%init(1,1); call changed_implicit%init(1,1)
+  call changed_quadratic(1)%init(1,1)
+  call changed_constant%init(1)
+  changed_mass%x = 11.0_rp; changed_trial%x = 12.0_rp
+  changed_linear%x = 13.0_rp; changed_implicit%x = 14.0_rp
+  changed_constant%x = 15.0_rp; changed_quadratic(1)%x = 16.0_rp
+  call operators%set_forward_blocks(changed_mass,changed_trial,changed_linear, &
+       changed_implicit,changed_constant,changed_quadratic)
+  if (operators%mass%get_nrows() /= 1 .or. &
+       operators%trial_mass%get_nrows() /= 1 .or. &
+       operators%fixed_linear%get_nrows() /= 1 .or. &
+       operators%fixed_implicit%get_nrows() /= 1 .or. &
+       size(operators%quadratic) /= 1 .or. &
+       any(operators%mass%x /= changed_mass%x) .or. &
+       any(operators%quadratic(1)%x /= changed_quadratic(1)%x)) &
+       error stop 'ROM forward block rank change did not rebuild storage'
 
   call operators%free()
   call basis%free()
   call mass_local%free(); call trial_local%free(); call linear_local%free()
   call implicit_local%free(); call constant_local%free()
+  call changed_mass%free(); call changed_trial%free(); call changed_linear%free()
+  call changed_implicit%free(); call changed_constant%free()
+  call changed_quadratic(1)%free()
   do i = 1,2; call quadratic_local(i)%free(); end do
   do i = 1, size(assembled)
      call assembled(i)%free()

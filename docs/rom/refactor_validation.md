@@ -1993,6 +1993,9 @@ continues through Neko's same-size-reusing `vector_t%init`. The adaptive CPU
 smoke retains objective `1.88349396E+01`; the assembly regression exits 0
 under `5.0e-13` with largest relative error `4.23e-16`. This establishes
 numerical equivalence only; no allocation or timing measurement is claimed.
+The operator-cache ownership diagnostic also passes after publishing new
+same-rank values and after changing rank from two to one; it verifies both
+in-place value replacement and shape-triggered storage rebuild.
 
 ## Closure-local configuration validation
 
