@@ -1142,3 +1142,21 @@ Checks:
 This keeps snapshot generation and output coordination with the problem
 because they depend on streamed POD recovery, live Neko fields and the ROM
 output context. No full spatial-closure production fit comparison was run.
+
+## ROM volume-constraint definition ownership (`27feaeb`)
+
+`rom_volume_constraint_t` under `rom_objectives` now owns the supported
+constraint's JSON parser, disabled sentinel, max/min inequality and raw
+gradient sign. `rom_problem` retains the Neko design contraction, SEM mask,
+device transfer and MMA sensitivity staging. This removes its separate
+constraint parser and duplicated value/sign branches while preserving the one
+supported unmapped volume constraint and the existing raw sensitivity
+convention.
+
+Checks:
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic -j4` — exit 0.
+- `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini/` — exit 0; native objective definitions match the ROM adapter, and the ROM volume constraint verifies disabled, maximum and minimum signs.
+
+No constrained full-order/ROM MPMD comparison was run; native constraint
+sensitivity equivalence remains a separate open objective.
