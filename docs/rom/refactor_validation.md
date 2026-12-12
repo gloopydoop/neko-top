@@ -2319,3 +2319,15 @@ The Release CPU build of `neko-top` and
 0 with relative fit residual `3.88345e-16` and confirms the fitted-state query
 survives diagnostics export and clears on closure teardown. No fit or runtime
 equations changed.
+
+## Eddy-viscosity fit selection ownership (`e52227d`)
+
+The closure now owns the one-time choice between an already calibrated ratio,
+a configured fixed ratio, and a requested POD fit. `rom_problem` calls the
+existing streamed reference fitter only when `prepare_calibration` reports a
+fit request. The closure owner diagnostic verifies the fixed ratio marks itself
+calibrated without fitting, while ratio `-1` requests the fit and remains
+uncalibrated until the existing calibration method runs. The Release CPU
+`neko-top` build and memory/eddy closure owner diagnostic exit 0; its memory fit
+residual remains `3.88345e-16`. No calibration equations or timing boundary
+changed. Production streamed fitting remains unverified.

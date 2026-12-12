@@ -28,7 +28,7 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work through source `90b9d92` moved constrained basis
+Recent CPU architecture work through source `e52227d` moved constrained basis
 reception/projection/provenance installation into `rom_basis_reader`, scalar
 transport cache lifecycle into `rom_operators_t`, and objective temporary
 vector lifecycle into `rom_objective_config_t`. It also removed redundant
