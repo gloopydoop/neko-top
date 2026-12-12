@@ -1,6 +1,6 @@
 # Refactor progress
 
-State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `9b7e331` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
+State: ACTIVE, continuing substantive architecture work after P8 at user direction. Branch `ROM_REFACTOR_LUNA`; latest integrated implementation commit: `b266b31` (CPU diagnostic aggregate rebuild). Frozen baseline: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. The rectangular Petrov test extension is independently reviewed and passes. Code and test outputs stay in the CPU checkout and `/tmp`; untracked user-provided archives/instructions and generated closure CSVs remain preserved.
 
 ## Gate status
 
@@ -142,4 +142,4 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 
 - Integration follow-up at `9b7e331`: the complete `ROM_rugby_ball_diagnostics` aggregate target builds on the Release CPU tree after constrained basis-reader extraction. This is compile coverage only; diagnostics were not run as an aggregate suite.
 
-- Architecture cleanup, commit pending: remove redundant explicit ROM model teardown before adaptive `rom_model_t%init`, whose implementation already frees owned containers. CPU mini-app build and nonorthogonal BDF1/objective/sensitivity regression pass; model data and solve order are unchanged.
+- Architecture cleanup, commit `b266b31`: remove redundant explicit ROM model teardown before adaptive `rom_model_t%init`, whose implementation already frees owned containers. CPU mini-app build and nonorthogonal BDF1/objective/sensitivity regression pass; model data and solve order are unchanged.
