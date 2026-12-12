@@ -53,7 +53,7 @@ module rom_problem
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
        rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value, &
-       rom_volume_constraint_t, rom_objective_config_t
+       rom_quadratic_gradient, rom_volume_constraint_t, rom_objective_config_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_orthonormalize_projected_device, &
@@ -1676,13 +1676,16 @@ contains
           this%viscous_value = this%viscous_value + this%dt * &
                viscous_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * wv * state_cost
-          state_gradient%x = (this%operators%viscous_linear%x + &
-               (1.0_rp+objective_ratio)*matmul(this%operators%viscous_quadratic%x, state%x)) / &
-               max(this%viscous_domain, tiny(1.0_rp))
+          call rom_quadratic_gradient(state%x, this%operators%viscous_linear%x, &
+               this%operators%viscous_quadratic%x, &
+               max(this%viscous_domain,tiny(1.0_rp)), state_gradient%x, &
+               1.0_rp+objective_ratio)
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%operators%enriched_viscous_linear%x + &
-                  (1.0_rp+objective_ratio)*matmul(this%operators%enriched_viscous_cross%x, state%x)) / &
-                  max(this%viscous_domain, tiny(1.0_rp))
+             call rom_quadratic_gradient(state%x, &
+                  this%operators%enriched_viscous_linear%x, &
+                  this%operators%enriched_viscous_cross%x, &
+                  max(this%viscous_domain,tiny(1.0_rp)), &
+                  enriched_state_gradient%x, 1.0_rp+objective_ratio)
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + wv * &
                   enriched_state_gradient%x
@@ -1702,13 +1705,15 @@ contains
           this%brinkman_value = this%brinkman_value + this%dt * &
                brinkman_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * wb * state_cost
-          state_gradient%x = (this%operators%candidate_objective_lift%x + &
-               matmul(this%operators%candidate_objective_brinkman%x, state%x)) / &
-               this%brinkman_domain
+          call rom_quadratic_gradient(state%x, &
+               this%operators%candidate_objective_lift%x, &
+               this%operators%candidate_objective_brinkman%x, &
+               this%brinkman_domain, state_gradient%x)
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%operators%candidate_objective_enriched_lift%x + &
-                  matmul(this%operators%candidate_objective_enriched_cross%x, state%x)) / &
-                  this%brinkman_domain
+             call rom_quadratic_gradient(state%x, &
+                  this%operators%candidate_objective_enriched_lift%x, &
+                  this%operators%candidate_objective_enriched_cross%x, &
+                  this%brinkman_domain, enriched_state_gradient%x)
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + wb * &
                   enriched_state_gradient%x
@@ -1731,13 +1736,16 @@ contains
           this%scalar_mixing_value = this%scalar_mixing_value + this%dt * &
                scalar_mixing_time_weight * state_cost
           this%objective_value = this%objective_value + this%dt * ws * state_cost
-          state_gradient%x = (this%operators%scalar_mixing_linear%x + &
-               matmul(this%operators%scalar_mixing_quadratic%x, state%x)) / &
-               max(this%scalar_mixing_domain, tiny(1.0_rp))
+          call rom_quadratic_gradient(state%x, &
+               this%operators%scalar_mixing_linear%x, &
+               this%operators%scalar_mixing_quadratic%x, &
+               max(this%scalar_mixing_domain,tiny(1.0_rp)), state_gradient%x)
           if (this%forward_constrained_enriched) then
-             enriched_state_gradient%x = (this%operators%enriched_scalar_mixing_linear%x + &
-                  matmul(this%operators%enriched_scalar_mixing_cross%x, state%x)) / &
-                  max(this%scalar_mixing_domain, tiny(1.0_rp))
+             call rom_quadratic_gradient(state%x, &
+                  this%operators%enriched_scalar_mixing_linear%x, &
+                  this%operators%enriched_scalar_mixing_cross%x, &
+                  max(this%scalar_mixing_domain,tiny(1.0_rp)), &
+                  enriched_state_gradient%x)
              if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
                   this%enriched_running_gradient%x(:,step+1) + ws * &
                   enriched_state_gradient%x

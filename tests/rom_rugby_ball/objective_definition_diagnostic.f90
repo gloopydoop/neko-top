@@ -15,7 +15,8 @@ program rom_objective_definition_diagnostic
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
-  use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t
+  use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
+       rom_quadratic_gradient
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
@@ -37,6 +38,8 @@ program rom_objective_definition_diagnostic
   character(len=:), allocatable :: expected_kind, expected_mask
   real(kind=rp) :: expected_start, expected_end, expected_reference
   real(kind=rp) :: fit_start, fit_end
+  real(kind=rp) :: state_check(2), linear_check(2), quadratic_check(2,2)
+  real(kind=rp) :: gradient_check(2), gradient_expected(2)
   integer :: argc, n_objectives, i
   logical :: found
   character(len=1024) :: case_file
@@ -45,6 +48,14 @@ program rom_objective_definition_diagnostic
   if (argc /= 1) call neko_error('Usage: objective_definition_diagnostic CASE')
   call get_command_argument(1, case_file)
   call neko_init()
+  state_check = [0.2_rp,-0.7_rp]
+  linear_check = [1.0_rp,-2.0_rp]
+  quadratic_check = reshape([0.3_rp,-0.4_rp,0.8_rp,0.1_rp],[2,2])
+  call rom_quadratic_gradient(state_check,linear_check,quadratic_check, &
+       2.5_rp,gradient_check,1.7_rp)
+  gradient_expected = (linear_check+1.7_rp*matmul(quadratic_check,state_check))/2.5_rp
+  if (maxval(abs(gradient_check-gradient_expected)) > 10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('shared ROM quadratic gradient changed its matrix action')
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   call parameters%update('unsteady', .false., found)

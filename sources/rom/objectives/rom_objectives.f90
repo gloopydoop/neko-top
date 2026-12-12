@@ -29,6 +29,7 @@ module rom_objectives
   public :: rom_scalar_mixing_value
   public :: rom_brinkman_value
   public :: rom_quadratic_value
+  public :: rom_quadratic_gradient
   public :: rom_brinkman_density
   public :: rom_volume_constraint_t
   public :: rom_objective_config_t
@@ -557,6 +558,24 @@ contains
          dot_product(state%x, matmul(quadratic%x, state%x))) / &
          max(domain, tiny(1.0_rp))
   end function rom_quadratic_value
+
+  !> Apply the existing reduced objective state-gradient convention.
+  !! `denominator` is explicit because physical objectives historically use
+  !! both a guarded domain and a validated positive domain. `quadratic_scale`
+  !! supports the fitted viscous multiplier without changing the matrix action.
+  subroutine rom_quadratic_gradient(state, linear, quadratic, denominator, &
+       gradient, quadratic_scale)
+    real(kind=rp), intent(in) :: state(:), linear(:), quadratic(:, :), denominator
+    real(kind=rp), intent(out) :: gradient(:)
+    real(kind=rp), intent(in), optional :: quadratic_scale
+    real(kind=rp) :: scale
+    if (size(linear) /= size(state) .or. size(gradient) /= size(state) .or. &
+         any(shape(quadratic) /= [size(state),size(state)])) &
+         error stop 'ROM quadratic gradient shape mismatch'
+    scale = 1.0_rp
+    if (present(quadratic_scale)) scale = quadratic_scale
+    gradient = (linear+scale*matmul(quadratic,state))/denominator
+  end subroutine rom_quadratic_gradient
 
   !> Evaluate the reduced viscous-dissipation quadratic objective.
   function rom_viscous_value(state, constant, linear, quadratic, domain) result(value)
