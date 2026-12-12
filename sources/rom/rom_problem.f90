@@ -2956,33 +2956,17 @@ contains
     call neko_scratch_registry%request_vector(rhs_local, rhs_local_index, r, .true.)
     call neko_scratch_registry%request_vector(initial_difference, &
          initial_difference_index, n, .true.)
-    rhs_local%x = 0.0_rp
-    do c = 1, 3
-       select case (c)
-       case (1)
-          call field_copy(field, simulation%fluid%u)
-       case (2)
-          call field_copy(field, simulation%fluid%v)
-       case (3)
-          call field_copy(field, simulation%fluid%w)
-       end select
-       call field_add2s2(field, this%lift%velocity(c), -1.0_rp, n)
-       call field_to_vector(initial_difference, field)
-       do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + rom_glsc3_local( &
-               this%basis%velocity_modes(c,i), this%weights, initial_difference)
-       end do
-    end do
     if (this%has_scalar) then
-       call field_copy(scalar_field, simulation%scalars%scalar_fields(1)%scalar%s)
-       call field_add2s2(scalar_field, this%lift%scalar, -1.0_rp, n)
-       call field_to_vector(initial_difference, scalar_field)
-       do i = 1, r
-          rhs_local%x(i) = rhs_local%x(i) + this%basis%scalar_metric_weight * &
-               rom_glsc3_local(this%basis%scalar_modes(i), this%weights, initial_difference)
-       end do
+       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
+            simulation%fluid%u, simulation%fluid%v, simulation%fluid%w, &
+            rhs_local, field, initial_difference, this%basis%scalar_metric_weight, &
+            scalar_state=simulation%scalars%scalar_fields(1)%scalar%s, &
+            scalar_lift=this%lift%scalar)
+    else
+       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
+            simulation%fluid%u, simulation%fluid%v, simulation%fluid%w, &
+            rhs_local, field, initial_difference, this%basis%scalar_metric_weight)
     end if
-    call rom_reduce_buffer(rhs_local%x)
     call this%initial_state%init(r)
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
          this%operators%quadratic, this%operators%fixed_implicit)

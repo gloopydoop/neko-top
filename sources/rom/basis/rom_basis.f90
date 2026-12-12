@@ -7,6 +7,7 @@ module rom_basis
   use matrix, only: matrix_t
   use vector, only: vector_t
   use field, only: field_t
+  use field_math, only: field_copy, field_add2s2
   use dofmap, only: dofmap_t
   use coefs, only: coef_t
   use operators, only: grad
@@ -138,9 +139,65 @@ module rom_basis
      procedure, pass(this) :: copy_test_rows => rom_basis_copy_test_rows
      procedure, pass(this) :: set_mode_representations => &
           rom_basis_set_mode_representations
+     procedure, pass(this) :: project_initial_state => &
+          rom_basis_project_initial_state
   end type rom_basis_t
 
 contains
+
+  !> Project Neko's homogeneous initial state into the active trial dictionary.
+  !! The local weighted inner products are globally reduced once after all
+  !! velocity/scalar contributions have been accumulated.
+  subroutine rom_basis_project_initial_state(this, weights, velocity_lift, &
+       u, v, w, rhs, field_work, vector_work, scalar_weight, scalar_state, scalar_lift)
+    class(rom_basis_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    type(field_t), intent(inout) :: velocity_lift(3)
+    type(field_t), intent(in) :: u, v, w
+    type(vector_t), intent(inout) :: rhs, vector_work
+    type(field_t), intent(inout) :: field_work
+    real(kind=rp), intent(in) :: scalar_weight
+    type(field_t), intent(in), optional :: scalar_state
+    type(field_t), intent(inout), optional :: scalar_lift
+    integer :: r, n, c, i
+
+    r = this%n_modes
+    n = weights%size()
+    if (r < 1 .or. size(this%velocity_modes,2) /= r .or. &
+         rhs%size() /= r .or. vector_work%size() /= n .or. &
+         field_work%size() /= n .or. velocity_lift(1)%size() /= n) &
+         call neko_error('ROM initial-state projection dimensions are inconsistent')
+    if (present(scalar_state) .neqv. present(scalar_lift)) &
+         call neko_error('ROM scalar initial-state projection requires both state and lift')
+    rhs%x = 0.0_rp
+    do c = 1,3
+       select case(c)
+       case(1); call field_copy(field_work,u)
+       case(2); call field_copy(field_work,v)
+       case(3); call field_copy(field_work,w)
+       end select
+       call field_add2s2(field_work,velocity_lift(c),-1.0_rp,n)
+       call field_to_vector(vector_work,field_work)
+       do i = 1,r
+          rhs%x(i) = rhs%x(i)+rom_glsc3_local(this%velocity_modes(c,i), &
+               weights,vector_work)
+       end do
+    end do
+    if (present(scalar_state)) then
+       if (.not. present(scalar_lift)) call neko_error( &
+            'ROM scalar initial-state projection requires its scalar lift')
+       if (this%n_fields /= 4) call neko_error( &
+            'ROM scalar initial condition supplied to a velocity-only basis')
+       call field_copy(field_work,scalar_state)
+       call field_add2s2(field_work,scalar_lift,-1.0_rp,n)
+       call field_to_vector(vector_work,field_work)
+       do i = 1,r
+          rhs%x(i) = rhs%x(i)+scalar_weight*rom_glsc3_local( &
+               this%scalar_modes(i),weights,vector_work)
+       end do
+    end if
+    call rom_reduce_buffer(rhs%x)
+  end subroutine rom_basis_project_initial_state
 
   !> Replace the ordered trial/test host dictionaries and their ownership map.
   !! Equal-space representations select trial storage and do not allocate a

@@ -1500,3 +1500,12 @@ and test matrix cleanup, including alias branching. CPU app and
 nonorthogonal dictionary diagnostic build/pass; the manufactured lifecycle
 check verifies both shared and independent matrix teardown. Transform
 reference and revision behavior are unchanged.
+
+## Initial state basis projection (pending integration)
+
+Move the homogeneous velocity/scalar initial-state inner products and their
+single global reduction into `rom_basis_t%project_initial_state`. The problem
+driver retains the trial-mass solve. The CPU mini-app and nonorthogonal
+diagnostic build/pass; no isolated Neko field fixture is available, so the
+full initialization check is pending in the fresh MPMD mini-case. Lift
+subtraction, scalar metric weight, and reduction ordering are preserved.

@@ -81,3 +81,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture continuation, commit pending: centralize trial/test host dictionary replacement and lifecycle in `rom_basis_t%set_mode_representations`. Route ordinary F:F, supplied diagnostic, constrained E:E/FE and independent Petrov handoffs through owner/index selection; alias requests validate exact dimensions and values. CPU app and nonorthogonal diagnostic build/pass; manufactured tests exercise shared and independent matrix storage. Projection and BC logic is unchanged.
 
 - Architecture continuation, commit pending: route full problem basis teardown through `rom_basis_t%free` after transform-specific reference release. CPU app and nonorthogonal diagnostic build/pass; shared and independent storage lifecycles are covered by the basis diagnostic.
+
+- Architecture continuation, commit pending: move the weighted homogeneous initial-state projection and its one global reduction into `rom_basis_t`; retain the trial-mass solve in the problem driver. CPU app and nonorthogonal diagnostic build/pass. The live production initialization validation is pending in the fresh mini-case.
