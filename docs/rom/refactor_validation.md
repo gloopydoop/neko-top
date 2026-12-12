@@ -1778,3 +1778,23 @@ pairing gap is `2.069e-6`. Native admissibility warnings remain. This is not a
 pass and does not verify projected-Jacobian runtime. Do not change formulas or
 tolerances based on this run. The descriptor change preserves equations and
 cache policy; no performance claim is made.
+
+## Scalar transport cache ownership continuation
+
+The scalar mass/diffusion cache builder now belongs to `rom_operators_t`. It
+receives only quadrature weights, the scalar metric weight, diffusivity,
+forward scalar modes/gradients, lift gradients, and optional constrained
+adjoint scalar modes/gradients. The problem driver retains the adaptive CPU
+eligibility branch; ineligible paths explicitly invalidate the operator cache.
+This preserves the prior host/adaptive-only cache policy and invalidation
+behavior.
+
+On the Release CPU build `/tmp/neko-top-g0-parallel-hdf5`, the following pass:
+
+- `cmake --build /tmp/neko-top-g0-parallel-hdf5 --target ROM_low_Re_mini ROM_rugby_ball_scalar_transport_diagnostic ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j2` — exit 0.
+- `ROM_rugby_ball_scalar_transport_diagnostic` — exit 0; transport/diffusion/cross relative errors `6.9389e-18`/`1.7347e-18`/`3.4694e-18`.
+- `ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; trajectory/objective/sensitivity errors `1.1102e-16`/`1.73e-18`/`1.0842e-19`; finite-difference error `3.0570e-13`.
+
+This verifies operator arithmetic and adjacent basis/sensitivity behavior. It
+does not claim an end-to-end streamed scalar-cache performance result or GPU
+coverage.

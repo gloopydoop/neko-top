@@ -7,6 +7,7 @@
 !! adjoint-rank square matrix for each forward mode.
 module rom_operators
   use num_types, only: rp, i8
+  use mpi, only: MPI_WTIME
   use matrix, only: matrix_t
   use vector, only: vector_t
   use utils, only: neko_error
@@ -15,7 +16,8 @@ module rom_operators
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
        rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
        rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
-       rom_build_symmetric_strains, rom_assemble_urans_closure
+       rom_build_symmetric_strains, rom_assemble_urans_closure, &
+       rom_assemble_scalar_mass
   use rom_overintegration, only: rom_overintegration_t
   implicit none
   private
@@ -84,11 +86,74 @@ module rom_operators
      procedure :: assemble_test_spatial => rom_operators_assemble_test_spatial
      procedure :: assemble_molecular_full_stress => &
           rom_operators_assemble_molecular_full_stress
+     procedure :: build_scalar_transport_cache => &
+          rom_operators_build_scalar_transport_cache
+     procedure :: invalidate_scalar_transport_cache => &
+          rom_operators_invalidate_scalar_transport_cache
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
 contains
+
+  !> Build fixed scalar metric/diffusion blocks for adaptive CPU candidates.
+  !! The problem driver owns eligibility; this owner receives only the spatial
+  !! data needed to build and retain its reduced operator caches.
+  subroutine rom_operators_build_scalar_transport_cache(this, weights, &
+       scalar_metric_weight, scalar_diffusivity, scalar_modes, scalar_gradients, &
+       lift_scalar_gradients, test_scalar_modes, test_scalar_gradients)
+    class(rom_operators_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, scalar_diffusivity
+    real(kind=rp), intent(in) :: scalar_metric_weight
+    type(vector_t), intent(in) :: scalar_modes(:), scalar_gradients(:, :)
+    type(vector_t), intent(in) :: lift_scalar_gradients(:)
+    type(vector_t), intent(in), optional :: test_scalar_modes(:), test_scalar_gradients(:, :)
+    real(kind=rp) :: timer_start
+    call this%invalidate_scalar_transport_cache()
+    if (size(scalar_modes) < 1 .or. size(scalar_gradients, 1) /= size(scalar_modes) .or. &
+         size(scalar_gradients, 2) /= 3 .or. size(lift_scalar_gradients) /= 3) &
+         call neko_error('scalar transport cache received inconsistent forward data')
+    if (present(test_scalar_modes) .neqv. present(test_scalar_gradients)) &
+         call neko_error('scalar transport cache requires both adjoint basis arrays')
+
+    timer_start = real(MPI_WTIME(), rp)
+    call rom_assemble_scalar_mass(weights, scalar_metric_weight, scalar_modes, &
+         scalar_modes, this%scalar_mass_cache)
+    call rom_assemble_scalar_diffusion_petrov(weights, scalar_metric_weight, &
+         scalar_diffusivity, scalar_gradients, scalar_gradients, lift_scalar_gradients, &
+         this%scalar_diffusion_cache, this%scalar_diffusion_lift_cache)
+    if (present(test_scalar_modes)) then
+       if (size(test_scalar_modes) < 1 .or. &
+            size(test_scalar_gradients, 1) /= size(test_scalar_modes) .or. &
+            size(test_scalar_gradients, 2) /= 3) &
+            call neko_error('scalar transport cache received inconsistent adjoint data')
+       call rom_assemble_scalar_mass(weights, scalar_metric_weight, test_scalar_modes, &
+            test_scalar_modes, this%scalar_adjoint_mass_cache)
+       call rom_assemble_scalar_diffusion_petrov(weights, scalar_metric_weight, &
+            scalar_diffusivity, test_scalar_gradients, test_scalar_gradients, &
+            lift_scalar_gradients, this%scalar_adjoint_diffusion_cache, &
+            this%scalar_adjoint_diffusion_lift_cache)
+       this%scalar_transport_cache_adjoint_rank = size(test_scalar_modes)
+    end if
+    this%scalar_transport_cache_forward_rank = size(scalar_modes)
+    this%scalar_transport_cache_valid = .true.
+    this%scalar_transport_cache_build_seconds = real(MPI_WTIME(), rp) - timer_start
+  end subroutine rom_operators_build_scalar_transport_cache
+
+  !> Clear cached scalar blocks when their basis/operator context is ineligible.
+  subroutine rom_operators_invalidate_scalar_transport_cache(this)
+    class(rom_operators_t), intent(inout) :: this
+    this%scalar_transport_cache_valid = .false.
+    this%scalar_transport_cache_forward_rank = 0
+    this%scalar_transport_cache_adjoint_rank = 0
+    this%scalar_transport_cache_build_seconds = 0.0_rp
+    call this%scalar_mass_cache%free()
+    call this%scalar_adjoint_mass_cache%free()
+    call this%scalar_diffusion_cache%free()
+    call this%scalar_adjoint_diffusion_cache%free()
+    call this%scalar_diffusion_lift_cache%free()
+    call this%scalar_adjoint_diffusion_lift_cache%free()
+  end subroutine rom_operators_invalidate_scalar_transport_cache
 
   !> Replace the common reduced forward system after local assembly.
   !! Fixed and adaptive basis paths share this publication and storage

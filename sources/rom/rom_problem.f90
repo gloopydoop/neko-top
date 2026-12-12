@@ -2087,7 +2087,22 @@ contains
        call field_invcol2(scalar_diff_field, scalar_rho_cp)
        call this%scalar_diffusivity%init(n)
        call field_to_vector(this%scalar_diffusivity, scalar_diff_field)
-       call rom_problem_build_scalar_transport_cache(this)
+       if (this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE == 0) then
+          if (this%forward_constrained_enriched) then
+             call this%operators%build_scalar_transport_cache(this%weights, &
+                  this%basis%scalar_metric_weight, this%scalar_diffusivity, &
+                  this%basis%scalar_modes, this%basis%scalar_gradients, &
+                  this%lift%scalar_gradient_vectors, this%basis%test_scalar_modes, &
+                  this%basis%test_scalar_gradients)
+          else
+             call this%operators%build_scalar_transport_cache(this%weights, &
+                  this%basis%scalar_metric_weight, this%scalar_diffusivity, &
+                  this%basis%scalar_modes, this%basis%scalar_gradients, &
+                  this%lift%scalar_gradient_vectors)
+          end if
+       else
+          call this%operators%invalidate_scalar_transport_cache()
+       end if
     end if
 
     ! The ordinary fixed path and adaptive reassembly share one forward spatial
@@ -2297,52 +2312,6 @@ contains
     if (this%objective_config%has_scalar_mixing .and. this%scalar_mixing_domain <= 0.0_rp) &
          call neko_error('ROM scalar mixing objective mask has zero measure')
   end subroutine rom_problem_setup_masks
-
-  !> Cache scalar metric and diffusion operators for adaptive CPU candidates.
-  !! These terms depend on the accepted scalar basis, scalar metric, diffusivity
-  !! and scalar lift, all of which are fixed throughout the inner candidate
-  !! loop. Candidate scalar transport assembly then computes advection only.
-  subroutine rom_problem_build_scalar_transport_cache(this)
-    class(rom_problem_t), intent(inout) :: this
-    real(kind=rp) :: timer_start
-
-    this%operators%scalar_transport_cache_valid = .false.
-    this%operators%scalar_transport_cache_forward_rank = 0
-    this%operators%scalar_transport_cache_adjoint_rank = 0
-    this%operators%scalar_transport_cache_build_seconds = 0.0_rp
-    call this%operators%scalar_mass_cache%free()
-    call this%operators%scalar_adjoint_mass_cache%free()
-    call this%operators%scalar_diffusion_cache%free()
-    call this%operators%scalar_adjoint_diffusion_cache%free()
-    call this%operators%scalar_diffusion_lift_cache%free()
-    call this%operators%scalar_adjoint_diffusion_lift_cache%free()
-    if (.not. this%has_scalar .or. .not. this%basis_transform_adaptive .or. &
-         NEKO_BCKND_DEVICE /= 0) return
-
-    timer_start = real(MPI_WTIME(), rp)
-    call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
-         this%basis%scalar_modes, this%basis%scalar_modes, this%operators%scalar_mass_cache)
-    call rom_assemble_scalar_diffusion_petrov(this%weights, &
-         this%basis%scalar_metric_weight, this%scalar_diffusivity, &
-         this%basis%scalar_gradients, this%basis%scalar_gradients, &
-         this%lift%scalar_gradient_vectors, this%operators%scalar_diffusion_cache, &
-         this%operators%scalar_diffusion_lift_cache)
-    if (this%forward_constrained_enriched) then
-       call rom_assemble_scalar_mass(this%weights, this%basis%scalar_metric_weight, &
-            this%basis%test_scalar_modes, this%basis%test_scalar_modes, &
-            this%operators%scalar_adjoint_mass_cache)
-       call rom_assemble_scalar_diffusion_petrov(this%weights, &
-            this%basis%scalar_metric_weight, this%scalar_diffusivity, &
-            this%basis%test_scalar_gradients, this%basis%test_scalar_gradients, &
-            this%lift%scalar_gradient_vectors, this%operators%scalar_adjoint_diffusion_cache, &
-            this%operators%scalar_adjoint_diffusion_lift_cache)
-       this%operators%scalar_transport_cache_adjoint_rank = size(this%basis%test_scalar_modes)
-    end if
-    this%operators%scalar_transport_cache_forward_rank = size(this%basis%scalar_modes)
-    this%operators%scalar_transport_cache_valid = .true.
-    this%operators%scalar_transport_cache_build_seconds = &
-         real(MPI_WTIME(), rp) - timer_start
-  end subroutine rom_problem_build_scalar_transport_cache
 
   !> Convert a registered point zone into a binary local vector mask.
   subroutine get_zone_mask(name, n, mask)
