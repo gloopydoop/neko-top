@@ -154,6 +154,8 @@ module rom_basis
           rom_basis_compute_family_cross_mass
      procedure, pass(this) :: set_family_provenance => &
           rom_basis_set_family_provenance
+     procedure, pass(this) :: append_family_columns => &
+          rom_basis_append_family_columns
   end type rom_basis_t
 
 contains
@@ -187,6 +189,23 @@ contains
     this%dictionary_n_adjoint = merge(0,adjoint_rank,same_family)
     this%enriched_adjoint_rank = this%test_basis%n_modes
   end subroutine rom_basis_set_family_provenance
+
+  !> Concatenate independently prepared families in their original order.
+  !! No cross-family orthogonalization or truncation is performed here.
+  subroutine rom_basis_append_family_columns(this, forward, adjoint, enriched)
+    class(rom_basis_t), intent(in) :: this
+    real(kind=rp), intent(in) :: forward(:,:), adjoint(:,:)
+    real(kind=rp), allocatable, intent(out) :: enriched(:,:)
+    integer :: nf, na
+
+    nf = size(forward,2); na = size(adjoint,2)
+    if (size(forward,1) < 1 .or. size(forward,1) /= size(adjoint,1) .or. &
+         nf < 1 .or. na < 1) call neko_error( &
+         'ROM enriched family append requires equal rows and nonempty families')
+    allocate(enriched(size(forward,1),nf+na))
+    enriched(:,1:nf) = forward
+    enriched(:,nf+1:nf+na) = adjoint
+  end subroutine rom_basis_append_family_columns
 
   !> Compute reduced metric overlaps from the retained enriched dictionary to
   !! the original forward and adjoint POD families. Results are replicated

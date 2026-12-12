@@ -14,6 +14,7 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: family_cross
   type(vector_t) :: constant_local
   type(vector_t) :: metric_weights
+  real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
   integer(kind=i8) :: value_revision, storage_revision
   integer :: i, metric_rank
   real(kind=rp) :: metric_condition
@@ -114,6 +115,14 @@ program rom_operator_cache_revision_diagnostic
        abs(family_cross%x(1,1)) > 10.0_rp*epsilon(1.0_rp)) &
        error stop 'ROM basis family cross mass changed'
   call family_cross%free()
+  allocate(forward_family(2,1),adjoint_family(2,1))
+  forward_family(:,1) = [1.0_rp,0.0_rp]
+  adjoint_family(:,1) = forward_family(:,1)
+  call basis%append_family_columns(forward_family,adjoint_family,enriched_family)
+  if (any(enriched_family(:,1) /= forward_family(:,1)) .or. &
+       any(enriched_family(:,2) /= adjoint_family(:,1))) &
+       error stop 'ROM enriched family append changed family coordinates'
+  deallocate(forward_family,adjoint_family,enriched_family)
   call metric_weights%free()
   mass_local%x = 8.0_rp
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &

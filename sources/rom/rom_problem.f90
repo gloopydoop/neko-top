@@ -2199,18 +2199,17 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields, i
-    integer :: n, trial_retained, adjoint_retained, enriched_retained, fields
-    integer :: enriched_input_modes, trial_use, adjoint_use, enriched_use
+    integer :: n, trial_retained, adjoint_retained, fields
+    integer :: trial_use, adjoint_use, enriched_use
     integer, allocatable :: trial_mode_index(:), adjoint_mode_index(:)
     real(kind=rp), allocatable :: trial_basis(:, :), adjoint_basis(:, :)
     real(kind=rp), allocatable :: raw_trial_basis(:, :), raw_adjoint_basis(:, :)
     real(kind=rp), allocatable :: mass(:)
-    real(kind=rp), allocatable :: enriched_velocity(:, :), enriched_scalar(:,:)
     real(kind=rp), allocatable :: enriched_basis(:, :)
     real(kind=rp), allocatable :: trial_norms(:), trial_crosses(:)
     real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:)
     real(kind=rp) :: scalar_weight, tolerance
-    logical :: trial_ok, adjoint_ok, enriched_ok
+    logical :: trial_ok, adjoint_ok
     character(len=256) :: log_message
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
@@ -2291,36 +2290,16 @@ contains
     ! handling above.  Do not orthogonalise one family against the other:
     ! cross-family overlap is represented by the general reduced mass matrix.
     if (this%forward_enriched_adjoint .or. this%enriched_galerkin) then
-       enriched_input_modes = trial_modes + adjoint_modes
-       allocate(enriched_velocity(3*n,enriched_input_modes))
-       enriched_velocity(:,1:trial_modes) = trial_basis(1:3*n,:)
-       enriched_velocity(:,trial_modes+1:enriched_input_modes) = &
-            adjoint_basis(1:3*n,:)
-       if (fields == 4) then
-          allocate(enriched_scalar(n,enriched_input_modes))
-          enriched_scalar(:,1:trial_modes) = trial_basis(3*n+1:4*n,:)
-          enriched_scalar(:,trial_modes+1:enriched_input_modes) = &
-               adjoint_basis(3*n+1:4*n,:)
-       end if
-       enriched_retained = enriched_input_modes
-       enriched_use = enriched_input_modes
+       call this%basis%append_family_columns(trial_basis,adjoint_basis,enriched_basis)
+       enriched_use = size(enriched_basis,2)
     else
        enriched_use = 0
     end if
 
     if (this%enriched_galerkin) then
-       allocate(enriched_basis(fields*n,enriched_use))
-       enriched_basis(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       if (fields == 4) then
-          enriched_basis(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
-       end if
        call this%basis%set_mode_representations(enriched_basis, &
             enriched_basis,fields,.true.)
     else if (this%forward_enriched_adjoint) then
-       allocate(enriched_basis(fields*n,enriched_use))
-       enriched_basis(1:3*n,:) = enriched_velocity(:,1:enriched_use)
-       if (fields == 4) enriched_basis(3*n+1:4*n,:) = &
-            enriched_scalar(:,1:enriched_use)
        call this%basis%set_mode_representations(trial_basis, &
             enriched_basis,fields,.false.)
     else
@@ -2348,8 +2327,6 @@ contains
     deallocate(trial_basis, adjoint_basis, raw_trial_basis, raw_adjoint_basis, &
          mass, trial_mode_index, adjoint_mode_index, &
          trial_norms, trial_crosses, adjoint_norms, adjoint_crosses)
-    if (allocated(enriched_velocity)) deallocate(enriched_velocity)
-    if (allocated(enriched_scalar)) deallocate(enriched_scalar)
     if (allocated(enriched_basis)) deallocate(enriched_basis)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
