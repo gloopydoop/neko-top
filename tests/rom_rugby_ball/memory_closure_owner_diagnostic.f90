@@ -27,8 +27,18 @@ program rom_memory_closure_owner_diagnostic
   real(kind=rp) :: initial(1), times(5), reference(1,5)
   integer :: indices(1), i
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
+  logical :: fit_required
 
   call neko_init()
+  call eddy%configure(0.25_rp,20.0_rp,.true.)
+  call eddy%prepare_calibration(fit_required)
+  if (fit_required .or. .not. eddy%calibrated .or. eddy%ratio /= 0.25_rp) &
+       call neko_error('eddy-viscosity owner did not select its fixed ratio')
+  call eddy%configure(-1.0_rp,20.0_rp,.true.)
+  eddy%calibrated = .false.
+  call eddy%prepare_calibration(fit_required)
+  if (.not. fit_required .or. eddy%calibrated .or. eddy%ratio /= -1.0_rp) &
+       call neko_error('eddy-viscosity owner did not request its configured fit')
   call quadratic(1)%init(1,1)
   call projection_mass%init(1,1); projection_mass%x = 2.0_rp
   quadratic(1)%x = 0.0_rp

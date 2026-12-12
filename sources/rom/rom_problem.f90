@@ -864,7 +864,7 @@ contains
     integer :: r, e
     real(kind=rp) :: timer_start
     real(kind=rp) :: export_cross_mass_condition
-    logical :: need_constraint
+    logical :: need_constraint, fit_eddy_viscosity
     need_constraint = .false.
     if (present(compute_constraint)) need_constraint = compute_constraint
     call rom_problem_free_trajectories(this)
@@ -906,19 +906,14 @@ contains
     ! fixed_implicit contains only homogeneous molecular momentum/scalar
     ! diffusion.  The lift forcing and design-dependent Brinkman damping
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
-    if (.not. this%eddy_viscosity%calibrated) then
-       this%eddy_viscosity%ratio = this%eddy_viscosity%requested_ratio
-       if (this%eddy_viscosity%requested_ratio == -1.0_rp) then
-          call rom_eddy_viscosity_fit_from_pod(this%eddy_viscosity,this%simulation, &
-               this%basis,this%weights,this%lift,this%objective_config, &
-               this%operators%mass,this%operators%trial_mass,candidate_constant, &
-               candidate_linear,candidate_implicit,this%operators%fixed_implicit, &
-               this%operators%quadratic,this%initial_state,this%dt,this%n_steps, &
-               this%time_start,this%time_end,this%output%get_outer_directory(),pe_rank == 0)
-       else
-          this%eddy_viscosity%calibrated = .true.
-       end if
-    end if
+    call this%eddy_viscosity%prepare_calibration(fit_eddy_viscosity)
+    if (fit_eddy_viscosity) call rom_eddy_viscosity_fit_from_pod( &
+         this%eddy_viscosity,this%simulation,this%basis,this%weights,this%lift, &
+         this%objective_config,this%operators%mass,this%operators%trial_mass, &
+         candidate_constant,candidate_linear,candidate_implicit, &
+         this%operators%fixed_implicit,this%operators%quadratic,this%initial_state, &
+         this%dt,this%n_steps,this%time_start,this%time_end, &
+         this%output%get_outer_directory(),pe_rank == 0)
     call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
     if (this%memory_closure%enabled) then
        if (.not. this%memory_closure%is_fitted()) &
