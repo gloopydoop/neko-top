@@ -149,3 +149,5 @@ Full evidence is in `docs/rom/refactor_validation.md`; architecture decisions ar
 - Architecture cleanup, commit `0d9c430`: remove unreferenced private gradient batch-contraction fallback after confirming no production or test callsites; the snapshot projector retains operation-scoped device tables and local CPU fallback. CPU app, scalar transport and one-rank assembly equivalence regressions pass again. Device runtime remains unverified.
 
 - Architecture continuation, commit `24280a0`: use automatic host descriptors in snapshot-projector and device-mode-table initialization, preserving synchronous transfer and persistent device-table lifetimes. CPU app, scalar transport and one-rank assembly equivalence regression pass; GPU/HIP remains unverified.
+
+- Integration follow-up at `24280a0`: `ROM_low_Re_mini` and the complete `ROM_rugby_ball_diagnostics` aggregate target rebuild successfully after contraction storage changes. Aggregate diagnostics were not run as a suite.

@@ -1861,3 +1861,8 @@ Follow-up allocation audit also changed the temporary host pointer arrays in
 arrays scoped to their synchronous copy operations. CPU mini-app, scalar
 transport and one-rank CPU assembly equivalence checks pass again. The device
 pointer-table initialization path still requires GPU/HIP verification.
+
+After the contraction descriptor and unused fallback changes, both
+`ROM_low_Re_mini` and the full `ROM_rugby_ball_diagnostics` aggregate target
+build successfully on the Release CPU tree. The diagnostics aggregate was
+compiled but not executed as a suite.
