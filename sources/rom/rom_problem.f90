@@ -1977,7 +1977,7 @@ contains
     integer :: n, r, e, i
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
-    type(matrix_t), allocatable :: quad_local(:)
+    type(matrix_t) :: quad_local(this%basis%n_modes)
     type(vector_t), pointer :: rhs_local, constant_local, enriched_constant_local, initial_difference
     type(field_t), pointer :: field
     type(field_t), pointer :: scalar_diff_field, scalar_rho_cp
@@ -2045,7 +2045,6 @@ contains
          r, r, .true.)
     call neko_scratch_registry%request_vector(constant_local, constant_local_index, &
          r, .true.)
-    allocate(quad_local(r))
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_matrix(enriched_mass_local, enriched_mass_local_index, &
             e, e, .true.)
@@ -2219,7 +2218,6 @@ contains
          linear_local_index, implicit_local_index])
     nullify(mass_local); nullify(linear_local); nullify(implicit_local)
     do i = 1, r; call quad_local(i)%free(); end do
-    deallocate(quad_local)
     call neko_scratch_registry%relinquish_vector(rhs_local_index)
     call neko_scratch_registry%relinquish_vector([constant_local_index, &
          initial_difference_index])
@@ -2702,7 +2700,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
-    type(matrix_t), allocatable :: quad_local(:)
+    type(matrix_t) :: quad_local(this%basis%n_modes)
     type(vector_t), pointer :: constant_local, rhs_local, initial_difference
     type(vector_t), pointer :: e_constant_local
     type(field_t), pointer :: field
@@ -2752,7 +2750,6 @@ contains
     call neko_scratch_registry%request_matrix(linear_local, linear_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(implicit_local, implicit_index, r, r, .true.)
     call neko_scratch_registry%request_vector(constant_local, constant_index, r, .true.)
-    allocate(quad_local(r))
 
     timer_start = real(MPI_WTIME(),rp)
     if (this%has_scalar .and. use_scalar_cache) then
@@ -2879,7 +2876,6 @@ contains
        call neko_scratch_registry%relinquish_vector(e_constant_index)
     end if
     do i = 1, r; call quad_local(i)%free(); end do
-    deallocate(quad_local)
     nullify(mass_local, trial_mass_local, linear_local, implicit_local)
     nullify(e_mass_local, e_linear_local, e_implicit_local, e_constant_local)
     nullify(constant_local, rhs_local, initial_difference, field)
