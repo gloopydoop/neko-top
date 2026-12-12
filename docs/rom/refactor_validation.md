@@ -1309,3 +1309,18 @@ directional diagnostic targets build. The algebraic transform contract
 diagnostic passes its factor checks and JVP/VJP pairing (`3.47e-18`). The
 vector-potential directional diagnostic was built but not run. No transform
 formula or threshold changed.
+
+## Objective trajectory ownership (pending integration)
+
+Move integration of configured objective windows, shared quadratic values,
+Brinkman trajectory moments and reduced state-gradient assembly into
+`rom_objective_config_t%evaluate_trajectory`. The problem driver retains
+trajectory freshness checks, scratch allocation/release, the design-volume
+constraint handoff and publication of the resulting objective fields.
+
+Checks: `ROM_low_Re_mini` and the objective-definition diagnostic rebuild on
+CPU. The diagnostic passes a manufactured one-dimensional objective value and
+terminal gradient check, then reports
+`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The concurrent 2+2 mini-case in
+`/tmp/neko-top-current-mini-e2e/` uses a pre-extraction executable and cannot
+verify this change; its run remains in progress.

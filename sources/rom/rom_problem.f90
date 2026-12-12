@@ -5,7 +5,7 @@
 !! MMA and full-order trust decisions remain in rom_optimizer.
 module rom_problem
   use problem, only: problem_t
-  use base_functional, only: functional_window_contains, functional_window_measure
+  use base_functional, only: functional_window_measure
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
@@ -51,8 +51,8 @@ module rom_problem
        rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
        rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
        rom_assemble_scalar_mixing_cross_terms, &
-       rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value, &
-       rom_quadratic_gradient, rom_volume_constraint_t, rom_objective_config_t
+       rom_volume_constraint_t, rom_objective_config_t, &
+       rom_objective_values_t, rom_objective_time_weight
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_orthonormalize_projected_device, &
@@ -1589,181 +1589,46 @@ contains
     real(kind=rp), intent(out) :: objective
     real(kind=rp), intent(out), optional :: constraints(:)
     type(vector_t), pointer :: state, state_gradient, enriched_state_gradient
+    type(rom_objective_values_t) :: values
     integer :: state_index, state_gradient_index, enriched_state_gradient_index
-    integer :: step
-    real(kind=rp) :: state_cost, wv, wb, ws, viscous_time_weight
-    real(kind=rp) :: molecular_cost, closure_cost, objective_ratio
-    real(kind=rp) :: brinkman_time_weight, scalar_mixing_time_weight
-    real(kind=rp) :: viscous_volume, brinkman_volume, scalar_mixing_volume, time_value
+
     if (.not. this%forward_ready) call neko_error( &
          'ROM objectives requested before run_forward_unsteady')
     if (.not. this%trajectory%is_current(this%rom%revision, &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
-    this%running_gradient%x = 0.0_rp
-    this%terminal_gradient%x = 0.0_rp
-    if (this%forward_constrained_enriched) then
-       this%enriched_running_gradient%x = 0.0_rp
-       this%enriched_terminal_gradient%x = 0.0_rp
-    end if
-    this%cost_sum_a%x = 0.0_rp
-    this%cost_sum_aa%x = 0.0_rp
-    this%cost_total = 0.0_rp
-    this%objective_value = 0.0_rp
-    this%viscous_value = 0.0_rp
-    this%viscous_molecular_value = 0.0_rp
-    this%viscous_closure_value = 0.0_rp
-    objective_ratio = 0.0_rp
-    if (this%eddy_viscosity%contributes_to_objective) objective_ratio = this%eddy_viscosity%ratio
-    this%brinkman_value = 0.0_rp
-    this%scalar_mixing_value = 0.0_rp
-    viscous_volume = window_measure(this, this%objective_config%viscous_start, this%objective_config%viscous_end)
-    brinkman_volume = window_measure(this, this%objective_config%brinkman_start, this%objective_config%brinkman_end)
-    scalar_mixing_volume = window_measure(this, this%objective_config%scalar_mixing_start, &
-         this%objective_config%scalar_mixing_end)
-    if (this%objective_config%has_viscous .and. viscous_volume <= 0.0_rp) call neko_error( &
-         'ROM viscous objective time window contains no timestep')
-    if (this%objective_config%has_brinkman .and. brinkman_volume <= 0.0_rp) call neko_error( &
-         'ROM Brinkman objective time window contains no timestep')
-    if (this%objective_config%has_scalar_mixing .and. scalar_mixing_volume <= 0.0_rp) &
-         call neko_error('ROM scalar mixing objective time window contains no timestep')
     call neko_scratch_registry%request_vector(state, state_index, &
          this%trajectory%states%get_nrows(), .true.)
     call neko_scratch_registry%request_vector(state_gradient, state_gradient_index, &
          this%trajectory%states%get_nrows(), .true.)
+    nullify(enriched_state_gradient)
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_vector(enriched_state_gradient, &
             enriched_state_gradient_index, this%basis%enriched_adjoint_rank, .true.)
     end if
-    do step = 1, this%n_steps
-       state%x = this%trajectory%states%x(:,step+1)
-       time_value = this%time_start + real(step, rp) * this%dt
-       viscous_time_weight = 0.0_rp
-       brinkman_time_weight = 0.0_rp
-       scalar_mixing_time_weight = 0.0_rp
-       if (this%objective_config%has_viscous) viscous_time_weight = objective_time_weight( &
-            this%objective_config%viscous_start, this%objective_config%viscous_end, time_value, viscous_volume, &
-            this%dt)
-       if (this%objective_config%has_brinkman) brinkman_time_weight = objective_time_weight( &
-            this%objective_config%brinkman_start, this%objective_config%brinkman_end, time_value, brinkman_volume, &
-            this%dt)
-       if (this%objective_config%has_scalar_mixing) scalar_mixing_time_weight = objective_time_weight( &
-            this%objective_config%scalar_mixing_start, this%objective_config%scalar_mixing_end, time_value, &
-            scalar_mixing_volume, this%dt)
-       wv = viscous_time_weight * this%objective_config%viscous_weight
-       wb = brinkman_time_weight * this%objective_config%brinkman_weight
-       ws = scalar_mixing_time_weight * this%objective_config%scalar_mixing_weight
-       if (this%objective_config%has_viscous) then
-          molecular_cost = rom_viscous_value(state, &
-               this%operators%viscous_constant%x(1), this%operators%viscous_linear, &
-               this%operators%viscous_quadratic, this%viscous_domain)
-          ! Modelled unresolved dissipation only on the homogeneous velocity
-          ! modes, with the original viscous objective mask/normalisation.
-          ! Do not include scalar diffusion or the lift in this objective.
-          closure_cost = this%eddy_viscosity%energy(state%x, &
-               this%operators%viscous_quadratic%x, this%viscous_domain)
-          state_cost = molecular_cost
-          if (this%eddy_viscosity%contributes_to_objective) state_cost = state_cost + closure_cost
-          this%viscous_molecular_value = this%viscous_molecular_value + &
-               this%dt*viscous_time_weight*molecular_cost
-          this%viscous_closure_value = this%viscous_closure_value + &
-               this%dt*viscous_time_weight*closure_cost
-          this%viscous_value = this%viscous_value + this%dt * &
-               viscous_time_weight * state_cost
-          this%objective_value = this%objective_value + this%dt * wv * state_cost
-          call rom_quadratic_gradient(state%x, this%operators%viscous_linear%x, &
-               this%operators%viscous_quadratic%x, &
-               max(this%viscous_domain,tiny(1.0_rp)), state_gradient%x, &
-               1.0_rp+objective_ratio)
-          if (this%forward_constrained_enriched) then
-             call rom_quadratic_gradient(state%x, &
-                  this%operators%enriched_viscous_linear%x, &
-                  this%operators%enriched_viscous_cross%x, &
-                  max(this%viscous_domain,tiny(1.0_rp)), &
-                  enriched_state_gradient%x, 1.0_rp+objective_ratio)
-             if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
-                  this%enriched_running_gradient%x(:,step+1) + wv * &
-                  enriched_state_gradient%x
-             if (step == this%n_steps) this%enriched_terminal_gradient%x = &
-                  this%enriched_terminal_gradient%x + this%dt * wv * &
-                  enriched_state_gradient%x
-          end if
-          if (step < this%n_steps) this%running_gradient%x(:,step+1) = &
-               this%running_gradient%x(:,step+1) + wv * state_gradient%x
-          if (step == this%n_steps) this%terminal_gradient%x = &
-               this%terminal_gradient%x + this%dt * wv * state_gradient%x
-       end if
-       if (this%objective_config%has_brinkman) then
-          state_cost = rom_brinkman_value(state, &
-               this%operators%candidate_objective_constant, this%operators%candidate_objective_lift, &
-               this%operators%candidate_objective_brinkman, this%brinkman_domain)
-          this%brinkman_value = this%brinkman_value + this%dt * &
-               brinkman_time_weight * state_cost
-          this%objective_value = this%objective_value + this%dt * wb * state_cost
-          call rom_quadratic_gradient(state%x, &
-               this%operators%candidate_objective_lift%x, &
-               this%operators%candidate_objective_brinkman%x, &
-               this%brinkman_domain, state_gradient%x)
-          if (this%forward_constrained_enriched) then
-             call rom_quadratic_gradient(state%x, &
-                  this%operators%candidate_objective_enriched_lift%x, &
-                  this%operators%candidate_objective_enriched_cross%x, &
-                  this%brinkman_domain, enriched_state_gradient%x)
-             if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
-                  this%enriched_running_gradient%x(:,step+1) + wb * &
-                  enriched_state_gradient%x
-             if (step == this%n_steps) this%enriched_terminal_gradient%x = &
-                  this%enriched_terminal_gradient%x + this%dt * wb * &
-                  enriched_state_gradient%x
-          end if
-          if (step < this%n_steps) this%running_gradient%x(:,step+1) = &
-               this%running_gradient%x(:,step+1) + wb * state_gradient%x
-          if (step == this%n_steps) this%terminal_gradient%x = &
-               this%terminal_gradient%x + this%dt * wb * state_gradient%x
-          this%cost_sum_a%x = this%cost_sum_a%x + this%dt * wb * state%x
-          call add_outer_product(this%cost_sum_aa, state, state, this%dt * wb)
-          this%cost_total = this%cost_total + this%dt * wb
-       end if
-       if (this%objective_config%has_scalar_mixing) then
-          state_cost = rom_scalar_mixing_value(state, this%operators%scalar_mixing_constant%x(1), &
-               this%operators%scalar_mixing_linear, this%operators%scalar_mixing_quadratic, &
-               this%scalar_mixing_domain)
-          this%scalar_mixing_value = this%scalar_mixing_value + this%dt * &
-               scalar_mixing_time_weight * state_cost
-          this%objective_value = this%objective_value + this%dt * ws * state_cost
-          call rom_quadratic_gradient(state%x, &
-               this%operators%scalar_mixing_linear%x, &
-               this%operators%scalar_mixing_quadratic%x, &
-               max(this%scalar_mixing_domain,tiny(1.0_rp)), state_gradient%x)
-          if (this%forward_constrained_enriched) then
-             call rom_quadratic_gradient(state%x, &
-                  this%operators%enriched_scalar_mixing_linear%x, &
-                  this%operators%enriched_scalar_mixing_cross%x, &
-                  max(this%scalar_mixing_domain,tiny(1.0_rp)), &
-                  enriched_state_gradient%x)
-             if (step < this%n_steps) this%enriched_running_gradient%x(:,step+1) = &
-                  this%enriched_running_gradient%x(:,step+1) + ws * &
-                  enriched_state_gradient%x
-             if (step == this%n_steps) this%enriched_terminal_gradient%x = &
-                  this%enriched_terminal_gradient%x + this%dt * ws * &
-                  enriched_state_gradient%x
-          end if
-          if (step < this%n_steps) this%running_gradient%x(:,step+1) = &
-               this%running_gradient%x(:,step+1) + ws * state_gradient%x
-          if (step == this%n_steps) this%terminal_gradient%x = &
-               this%terminal_gradient%x + this%dt * ws * state_gradient%x
-       end if
-    end do
-    if (present(constraints)) then
-       constraints(1) = this%volume_constraint%value(this%candidate_volume, &
-            this%volume_domain)
-    end if
+    call this%objective_config%evaluate_trajectory(this%operators, &
+         this%trajectory%states, this%time_start, this%time_end, this%dt, &
+         this%n_steps, this%viscous_domain, this%brinkman_domain, &
+         this%scalar_mixing_domain, this%eddy_viscosity%ratio, &
+         this%eddy_viscosity%contributes_to_objective, &
+         this%forward_constrained_enriched, this%running_gradient, &
+         this%terminal_gradient, this%enriched_running_gradient, &
+         this%enriched_terminal_gradient, this%cost_sum_a, this%cost_sum_aa, &
+         state, state_gradient, enriched_state_gradient, values)
+    this%objective_value = values%objective
+    this%viscous_value = values%viscous
+    this%viscous_molecular_value = values%viscous_molecular
+    this%viscous_closure_value = values%viscous_closure
+    this%brinkman_value = values%brinkman
+    this%scalar_mixing_value = values%scalar_mixing
+    this%cost_total = values%cost_total
+    if (present(constraints)) constraints(1) = this%volume_constraint%value( &
+         this%candidate_volume, this%volume_domain)
     objective = this%objective_value
     this%objectives_ready = .true.
     call neko_scratch_registry%relinquish_vector([state_index, state_gradient_index])
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
-    end if
+    if (this%forward_constrained_enriched) &
+         call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
     nullify(state); nullify(state_gradient); nullify(enriched_state_gradient)
   end subroutine rom_problem_compute_objectives
 
@@ -2228,9 +2093,9 @@ contains
        dt_step = this%time_start + real(step, rp) * this%dt
        viscous_time_weight = 0.0_rp
        brinkman_time_weight = 0.0_rp
-       if (this%objective_config%has_viscous) viscous_time_weight = objective_time_weight( &
+       if (this%objective_config%has_viscous) viscous_time_weight = rom_objective_time_weight( &
             this%objective_config%viscous_start, this%objective_config%viscous_end, dt_step, viscous_volume, this%dt)
-       if (this%objective_config%has_brinkman) brinkman_time_weight = objective_time_weight( &
+       if (this%objective_config%has_brinkman) brinkman_time_weight = rom_objective_time_weight( &
             this%objective_config%brinkman_start, this%objective_config%brinkman_end, dt_step, brinkman_volume, this%dt)
        wv = this%dt * viscous_time_weight * this%objective_config%viscous_weight * this%viscosity / &
             max(this%viscous_domain, tiny(1.0_rp))
@@ -2577,15 +2442,6 @@ contains
     value = functional_window_measure(start_time, min(end_time, this%time_end), &
          this%time_start, this%dt, this%n_steps)
   end function window_measure
-
-  !> Return the normalised quadrature weight at one objective time.
-  real(kind=rp) function objective_time_weight(start_time, end_time, &
-       time_value, measure, dt) result(value)
-    real(kind=rp), intent(in) :: start_time, end_time, time_value, measure, dt
-    value = 0.0_rp
-    if (measure > 0.0_rp .and. functional_window_contains(start_time, &
-         end_time, time_value, dt)) value = 1.0_rp / measure
-  end function objective_time_weight
 
   !> Rebuild basis and fixed operators after a full-order refresh.
   subroutine rom_problem_refresh(this, simulation)
@@ -4558,19 +4414,6 @@ contains
     real(kind=rp), intent(out) :: output(:)
     call rom_sensitivity_project_density_row(design, density, output)
   end subroutine rom_problem_project_density_row
-
-  !> Accumulate a scaled outer product into a reduced matrix.
-  subroutine add_outer_product(target, left, right, scale)
-    type(matrix_t), intent(inout) :: target
-    type(vector_t), intent(in) :: left, right
-    real(kind=rp), intent(in) :: scale
-    integer :: i, j
-    do i = 1, left%size()
-       do j = 1, right%size()
-          target%x(i,j) = target%x(i,j) + scale * left%x(i) * right%x(j)
-       end do
-    end do
-  end subroutine add_outer_product
 
   !> Initialise ROM field-output streams for a candidate iteration.
   subroutine rom_problem_initialize_outputs(this, design, simulation, iter)

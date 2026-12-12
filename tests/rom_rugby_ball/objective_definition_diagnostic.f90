@@ -16,7 +16,8 @@ program rom_objective_definition_diagnostic
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
-       rom_quadratic_gradient
+       rom_quadratic_gradient, rom_objective_values_t
+  use rom_operators, only: rom_operators_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
@@ -48,6 +49,54 @@ program rom_objective_definition_diagnostic
   if (argc /= 1) call neko_error('Usage: objective_definition_diagnostic CASE')
   call get_command_argument(1, case_file)
   call neko_init()
+  block
+    type(rom_objective_config_t) :: config_check
+    type(rom_objective_values_t) :: values_check
+    type(rom_operators_t) :: operators_check
+    type(matrix_t) :: states_check, running_check, cost_aa_check
+    type(matrix_t) :: enriched_running_check
+    type(vector_t) :: terminal_check, enriched_terminal_check, cost_a_check
+    type(vector_t) :: state_check_vec, gradient_check_vec
+    type(vector_t), pointer :: enriched_gradient_check => null()
+    real(kind=rp) :: expected_value, expected_gradient
+
+    call states_check%init(1,2)
+    states_check%x(:,1) = 0.1_rp
+    states_check%x(:,2) = 0.7_rp
+    call running_check%init(1,1); running_check%x = 0.0_rp
+    call terminal_check%init(1); terminal_check%x = 0.0_rp
+    call cost_aa_check%init(1,1); cost_aa_check%x = 0.0_rp
+    call cost_a_check%init(1); cost_a_check%x = 0.0_rp
+    call state_check_vec%init(1); call gradient_check_vec%init(1)
+    call operators_check%viscous_constant%init(1)
+    call operators_check%viscous_linear%init(1)
+    call operators_check%viscous_quadratic%init(1,1)
+    operators_check%viscous_constant%x(1) = 0.2_rp
+    operators_check%viscous_linear%x(1) = 0.4_rp
+    operators_check%viscous_quadratic%x(1,1) = 1.3_rp
+    config_check%has_viscous = .true.
+    config_check%viscous_weight = 2.0_rp
+    config_check%viscous_start = 0.0_rp
+    config_check%viscous_end = 1.0_rp
+    call config_check%evaluate_trajectory(operators_check,states_check, &
+         0.0_rp,1.0_rp,1.0_rp,1,2.0_rp,1.0_rp,1.0_rp,0.0_rp,.false., &
+         .false.,running_check,terminal_check,enriched_running_check, &
+         enriched_terminal_check,cost_a_check,cost_aa_check,state_check_vec, &
+         gradient_check_vec,enriched_gradient_check,values_check)
+    expected_value = 0.5_rp*(0.2_rp+2.0_rp*0.4_rp*0.7_rp+1.3_rp*0.7_rp**2)/2.0_rp
+    expected_gradient = 2.0_rp*(0.4_rp+1.3_rp*0.7_rp)/2.0_rp
+    if (abs(values_check%objective-2.0_rp*expected_value) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('ROM objective trajectory evaluator changed value or gradient')
+    call states_check%free(); call running_check%free(); call terminal_check%free()
+    call cost_aa_check%free(); call cost_a_check%free()
+    call state_check_vec%free(); call gradient_check_vec%free()
+    call operators_check%viscous_constant%free()
+    call operators_check%viscous_linear%free()
+    call operators_check%viscous_quadratic%free()
+  end block
   state_check = [0.2_rp,-0.7_rp]
   linear_check = [1.0_rp,-2.0_rp]
   quadratic_check = reshape([0.3_rp,-0.4_rp,0.8_rp,0.1_rp],[2,2])
