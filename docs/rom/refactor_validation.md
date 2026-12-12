@@ -1340,16 +1340,33 @@ errors are `1.11e-16`, `1.73e-18`, and `1.08e-19`; finite-difference error is
 
 ## Shared adaptive state-metric assembly (`adfec2e`)
 
-Route adaptive trial and constrained-adjoint test mass assembly through
-`rom_operators_t%assemble_state_mass`. The driver still decides cache
-eligibility and supplies an invariant scalar mass contribution when available;
-the operator owner handles coupled velocity/scalar metric assembly.
+At this historical integration, route adaptive trial and constrained-adjoint
+test mass assembly through `rom_operators_t%assemble_state_mass`. This method
+was later removed when metric ownership converged on `rom_basis_t` (see the
+current implementation entry below).
 
 Checks: CPU mini-app, URANS owner and objective diagnostics build. The objective
 diagnostic compares manufactured uncached and cached coupled metrics; both
 return `34` for the selected one-node data. The concurrent 2+2 FOM run is still
 progressing but uses a pre-change executable and is not evidence for this
 package.
+
+## Fixed/adaptive basis-metric convergence (`2f1d20f`)
+
+Move scalar-coupled trial/test metric construction, including validated cached
+scalar mass contributions, into `rom_basis_t%assemble_trial_metric` and
+`%assemble_test_metric`. Fixed setup and adaptive reassembly now use the same
+basis owner. Remove `rom_operators_t%assemble_state_mass` as duplicate metric
+ownership.
+
+Checks: CPU mini-app, basis/operator ownership diagnostic (including cached
+trial/test scalar metric values), scalar transport diagnostic, and
+nonorthogonal BDF1/objective/sensitivity regression build and pass. Scalar
+transport, diffusion and cross-transport relative errors remain
+`6.94e-18/1.73e-18/3.47e-18`; nonorthogonal trajectory/objective/sensitivity
+and finite-difference errors remain `1.11e-16/1.73e-18/1.08e-19/3.06e-13`.
+Cache eligibility, scalar weights and local/global reduction semantics are
+unchanged. No fresh integrated MPMD comparison was run for this package.
 
 ## Projected basis-family preparation (`92bc76d`)
 
