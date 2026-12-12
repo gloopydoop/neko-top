@@ -1267,7 +1267,7 @@ contains
   !! the selectable `exact_galerkin` sensitivity source.
   subroutine rom_problem_run_enriched_backward(this)
     class(rom_problem_t), intent(inout) :: this
-    type(matrix_t), allocatable :: convection_jacobian(:)
+    type(matrix_t) :: convection_jacobian(size(this%trajectory%states%x,1))
     type(matrix_t) :: projected_lambda_history
     integer :: e, r, k
     logical :: need_exact_adjoint, need_projected_adjoint
@@ -1335,7 +1335,6 @@ contains
        ! every (forward mode k, adjoint perturbation j) field once and reduces
        ! the complete packed tensor. Lift-linearized terms remain in the
        ! fixed E-space linear operator.
-       allocate(convection_jacobian(r))
        do k = 1, r
           call convection_jacobian(k)%init(e,e)
        end do
@@ -1440,11 +1439,10 @@ contains
     this%backward_ready = .true.
     if (this%write_trajectory_fields .and. this%output%is_initialized()) &
          call rom_problem_write_adjoint_trajectory(this)
-    if (allocated(convection_jacobian)) then
+    if (need_projected_adjoint) then
        do k = 1, size(convection_jacobian)
           call convection_jacobian(k)%free()
        end do
-       deallocate(convection_jacobian)
     end if
     call projected_lambda_history%free()
   end subroutine rom_problem_run_enriched_backward
