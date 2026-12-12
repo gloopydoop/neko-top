@@ -1900,3 +1900,12 @@ CPU mini-app, scalar transport and one-rank CPU assembly equivalence tests
 pass. The assembly regression remains below `5.0e-13`, with maximum reported
 relative errors `3.47e-16` across Petrov terms. GPU/HIP fallback and persistent
 table runtime remain unverified; no performance claim is made.
+
+A two-rank run of the same CPU assembly regression also completes successfully
+with `OMP_NUM_THREADS=1` and the temporary checkpoint-recovery case. It reports
+`ranks=2` and all packed-versus-legacy comparisons below `5.0e-13`; the
+Petrov cross-mass relative error is `1.79e-16`, Petrov Brinkman is `1.70e-16`,
+and Petrov Brinkman-lift is `1.28e-16`. The output CSV is
+`/tmp/rom_cpu_assembly_regression_2rank.csv`. This checks the host-local
+contractions plus packed global reduction on multiple ranks; it is not GPU
+coverage.
