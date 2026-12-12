@@ -197,4 +197,4 @@ D107 — 2026-12-12 / post-P8 architecture / integrated at `5863ad2`: Avoid spat
 
 D108 — 2026-12-12 / post-P8 architecture / integrated at `7a60050`: Move memory-closure streamed POD reference projection and fit/report orchestration into `rom_memory_closure_fit_from_pod`, using explicit spatial, operator and trajectory inputs. CPU app plus memory and spatial closure owner diagnostics pass. No production memory-enabled MPMD comparison has been run on this package; memory equations and ordering are unchanged.
 
-D109 — 2026-12-12 / post-P8 architecture / pending: Move closure parameter assignment behind concrete closure configure methods while retaining cross-closure legality checks in `rom_config`. CPU app, memory/spatial owner and objective-definition diagnostics pass. No settings or compatibility rules changed.
+D109 — 2026-12-12 / post-P8 architecture / integrated at `53b26a6`: Move closure parameter assignment behind concrete closure configure methods while retaining cross-closure legality checks in `rom_config`. CPU app, memory/spatial owner and objective-definition diagnostics pass. No settings or compatibility rules changed.
