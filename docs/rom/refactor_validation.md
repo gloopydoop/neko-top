@@ -1547,3 +1547,23 @@ coordinates; distinct forward/adjoint families map the adjoint range after the
 forward range. CPU app and nonorthogonal diagnostic build/pass; manufactured
 checks cover both mapping policies. No family orthogonalization or cross-mass
 convention changed.
+
+## Adaptive BDF1 implicit/objective mode cotangents
+
+Move the local implicit molecular/Brinkman and objective viscous/Brinkman
+spatial cotangent contractions into `rom_sensitivity`. CPU `ROM_low_Re_mini`
+and the nonorthogonal dictionary diagnostic build; the diagnostic exercises
+manufactured value and gradient terms and passes. Physical trajectory,
+objective, exact sensitivity, and finite-difference errors remain
+`1.11e-16`, `1.73e-18`, `1.08e-19`, and `3.06e-13`. The contraction consumes
+replicated temporal/objective moments locally and introduces no MPI reduction.
+
+## Adaptive SEM gradient transpose
+
+Move the device-aware `cdtp` application for spatial mode cotangents into
+`rom_sensitivity_apply_sem_gradient_transpose`, keeping scratch ownership in
+the problem driver and transform-column pullback in the transform component.
+The CPU app and nonorthogonal diagnostic build/pass. The latter does not call
+this mesh-dependent operator directly; fresh adaptive integrated CPU coverage
+is pending. No derivative operator, weight ordering, or transform equation
+changed.
