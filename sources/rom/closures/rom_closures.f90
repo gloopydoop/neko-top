@@ -158,7 +158,7 @@ contains
   real(kind=rp) function rom_memory_closure_alpha(this, dt) result(alpha)
     class(rom_memory_closure_t), intent(in) :: this
     real(kind=rp), intent(in) :: dt
-    if (.not. this%runtime_enabled .or. dt <= 0.0_rp) &
+    if (.not. this%runtime_enabled .or. .not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
          call neko_error('invalid ROM memory closure time integration')
     alpha = this%runtime_tau/(this%runtime_tau+dt)
   end function rom_memory_closure_alpha
@@ -166,7 +166,7 @@ contains
   real(kind=rp) function rom_memory_closure_beta(this, dt) result(beta)
     class(rom_memory_closure_t), intent(in) :: this
     real(kind=rp), intent(in) :: dt
-    if (.not. this%runtime_enabled .or. dt <= 0.0_rp) &
+    if (.not. this%runtime_enabled .or. .not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
          call neko_error('invalid ROM memory closure time integration')
     beta = dt/(this%runtime_tau+dt)
   end function rom_memory_closure_beta
