@@ -2085,3 +2085,14 @@ allocation or timing evidence.
 The rebuilt one-rank adaptive exact-sensitivity smoke also exits 0 on the
 preserved eight-mode fixture with objective `1.88349396E+01`; the existing
 experimental algebraic admissibility warning remains.
+
+## Candidate block lifetime across trajectories
+
+`rom_problem_free_trajectories` no longer releases candidate operator blocks.
+It is called before each candidate evaluation, while `rom_operators_t` owns
+those blocks and releases them during full problem teardown. This allows its
+shape-aware candidate storage to survive between optimizer evaluations. The
+rebuilt Release CPU mini-app target and one-rank adaptive sensitivity smoke
+pass; the smoke objective remains `1.88349396E+01` with the known experimental
+algebraic warning. No storage crosses basis-rank changes without the operator
+owner's shape check.

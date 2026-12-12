@@ -51,6 +51,9 @@ integral shared by candidate assembly and constraint evaluation; its focused
 CPU diagnostic passes disabled, maximum and minimum cases.
 Same-shape Brinkman and Brinkman-objective reduced outputs also reuse storage;
 the CPU assembly adapters explicitly test zero-and-refill on the same objects.
+Candidate blocks now also survive per-candidate trajectory cleanup and remain
+owned until `rom_operators_t` teardown, so the existing shape-aware reuse is
+effective across optimizer evaluations.
 
 ## First unfinished package
 

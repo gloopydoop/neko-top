@@ -551,13 +551,6 @@ contains
   !> Release only forward and adjoint trajectory storage.
   subroutine rom_problem_free_trajectories(this)
     class(rom_problem_t), intent(inout) :: this
-    call this%operators%candidate_brinkman%free()
-    call this%operators%candidate_enriched_brinkman%free()
-    call this%operators%candidate_brinkman_lift%free()
-    call this%operators%candidate_objective_brinkman%free()
-    call this%operators%candidate_objective_lift%free()
-    call this%operators%candidate_objective_enriched_lift%free()
-    call this%operators%candidate_objective_enriched_cross%free()
     call this%trajectory%free(); call this%time_scheme%free(); call this%enriched_time_scheme%free(); call this%adjoint%free(); call this%lambda_history%free()
     call this%exact_adjoint%free()
     call this%running_gradient%free(); call this%terminal_gradient%free()
