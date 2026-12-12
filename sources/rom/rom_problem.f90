@@ -55,8 +55,7 @@ module rom_problem
        rom_viscous_value, rom_scalar_mixing_value, rom_brinkman_value, &
        rom_volume_constraint_t, rom_objective_config_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases
-  use rom_basis_handoff, only: rom_project_basis, rom_project_test_basis, &
-       rom_restrict_scalar_basis, &
+  use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device, &
        rom_project_velocity_column, rom_project_velocity_cotangent, &
@@ -2624,7 +2623,7 @@ contains
          (n_fields == 4 .and. .not. associated(simulation%scalars))) then
        call neko_error('ROM basis fields do not match the configured simulation')
     end if
-    call rom_project_basis(simulation, local_basis, n_modes, n_fields)
+    call this%basis%project_trial_modes(simulation, local_basis, n_modes, n_fields)
     if (this%basis%basis_forward_modes > 0) then
        if (this%basis%basis_forward_modes > n_modes) call neko_error( &
             'basis.forward_modes exceeds the recovered POD rank')
@@ -2851,8 +2850,8 @@ contains
        adjoint_basis = adjoint_basis(:,1:this%basis%basis_adjoint_modes)
        adjoint_modes = this%basis%basis_adjoint_modes
     end if
-    call rom_project_basis(simulation, trial_basis, trial_modes, trial_fields)
-    call rom_project_test_basis(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
+    call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
+    call this%basis%project_test_modes(simulation, adjoint_basis, adjoint_modes, adjoint_fields)
     if (trial_modes < 1 .or. adjoint_modes < 1) call neko_error( &
          'forward_constrained_enriched admissibility processing removed every basis mode')
     if (size(trial_basis, 1) /= fields*n .or. size(adjoint_basis, 1) /= fields*n .or. &
@@ -3083,8 +3082,8 @@ contains
        test_basis = test_basis(:,1:this%basis%basis_adjoint_modes)
        test_modes = this%basis%basis_adjoint_modes
     end if
-    call rom_project_basis(simulation, trial_basis, trial_modes, trial_fields)
-    call rom_project_test_basis(simulation, test_basis, test_modes, test_fields)
+    call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
+    call this%basis%project_test_modes(simulation, test_basis, test_modes, test_fields)
     call rom_problem_verify_adjoint_basis_bc(this, simulation, test_basis, test_modes)
     ! The independent admissibility operators can reject different numbers of
     ! nearly dependent columns.  Petrov assembly requires equal trial/test

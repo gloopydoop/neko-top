@@ -21,6 +21,8 @@ module rom_basis
   use rom_basis_transform, only: rom_basis_transform_t, &
        rom_vector_potential_basis_transform_t
   use fluid_pnpn, only: fluid_pnpn_t
+  use simulation_m, only: simulation_t
+  use rom_basis_projection, only: rom_project_basis, rom_project_test_basis
   implicit none
   private
 
@@ -122,9 +124,40 @@ module rom_basis
           rom_basis_assemble_trial_test_metric
      procedure, pass(this) :: reconstruct_velocity => rom_basis_reconstruct_velocity
      procedure, pass(this) :: reconstruct_scalar => rom_basis_reconstruct_scalar
+     procedure, pass(this) :: project_trial_modes => rom_basis_project_trial_modes
+     procedure, pass(this) :: project_test_modes => rom_basis_project_test_modes
   end type rom_basis_t
 
 contains
+
+  !> Apply the existing Neko-backed forward basis admissibility handoff.
+  !! Reception and source provenance remain outside this operation.
+  subroutine rom_basis_project_trial_modes(this, simulation, modes, rank, fields)
+    class(rom_basis_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    real(kind=rp), allocatable, intent(inout) :: modes(:, :)
+    integer, intent(inout) :: rank
+    integer, intent(in), optional :: fields
+    if (rank < 1 .or. size(modes,2) /= rank) &
+         call neko_error('ROM trial projection received an invalid rank')
+    call rom_project_basis(simulation, modes, rank, fields)
+    if (rank < 1 .or. size(modes,2) /= rank) &
+         call neko_error('ROM trial projection returned an invalid rank')
+  end subroutine rom_basis_project_trial_modes
+
+  !> Apply the adjoint-boundary test projection without changing trial data.
+  subroutine rom_basis_project_test_modes(this, simulation, modes, rank, fields)
+    class(rom_basis_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    real(kind=rp), allocatable, intent(inout) :: modes(:, :)
+    integer, intent(inout) :: rank
+    integer, intent(in), optional :: fields
+    if (rank < 1 .or. size(modes,2) /= rank) &
+         call neko_error('ROM test projection received an invalid rank')
+    call rom_project_test_basis(simulation, modes, rank, fields)
+    if (rank < 1 .or. size(modes,2) /= rank) &
+         call neko_error('ROM test projection returned an invalid rank')
+  end subroutine rom_basis_project_test_modes
 
   !> Capture one immutable basis/design reference and prepare transform caches.
   subroutine rom_basis_capture_adaptive_reference(this, transformer, &

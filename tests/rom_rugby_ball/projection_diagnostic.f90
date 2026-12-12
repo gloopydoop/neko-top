@@ -18,7 +18,7 @@ program rom_projection_diagnostic
   use precon, only: pc_t
   use identity, only: ident_t
   use rom_projection_operator, only: rom_projection_ax_t
-  use rom_basis_handoff, only: rom_project_basis
+  use rom_basis, only: rom_basis_t
   use comm, only: pe_rank
   use num_types, only: rp
   use utils, only: neko_error
@@ -27,6 +27,7 @@ program rom_projection_diagnostic
   implicit none
 
   type(simulation_t) :: simulation
+  type(rom_basis_t) :: basis_owner
   type(fluid_pnpn_t), pointer :: fluid
   type(file_t) :: modes_file
   type(fld_file_data_t) :: modes_data
@@ -109,7 +110,7 @@ program rom_projection_diagnostic
      ! This executable is the legacy pressure-projection diagnostic even when
      ! the engineering ROM example selects the direct-POD handoff.
      call parameters%update('rom.admissibility_projection', 'pressure', found)
-     call rom_project_basis(simulation, basis, n_modes)
+     call basis_owner%project_trial_modes(simulation, basis, n_modes, n_fields)
      if (n_modes < 1) call neko_error('Projection diagnostic returned no modes')
   end if
 
