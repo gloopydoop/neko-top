@@ -556,7 +556,8 @@ contains
     real(kind=rp), intent(in) :: times(:), coefficients(:,:), targets(:,:)
     type(matrix_t), intent(in) :: diffusion
     type(matrix_t), intent(inout) :: linear
-    real(kind=rp), intent(in) :: other_diffusion(:,:), other_scalar_diffusion(:,:)
+    real(kind=rp), intent(in) :: other_diffusion(:,:)
+    real(kind=rp), intent(in), optional :: other_scalar_diffusion(:,:)
     integer, intent(in) :: forward_indices(:), outer_id
     logical, intent(in) :: is_root
     real(kind=rp), allocatable :: xw(:,:), cw(:,:), u(:,:), vt(:,:), work(:), eigen_work(:)
@@ -572,10 +573,13 @@ contains
     if (r<1 .or. nt<r .or. size(coefficients,2)/=nt .or. &
          any(shape(targets)/=shape(coefficients)) .or. &
          any(shape(other_diffusion)/=shape(coefficients)) .or. &
-         any(shape(other_scalar_diffusion)/=shape(coefficients)) .or. &
          linear%get_nrows()/=r .or. linear%get_ncols()/=r .or. &
          diffusion%get_nrows()/=r .or. diffusion%get_ncols()/=r) &
          call neko_error('spatial POD closure fit received inconsistent dimensions')
+    if (present(other_scalar_diffusion)) then
+       if (any(shape(other_scalar_diffusion)/=shape(coefficients))) &
+            call neko_error('spatial POD closure scalar diffusion dimensions are inconsistent')
+    end if
     if (any(.not.ieee_is_finite(times)) .or. any(times(2:nt)<=times(1:nt-1))) &
          call neko_error('spatial POD closure fit times must be finite and increasing')
     if (rf<1 .or. rf>r .or. any(forward_indices<1) .or. any(forward_indices>r)) &
@@ -595,8 +599,9 @@ contains
     this%quadrature=this%quadrature/sum(this%quadrature)
     this%other_velocity_diffusion_norm=sqrt(sum(other_diffusion**2* &
          spread(this%quadrature,1,r)))
-    this%other_scalar_diffusion_norm=sqrt(sum(other_scalar_diffusion**2* &
-         spread(this%quadrature,1,r)))
+    this%other_scalar_diffusion_norm=0.0_rp
+    if (present(other_scalar_diffusion)) this%other_scalar_diffusion_norm= &
+         sqrt(sum(other_scalar_diffusion**2*spread(this%quadrature,1,r)))
     do i=1,nt
        xw(:,i)=sqrt(this%quadrature(i))*coefficients(forward_indices,i)
        cw(:,i)=sqrt(this%quadrature(i))*targets(forward_indices,i)

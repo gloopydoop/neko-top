@@ -55,6 +55,10 @@ program rom_spatial_closure_owner_diagnostic
        maxval(abs(closure%predicted-targets)) > tolerance .or. &
        closure%retained_rank /= 1) &
        call neko_error('spatial closure owner changed the fitted forward-family operator')
+  call closure%fit(times,coefficients,targets,diffusion,linear, &
+       other_diffusion,forward_indices=forward_indices,is_root=.false.,outer_id=0)
+  if (closure%other_scalar_diffusion_norm /= 0.0_rp) &
+       call neko_error('scalar-free spatial closure retained a scalar diffusion diagnostic')
   block
     type(matrix_t) :: projected_mass, projected_low, projected_scalar_low
     real(kind=rp) :: overlap(1,2), high_coefficients(2,2), high_diffusion(1,2)

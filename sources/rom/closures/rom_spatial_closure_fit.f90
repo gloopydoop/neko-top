@@ -91,11 +91,13 @@ contains
     write(message,'(A,I0)') 'Reference samples : ',nt
     call neko_log%message(trim(message))
 
-    allocate(overlap(r,m), high_diffusion(r,m), high_scalar_diffusion(r,m),selector(m))
-    high_scalar_diffusion = 0.0_rp; selector = 0.0_rp
+    allocate(overlap(r,m), high_diffusion(r,m), selector(m))
+    if (has_scalar) allocate(high_scalar_diffusion(r,m))
+    selector = 0.0_rp
+    if (has_scalar) high_scalar_diffusion = 0.0_rp
     capacity = min(block_capacity,m)
-    allocate(high_velocity(3,capacity),high_gradients(3,capacity,3), &
-         high_scalar(capacity),high_scalar_gradients(capacity,3))
+    allocate(high_velocity(3,capacity),high_gradients(3,capacity,3))
+    if (has_scalar) allocate(high_scalar(capacity),high_scalar_gradients(capacity,3))
     do mode = 1, capacity
        do c = 1, 3
           call high_velocity(c,mode)%init(n)
@@ -166,13 +168,14 @@ contains
           end do
        end if
     end do
-    deallocate(high_velocity,high_gradients,high_scalar,high_scalar_gradients)
+    deallocate(high_velocity,high_gradients)
+    if (has_scalar) deallocate(high_scalar,high_scalar_gradients)
 
     allocate(reduced_coefficients(r,nt),targets(r,nt), &
-         other_diffusion(r,nt),other_scalar_diffusion(r,nt),lift_convection(r), &
+         other_diffusion(r,nt),lift_convection(r), &
          high_convection(r),high_convection_samples(r,nt))
-    other_scalar_diffusion = 0.0_rp
     if (has_scalar) then
+       allocate(other_scalar_diffusion(r,nt))
        call rom_assemble_scalar_diffusion_petrov(weights,basis%scalar_metric_weight, &
             scalar_diffusivity,basis%test_scalar_gradients,basis%scalar_gradients, &
             lift%scalar_gradient_vectors,low_scalar_diffusion,low_scalar_lift)
@@ -281,9 +284,15 @@ contains
     call closure%form_residual_targets(reduced_coefficients, &
          high_convection_samples, lift_convection, linear, low_q, targets)
     if (any(.not. ieee_is_finite(targets))) call neko_error('nonfinite spatial closure targets')
-    call closure%fit(times,reduced_coefficients,targets, diffusion,linear, &
-         other_diffusion,other_scalar_diffusion,basis%forward_family_indices, &
-         is_root,max(0,outer_id))
+    if (has_scalar) then
+       call closure%fit(times,reduced_coefficients,targets,diffusion,linear, &
+            other_diffusion,other_scalar_diffusion,basis%forward_family_indices, &
+            is_root,max(0,outer_id))
+    else
+       call closure%fit(times,reduced_coefficients,targets,diffusion,linear, &
+            other_diffusion,forward_indices=basis%forward_family_indices, &
+            is_root=is_root,outer_id=max(0,outer_id))
+    end if
     write(message,'(A,F12.4)') 'Projection (s)    : ',linear_done-started
     call neko_log%message(trim(message))
     write(message,'(A,F12.4)') 'Snapshots (s)     : ',samples_done-linear_done
