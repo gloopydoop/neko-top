@@ -1943,6 +1943,15 @@ field relative error `0.0`, comparison tolerance `5.0e-13`, exit code 0. Output
 CSV and filtered log are `/tmp/rom_cpu_assembly_field_invcol3_2rank.csv` and
 `/tmp/rom_cpu_assembly_field_invcol3_2rank.log`.
 
+## URANS closure owner access
+
+The URANS F:F reference diagnostic now reads closure enablement, readiness,
+outer id and knot times from `rom_problem%urans_closure`, the component that
+owns those values. The `neko-top` library and
+`ROM_rugby_ball_URANS_FF_reference_diagnostic` compile on the Release CPU
+tree. The MPMD diagnostic was not run because the existing local 2+2 SST job
+still occupies the CPU resources; no runtime comparison is claimed here.
+
 ## Adaptive mode update scratch ownership
 
 The algebraic/vector-potential candidate update now requests only the three
