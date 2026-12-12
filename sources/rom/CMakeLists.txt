@@ -20,6 +20,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_spatial_derivatives.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_assembly.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/operators/rom_operators.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_spatial_closure_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_orthogonalization.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/objectives/rom_objectives.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_projection_operator.f90

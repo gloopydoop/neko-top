@@ -19,6 +19,7 @@ module rom_problem
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
        rom_spatial_closure_t
+  use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
@@ -61,8 +62,7 @@ module rom_problem
   use rom_basis_handoff, only: rom_restrict_scalar_basis, &
        rom_project_velocity_column, rom_project_velocity_cotangent, &
        rom_divergence_norm, rom_bc_residual_norm, rom_weak_continuity_norm
-  use operators, only: opgrad, cdtp
-  use rom_spatial_derivatives, only: rom_spatial_gll_gradient
+  use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t
   use num_types, only: rp, dp, i8
@@ -1171,286 +1171,7 @@ contains
   end subroutine rom_problem_bind_export_view
 
 
-  !> Fit the same spatial truncation target as the mixed-rank tensor, but
-  !! evaluate it directly at the available POD timestamps. The existing
-  !! GL grid/test modes and the already assembled low-order linear and
-  !! quadratic operators are reused. Only one reconstructed spatial state
-  !! and a bounded block of modes for the linear diagnostics are needed.
-  subroutine rom_problem_fit_spatial_closure(this, simulation, trial_mass, linear, diffusion, low_q)
-    class(rom_problem_t), target, intent(inout) :: this
-    type(simulation_t), intent(inout) :: simulation
-    type(matrix_t), intent(in) :: trial_mass, diffusion, low_q(:)
-    type(matrix_t), intent(inout) :: linear
-    type(rom_snapshot_projector_t) :: projector
-    type(matrix_t) :: block_overlap, block_diffusion, block_scalar_diffusion, low_scalar_diffusion
-    type(vector_t) :: block_scalar_lift, low_scalar_lift
-    type(vector_t), allocatable :: high_velocity(:,:), high_gradients(:,:,:)
-    type(vector_t), allocatable :: high_scalar(:), high_scalar_gradients(:,:)
-    type(vector_t), target :: snapshot_velocity(3), gl_velocity(3), snapshot_scalar, gl_scalar
-    type(vector_t) :: snapshot_gradients(3,3), snapshot_scalar_gradients(3)
-    type(vector_t), pointer :: state_velocity(:), state_scalar, state_weights
-    type(vector_t), pointer :: test_velocity(:,:), test_scalar(:)
-    real(kind=rp), allocatable :: times(:), high_coefficients(:,:), overlap(:,:), selector(:)
-    real(kind=rp), allocatable :: reduced_coefficients(:,:), targets(:,:)
-    real(kind=rp), allocatable :: high_convection_samples(:,:)
-    real(kind=rp), allocatable :: high_diffusion(:,:), high_scalar_diffusion(:,:)
-    real(kind=rp), allocatable :: other_diffusion(:,:), other_scalar_diffusion(:,:)
-    real(kind=rp), allocatable :: lift_convection(:), high_convection(:)
-    integer, parameter :: block_capacity = 4
-    integer :: n, nf, m, r, nt, mode, c, i, k, base, b, elem, n_eval, capacity
-    logical :: has_scalar
-    real(kind=rp) :: started, linear_done, samples_done
-    character(len=256) :: message
 
-    if (.not. this%spatial_closure%enabled) return
-    if (.not. allocated(simulation%state_recover)) call neko_error( &
-         'spatial POD closure requires ordinary POD state recovery')
-    started = real(MPI_WTIME(),rp)
-    nf = 3
-    if (this%has_scalar) nf = 4
-    select type (recovery => simulation%state_recover)
-    type is (POD_state_recover_t)
-    call recovery%get_spatial_pod_reference(times=times,coefficients=high_coefficients,has_scalar=has_scalar)
-    if (has_scalar .neqv. this%has_scalar) call neko_error( &
-         'spatial POD closure reference scalar state does not match the ROM')
-    n = simulation%fluid%u%dof%size()
-    m = size(high_coefficients,2); nt = size(times); r = this%basis%n_modes
-    if (size(high_coefficients,1) /= nt .or. m < 1 .or. nt < r .or. &
-         size(this%basis%test_velocity_modes,2) /= r .or. size(low_q) /= r) &
-         call neko_error('spatial POD closure reference and retained basis dimensions are inconsistent')
-    if (has_scalar) then
-       if (size(this%basis%test_scalar_modes) /= r) call neko_error('spatial POD closure scalar test rank mismatch')
-    end if
-    if (any(.not. ieee_is_finite(times)) .or. any(times(2:nt) <= times(1:nt-1))) &
-         call neko_error('spatial POD closure reference times must increase strictly')
-    if (any(.not. ieee_is_finite(high_coefficients))) call neko_error('nonfinite spatial POD coefficients')
-    call neko_log%section('Spatial closure')
-    call neko_log%message('Method            : Direct snapshot evaluation')
-    write(message,'(A,I0)') 'Recovery modes    : ',m
-    call neko_log%message(trim(message))
-    write(message,'(A,I0)') 'Reference samples : ',nt
-    call neko_log%message(trim(message))
-
-    allocate(overlap(r,m), high_diffusion(r,m), high_scalar_diffusion(r,m),selector(m))
-    high_scalar_diffusion = 0.0_rp; selector = 0.0_rp
-    capacity = min(block_capacity,m)
-    allocate(high_velocity(3,capacity),high_gradients(3,capacity,3), &
-         high_scalar(capacity),high_scalar_gradients(capacity,3))
-    do mode = 1, capacity
-       do c = 1, 3
-          call high_velocity(c,mode)%init(n)
-          do i = 1, 3
-             call high_gradients(c,mode,i)%init(n)
-          end do
-       end do
-       if (has_scalar) then
-          call high_scalar(mode)%init(n)
-          do i = 1, 3
-             call high_scalar_gradients(mode,i)%init(n)
-          end do
-       end if
-    end do
-
-    ! Mass projection and omitted linear diffusion diagnostics only scale
-    ! with the recovery rank. Keep the work vectors allocated across blocks.
-    ! Shared affine-lift diffusion cancels in the high-minus-low difference.
-    do base = 1, m, capacity
-       b = min(capacity,m-base+1)
-       do mode = 1, b
-          selector(base+mode-1) = 1.0_rp
-          if (has_scalar) then
-             call recovery%combine_spatial_pod_modes(selector,high_velocity(:,mode),high_scalar(mode))
-          else
-             call recovery%combine_spatial_pod_modes(selector,high_velocity(:,mode))
-          end if
-          selector(base+mode-1) = 0.0_rp
-          do c = 1, 3
-             call rom_spatial_gll_gradient(simulation%fluid%c_Xh,high_velocity(c,mode), &
-                  high_gradients(c,mode,1),high_gradients(c,mode,2),high_gradients(c,mode,3))
-          end do
-          if (has_scalar) call rom_spatial_gll_gradient(simulation%scalars%scalar_fields(1)%scalar%c_Xh, &
-               high_scalar(mode),high_scalar_gradients(mode,1), &
-               high_scalar_gradients(mode,2),high_scalar_gradients(mode,3))
-       end do
-       if (has_scalar) then
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%basis%test_velocity_modes, &
-               block_overlap,scalar_trial_modes=high_scalar(1:b), &
-               scalar_test_modes=this%basis%test_scalar_modes,scalar_weight=this%basis%scalar_metric_weight)
-       else
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%basis%test_velocity_modes,block_overlap)
-       end if
-       overlap(:,base:base+b-1) = block_overlap%x
-       call rom_assemble_diffusion_petrov(this%weights,this%viscosity/this%density, &
-            this%basis%test_velocity_gradients,high_gradients(:,1:b,:),block_diffusion)
-       high_diffusion(:,base:base+b-1) = block_diffusion%x
-       if (has_scalar) then
-          call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
-               this%scalar_diffusivity,this%basis%test_scalar_gradients,high_scalar_gradients(1:b,:), &
-               this%lift%scalar_gradient_vectors,block_scalar_diffusion,block_scalar_lift)
-          high_scalar_diffusion(:,base:base+b-1) = block_scalar_diffusion%x
-          call block_scalar_diffusion%free(); call block_scalar_lift%free()
-       end if
-       call block_overlap%free(); call block_diffusion%free()
-    end do
-    do mode = 1, capacity
-       do c = 1, 3
-          call high_velocity(c,mode)%free()
-          do i = 1, 3
-             call high_gradients(c,mode,i)%free()
-          end do
-       end do
-       if (has_scalar) then
-          call high_scalar(mode)%free()
-          do i = 1, 3
-             call high_scalar_gradients(mode,i)%free()
-          end do
-       end if
-    end do
-    deallocate(high_velocity,high_gradients,high_scalar,high_scalar_gradients)
-
-    allocate(reduced_coefficients(r,nt),targets(r,nt), &
-         other_diffusion(r,nt),other_scalar_diffusion(r,nt),lift_convection(r), &
-         high_convection(r),high_convection_samples(r,nt))
-    other_scalar_diffusion = 0.0_rp
-    if (has_scalar) then
-       call rom_assemble_scalar_diffusion_petrov(this%weights,this%basis%scalar_metric_weight, &
-            this%scalar_diffusivity,this%basis%test_scalar_gradients,this%basis%scalar_gradients, &
-            this%lift%scalar_gradient_vectors,low_scalar_diffusion,low_scalar_lift)
-       call this%spatial_closure%project_reference(overlap,high_coefficients, &
-            trial_mass,high_diffusion,diffusion,reduced_coefficients,other_diffusion, &
-            high_scalar_diffusion,low_scalar_diffusion,other_scalar_diffusion)
-       call low_scalar_diffusion%free(); call low_scalar_lift%free()
-    else
-       call this%spatial_closure%project_reference(overlap,high_coefficients, &
-            trial_mass,high_diffusion,diffusion,reduced_coefficients,other_diffusion)
-    end if
-    linear_done = real(MPI_WTIME(),rp)
-
-    ! Reuse the ordinary ROM GL grid. No per-block GL initialisations,
-    ! high-rank tensor, or duplicate low-rank nonlinear assembly.
-    elem = simulation%fluid%c_Xh%msh%nelv
-    if (this%dealias) then
-       if (.not. this%convection_gl%initialized) call neko_error('spatial closure GL workspace not initialised')
-       state_weights => this%convection_gl%weights
-       test_velocity => this%convection_gl%test_velocity_modes
-       if (has_scalar) test_scalar => this%convection_gl%test_scalar_modes
-       state_velocity => gl_velocity
-       if (has_scalar) state_scalar => gl_scalar
-    else
-       state_weights => this%weights
-       test_velocity => this%basis%test_velocity_modes
-       if (has_scalar) test_scalar => this%basis%test_scalar_modes
-       state_velocity => snapshot_velocity
-       if (has_scalar) state_scalar => snapshot_scalar
-    end if
-    n_eval = state_weights%size()
-    do c = 1, 3
-       call snapshot_velocity(c)%init(n)
-       if (this%dealias) call gl_velocity(c)%init(n_eval)
-       do i = 1, 3
-          call snapshot_gradients(c,i)%init(n_eval)
-       end do
-    end do
-    if (has_scalar) then
-       call snapshot_scalar%init(n)
-       if (this%dealias) call gl_scalar%init(n_eval)
-       do i = 1, 3
-          call snapshot_scalar_gradients(i)%init(n_eval)
-       end do
-       call projector%init(test_velocity,test_scalar)
-    else
-       call projector%init(test_velocity)
-    end if
-
-    ! The low-order constant also contains diffusion of the lift. Evaluate
-    ! only the common convective lift constant once, and subtract it along
-    ! with the already available low-order convection L and Q.
-    if (this%dealias) then
-       if (has_scalar) then
-          call projector%evaluate(state_weights,this%convection_gl%lift_velocity, &
-               this%convection_gl%lift_gradients,test_velocity,lift_convection, &
-               this%basis%scalar_metric_weight,this%convection_gl%scalar_lift_gradients,test_scalar)
-       else
-          call projector%evaluate(state_weights,this%convection_gl%lift_velocity, &
-               this%convection_gl%lift_gradients,test_velocity,lift_convection)
-       end if
-    else
-       if (has_scalar) then
-          call projector%evaluate(state_weights,this%lift%velocity_vectors,this%lift%gradient_vectors, &
-               test_velocity,lift_convection,this%basis%scalar_metric_weight,this%lift%scalar_gradient_vectors,test_scalar)
-       else
-          call projector%evaluate(state_weights,this%lift%velocity_vectors,this%lift%gradient_vectors,test_velocity,lift_convection)
-       end if
-    end if
-    do k = 1, nt
-       if (has_scalar) then
-          call recovery%combine_spatial_pod_modes(high_coefficients(k,:),snapshot_velocity,snapshot_scalar)
-          call vector_add2(snapshot_scalar,this%lift%scalar_vector)
-       else
-          call recovery%combine_spatial_pod_modes(high_coefficients(k,:),snapshot_velocity)
-       end if
-       do c = 1, 3
-          call vector_add2(snapshot_velocity(c),this%lift%velocity_vectors(c))
-          if (this%dealias) then
-             call this%convection_gl%adv%GLL_to_GL%map(gl_velocity(c)%x,snapshot_velocity(c)%x, &
-                  elem,this%convection_gl%adv%Xh_GL)
-             call opgrad(snapshot_gradients(c,1)%x,snapshot_gradients(c,2)%x,snapshot_gradients(c,3)%x, &
-                  gl_velocity(c)%x,this%convection_gl%adv%coef_GL)
-          else
-             call rom_spatial_gll_gradient(simulation%fluid%c_Xh,snapshot_velocity(c), &
-                  snapshot_gradients(c,1),snapshot_gradients(c,2),snapshot_gradients(c,3))
-          end if
-       end do
-       if (has_scalar) then
-          if (this%dealias) then
-             call this%convection_gl%adv%GLL_to_GL%map(gl_scalar%x,snapshot_scalar%x,elem,this%convection_gl%adv%Xh_GL)
-             call opgrad(snapshot_scalar_gradients(1)%x,snapshot_scalar_gradients(2)%x, &
-                  snapshot_scalar_gradients(3)%x,gl_scalar%x,this%convection_gl%adv%coef_GL)
-          else
-             call rom_spatial_gll_gradient(simulation%scalars%scalar_fields(1)%scalar%c_Xh,snapshot_scalar, &
-                  snapshot_scalar_gradients(1),snapshot_scalar_gradients(2),snapshot_scalar_gradients(3))
-          end if
-          call projector%evaluate(state_weights,state_velocity,snapshot_gradients,test_velocity,high_convection, &
-               this%basis%scalar_metric_weight,snapshot_scalar_gradients,test_scalar)
-       else
-          call projector%evaluate(state_weights,state_velocity,snapshot_gradients,test_velocity,high_convection)
-       end if
-       high_convection_samples(:,k) = high_convection
-    end do
-    samples_done = real(MPI_WTIME(),rp)
-    call this%spatial_closure%form_residual_targets(reduced_coefficients, &
-         high_convection_samples, lift_convection, linear, low_q, targets)
-    if (any(.not. ieee_is_finite(targets))) call neko_error('nonfinite spatial closure targets')
-    call this%spatial_closure%fit(times,reduced_coefficients,targets, diffusion,linear, &
-         other_diffusion,other_scalar_diffusion,this%basis%forward_family_indices, &
-         pe_rank==0,max(0,this%output%get_outer_iteration()))
-    write(message,'(A,F12.4)') 'Projection (s)    : ',linear_done-started
-    call neko_log%message(trim(message))
-    write(message,'(A,F12.4)') 'Snapshots (s)     : ',samples_done-linear_done
-    call neko_log%message(trim(message))
-    write(message,'(A,F12.4)') 'Fit/export (s)    : ',real(MPI_WTIME(),rp)-samples_done
-    call neko_log%message(trim(message))
-    call neko_log%end_section()
-    call projector%free()
-    nullify(state_velocity,state_scalar,state_weights,test_velocity,test_scalar)
-    do c = 1, 3
-       call snapshot_velocity(c)%free()
-       if (this%dealias) call gl_velocity(c)%free()
-       do i = 1, 3
-          call snapshot_gradients(c,i)%free()
-       end do
-    end do
-    if (has_scalar) then
-       call snapshot_scalar%free()
-       if (this%dealias) call gl_scalar%free()
-       do i = 1, 3
-          call snapshot_scalar_gradients(i)%free()
-       end do
-    end if
-    class default
-       call neko_error('spatial POD closure requires ordinary instantaneous POD data')
-    end select
-  end subroutine rom_problem_fit_spatial_closure
 
   !> Fit the ordinary POD trajectory defect, once per frozen ROM basis/design.
   !! Uses the existing retained forward recovery modes and their time coefficients.
@@ -2700,8 +2421,11 @@ contains
                velocity_terms=.false.)
        end if
     end if
-    if (this%spatial_closure%enabled) call rom_problem_fit_spatial_closure( &
-         this, simulation, trial_mass_local, linear_local, implicit_local, quad_local)
+    if (this%spatial_closure%enabled) call rom_spatial_closure_fit_from_pod( &
+         this%spatial_closure,simulation,this%basis,this%weights,this%lift, &
+         this%scalar_diffusivity,this%convection_gl,this%has_scalar,this%dealias,nu, &
+         trial_mass_local,linear_local,implicit_local,quad_local, &
+         max(0,this%output%get_outer_iteration()),pe_rank==0)
     ! Reduced operators are host-owned dense data; publish the common forward
     ! system through its owner after local fixed/adaptive assembly completes.
     call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
