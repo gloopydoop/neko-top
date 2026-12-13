@@ -168,7 +168,7 @@ Objective weights and time windows, masks and normalization measures are now pri
 
 Continue CPU architecture work on problem decomposition and closure ownership.
 URANS payload, fitted memory history/fit state, spatial fit state/results, and
-objective weights/windows and objective masks/measures are private to their owners. Next inspect the remaining
+objective weights/windows and objective masks/measures are private to their owners. ROM output policy is private to the problem driver and exposed through its optimizer facade. Next inspect the remaining
 large problem routines for responsibilities not yet owned by basis/operators/
 sensitivity, starting with adaptive assembly/update ownership. Keep
 production streamed closure-fit and constrained optimizer comparisons

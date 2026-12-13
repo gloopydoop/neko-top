@@ -741,3 +741,11 @@ correlation, objective-weight, and native-definition diagnostics exit 0. Terra
 review passes after correcting an uninitialized synthetic mask fixture. No
 objective, sensitivity, MPI, or normalization equation changed. GPU-side
 fixture synchronization remains unverified.
+
+D240 — 2026-12-13 / ROM output-policy facade / integrated at `42f4eec`:
+Make `rom_problem_t%enable_output` private and expose
+`set_output_enabled`. Optimizer initialization and the URANS reference
+diagnostic use the operation instead of writing problem state. CPU app,
+mini-app and `ROM_rugby_ball_URANS_FF_reference_diagnostic` compile. No output
+policy or lifecycle change; the diagnostic was compile-checked, not run in this
+package.

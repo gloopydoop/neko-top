@@ -3832,3 +3832,13 @@ Checks on the CPU build at `e372e07`:
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
 - Independent Terra review — PASS after fixing the synthetic fixture to initialize `assembly_mask` before installation. Device-side fixture synchronization remains unverified.
 - One-rank adaptive production sensitivity smoke at `e372e07`: from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213`, run `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` — exit 0; 8 modes, objective `1.88349396e+01`. The fixture reports the existing warning that algebraic adaptive sensitivity is experimental/unverified. This is a lifecycle smoke, not scientific validation.
+
+## ROM output-policy facade (`42f4eec`)
+
+`rom_problem_t%enable_output` is private and the optimizer plus URANS FF
+reference diagnostic use `set_output_enabled`. The default, JSON-derived
+setting, optimizer override point, and output lifecycle are unchanged.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini -j2` — exit 0.
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_URANS_FF_reference_diagnostic -j2` — exit 0.
+- An initial build command used the target name with incorrect lowercase spelling and exited 2 with “No rule to make target”; correcting the target spelling rebuilt the intended diagnostic successfully.
