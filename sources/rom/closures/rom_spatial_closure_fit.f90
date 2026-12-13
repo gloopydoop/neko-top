@@ -62,7 +62,7 @@ contains
     real(kind=rp) :: started, linear_done, samples_done
     character(len=256) :: message
 
-    if (.not. closure%enabled) return
+    if (.not. closure%is_enabled()) return
     if (.not. allocated(simulation%state_recover)) call neko_error( &
          'spatial POD closure requires ordinary POD state recovery')
     started = real(MPI_WTIME(),rp)

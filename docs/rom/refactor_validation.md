@@ -3697,3 +3697,14 @@ residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra
 review confirms the same configuration and runtime branching. No recurrence,
 fit, adjoint, compatibility or MPI behavior changed. Streamed production
 fitting remains unverified.
+
+## Spatial closure configuration query boundary (pending)
+
+The enabled and finite-difference-check settings in `rom_spatial_closure_t` are
+private. `rom_problem`, the streamed-fit owner and the closure diagnostic use
+side-effect-free closure queries. The CPU application and diagnostic aggregate
+build pass. The focused spatial owner diagnostic exits 0 with retained SVD
+rank 1/1, zero relative residual, and `SPATIAL_CLOSURE_OWNER_PASSED`.
+Independent Terra review found no change to activation, compatibility, fit,
+residual or finite-difference policy. The production streamed fit remains
+unverified.

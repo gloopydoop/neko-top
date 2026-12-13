@@ -5,8 +5,9 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest source before current package: `222bddc`;
-current URANS state-query package is being integrated. Frozen baseline:
+Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `fcdd816`; URANS and memory closure
+configuration query boundaries are integrated. The spatial closure query
+package is validated and being recorded. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user
 instructions, archives, and closure CSVs.
 

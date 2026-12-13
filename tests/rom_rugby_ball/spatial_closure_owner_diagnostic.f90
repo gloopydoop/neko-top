@@ -36,7 +36,7 @@ program rom_spatial_closure_owner_diagnostic
   call parameters%update('state_recovery.type','pod',found)
   call closure%configure_from_json(parameters)
   call closure%validate_configuration(compatibility,parameters)
-  if (.not. closure%enabled .or. closure%fd_check .or. &
+  if (.not. closure%is_enabled() .or. closure%uses_fd_check() .or. &
        closure%relative_cutoff /= 0.0_rp) call neko_error( &
        'spatial closure JSON configuration owner changed defaults')
   call closure%capabilities(capabilities)

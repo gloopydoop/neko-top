@@ -348,7 +348,7 @@ contains
     logical :: active(4)
 
     active = [this%eddy_viscosity%requested_ratio /= 0.0_rp, &
-         this%memory_closure%is_enabled(), this%spatial_closure%enabled, &
+         this%memory_closure%is_enabled(), this%spatial_closure%is_enabled(), &
          this%urans_closure%is_enabled()]
     if (active(1)) call this%eddy_viscosity%capabilities(items(1))
     if (active(2)) call this%memory_closure%capabilities(items(2))
@@ -390,7 +390,7 @@ contains
     closure_compatibility%time_scheme = config%time_scheme
     closure_compatibility%differentiate_basis = config%differentiate_basis
     closure_compatibility%diagnostic_audit = config%diagnostic_audit
-    closure_compatibility%spatial_closure_enabled = this%spatial_closure%enabled
+    closure_compatibility%spatial_closure_enabled = this%spatial_closure%is_enabled()
     closure_compatibility%urans_closure_enabled = this%urans_closure%is_enabled()
     closure_compatibility%history_outer_iterations = config%history_outer_iterations
     closure_compatibility%inner_iterations = config%inner_iterations
@@ -669,8 +669,8 @@ contains
     policy%inner_iterations = this%inner_iterations
     policy%forward_constrained_enriched = this%forward_constrained_enriched
     policy%experimental_algebraic = this%experimental_algebraic
-    policy%spatial_closure_enabled = this%spatial_closure%enabled
-    policy%spatial_closure_fd_check = this%spatial_closure%fd_check
+    policy%spatial_closure_enabled = this%spatial_closure%is_enabled()
+    policy%spatial_closure_fd_check = this%spatial_closure%uses_fd_check()
     policy%urans_closure_enabled = this%urans_closure%is_enabled()
     policy%validate_full_order = this%validate_full_order
     policy%diagnostic_audit = this%diagnostic_audit

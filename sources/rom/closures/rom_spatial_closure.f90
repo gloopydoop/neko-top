@@ -14,8 +14,8 @@ module rom_spatial_closure
   implicit none
   private
   type, public :: rom_spatial_closure_t
-     logical :: enabled = .false.
-     logical :: fd_check = .false.
+     logical, private :: enabled = .false.
+     logical, private :: fd_check = .false.
      real(kind=rp) :: relative_cutoff = 0.0_rp
      real(kind=rp), allocatable :: operator(:,:), singular_values(:), eigenvalues(:)
      real(kind=rp), allocatable :: quadrature(:), predicted(:,:), residual(:,:)
@@ -31,6 +31,8 @@ module rom_spatial_closure
      procedure, public :: configure => rom_spatial_closure_configure
      procedure, public :: configure_from_json => &
           rom_spatial_closure_configure_from_json
+     procedure, public :: is_enabled => rom_spatial_closure_is_enabled
+     procedure, public :: uses_fd_check => rom_spatial_closure_uses_fd_check
      procedure, public :: validate_configuration => &
           rom_spatial_closure_validate_configuration
      procedure, public :: fit => rom_spatial_closure_fit
@@ -41,6 +43,16 @@ module rom_spatial_closure
   end type rom_spatial_closure_t
 
 contains
+  logical function rom_spatial_closure_is_enabled(this)
+    class(rom_spatial_closure_t), intent(in) :: this
+    rom_spatial_closure_is_enabled = this%enabled
+  end function rom_spatial_closure_is_enabled
+
+  logical function rom_spatial_closure_uses_fd_check(this)
+    class(rom_spatial_closure_t), intent(in) :: this
+    rom_spatial_closure_uses_fd_check = this%fd_check
+  end function rom_spatial_closure_uses_fd_check
+
   subroutine rom_spatial_closure_validate_configuration(this, compatibility, parameters)
     class(rom_spatial_closure_t), intent(in) :: this
     type(rom_closure_compatibility_t), intent(in) :: compatibility

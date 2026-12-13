@@ -512,3 +512,11 @@ are removed. The CPU aggregate build, cache lifecycle diagnostic, 1/2-rank
 assembly checks and adaptive smoke pass. Independent Terra review finds no
 alias or lifecycle blocker. GPU matrix-mirror behavior and constrained
 enriched production assembly remain unverified.
+
+
+Closure configuration access is now owned by the URANS and memory closure
+components, with the spatial closure query boundary validated and under
+integration. The focused closure owner diagnostics pass; streamed production
+fitting and constrained optimizer equivalence remain unverified. Continue with
+remaining closure fitting/operator ownership and shared objective/constraint
+simplification rather than moving the problem coordinator wholesale.
