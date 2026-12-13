@@ -3670,3 +3670,18 @@ that closure policy is unchanged by reset.
 After `222bddc`, the adaptive scalar smoke exits 0 from
 `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with 8 modes and objective
 `1.88349396E+01`; the existing experimental algebraic warning remains.
+
+## URANS closure state query boundary (pending)
+
+The activation, received-readiness, and molecular full-stress policy fields in
+`rom_urans_closure_t` are private. `rom_problem` and the URANS diagnostics query
+these values through side-effect-free owner bindings. The closure contract and
+operator policy are unchanged. The CPU application and diagnostic aggregate
+compiled; the first combined build stopped at the explicitly requested owner
+diagnostic because that test still accessed the newly private fields. Updating
+the test to use the query methods fixed the compile error, and the targeted
+owner diagnostic rebuilt and exited 0 with full-stress and projection errors
+all zero. The adaptive CPU sensitivity smoke also exited 0 with 8 modes and
+objective `1.88349396E+01`. Independent Terra review passed this access-boundary
+change. Streamed production fitting and constrained optimizer equivalence
+remain unverified.

@@ -685,3 +685,5 @@ calibration reset.
 The current `222bddc` source also passes the one-rank adaptive scalar smoke:
 8 modes, objective `1.88349396E+01`; the pre-existing experimental algebraic
 warning is unchanged.
+
+D222 — 2026-12-13 / URANS closure state access / integrated at pending: Make the URANS activation, received-readiness, and molecular full-stress policy fields private and expose side-effect-free owner queries. Update `rom_problem` and URANS diagnostics to use the queries. CPU application and diagnostic aggregate compilation pass; targeted URANS owner diagnostic exits 0 with zero full-stress policy and projection errors. Adaptive CPU sensitivity smoke exits 0 with 8 modes and objective `1.88349396E+01`. Independent Terra review passes. No configuration, combination guard, operator, or numerical behavior changed. Production streamed closure fit remains unverified.

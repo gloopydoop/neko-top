@@ -95,7 +95,7 @@ program rom_urans_closure_owner_diagnostic
   call parameters%update('optimization.solver.rom.urans_closure.mode', &
        'off',found)
   call closure%configure_from_json(parameters)
-  if (closure%enabled) call neko_error( &
+  if (closure%is_enabled()) call neko_error( &
        'URANS closure JSON default should leave the closure disabled')
   call parameters%update('optimization.solver.rom.urans_closure.mode', &
        'eddy',found)
@@ -108,23 +108,23 @@ program rom_urans_closure_owner_diagnostic
   compatibility%formulation = 'enriched_galerkin'
   compatibility%history_outer_iterations = 1
   call closure%validate_configuration(compatibility,parameters)
-  if (.not. closure%enabled) call neko_error( &
+  if (.not. closure%is_enabled()) call neko_error( &
        'URANS closure JSON configuration failed to activate the owner')
   ! Exercise the production ownership path: the configured closure state is
   ! authoritative even when this diagnostic's original case JSON says off.
-  call spatial_lift%init(simulation%neko_case,urans_eddy_mode=closure%enabled)
+  call spatial_lift%init(simulation%neko_case,urans_eddy_mode=closure%is_enabled())
   if (.not. spatial_lift%enabled) call neko_error( &
        'URANS owner policy did not initialize the ROM lift')
   call spatial_lift%free()
   call closure%configure(.true.,parameters)
-  if (.not. closure%enabled .or. closure%molecular_full_stress) &
+  if (.not. closure%is_enabled() .or. closure%uses_molecular_full_stress()) &
        call neko_error('URANS closure configuration default changed')
   call parameters%update('case.adjoint_fluid.full_stress_formulation',.true.,found)
   call closure%configure(.true.,parameters)
-  if (.not. closure%enabled .or. .not. closure%molecular_full_stress) &
+  if (.not. closure%is_enabled() .or. .not. closure%uses_molecular_full_stress()) &
        call neko_error('URANS closure full-stress configuration was not retained')
   call closure%configure(.false.,parameters)
-  if (closure%enabled .or. .not. closure%molecular_full_stress) &
+  if (closure%is_enabled() .or. .not. closure%uses_molecular_full_stress()) &
        call neko_error('URANS closure activation configuration was not retained')
   select type (fluid_in => simulation%fluid)
   type is (fluid_pnpn_t)
@@ -285,7 +285,7 @@ program rom_urans_closure_owner_diagnostic
   end do
   write(*,'(A,3(1X,ES14.6))') 'URANS_OWNER_PROJECTION_ERRORS', &
        times_error, operator_error, lift_error
-  if (.not. closure%ready .or. times_error /= 0.0_rp .or. &
+  if (.not. closure%is_ready() .or. times_error /= 0.0_rp .or. &
        operator_error > tolerance .or. lift_error > tolerance) &
        call neko_error('URANS streamed closure projection did not preserve knot data')
 

@@ -349,7 +349,7 @@ contains
 
     active = [this%eddy_viscosity%requested_ratio /= 0.0_rp, &
          this%memory_closure%enabled, this%spatial_closure%enabled, &
-         this%urans_closure%enabled]
+         this%urans_closure%is_enabled()]
     if (active(1)) call this%eddy_viscosity%capabilities(items(1))
     if (active(2)) call this%memory_closure%capabilities(items(2))
     if (active(3)) call this%spatial_closure%capabilities(items(3))
@@ -391,7 +391,7 @@ contains
     closure_compatibility%differentiate_basis = config%differentiate_basis
     closure_compatibility%diagnostic_audit = config%diagnostic_audit
     closure_compatibility%spatial_closure_enabled = this%spatial_closure%enabled
-    closure_compatibility%urans_closure_enabled = this%urans_closure%enabled
+    closure_compatibility%urans_closure_enabled = this%urans_closure%is_enabled()
     closure_compatibility%history_outer_iterations = config%history_outer_iterations
     closure_compatibility%inner_iterations = config%inner_iterations
     closure_compatibility%basis_forward_modes = config%basis_forward_modes
@@ -484,7 +484,7 @@ contains
     ! Construct the lift before the full-order run starts.  State recovery has
     ! already used the same ROM-local construction for its initial stream.
     call this%lift%init(simulation%neko_case, &
-         urans_eddy_mode=this%urans_closure%enabled)
+         urans_eddy_mode=this%urans_closure%is_enabled())
     if (.not. this%lift%enabled) call neko_error( &
          'ROM requires a spatial lift constructed from the case velocity BCs')
     call problem%compute(design, simulation)
@@ -582,7 +582,7 @@ contains
     ! left in the simulation object.
     call simulation%reset()
     if (.not. this%lift%enabled) call this%lift%init(simulation%neko_case, &
-         urans_eddy_mode=this%urans_closure%enabled)
+         urans_eddy_mode=this%urans_closure%is_enabled())
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%set_mode_representations(basis,basis,n_fields,.true.)
@@ -671,7 +671,7 @@ contains
     policy%experimental_algebraic = this%experimental_algebraic
     policy%spatial_closure_enabled = this%spatial_closure%enabled
     policy%spatial_closure_fd_check = this%spatial_closure%fd_check
-    policy%urans_closure_enabled = this%urans_closure%enabled
+    policy%urans_closure_enabled = this%urans_closure%is_enabled()
     policy%validate_full_order = this%validate_full_order
     policy%diagnostic_audit = this%diagnostic_audit
     policy%audit_exact_algebraic = this%audit_exact_algebraic
@@ -944,7 +944,7 @@ contains
           export_context%directory = trim(export_context%directory)//'/'// &
                trim(export_eval_name)
        end if
-       if (this%urans_closure%enabled) then
+       if (this%urans_closure%is_enabled()) then
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
                this%dt, this%n_steps, export_context, closure=this%urans_closure)
           call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
@@ -959,7 +959,7 @@ contains
                basis_storage_revision=this%basis%active_storage_revision)
        end if
        this%reduced_system_export_count = this%reduced_system_export_count + 1
-    else if (this%urans_closure%enabled) then
+    else if (this%urans_closure%is_enabled()) then
        call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
             this%trajectory, closure=this%urans_closure, &
             basis_revision=this%basis%active_value_revision, &
@@ -1123,7 +1123,7 @@ contains
     call this%lambda_sum%init(this%trajectory%states%get_nrows())
     call this%correlation%init(this%trajectory%states%get_nrows(), this%trajectory%states%get_nrows())
     timer_start = real(MPI_WTIME(),rp)
-    if (this%urans_closure%enabled) then
+    if (this%urans_closure%is_enabled()) then
        call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
             this%lambda_history, closure=this%urans_closure)
@@ -1177,7 +1177,7 @@ contains
     call this%enriched_lambda_sum%free(); call this%enriched_correlation%free()
     call this%lambda_sum%free(); call this%correlation%free()
     need_exact_adjoint = closure_capabilities%exact_discrete_adjoint .and. &
-         (this%urans_closure%enabled .or. this%diagnostic_audit .or. &
+         (this%urans_closure%is_enabled() .or. this%diagnostic_audit .or. &
          this%sensitivity_source == 'exact_algebraic' .or. &
          this%sensitivity_source == 'exact_galerkin')
     ! The enriched projected path has no closure term in its discrete
@@ -1198,7 +1198,7 @@ contains
     if (need_exact_adjoint) then
        call this%exact_adjoint%init(r, this%n_steps + 1)
        timer_start = real(MPI_WTIME(),rp)
-       if (this%urans_closure%enabled) then
+       if (this%urans_closure%is_enabled()) then
           call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
                this%lambda_history, closure=this%urans_closure)
@@ -1442,7 +1442,7 @@ contains
     call rom_problem_assemble_fixed(this, simulation)
     call rom_problem_setup_masks(this, simulation)
     call rom_problem_assemble_objective_operators(this)
-    if (this%urans_closure%enabled .and. .not. this%urans_closure%ready) &
+    if (this%urans_closure%is_enabled() .and. .not. this%urans_closure%is_ready()) &
          call neko_error('URANS closure was received but has no assembled ROM consumer; refusing a legacy ROM solve')
   end subroutine rom_problem_refresh
 
@@ -1452,20 +1452,20 @@ contains
     type(simulation_t), intent(inout) :: simulation
     if (this%uses_dual_basis) then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
-       if (this%urans_closure%enabled) call this%urans_closure%receive( &
+       if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
             simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
     if (this%petrov_galerkin) then
        call rom_problem_load_local_petrov_basis(this, simulation)
-       if (this%urans_closure%enabled) call this%urans_closure%receive( &
+       if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
             simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
     call this%operators%invalidate_basis_dependent_caches(.false.)
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
          this%basis,this%has_scalar)
-    if (this%urans_closure%enabled) call this%urans_closure%receive( &
+    if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
          simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
     ! The received matrix is host staging.  Retained mode vectors are uploaded
     ! once by assemble_fixed at the basis-refresh boundary.
@@ -1582,7 +1582,7 @@ contains
        call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
-            this%urans_closure%molecular_full_stress,this%forward_constrained_enriched, &
+            this%urans_closure%uses_molecular_full_stress(),this%forward_constrained_enriched, &
             this%admissibility_tolerance,.true.,this%convection_gl, &
             scalar_diffusivity=this%scalar_diffusivity, &
             lift_scalar=this%lift%scalar_vector, &
@@ -1591,7 +1591,7 @@ contains
        call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
-            this%urans_closure%molecular_full_stress,this%forward_constrained_enriched, &
+            this%urans_closure%uses_molecular_full_stress(),this%forward_constrained_enriched, &
             this%admissibility_tolerance,.false.,this%convection_gl)
     end if
     if (this%forward_constrained_enriched) this%basis%enriched_adjoint_rank = &
@@ -1612,7 +1612,7 @@ contains
     call rom_project_simulation_initial_state(this%basis,this%weights, &
          this%operators%trial_mass,this%lift,simulation,this%has_scalar, &
          this%initial_state)
-    if (this%urans_closure%enabled .and. &
+    if (this%urans_closure%is_enabled() .and. &
          this%urans_closure%has_reference()) &
          call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
     this%rom_ready = .true.
@@ -2050,7 +2050,7 @@ contains
     if (.not. this%backward_ready) then
        return
     end if
-    if (this%urans_closure%enabled .and. allocated(this%exact_adjoint%x)) then
+    if (this%urans_closure%is_enabled() .and. allocated(this%exact_adjoint%x)) then
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &
             .false.)
     else
@@ -2228,7 +2228,7 @@ contains
          this%trajectory_output_interval) > tolerance) call neko_error( &
          'ROM trajectory output interval is not an integer multiple of dt')
     use_test = this%petrov_galerkin .or. this%forward_constrained_enriched
-    if (this%urans_closure%enabled .and. allocated(this%exact_adjoint%x)) then
+    if (this%urans_closure%is_enabled() .and. allocated(this%exact_adjoint%x)) then
        use_test = .false.
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &
             use_test)

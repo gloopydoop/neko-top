@@ -91,8 +91,8 @@ program urans_ff_reference_diagnostic
   call simulation%set_design_iteration(0)
   call simulation%reset()
   call optimizer%rom_problem%refresh(simulation)
-  if (optimizer%rom_problem%urans_closure%enabled) then
-     if (.not. optimizer%rom_problem%urans_closure%ready) call neko_error( &
+  if (optimizer%rom_problem%urans_closure%is_enabled()) then
+     if (.not. optimizer%rom_problem%urans_closure%is_ready()) call neko_error( &
           'URANS diagnostic did not receive and assemble the closure knots')
      if (optimizer%rom_problem%urans_closure%outer_id /= 0) call neko_error( &
           'URANS diagnostic received closure for an unexpected outer design')
@@ -208,7 +208,7 @@ program urans_ff_reference_diagnostic
   call xpert%free()
   if (pe_rank == 0) then
      write(*,'(A)') 'URANS F:F reference diagnostic; objective_statistics=mean_only'
-     if (optimizer%rom_problem%urans_closure%enabled) then
+     if (optimizer%rom_problem%urans_closure%is_enabled()) then
         write(*,'(A,I0,A,I0)') 'closure_outer_id=', &
              optimizer%rom_problem%urans_closure%outer_id, &
              ' knots=', size(optimizer%rom_problem%urans_closure%knot_times)

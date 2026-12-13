@@ -21,8 +21,8 @@ module rom_urans_closure
   implicit none
   private
   type, public :: rom_urans_closure_t
-     logical :: enabled = .false.
-     logical :: molecular_full_stress = .false.
+     logical, private :: enabled = .false.
+     logical, private :: molecular_full_stress = .false.
      character(len=16), private :: representation = 'direct'
      character(len=16), private :: objective_statistics = 'reference'
      real(kind=rp) :: integration_start_rel = 0.0_rp
@@ -32,7 +32,7 @@ module rom_urans_closure
      type(field_t), allocatable :: reference_fields(:)
      integer :: fields_per_knot = 0
      integer :: outer_id = -1
-     logical :: ready = .false.
+     logical, private :: ready = .false.
    contains
      procedure, public :: configure => rom_urans_closure_configure
      procedure, public :: configure_from_json => &
@@ -45,6 +45,10 @@ module rom_urans_closure
      procedure, public :: validate_shape => rom_urans_closure_validate_shape
      procedure, public :: interpolate => rom_urans_closure_interpolate
      procedure, public :: has_reference => rom_urans_closure_has_reference
+     procedure, public :: is_enabled => rom_urans_closure_is_enabled
+     procedure, public :: is_ready => rom_urans_closure_is_ready
+     procedure, public :: uses_molecular_full_stress => &
+          rom_urans_closure_uses_molecular_full_stress
      procedure, public :: mark_received => rom_urans_closure_mark_received
      procedure, public :: receive => rom_urans_closure_receive
      procedure, public :: project => rom_urans_closure_project
@@ -313,6 +317,21 @@ contains
     class(rom_urans_closure_t), intent(in) :: this
     rom_urans_closure_has_reference = allocated(this%reference_fields)
   end function rom_urans_closure_has_reference
+
+  logical function rom_urans_closure_is_enabled(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_is_enabled = this%enabled
+  end function rom_urans_closure_is_enabled
+
+  logical function rom_urans_closure_is_ready(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_is_ready = this%ready
+  end function rom_urans_closure_is_ready
+
+  logical function rom_urans_closure_uses_molecular_full_stress(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_uses_molecular_full_stress = this%molecular_full_stress
+  end function rom_urans_closure_uses_molecular_full_stress
 
   !> Bind metadata to fields received through the existing recovery adapter.
   subroutine rom_urans_closure_mark_received(this, fields_per_knot, outer_id)
