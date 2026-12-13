@@ -183,3 +183,6 @@ At `5b75623`, closure capability union/intersection semantics now belong to
 the descriptor type; `rom_problem` only selects active owners and merges their
 declarations. The Release CPU app and diagnostic aggregate build pass. This
 does not close streamed closure or constrained optimizer integration.
+
+At `9ef73e0`, the memory/eddy closure owner diagnostic tests capability
+composition explicitly and passes with fit residual `3.88345e-16`.

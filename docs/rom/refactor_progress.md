@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `5b75623` (closure capability composition and candidate
-workspace reuse);
+implementation: `9ef73e0` (closure capability composition coverage and
+candidate workspace reuse);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -163,6 +163,9 @@ build pass; the smoke retains the experimental algebraic warning.
 At `5b75623`, capability union/intersection composition moved to the closure
 contract type. The integrated Release CPU app and diagnostic aggregate build
 pass; no closure support flags or mathematical behavior changed.
+At `9ef73e0`, the existing memory/eddy closure owner diagnostic also checks
+capability union and fail-closed adjoint intersection; it passes with the
+recorded memory-fit residual.
 
 ## Resume and records
 

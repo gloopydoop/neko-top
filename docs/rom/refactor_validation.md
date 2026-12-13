@@ -2769,3 +2769,12 @@ residual and derivative methods remain distinct. The Release CPU app and
 diagnostic aggregate build successfully. The merge is a mechanical ownership
 move and does not change configuration compatibility decisions or closure
 math.
+
+Focused merge assertions were added to
+`ROM_rugby_ball_memory_closure_owner_diagnostic`; the current executable passes
+with `MEMORY_CLOSURE_OWNER_PASSED` and memory-fit relative residual
+`3.88345e-16`. Command, from `examples/ROM_low_Re_mini`:
+
+```bash
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case
+```
