@@ -589,7 +589,9 @@ contains
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
     call this%urans_closure%free()
-    call rom_problem_free_reference_basis(this)
+    call this%basis%free_adaptive_reference()
+    this%potential_construction_seconds = 0.0_rp
+    this%potential_poisson_solves = 0.0_rp
     call this%basis%free()
     call rom_problem_free_arrays(this)
     call this%output%free()
@@ -1754,7 +1756,11 @@ contains
     real(kind=rp) :: nu
     logical :: shared_trial_test_modes
 
-    if (this%basis_transform_adaptive) call rom_problem_free_reference_basis(this)
+    if (this%basis_transform_adaptive) then
+       call this%basis%free_adaptive_reference()
+       this%potential_construction_seconds = 0.0_rp
+       this%potential_poisson_solves = 0.0_rp
+    end if
     call rom_problem_free_arrays(this, preserve_family_indices=.true.)
     n = simulation%fluid%u%dof%size()
     if (this%enriched_galerkin) then
@@ -2961,14 +2967,6 @@ contains
   end subroutine rom_problem_save_reference_basis
 
 
-
-  !> Release the immutable adaptive reference basis and its design field.
-  subroutine rom_problem_free_reference_basis(this)
-    class(rom_problem_t), intent(inout) :: this
-    call this%basis%free_adaptive_reference()
-    this%potential_construction_seconds = 0.0_rp
-    this%potential_poisson_solves = 0.0_rp
-  end subroutine rom_problem_free_reference_basis
 
   !> Release vector and matrix containers owned by the ROM problem.
   subroutine rom_problem_free_arrays(this, preserve_family_indices)
