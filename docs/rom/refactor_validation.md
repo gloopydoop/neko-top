@@ -3136,3 +3136,11 @@ aggregate build pass. The one-rank CPU packed-vs-legacy regression exits 0:
 diffusivity field relative error is `0.0`, all reduced blocks are within the
 declared `5e-13` tolerance, and adaptive smoke exits 0 with 8 modes and objective
 `1.88349396E+01`.
+
+## Same-rank Brinkman design refresh (working tree)
+
+The operator cache revision diagnostic now changes the mapped Brinkman design
+while retaining the same forward/test basis storage and assembly workspace. It
+compares forward, enriched-test and lift blocks against fresh direct-kernel
+assembly at `1e-12`; the diagnostic exits 0. This verifies candidate design
+updates do not reuse stale Brinkman values.

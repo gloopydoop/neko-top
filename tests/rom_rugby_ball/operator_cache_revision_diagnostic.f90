@@ -437,6 +437,21 @@ program rom_operator_cache_revision_diagnostic
        maxval(abs(operators%candidate_objective_enriched_lift%x- &
        enriched_lift_reference%x)) > 1.0e-12_rp) &
        error stop 'ROM operator-owned Brinkman workspace changed assembly values'
+  brinkman_chi%x = [0.15_rp,0.35_rp,0.65_rp,0.95_rp]
+  call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
+       71_i8,forward_assembly_seconds,test_assembly_seconds)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
+       brinkman_reference,brinkman_lift_reference)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_test_modes,brinkman_test_modes,brinkman_lift, &
+       enriched_brinkman_reference,enriched_lift_reference)
+  if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp .or. &
+       maxval(abs(operators%candidate_brinkman_lift%x-brinkman_lift_reference%x)) > 1.0e-12_rp .or. &
+       maxval(abs(operators%candidate_enriched_brinkman%x- &
+       enriched_brinkman_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM same-rank design update reused stale Brinkman values'
   brinkman_test_modes(1,1)%x = 2.0_rp*brinkman_test_modes(1,1)%x
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
        brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &

@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `c19a9c2` (scalar lift cache dependency keys);
+implementation: `c2a68fd` (scalar diffusivity operator ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -340,6 +340,11 @@ Scalar diffusivity field preparation and its scratch leases now belong to the
 operator owner, using the same Neko field kernels and vector publication path.
 The one-rank CPU assembly comparison and adaptive smoke pass after extraction;
 P3B design invalidation and constrained integration remain open.
+
+The operator cache diagnostic now changes mapped design at fixed ranks and
+storage revision and compares forward/enriched Brinkman and lift outputs to
+direct kernels within `1e-12`; it passes. Continue constrained candidate
+integration and any remaining invalidation edges; G2/G3/G6/G8 remain partial.
 
 ## Resume and records
 
