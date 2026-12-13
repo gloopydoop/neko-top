@@ -42,7 +42,8 @@ module rom_operators
      type(vector_t) :: candidate_objective_enriched_lift
      type(matrix_t) :: candidate_objective_enriched_cross
      real(kind=rp), allocatable, private :: candidate_brinkman_values(:)
-     type(rom_brinkman_assembly_workspace_t), private :: candidate_brinkman_tables
+     type(rom_brinkman_assembly_workspace_t), private :: candidate_forward_brinkman_tables
+     type(rom_brinkman_assembly_workspace_t), private :: candidate_enriched_brinkman_tables
 
      ! Reduced objective blocks retain their physical contributions separately.
      type(vector_t) :: viscous_constant, viscous_linear
@@ -141,12 +142,12 @@ contains
        call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,test_modes, &
             lift_velocity,local,local_lift, &
             this%candidate_brinkman_values(1:forward_test_rank), &
-            this%candidate_brinkman_tables,basis_storage_revision)
+            this%candidate_forward_brinkman_tables,basis_storage_revision)
     else
        call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,trial_modes, &
             lift_velocity,local,local_lift, &
             this%candidate_brinkman_values(1:forward_test_rank), &
-            this%candidate_brinkman_tables,basis_storage_revision)
+            this%candidate_forward_brinkman_tables,basis_storage_revision)
     end if
     forward_seconds = real(MPI_WTIME(),rp)-started
     if (this%candidate_brinkman%get_nrows() /= local%get_nrows() .or. &
@@ -163,7 +164,7 @@ contains
             lift_velocity,this%candidate_enriched_brinkman, &
             this%candidate_objective_enriched_lift, &
             this%candidate_brinkman_values(1:size(test_modes,2)), &
-            this%candidate_brinkman_tables,basis_storage_revision)
+            this%candidate_enriched_brinkman_tables,basis_storage_revision)
        test_seconds = real(MPI_WTIME(),rp)-started
     end if
     call neko_scratch_registry%relinquish_matrix(local_index)
@@ -745,7 +746,8 @@ contains
     call this%candidate_objective_enriched_cross%free()
     if (allocated(this%candidate_brinkman_values)) &
          deallocate(this%candidate_brinkman_values)
-    call this%candidate_brinkman_tables%free()
+    call this%candidate_forward_brinkman_tables%free()
+    call this%candidate_enriched_brinkman_tables%free()
     call this%viscous_constant%free()
     call this%viscous_linear%free()
     call this%viscous_quadratic%free()

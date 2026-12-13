@@ -369,10 +369,10 @@ program rom_operator_cache_revision_diagnostic
   call brinkman_reference%init(2,2); call brinkman_lift_reference%init(2)
   call enriched_brinkman_reference%init(2,2); call enriched_lift_reference%init(2)
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
        71_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
        brinkman_reference,brinkman_lift_reference)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
        brinkman_test_modes,brinkman_test_modes,brinkman_lift, &
@@ -386,21 +386,33 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM operator-owned Brinkman workspace changed assembly values'
   brinkman_test_modes(1,1)%x = 2.0_rp*brinkman_test_modes(1,1)%x
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
        71_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
        brinkman_reference,brinkman_lift_reference)
   if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp) &
        error stop 'ROM retained Brinkman tables failed after in-place mode update'
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_test_modes,brinkman_test_modes,brinkman_lift, &
+       enriched_brinkman_reference,enriched_lift_reference)
+  if (maxval(abs(operators%candidate_enriched_brinkman%x- &
+       enriched_brinkman_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM enriched Brinkman tables failed after in-place mode update'
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
        72_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
        brinkman_reference,brinkman_lift_reference)
   if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp) &
        error stop 'ROM Brinkman tables were stale after storage revision change'
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_test_modes,brinkman_test_modes,brinkman_lift, &
+       enriched_brinkman_reference,enriched_lift_reference)
+  if (maxval(abs(operators%candidate_enriched_brinkman%x- &
+       enriched_brinkman_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM enriched Brinkman tables were stale after storage revision change'
 
   call model%free()
   call operators%free()
