@@ -3608,3 +3608,18 @@ fields and lift subtraction. The integrated CPU application and diagnostic
 aggregate builds pass. The operator cache revision diagnostic passes; the
 adaptive sensitivity smoke exits 0 with 8 modes and objective
 `1.88349396E+01` (experimental algebraic warning unchanged).
+
+## Review repair and objective-window cleanup (`89390de`, `18711df`)
+
+Terra review identified a Fortran lifetime ambiguity from retaining a borrowed
+trial-dictionary pointer through the new basis reference projection. The basis
+now passes its owned matrix directly into POD recovery and validates that the
+matrix is allocated. The CPU application build passes after the repair. The
+review confirmed that the shared fixed/adaptive initial projection preserves
+its prior operands and that streamed reference projection preserves host weight
+staging, scalar weighting, memory rank validation and the recovery reduction;
+streamed production fit execution remains unverified.
+
+The unreferenced `rom_problem` objective window wrapper and its unused import
+were removed, leaving the objective owner as the sole production implementation.
+The CPU `neko-top` and `ROM_low_Re_mini` targets build successfully.

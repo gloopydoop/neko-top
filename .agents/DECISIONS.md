@@ -645,3 +645,12 @@ projection and reduced Gram solve. Fixed and adaptive reassembly now use the
 same operation, preserving canonical Neko state and lift subtraction. The CPU
 aggregate build, operator cache diagnostic and adaptive scalar smoke pass; the
 smoke retains 8 modes and objective `1.88349396E+01`.
+D218 — 2026-12-13 / direct basis dictionary lifetime / integrated at `89390de`:
+The basis-owned reference projection now passes its private owned matrix directly
+to POD recovery instead of retaining a pointer returned from a binding method
+whose actual basis dummy lacked TARGET. CPU application build passes. Terra
+review identified and verified this repair; no mathematical contract changed.
+D219 — 2026-12-13 / remove unused objective window wrapper / integrated at
+`18711df`: Remove the unreferenced `rom_problem` window-measure wrapper and its
+sole import. The shared objective window implementation remains the only
+production path. CPU application and example builds pass.
