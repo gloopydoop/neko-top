@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `b45ad54`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `432c961`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -459,3 +459,11 @@ comparisons, and adaptive smoke pass; Terra review found no alias/lifecycle
 blocker. The common closure residual/derivative contract, constrained enriched
 production comparison, GPU path, and integrated G8 remain open. Continue with
 the first unfinished package in the canonical ledger.
+
+Latest source package `432c961` unifies compatible fixed explicit/implicit
+linear closure contributions for memory and eddy viscosity behind one
+abstract method; their resulting model blocks remain the exact residual and
+derivative terms. Memory auxiliary-state and URANS time-varying paths stay
+specialized. CPU owner and BDF1 diagnostics plus the adaptive smoke pass, and
+Terra review found no sign/placement issue. The first unfinished package is
+the remaining fixed-assembly ownership review; G2/G3/G6/G8 are still partial.

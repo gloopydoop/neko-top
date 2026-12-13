@@ -610,3 +610,14 @@ test blocks separately. CPU aggregate build, cache diagnostic, adaptive smoke
 and 1/2-rank packed assembly comparison pass; independent Terra review finds
 no alias or lifecycle blocker. Constrained enriched production and GPU mirror
 behavior remain unverified.
+D214 — 2026-12-13 / common fixed-linear closure contribution / integrated at
+`432c961`: Add an abstract closure operator contract for fixed explicit and
+implicit linear residual blocks. Memory contributes its fitted operator to the
+explicit residual block; eddy viscosity adds its calibrated molecular term to
+the implicit BDF1 block, including the enriched path. These same blocks feed
+the model residual and exact derivative/adjoint. Keep memory auxiliary-state
+residual/adjoint and URANS time-varying operator/lift methods closure-specific;
+the spatial POD closure is fit-only. CPU build and memory/URANS owner plus
+time-varying BDF1 diagnostics pass. Adaptive smoke retains its objective.
+Independent Terra review finds no placement/sign/derivative blocker. Streamed
+production closure fits and constrained optimizer equivalence remain open.

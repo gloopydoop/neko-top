@@ -2414,6 +2414,28 @@ objective equivalence diagnostic passes with ROM/Neko value error
 CPU algebra and objective compatibility only; no accelerator or performance
 claim is made.
 
+## Common fixed-linear closure contribution (`432c961`)
+
+The shared closure contract now includes an abstract contribution method for
+the fixed reduced explicit and implicit linear blocks. The memory closure
+adds its fitted explicit operator, while the eddy-viscosity closure adds its
+scaled molecular operator to the BDF1 implicit block. The forward-constrained
+enriched eddy path uses the enriched molecular block through the same method.
+These blocks are the residual and exact-derivative representation consumed by
+the reduced model. Memory's auxiliary-state residual/adjoint and URANS's
+time-knot operator/lift stay closure-specific; spatial POD remains fit-only.
+
+The CPU aggregate build and explicit owner targets pass:
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_urans_closure_owner_diagnostic ROM_rugby_ball_timevarying_closure_bdf1_diagnostic -j2`.
+The memory owner diagnostic passes with fit residual `3.88345e-16`; the URANS
+owner reports zero full-stress and projection errors. The time-varying BDF1
+finite-difference and state-dot discrepancies remain `6.92e-11` and
+`1.90e-11`. The adaptive CPU smoke exits 0 with 8 modes and objective
+`1.88349396e+01`, retaining its pre-existing experimental algebraic warning.
+Independent Terra review confirms operator placement, sign and derivative
+semantics. Streamed production closure fitting and constrained optimizer
+equivalence remain unverified.
+
 ## Operator-owned forward spatial blocks (`b45ad54`)
 
 Fixed and adaptive forward assembly now writes linear, implicit and constant
