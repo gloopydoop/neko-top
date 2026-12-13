@@ -2058,10 +2058,10 @@ contains
                overintegration=this%convection_gl)
        end if
     end if
-    if (this%spatial_closure%enabled) call rom_spatial_closure_fit_from_pod( &
-         this%spatial_closure,simulation,this%basis,this%weights,this%lift, &
-         this%scalar_diffusivity,this%convection_gl,this%has_scalar,this%dealias,nu, &
-         trial_mass_local,linear_local,implicit_local,quad_local, &
+    call rom_spatial_closure_fit_from_pod(this%spatial_closure,simulation, &
+         this%basis,this%weights,this%lift,this%scalar_diffusivity, &
+         this%convection_gl,this%has_scalar,this%dealias,nu,trial_mass_local, &
+         linear_local,implicit_local,quad_local, &
          max(0,this%output%get_outer_iteration()),pe_rank==0)
     ! Reduced operators are host-owned dense data; publish the common forward
     ! system through its owner after local fixed/adaptive assembly completes.
