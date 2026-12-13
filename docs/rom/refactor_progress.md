@@ -295,6 +295,14 @@ the operator cache revision diagnostic, and adaptive sensitivity smoke pass.
 Continue with remaining closure/basis ownership and P3B invalidation work;
 G2/G3/G6/G8 remain partial.
 
+P3B invalidation now keys scalar transport blocks by scalar-mode value and
+storage revisions as well as ranks. A first broad active-basis key caused the
+adaptive smoke's scalar-cache assertion to fail after velocity-only updates;
+the corrected scalar-specific revisions preserve that reuse while rejecting
+same-rank scalar changes. CPU app and targeted build, cache revision diagnostic,
+and adaptive smoke pass. Lift/design invalidation paths and integrated P3B
+coverage remain open; G2/G3/G6/G8 remain partial.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

@@ -61,12 +61,15 @@ program rom_operator_cache_revision_diagnostic
   call scalar_cache_test_mode(1)%init(2); scalar_cache_test_mode(1)%x = 1.0_rp
   call operators%build_scalar_transport_cache(scalar_cache_weights,1.0_rp, &
        scalar_cache_diffusivity,scalar_cache_mode,scalar_cache_gradient, &
-       scalar_cache_lift_gradient,scalar_cache_test_mode,scalar_cache_test_gradient)
-  if (.not. operators%can_reuse_scalar_transport(1,0,.false.) .or. &
-       operators%can_reuse_scalar_transport(2,0,.false.) .or. &
-       .not. operators%can_reuse_scalar_transport(1,1,.true.) .or. &
-       operators%can_reuse_scalar_transport(1,2,.true.)) &
-       error stop 'ROM scalar transport cache rank ownership check failed'
+       scalar_cache_lift_gradient,10_i8,20_i8, &
+       scalar_cache_test_mode,scalar_cache_test_gradient)
+  if (.not. operators%can_reuse_scalar_transport(1,0,.false.,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_transport(2,0,.false.,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_transport(1,0,.false.,11_i8,20_i8) .or. &
+       operators%can_reuse_scalar_transport(1,0,.false.,10_i8,21_i8) .or. &
+       .not. operators%can_reuse_scalar_transport(1,1,.true.,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_transport(1,2,.true.,10_i8,20_i8)) &
+       error stop 'ROM scalar transport cache revision ownership check failed'
   call operators%invalidate_scalar_transport_cache()
   call operators%retain_scalar_mixing_cache(2,3,.true.)
   if (.not. operators%can_reuse_scalar_mixing(2,3) .or. &

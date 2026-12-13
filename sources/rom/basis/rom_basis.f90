@@ -65,6 +65,10 @@ module rom_basis
      ! remain monotonic across free/reinitialise cycles of this owner.
      integer(kind=i8) :: active_value_revision = 0_i8
      integer(kind=i8) :: active_storage_revision = 0_i8
+     ! Scalar transport caches depend only on the scalar role; velocity-only
+     ! adaptive updates must not invalidate an unchanged scalar representation.
+     integer(kind=i8) :: scalar_value_revision = 0_i8
+     integer(kind=i8) :: scalar_storage_revision = 0_i8
      type(matrix_t) :: modes
      type(rom_basis_storage_t) :: test_basis
 
@@ -829,6 +833,10 @@ contains
        end if
     end if
     call this%mark_active_storage_changed()
+    if (has_scalar) then
+       this%scalar_value_revision = this%scalar_value_revision + 1_i8
+       this%scalar_storage_revision = this%scalar_storage_revision + 1_i8
+    end if
   end subroutine rom_basis_materialize_active_modes
 
   !> Copy a row interval from the selected test dictionary into caller storage.

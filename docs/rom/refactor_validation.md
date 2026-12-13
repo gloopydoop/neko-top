@@ -3065,3 +3065,15 @@ through a read method. The CPU app and full diagnostic aggregate build pass;
 the operator cache revision diagnostic exits 0 and the adaptive sensitivity
 smoke exits 0 with 8 modes and objective `1.88349396E+01`. No numerical
 performance claim is made.
+
+## Scalar cache dependency invalidation (working tree)
+
+The cache key now includes scalar-mode value and storage revisions in addition
+to trial/test ranks. The first implementation used the combined active-basis
+revisions; the adaptive smoke correctly caught that this disabled scalar cache
+reuse after velocity-only updates. `rom_basis_t` now tracks scalar revisions
+when scalar modes are materialized, and the cache compares those revisions.
+The cache diagnostic checks matching ranks/revisions and rejects same-rank
+value or storage revision changes. The Release CPU app and targeted diagnostic
+build; the cache diagnostic exits 0 and adaptive smoke exits 0 with 8 modes and
+objective `1.88349396E+01`. No performance claim is made.
