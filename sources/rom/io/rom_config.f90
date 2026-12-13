@@ -84,6 +84,7 @@ contains
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
     logical :: found, dealias_fallback, has_single_history_closure
+    logical :: has_transform_tau, has_transform_differentiate
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, lift_source
@@ -234,11 +235,17 @@ contains
          this%diagnostic_audit, .false.)
     call json_get_or_default(rom_parameters, 'diagnostics.audit_exact_algebraic', &
          this%audit_exact_algebraic, .false.)
+    has_transform_tau = rom_parameters%valid_path('basis.transformation.tau')
+    has_transform_differentiate = &
+         rom_parameters%valid_path('basis.transformation.differentiate')
     call json_get_or_default(rom_parameters, 'basis.transformation.type', &
          basis_transform, 'none')
     this%basis_transform = trim(basis_transform)
     call json_get_or_default(rom_parameters, 'basis.transformation.differentiate', &
          this%differentiate_basis, .false.)
+    if (trim(basis_transform) == 'none' .and. &
+         (has_transform_tau .or. has_transform_differentiate)) &
+         call neko_error('optimization.solver.rom.basis.transformation accepts only type when type is none')
     this%experimental_algebraic = trim(this%basis_transform) == 'algebraic'
     if (this%experimental_algebraic) then
        if (this%differentiate_basis) then

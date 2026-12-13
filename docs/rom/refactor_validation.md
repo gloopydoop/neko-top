@@ -4208,3 +4208,33 @@ the entire transformation object when fixed.
 - Six-example CASE schema and Python POD/URANS parser diagnostics — PASS.
 - Non-ROM flat POD compatibility — PASS.
 - `git diff --check` — PASS.
+
+## Fixed-transformation Python/Fortran schema parity and clean CPU build
+
+The Fortran ROM parser now checks whether `basis.transformation.tau` or
+`basis.transformation.differentiate` was explicitly supplied before inserting
+internal defaults. A fixed `type: none` transformation rejects either
+irrelevant field, matching the Python resolver. This preserves the adaptive
+transformation defaults while avoiding JSON default insertion masking the
+user's original CASE fields.
+
+- Clean-first build of `neko-top`, `ROM_low_Re_mini`,
+  `ROM_rugby_ball_diagnostics`, and objective/memory/spatial/URANS closure owner
+  diagnostics — exit 0.
+- Basis ownership/cache revision diagnostic — PASS; repeated materialization
+  and shared/independent trial/test storage checks.
+- Reduced BDF1 adjoint diagnostic — PASS; relative error `1.0598e-12`.
+- Time-varying closure BDF1 diagnostic — PASS; assembly error `2.7756e-17`,
+  finite-difference error `6.9215e-11`, state-dot error `1.9003e-11`.
+- Memory, spatial and URANS closure owner diagnostics — PASS; memory fit
+  residual `3.88345e-16`, spatial retained rank `1/1` with zero residual, and
+  URANS full-stress/projection checks at zero error.
+- Native objective-definition diagnostic — PASS; three definitions.
+- `git diff --check` — PASS.
+- Clean-built `examples/ROM_low_Re_mini/neko` SHA-256:
+  `5bbc59491c1e9567ac2462b33314e5e714042eb37965f8b2de11e187dc19afe5`.
+
+The previously launched historical-source 2+2 MPMD job remains active and is
+not final-source comparison evidence. No canonical production case was started
+while it owns the CPU/streaming resources. Final-source E:E comparison remains
+queued; GPU/HIP remains unverified.
