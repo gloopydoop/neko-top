@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `222bddc` (closure-owned calibration lifecycle);
+implementation: `b8938fc` (volume-constraint policy ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -209,9 +209,9 @@ directly. P1B implementation is complete. G1 passes for the available
 representative CPU scope; broader schema/replay coverage remains part of final
 G8 integration. Continue with the remaining G2/G3/G6/G8 evidence. The active 2+2
 `ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
-CPUs; as of 2026-12-13 it was at step 874 of 1233 (70.87%). It is not evidence
-for the current source. Avoid a competing full MPMD run while it remains active;
-keep doing independent CPU architecture work and focused checks. At `27069f3`,
+CPUs. It is not evidence for the current source. Avoid a competing full MPMD run
+while it remains active; keep doing independent CPU architecture work and focused
+checks. At `27069f3`,
 the per-candidate enriched implicit matrix now
 uses the Neko scratch registry instead of allocating and freeing a dense
 matrix each evaluation. The Release CPU app and diagnostics aggregate compile;
