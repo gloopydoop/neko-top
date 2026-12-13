@@ -9,6 +9,7 @@ module rom_eddy_viscosity
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_objectives, only: rom_objective_config_t
+  use rom_closures, only: rom_closure_capabilities_t
   use lapack_interfaces, only: dgesv
   use logger, only: neko_log
   use utils, only: neko_error
@@ -33,9 +34,24 @@ module rom_eddy_viscosity
      procedure, public :: objective_fit_window => rom_eddy_viscosity_objective_fit_window
      procedure, public :: add_operator => rom_eddy_viscosity_add_operator
      procedure, public :: energy => rom_eddy_viscosity_energy
+     procedure, public :: capabilities => rom_eddy_viscosity_capabilities
   end type rom_eddy_viscosity_closure_t
 
 contains
+
+  subroutine rom_eddy_viscosity_capabilities(this, capabilities)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities = rom_closure_capabilities_t()
+    capabilities%fits_reference_trajectory = .true.
+    capabilities%frozen_between_candidates = .true.
+    capabilities%implicit_step_matrix = .true.
+    capabilities%objective_contribution = this%contributes_to_objective
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%projected_adjoint = .true.
+    capabilities%streamed_recovery = .true.
+    capabilities%overintegrated_quadrature = .true.
+  end subroutine rom_eddy_viscosity_capabilities
 
   subroutine rom_eddy_viscosity_configure(this, requested_ratio, max_ratio, contributes_to_objective)
     class(rom_eddy_viscosity_closure_t), intent(inout) :: this

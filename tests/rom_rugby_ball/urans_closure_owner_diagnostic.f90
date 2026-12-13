@@ -12,7 +12,7 @@ program rom_urans_closure_owner_diagnostic
   use fluid_pnpn, only: fluid_pnpn_t
   use user, only: user_setup
   use neko_ext, only: field_to_vector
-  use rom_closures, only: rom_urans_closure_t
+  use rom_closures, only: rom_urans_closure_t, rom_closure_capabilities_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_operators, only: rom_operators_t
@@ -28,6 +28,7 @@ program rom_urans_closure_owner_diagnostic
   type(simulation_t) :: simulation
   type(fluid_pnpn_t), pointer :: fluid
   type(rom_urans_closure_t) :: closure
+  type(rom_closure_capabilities_t) :: capabilities
   type(rom_basis_t) :: basis
   type(rom_lift_t) :: spatial_lift
   type(vector_t) :: weights
@@ -47,6 +48,14 @@ program rom_urans_closure_owner_diagnostic
   integer :: n, i, j, c, d, k, p, nranks, ierr
   logical :: found
   character(len=1024) :: case_file
+
+  call closure%capabilities(capabilities)
+  if (.not. capabilities%implicit_step_matrix .or. &
+       .not. capabilities%lift_or_constant .or. &
+       .not. capabilities%time_varying_reference .or. &
+       .not. capabilities%streamed_recovery .or. &
+       capabilities%projected_adjoint) &
+       call neko_error('URANS closure capability contract is incorrect')
 
   if (command_argument_count() /= 1) &
        call neko_error('Usage: urans_closure_owner_diagnostic CASE')

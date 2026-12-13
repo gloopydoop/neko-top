@@ -16,7 +16,7 @@ module rom_problem
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
-       rom_spatial_closure_t
+       rom_spatial_closure_t, rom_closure_capabilities_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_memory_closure_fit, only: rom_memory_closure_fit_from_pod
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_fit_from_pod
@@ -346,6 +346,70 @@ contains
     character(len=:), allocatable :: path
     path = this%output%get_outer_directory()
   end function rom_problem_get_outer_output_directory
+
+  !> Aggregate declarative closure capabilities while retaining each closure's
+  !! distinct residual and derivative implementation.
+  subroutine rom_problem_closure_capabilities(this, combined)
+    class(rom_problem_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: combined
+    type(rom_closure_capabilities_t) :: item
+    logical :: has_active_closure
+
+    combined = rom_closure_capabilities_t()
+    combined%exact_discrete_adjoint = .true.
+    combined%projected_adjoint = .true.
+    has_active_closure = .false.
+    if (this%eddy_viscosity%requested_ratio /= 0.0_rp) then
+       has_active_closure = .true.
+       call this%eddy_viscosity%capabilities(item)
+       call rom_problem_merge_closure_capabilities(combined,item)
+    end if
+    if (this%memory_closure%enabled) then
+       has_active_closure = .true.
+       call this%memory_closure%capabilities(item)
+       call rom_problem_merge_closure_capabilities(combined,item)
+    end if
+    if (this%spatial_closure%enabled) then
+       has_active_closure = .true.
+       call this%spatial_closure%capabilities(item)
+       call rom_problem_merge_closure_capabilities(combined,item)
+    end if
+    if (this%urans_closure%enabled) then
+       has_active_closure = .true.
+       call this%urans_closure%capabilities(item)
+       call rom_problem_merge_closure_capabilities(combined,item)
+    end if
+    if (.not. has_active_closure) then
+       combined%exact_discrete_adjoint = .true.
+       combined%projected_adjoint = .true.
+    end if
+  end subroutine rom_problem_closure_capabilities
+
+  subroutine rom_problem_merge_closure_capabilities(combined, item)
+    type(rom_closure_capabilities_t), intent(inout) :: combined
+    type(rom_closure_capabilities_t), intent(in) :: item
+    combined%fits_reference_trajectory = combined%fits_reference_trajectory .or. &
+         item%fits_reference_trajectory
+    combined%frozen_between_candidates = combined%frozen_between_candidates .or. &
+         item%frozen_between_candidates
+    combined%explicit_residual = combined%explicit_residual .or. item%explicit_residual
+    combined%implicit_step_matrix = combined%implicit_step_matrix .or. item%implicit_step_matrix
+    combined%lift_or_constant = combined%lift_or_constant .or. item%lift_or_constant
+    combined%auxiliary_state = combined%auxiliary_state .or. item%auxiliary_state
+    combined%time_varying_reference = combined%time_varying_reference .or. &
+         item%time_varying_reference
+    combined%objective_contribution = combined%objective_contribution .or. &
+         item%objective_contribution
+    combined%exact_discrete_adjoint = combined%exact_discrete_adjoint .and. &
+         item%exact_discrete_adjoint
+    combined%projected_adjoint = combined%projected_adjoint .and. item%projected_adjoint
+    combined%adaptive_basis_transform = combined%adaptive_basis_transform .or. &
+         item%adaptive_basis_transform
+    combined%overintegrated_quadrature = combined%overintegrated_quadrature .or. &
+         item%overintegrated_quadrature
+    combined%streamed_recovery = combined%streamed_recovery .or. item%streamed_recovery
+    combined%diagnostic_fit_only = combined%diagnostic_fit_only .or. item%diagnostic_fit_only
+  end subroutine rom_problem_merge_closure_capabilities
 
   !> Read a spatially uniform physical coefficient without using a stale host
   !! mirror on an accelerator backend.
@@ -1217,6 +1281,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t) :: convection_jacobian(size(this%trajectory%states%x,1))
     type(matrix_t) :: projected_lambda_history
+    type(rom_closure_capabilities_t) :: closure_capabilities
     integer :: e, r, k
     logical :: need_exact_adjoint, need_projected_adjoint
     logical :: need_projected_correlations
@@ -1225,28 +1290,29 @@ contains
 
     e = this%basis%enriched_adjoint_rank
     r = this%trajectory%states%get_nrows()
-    if (this%urans_closure%enabled .and. &
-         (this%sensitivity_source == 'projected_adjoint' .or. &
-          this%diagnostic_audit)) then
-       call neko_error('URANS frozen-closure sensitivity supports exact_galerkin; '// &
-            'projected_adjoint and diagnostic_audit omit the time-varying closure')
-    end if
+    call rom_problem_closure_capabilities(this,closure_capabilities)
+    if (.not. closure_capabilities%exact_discrete_adjoint .and. &
+         (this%sensitivity_source == 'exact_galerkin' .or. &
+          this%sensitivity_source == 'exact_algebraic')) &
+       call neko_error('active ROM closure does not provide an exact discrete adjoint')
+    if (.not. closure_capabilities%projected_adjoint .and. &
+         (this%sensitivity_source == 'projected_adjoint' .or. this%diagnostic_audit)) &
+       call neko_error('active ROM closure does not support projected-adjoint diagnostics')
     call this%adjoint%free(); call this%exact_adjoint%free()
     call this%enriched_lambda_sum%free(); call this%enriched_correlation%free()
     call this%lambda_sum%free(); call this%correlation%free()
-    need_exact_adjoint = this%urans_closure%enabled .or. this%diagnostic_audit .or. &
+    need_exact_adjoint = closure_capabilities%exact_discrete_adjoint .and. &
+         (this%urans_closure%enabled .or. this%diagnostic_audit .or. &
          this%sensitivity_source == 'exact_algebraic' .or. &
-         this%sensitivity_source == 'exact_galerkin'
+         this%sensitivity_source == 'exact_galerkin')
     ! The enriched projected path has no closure term in its discrete
     ! Jacobian. Avoid producing projected-adjoint outputs for closure-enabled
     ! runs unless explicitly selected, in which case fail closed above.
-    need_projected_adjoint = .not. this%urans_closure%enabled .and. &
-         .not. this%spatial_closure%enabled .and. .not. this%memory_closure%enabled .and. &
+    need_projected_adjoint = closure_capabilities%projected_adjoint .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint' .or. &
          this%write_trajectory_fields .or. this%enable_output)
-    need_projected_correlations = .not. this%urans_closure%enabled .and. &
-         .not. this%spatial_closure%enabled .and. .not. this%memory_closure%enabled .and. &
+    need_projected_correlations = closure_capabilities%projected_adjoint .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint')
     this%exact_adjoint_seconds = 0.0_rp

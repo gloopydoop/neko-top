@@ -4,7 +4,7 @@ program rom_memory_closure_owner_diagnostic
   use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_closures, only: rom_memory_closure_t
+  use rom_closures, only: rom_memory_closure_t, rom_closure_capabilities_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -15,6 +15,7 @@ program rom_memory_closure_owner_diagnostic
   type(rom_memory_closure_t) :: closure
   type(rom_memory_closure_t) :: linear_closure
   type(rom_eddy_viscosity_closure_t) :: eddy
+  type(rom_closure_capabilities_t) :: capabilities
   type(matrix_t) :: quadratic(1)
   type(matrix_t) :: molecular, candidate
   type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
@@ -35,6 +36,11 @@ program rom_memory_closure_owner_diagnostic
   if (fit_required .or. .not. eddy%calibrated .or. eddy%ratio /= 0.25_rp) &
        call neko_error('eddy-viscosity owner did not select its fixed ratio')
   call eddy%configure(-1.0_rp,20.0_rp,.true.)
+  call eddy%capabilities(capabilities)
+  if (.not. capabilities%implicit_step_matrix .or. &
+       .not. capabilities%projected_adjoint .or. &
+       .not. capabilities%objective_contribution) &
+       call neko_error('eddy-viscosity closure capability contract is incorrect')
   eddy%calibrated = .false.
   call eddy%prepare_calibration(fit_required)
   if (.not. fit_required .or. eddy%calibrated .or. eddy%ratio /= -1.0_rp) &
@@ -56,6 +62,12 @@ program rom_memory_closure_owner_diagnostic
   indices = [1]
   closure%use_history = .true.
   closure%enabled = .true.
+  call closure%capabilities(capabilities)
+  if (.not. capabilities%explicit_residual .or. &
+       .not. capabilities%auxiliary_state .or. &
+       .not. capabilities%exact_discrete_adjoint .or. &
+       capabilities%projected_adjoint) &
+       call neko_error('memory closure capability contract is incorrect')
   if (.not. closure%needs_fit()) &
        call neko_error('enabled unfitted memory closure did not request its fit')
   closure%tau = 1.0_rp

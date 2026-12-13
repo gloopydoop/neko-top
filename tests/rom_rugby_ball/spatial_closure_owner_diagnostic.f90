@@ -3,11 +3,12 @@ program rom_spatial_closure_owner_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp
   use matrix, only: matrix_t
-  use rom_closures, only: rom_spatial_closure_t
+  use rom_closures, only: rom_spatial_closure_t, rom_closure_capabilities_t
   use utils, only: neko_error
   implicit none
 
   type(rom_spatial_closure_t) :: closure
+  type(rom_closure_capabilities_t) :: capabilities
   type(matrix_t) :: diffusion, linear, quadratic(2)
   real(kind=rp) :: times(3), coefficients(2,3), targets(2,3)
   real(kind=rp) :: high_convection(2,3), lift_convection(2)
@@ -18,6 +19,11 @@ program rom_spatial_closure_owner_diagnostic
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
 
   call neko_init()
+  call closure%capabilities(capabilities)
+  if (.not. capabilities%fits_reference_trajectory .or. &
+       .not. capabilities%diagnostic_fit_only .or. &
+       capabilities%projected_adjoint) &
+       call neko_error('spatial closure capability contract is incorrect')
   call diffusion%init(2,2); call linear%init(2,2)
   call quadratic(1)%init(2,2); call quadratic(2)%init(2,2)
   diffusion%x = 0.0_rp

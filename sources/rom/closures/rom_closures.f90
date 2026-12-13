@@ -21,6 +21,26 @@ module rom_closures
   implicit none
   private
 
+  !> Declarative closure contract. The flags describe supported contribution
+  !! classes; each owner keeps its mathematically specific residual/derivative
+  !! methods rather than implementing a forced common call signature.
+  type, public :: rom_closure_capabilities_t
+     logical :: fits_reference_trajectory = .false.
+     logical :: frozen_between_candidates = .false.
+     logical :: explicit_residual = .false.
+     logical :: implicit_step_matrix = .false.
+     logical :: lift_or_constant = .false.
+     logical :: auxiliary_state = .false.
+     logical :: time_varying_reference = .false.
+     logical :: objective_contribution = .false.
+     logical :: exact_discrete_adjoint = .false.
+     logical :: projected_adjoint = .false.
+     logical :: adaptive_basis_transform = .false.
+     logical :: overintegrated_quadrature = .false.
+     logical :: streamed_recovery = .false.
+     logical :: diagnostic_fit_only = .false.
+  end type rom_closure_capabilities_t
+
   type, public :: rom_urans_closure_t
      logical :: enabled = .false.
      real(kind=rp) :: integration_start_rel = 0.0_rp
@@ -42,6 +62,7 @@ module rom_closures
      procedure, public :: receive => rom_urans_closure_receive
      procedure, public :: project => rom_urans_closure_project
      procedure, public :: project_basis => rom_urans_closure_project_basis
+     procedure, public :: capabilities => rom_urans_closure_capabilities
   end type rom_urans_closure_t
 
   !> Calibrated temporal defect contribution and its fitting evidence.
@@ -84,6 +105,7 @@ module rom_closures
      procedure, public :: add_current_adjoint => rom_memory_closure_add_current_adjoint
      procedure, public :: write_fit_diagnostics => rom_memory_closure_write_fit_diagnostics
      procedure, public :: clear_fit_data => rom_memory_closure_clear_fit_data
+     procedure, public :: capabilities => rom_memory_closure_capabilities
      procedure, public :: free => rom_memory_closure_free
   end type rom_memory_closure_t
 
@@ -107,10 +129,49 @@ module rom_closures
      procedure, public :: fit => rom_spatial_closure_fit
      procedure, public :: form_residual_targets => rom_spatial_closure_form_residual_targets
      procedure, public :: project_reference => rom_spatial_closure_project_reference
+     procedure, public :: capabilities => rom_spatial_closure_capabilities
      procedure, public :: free => rom_spatial_closure_free
   end type rom_spatial_closure_t
 
 contains
+
+  subroutine rom_urans_closure_capabilities(this, capabilities)
+    class(rom_urans_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities = rom_closure_capabilities_t()
+    capabilities%frozen_between_candidates = .true.
+    capabilities%implicit_step_matrix = .true.
+    capabilities%lift_or_constant = .true.
+    capabilities%time_varying_reference = .true.
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%streamed_recovery = .true.
+    capabilities%overintegrated_quadrature = .true.
+  end subroutine rom_urans_closure_capabilities
+
+  subroutine rom_memory_closure_capabilities(this, capabilities)
+    class(rom_memory_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities = rom_closure_capabilities_t()
+    capabilities%fits_reference_trajectory = .true.
+    capabilities%frozen_between_candidates = .true.
+    capabilities%explicit_residual = .true.
+    capabilities%auxiliary_state = this%use_history
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%streamed_recovery = .true.
+    capabilities%overintegrated_quadrature = .true.
+  end subroutine rom_memory_closure_capabilities
+
+  subroutine rom_spatial_closure_capabilities(this, capabilities)
+    class(rom_spatial_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities = rom_closure_capabilities_t()
+    capabilities%fits_reference_trajectory = .true.
+    capabilities%frozen_between_candidates = .true.
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%overintegrated_quadrature = .true.
+    capabilities%streamed_recovery = .true.
+    capabilities%diagnostic_fit_only = .true.
+  end subroutine rom_spatial_closure_capabilities
 
   !> Project the streamed closure using the active basis/lift representation.
   subroutine rom_urans_closure_project_basis(this, weights, basis, lift)
