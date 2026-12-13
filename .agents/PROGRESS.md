@@ -345,3 +345,6 @@ adaptive spatial assembly in `rom_operators_t`. The CPU aggregate and adaptive
 scalar smoke pass. Independent review confirms metric validation remains
 before coefficient/cache setup. Fixed full-stress and constrained E-space
 production comparisons remain open.
+The current working tree routes candidate field output through basis-owned
+velocity/scalar reconstruction. The CPU app and adaptive scalar smoke pass;
+full schema/replay validation remains open under G8.

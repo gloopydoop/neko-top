@@ -3238,3 +3238,13 @@ scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`; an
 independent review verified the restored setup order and ownership. The smoke
 does not cover fixed full-stress or constrained E-space production equivalence;
 those G3 comparisons remain open.
+
+## Basis-owned field output reconstruction
+
+`rom_problem_write_outputs` now routes velocity and scalar field expansion
+through the existing `rom_basis_t` reconstruction operations, matching the
+other output and trajectory paths. This removes its separate manual loop over
+spatial modes; output sampling order and lift inclusion are unchanged. The CPU
+app builds and the adaptive scalar smoke exits 0 with the established 8-mode
+objective `1.88349396E+01`. The smoke validates the common basis/output
+reconstruction path but is not a full serialized-output schema comparison.

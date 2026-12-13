@@ -2213,36 +2213,15 @@ contains
     type(simulation_t), intent(inout) :: simulation
     integer, intent(in) :: inner
     real(kind=rp), intent(in) :: state(:)
-    type(vector_t), pointer :: state_vector, reconstruction
-    integer :: state_index, reconstruction_index
-    integer :: n, r, c, i
     if (.not. this%output%is_initialized()) return
     call this%output%prepare_inner(inner)
-    n = simulation%fluid%u%dof%size(); r = size(state)
-    call neko_scratch_registry%request_vector(state_vector, state_index, r, .true.)
-    state_vector%x = state
-    call neko_scratch_registry%request_vector(reconstruction, reconstruction_index, n, .true.)
-    do c = 1, 3
-       reconstruction = this%lift%velocity_vectors(c)
-       do i = 1, r
-          call vector_add2s2(reconstruction, this%basis%velocity_modes(c,i), state_vector%x(i))
-       end do
-       call vector_to_field(this%output%velocity(c)%field, reconstruction)
-    end do
-    if (this%has_scalar) then
-       reconstruction = this%lift%scalar_vector
-       do i = 1, r
-          call vector_add2s2(reconstruction, this%basis%scalar_modes(i), &
-               state_vector%x(i))
-       end do
-       call vector_to_field(this%output%scalar%field, reconstruction)
-    end if
+    call rom_problem_reconstruct_velocity(this,state,this%output%velocity,.true.)
+    if (this%has_scalar) call rom_problem_reconstruct_scalar(this,state, &
+         this%output%scalar,.true.)
     call this%output%sample_forward(inner)
     call this%output%sample_design(inner)
     call this%output%sample_sensitivity(inner)
     call rom_problem_write_coefficients(this, inner)
-    call neko_scratch_registry%relinquish_vector([state_index, reconstruction_index])
-    nullify(state_vector); nullify(reconstruction)
   end subroutine rom_problem_write_outputs
 
   !> Write reduced forward and adjoint coefficient histories for one inner step.

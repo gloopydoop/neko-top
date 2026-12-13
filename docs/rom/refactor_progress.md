@@ -399,3 +399,8 @@ full-stress, scalar-cache, and constrained-test policies; the problem driver
 keeps setup and lifecycle sequencing. CPU aggregate and adaptive scalar smoke
 pass, with an independent ordering/ownership review. Full-stress and
 constrained E-space production comparisons remain unverified.
+
+The candidate field-output path now uses the basis owner's velocity and scalar
+reconstruction operations rather than duplicating mode expansion in the
+problem driver. CPU app build and adaptive scalar smoke pass; full output
+schema/replay validation remains in G8.
