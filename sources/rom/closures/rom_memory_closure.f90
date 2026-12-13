@@ -21,7 +21,8 @@ module rom_memory_closure
      real(kind=rp) :: relative_ridge = 0.01_rp
      real(kind=rp) :: relative_error = 0.0_rp
      integer :: retained_rank = 0
-     real(kind=rp), allocatable :: explicit_operator(:,:), history_operator(:,:)
+     real(kind=rp), allocatable :: explicit_operator(:,:)
+     real(kind=rp), allocatable, private :: history_operator(:,:)
      integer, allocatable :: fit_indices(:)
      real(kind=rp), allocatable :: singular_values(:), fit_times(:)
      real(kind=rp), allocatable :: fit_reference(:,:), target(:,:), predicted(:,:)
@@ -46,6 +47,9 @@ module rom_memory_closure
      procedure, public :: runtime_size => rom_memory_closure_runtime_size
      procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
      procedure, public :: is_fitted => rom_memory_closure_is_fitted
+     procedure, public :: has_history_operator => rom_memory_closure_has_history_operator
+     procedure, public :: copy_history_operator => rom_memory_closure_copy_history_operator
+     procedure, public :: install_runtime => rom_memory_closure_install_runtime
      procedure, public :: needs_fit => rom_memory_closure_needs_fit
      procedure, public :: add_operator_contribution => &
           rom_memory_closure_add_operator_contribution
@@ -205,6 +209,30 @@ contains
     rom_memory_closure_is_fitted = allocated(this%explicit_operator) .and. &
          allocated(this%history_operator)
   end function rom_memory_closure_is_fitted
+
+  logical function rom_memory_closure_has_history_operator(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_has_history_operator = allocated(this%history_operator)
+  end function rom_memory_closure_has_history_operator
+
+  subroutine rom_memory_closure_copy_history_operator(this, operator)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(out) :: operator(:,:)
+    if (.not. allocated(this%history_operator)) &
+         error stop 'ROM memory history operator requested before fitting'
+    operator = this%history_operator
+  end subroutine rom_memory_closure_copy_history_operator
+
+  !> Install fitted history data into a runtime closure with one owned copy.
+  subroutine rom_memory_closure_install_runtime(this, runtime, indices, tau)
+    class(rom_memory_closure_t), intent(in) :: this
+    class(rom_memory_closure_t), intent(inout) :: runtime
+    integer, intent(in) :: indices(:)
+    real(kind=rp), intent(in) :: tau
+    if (.not. allocated(this%history_operator)) &
+         error stop 'ROM memory runtime requested before history fitting'
+    call runtime%set_runtime(indices,this%history_operator,tau)
+  end subroutine rom_memory_closure_install_runtime
 
   !> Report whether the enabled closure still needs its one-time reference fit.
   logical function rom_memory_closure_needs_fit(this)

@@ -862,9 +862,11 @@ contains
     call this%rom%init(this%operators%mass, candidate_constant, candidate_linear, &
          this%operators%quadratic, candidate_implicit)
     if (this%memory_closure%is_enabled() .and. this%memory_closure%uses_history()) &
-         call this%rom%set_memory( &
-         this%basis%forward_family_indices, this%memory_closure%history_operator, &
-         this%memory_closure%history_timescale())
+         then
+       call this%rom%set_memory_from_closure(this%memory_closure, &
+            this%basis%forward_family_indices, &
+            this%memory_closure%history_timescale())
+    end if
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_matrix(enriched_implicit, &
             enriched_implicit_index, e, e, .true.)
@@ -1009,8 +1011,10 @@ contains
     view%weights => this%weights
     view%scalar_lift => this%lift%scalar_vector
     view%lift_velocity => this%lift%velocity_vectors
-    if (allocated(this%memory_closure%history_operator)) &
-         view%memory_D => this%memory_closure%history_operator
+    if (this%memory_closure%is_enabled() .and. &
+         this%memory_closure%uses_history() .and. &
+         this%memory_closure%has_history_operator()) &
+         call this%memory_closure%copy_history_operator(view%memory_D)
     if (allocated(this%basis%pod_overlap_forward)) &
          view%pod_overlap_forward => this%basis%pod_overlap_forward
     if (allocated(this%basis%pod_overlap_adjoint)) &

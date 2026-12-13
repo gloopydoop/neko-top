@@ -36,7 +36,7 @@ module rom_problem_export
      type(vector_t), pointer :: candidate_brinkman_lift => null()
      type(vector_t), pointer :: weights => null(), scalar_lift => null()
      type(vector_t), pointer :: lift_velocity(:) => null()
-     real(kind=rp), pointer :: memory_D(:,:) => null()
+     real(kind=rp), allocatable :: memory_D(:,:)
      real(kind=rp), pointer :: pod_overlap_forward(:,:) => null()
      real(kind=rp), pointer :: pod_overlap_adjoint(:,:) => null()
      real(kind=rp), pointer :: cross_mass_singular_values(:) => null()
@@ -290,7 +290,7 @@ contains
     call rom_problem_write_quadratic_csv(trim(filename), view%quadratic)
     filename = trim(view%reduced_system_export_directory)//'/a0.csv'
     call rom_problem_write_vector_csv(trim(filename), view%initial_state%x)
-    if (view%memory_closure_enabled .and. view%memory_closure_use_history) then
+    if (allocated(view%memory_D)) then
        call rom_problem_write_matrix_csv(trim(view%reduced_system_export_directory)//'/memory_D.csv', &
             view%memory_D)
        call rom_problem_write_vector_csv(trim(view%reduced_system_export_directory)//'/memory_indices.csv', &

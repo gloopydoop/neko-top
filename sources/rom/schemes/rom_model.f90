@@ -48,6 +48,7 @@ module rom_model
      type(matrix_t), allocatable :: quadratic(:)
    contains
      procedure, public :: set_memory => rom_model_set_memory
+     procedure, public :: set_memory_from_closure => rom_model_set_memory_from_closure
      procedure, public :: init => rom_model_init
      procedure, public :: free => rom_model_free
      procedure, public :: rhs => rom_model_rhs
@@ -191,6 +192,16 @@ contains
     call this%memory_closure%set_runtime(indices,operator,tau)
     this%revision = rom_model_next_revision()
   end subroutine rom_model_set_memory
+
+  !> Copy fitted memory data directly from its owner into model runtime state.
+  subroutine rom_model_set_memory_from_closure(this, fitted, indices, tau)
+    class(rom_model_t), intent(inout) :: this
+    type(rom_memory_closure_t), intent(in) :: fitted
+    integer, intent(in) :: indices(:)
+    real(kind=rp), intent(in) :: tau
+    call fitted%install_runtime(this%memory_closure,indices,tau)
+    this%revision = rom_model_next_revision()
+  end subroutine rom_model_set_memory_from_closure
 
   !> Release all reduced operators owned by the model.
   subroutine rom_model_free(this)
