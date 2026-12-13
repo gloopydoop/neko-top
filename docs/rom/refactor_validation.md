@@ -3762,3 +3762,7 @@ exact prior time expression and unchanged forward/transpose equations.
 ## URANS reduced export ownership (`24900a7`)
 
 Reduced knot operators/lifts and received outer-iteration metadata are private to `rom_urans_closure_t`. The closure exposes knot/outer queries and copies its reduced-size time/operator/lift data into a host snapshot for the existing standalone exporter. CSV names, time-origin addition, and knot/i/j order are preserved. CPU app and full diagnostic aggregate builds pass; the closure owner diagnostic reports all projection/time/operator/lift errors as zero. The reduced-system export diagnostic passes with manufactured two-knot data and emits shifted times 0.1/0.3 and expected operator/lift rows. Independent Terra review reran that diagnostic and passed. Knot-time storage and full-space received fields remain public and need later encapsulation.
+
+## Objective-kind flag ownership (`9470206`)
+
+The viscous, Brinkman and scalar-mixing presence flags are private to `rom_objective_config_t`; problem/sensitivity/eddy-fit consumers use read-only queries. Synthetic diagnostics use a typed presence setter. Configuration parsing still rejects an empty objective list. CPU app, mini-app and full diagnostics aggregate builds pass. Objective weight, sensitivity-correlation, objective algebra and native objective-definition diagnostics pass; the native adapter still recognizes all three definitions. Independent Terra review passes and confirms no objective formula, time window or weight change.
