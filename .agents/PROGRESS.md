@@ -142,3 +142,9 @@ and supplies narrow snapshots/views; broader schema/replay coverage remains
 under G8. Read-only inspection reconfirmed local-host versus global
 device contraction semantics and no second device MPI reduction. GPU remains
 unverified. Latest source package `73ea370`.
+
+Current Release CPU owner checks also pass at source `73ea370`: nonorthogonal
+trajectory/objective/sensitivity and FD, basis-transform JVP/VJP, memory and
+spatial closure fitting, case-backed URANS basis projection, and time-varying
+BDF1/adjoint FD/Taylor checks. Full G2/G3/G6/G8 integrated coverage is still
+open; see the canonical validation ledger for measured values and limits.

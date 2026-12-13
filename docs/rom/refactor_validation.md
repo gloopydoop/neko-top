@@ -2645,3 +2645,15 @@ Device calls use Neko's globally reducing `vector_glsc*` and
 communication counters are separate. Pointer tables are operation-scoped and
 non-owning. No GPU execution or performance measurement was available, so no
 accelerator change or performance claim follows from this inspection.
+
+## Current CPU owner diagnostics (`73ea370`)
+
+Serial one-rank checks on the integrated Release build pass: nonorthogonal
+dictionary trajectory/objective/sensitivity relative errors
+`1.1102e-16` / `1.7347e-18` / `1.0842e-19`, coordinate sensitivity FD
+`3.0570e-13`; algebraic transform JVP/VJP error `3.4694e-18`; memory
+closure residual `3.88345e-16`; spatial closure residual `0`; URANS owner
+projection errors `0,0,0`; and time-varying BDF1/adjoint FD error
+`6.9215e-11` with decreasing quadratic Taylor remainders. These checks cover
+owner contracts only and do not close streamed production, GPU, constrained
+optimizer or final integrated gates.
