@@ -46,3 +46,11 @@ historical-executable 2+2 MPMD run is still active; no competing production
 case has been started. Final-source MPMD comparison remains UNVERIFIED. See
 `docs/rom/configuration.md` and the latest entry in
 `docs/rom/refactor_validation.md`.
+
+A clean final-source CPU rebuild now passes for `neko-top`, `ROM_low_Re_mini`,
+the full diagnostics aggregate, and closure/objective owner diagnostics.
+Rebuilt lifecycle, nonorthogonal dictionary, reduced BDF1 adjoint,
+time-varying closure, objective definition, and memory/spatial/URANS owner
+checks pass. Exact commands and errors are recorded in
+`docs/rom/refactor_validation.md`. The active production MPMD comparison remains
+open.

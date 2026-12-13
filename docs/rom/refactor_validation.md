@@ -4052,3 +4052,30 @@ case was launched. Therefore a final-source, canonical-CASE end-to-end
 comparison is still UNVERIFIED. GPU/HIP hardware is unavailable; no GPU result
 or performance claim is made. The configuration change does not alter the
 previously recorded scientific baseline discrepancies.
+
+## Clean final-source CPU rebuild and focused regression rerun (`c3ce05e`)
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --clean-first
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics
+  ROM_rugby_ball_objective_definition_diagnostic
+  ROM_rugby_ball_urans_closure_owner_diagnostic
+  ROM_rugby_ball_memory_closure_owner_diagnostic
+  ROM_rugby_ball_spatial_closure_owner_diagnostic -j2` — exit 0.
+- Built the nonorthogonal dictionary, reduced BDF1 adjoint, and time-varying
+  closure diagnostics after the clean pass — exit 0.
+- On the rebuilt binaries: basis lifecycle/cache revision passes;
+  nonorthogonal trajectory/objective/sensitivity relative errors are
+  `1.1102e-16`, `1.7347e-18`, `1.0842e-19`; BDF1 sensitivity FD error is
+  `3.0570e-13`; reduced BDF1 adjoint relative error is `1.0598e-12`;
+  time-varying closure assembly error is `2.7756e-17`, FD error is
+  `6.9215e-11`, and state-dot error is `1.9003e-11`.
+- Current-source objective definition diagnostic passes (3 native definitions).
+  Memory closure fit residual is `3.88345e-16`; spatial fit rank is `1/1`
+  with zero residual; URANS policy and projection errors are zero.
+- Rebuilt `examples/ROM_low_Re_mini/neko` SHA-256 remains
+  `3f4217293c57aa682ed7824b613f4196d2c15d1277ae3c570b379fcd4081d357`.
+
+The 2+2-rank production URANS run remains active (PIDs 3587476, 3587479,
+3587481; elapsed over one day). No final-source MPMD comparison has been
+launched while it is active. The CPU integration gate therefore remains open;
+GPU/HIP execution remains unavailable and unverified.
