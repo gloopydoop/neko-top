@@ -3778,3 +3778,7 @@ Knot times, streamed fields and fields-per-knot are private. `receive` now uses 
 ## URANS payload time/field ownership (`ef6872d`)
 
 `rom_urans_closure_t` now privately owns knot times, streamed reference fields and fields-per-knot. Recovery fills local buffers and the closure adopts the payload through a validated metadata/count operation and `move_alloc`; received marking is private. CPU app, mini-app, and URANS owner/FF diagnostic targets compile. The owner diagnostic passes with zero full-stress and time/operator/lift projection errors. Independent Terra review confirms the existing recovery protocol, payload and projection are preserved. Time ordering/finiteness and DOF checks remain in existing production recovery/projection validation; the adoption boundary checks metadata/count.
+
+## Fitted memory history operator ownership (`0219817`)
+
+The fitted memory history matrix is private. The closure exposes presence/copy operations; the problem driver delegates one-copy installation into the model runtime, which increments model revision once as before. The reduced-system export view receives an allocatable snapshot only for enabled history mode with a fitted matrix, preserving export selection and lifetime. CPU app, mini-app and diagnostics aggregate builds pass; the memory owner diagnostic exits 0 with residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra review confirms no runtime/export or scientific change. Production streamed-fit integration remains unverified.
