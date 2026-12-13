@@ -39,6 +39,8 @@ module rom_closures
      logical :: overintegrated_quadrature = .false.
      logical :: streamed_recovery = .false.
      logical :: diagnostic_fit_only = .false.
+   contains
+     procedure, public :: merge => rom_closure_capabilities_merge
   end type rom_closure_capabilities_t
 
   type, public :: rom_urans_closure_t
@@ -134,6 +136,34 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Combine active closure declarations: contribution support is a union,
+  !! while a requested adjoint path must be supported by every active owner.
+  subroutine rom_closure_capabilities_merge(this, item)
+    class(rom_closure_capabilities_t), intent(inout) :: this
+    type(rom_closure_capabilities_t), intent(in) :: item
+    this%fits_reference_trajectory = this%fits_reference_trajectory .or. &
+         item%fits_reference_trajectory
+    this%frozen_between_candidates = this%frozen_between_candidates .or. &
+         item%frozen_between_candidates
+    this%explicit_residual = this%explicit_residual .or. item%explicit_residual
+    this%implicit_step_matrix = this%implicit_step_matrix .or. item%implicit_step_matrix
+    this%lift_or_constant = this%lift_or_constant .or. item%lift_or_constant
+    this%auxiliary_state = this%auxiliary_state .or. item%auxiliary_state
+    this%time_varying_reference = this%time_varying_reference .or. &
+         item%time_varying_reference
+    this%objective_contribution = this%objective_contribution .or. &
+         item%objective_contribution
+    this%exact_discrete_adjoint = this%exact_discrete_adjoint .and. &
+         item%exact_discrete_adjoint
+    this%projected_adjoint = this%projected_adjoint .and. item%projected_adjoint
+    this%adaptive_basis_transform = this%adaptive_basis_transform .or. &
+         item%adaptive_basis_transform
+    this%overintegrated_quadrature = this%overintegrated_quadrature .or. &
+         item%overintegrated_quadrature
+    this%streamed_recovery = this%streamed_recovery .or. item%streamed_recovery
+    this%diagnostic_fit_only = this%diagnostic_fit_only .or. item%diagnostic_fit_only
+  end subroutine rom_closure_capabilities_merge
 
   subroutine rom_urans_closure_capabilities(this, capabilities)
     class(rom_urans_closure_t), intent(in) :: this

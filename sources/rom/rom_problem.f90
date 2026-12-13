@@ -362,54 +362,28 @@ contains
     if (this%eddy_viscosity%requested_ratio /= 0.0_rp) then
        has_active_closure = .true.
        call this%eddy_viscosity%capabilities(item)
-       call rom_problem_merge_closure_capabilities(combined,item)
+       call combined%merge(item)
     end if
     if (this%memory_closure%enabled) then
        has_active_closure = .true.
        call this%memory_closure%capabilities(item)
-       call rom_problem_merge_closure_capabilities(combined,item)
+       call combined%merge(item)
     end if
     if (this%spatial_closure%enabled) then
        has_active_closure = .true.
        call this%spatial_closure%capabilities(item)
-       call rom_problem_merge_closure_capabilities(combined,item)
+       call combined%merge(item)
     end if
     if (this%urans_closure%enabled) then
        has_active_closure = .true.
        call this%urans_closure%capabilities(item)
-       call rom_problem_merge_closure_capabilities(combined,item)
+       call combined%merge(item)
     end if
     if (.not. has_active_closure) then
        combined%exact_discrete_adjoint = .true.
        combined%projected_adjoint = .true.
     end if
   end subroutine rom_problem_closure_capabilities
-
-  subroutine rom_problem_merge_closure_capabilities(combined, item)
-    type(rom_closure_capabilities_t), intent(inout) :: combined
-    type(rom_closure_capabilities_t), intent(in) :: item
-    combined%fits_reference_trajectory = combined%fits_reference_trajectory .or. &
-         item%fits_reference_trajectory
-    combined%frozen_between_candidates = combined%frozen_between_candidates .or. &
-         item%frozen_between_candidates
-    combined%explicit_residual = combined%explicit_residual .or. item%explicit_residual
-    combined%implicit_step_matrix = combined%implicit_step_matrix .or. item%implicit_step_matrix
-    combined%lift_or_constant = combined%lift_or_constant .or. item%lift_or_constant
-    combined%auxiliary_state = combined%auxiliary_state .or. item%auxiliary_state
-    combined%time_varying_reference = combined%time_varying_reference .or. &
-         item%time_varying_reference
-    combined%objective_contribution = combined%objective_contribution .or. &
-         item%objective_contribution
-    combined%exact_discrete_adjoint = combined%exact_discrete_adjoint .and. &
-         item%exact_discrete_adjoint
-    combined%projected_adjoint = combined%projected_adjoint .and. item%projected_adjoint
-    combined%adaptive_basis_transform = combined%adaptive_basis_transform .or. &
-         item%adaptive_basis_transform
-    combined%overintegrated_quadrature = combined%overintegrated_quadrature .or. &
-         item%overintegrated_quadrature
-    combined%streamed_recovery = combined%streamed_recovery .or. item%streamed_recovery
-    combined%diagnostic_fit_only = combined%diagnostic_fit_only .or. item%diagnostic_fit_only
-  end subroutine rom_problem_merge_closure_capabilities
 
   !> Read a spatially uniform physical coefficient without using a stale host
   !! mirror on an accelerator backend.
