@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2127505`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `3c04e26`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -109,3 +109,7 @@ Objective/constraint owners clear masks on reconfiguration. The problem driver
 also no longer duplicates the spatial closure's enabled check; the fit owner
 handles that policy. CPU objective and spatial-closure diagnostics and the
 integrated CPU build pass. Streamed spatial fitting remains unverified.
+
+The volume constraint owner now writes its value derivative, including the
+disabled zero row. CPU constraint, objective and aggregate checks pass. The
+constant-average MMA derivative rule is preserved; GPU remains unverified.

@@ -25,8 +25,9 @@ replacements.
   array (`external/neko/src/math/bcknd/device/device_math.F90:1331-1439`).
 - Neko's `projection_t` (`external/neko/src/common/projection.f90`) owns
   host/device basis storage and projection workspace and consumes the native
-  batched device contraction. ROM's current batched kernel independently
-  allocates and frees its device pointer table on each call.
+  batched device contraction. ROM's batched kernel uses a non-owning device
+  pointer table retained for the spatial-assembly operation and released
+  before its basis vectors; it does not allocate the table per contraction.
 - `operators::opgrad` is backend-dispatched weak `wgradm1`, not an unweighted
   physical gradient (`external/neko/src/math/operators.f90:308-344`).
 - `operators::conv1` is a backend-dispatched SEM convection action with
@@ -77,6 +78,11 @@ identical.
   Bounded panels preserve the existing mode-pair order and packed communicator
   reduction. The original contractions remain for small rank, device and
   unsupported precision paths (P7C).
+- Host packed reduction helpers retain their `rp` staging and `xp` conversion
+  buffers in the ROM assembly owner. They preserve the single existing global
+  reduction; the native device-global path remains separate to avoid a second
+  MPI reduction. One- and two-rank CPU assembly comparisons pass at roundoff
+  scale; no performance claim is made.
 - Reduced optimizer constraints delegate to Neko-TOP's initialized native
   `problem_t` constraint list and raw sensitivity getters, while ROM retains
   its state-to-design mapping. Objective definitions use the same configured

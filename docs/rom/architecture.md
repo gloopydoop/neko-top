@@ -10,8 +10,10 @@ have narrower owners:
 
 - `rom_basis_t` owns working/reference basis vectors, family metadata and
   revision tracking, configured rank selection, trial/test metric assembly,
-  orthogonalisation, projection, transform and family handoff. Detailed basis
-  operations are separated into `rom_basis_*` modules.
+  orthogonalisation, projection, transform and family handoff. Adaptive
+  velocity transform application and velocity/scalar derivative preparation
+  are one narrow basis-owned update. Detailed basis operations are separated
+  into `rom_basis_*` modules.
 - `rom_lift_t` owns GLL lift vectors and gradients; `rom_overintegration_t`
   owns GL coefficients, interpolation and Neko dealiasing state.
 - `rom_operators_t` owns reduced fixed operators and projected tensors.
@@ -28,8 +30,10 @@ have narrower owners:
   `rom_eddy_viscosity_fit` modules own their streamed reference projection
   and fitting workflows. These closures keep specialized runtime contracts
   for operator, auxiliary-history and time-knot contributions. Objective and
-  constraint definitions and reduced adapters live in `rom_objectives` and
-  the existing Neko-TOP problem machinery.
+  constraint definitions, zone masks, domain measures, reduced value
+  evaluation and the volume MMA derivative live in `rom_objectives`; the
+  problem driver delegates those operations while retaining design extraction
+  and optimizer integration.
 - `rom_projection_operator` implements Neko's `ax_t` integration point and
   uses linked KSP/PC, coefficient, gather-scatter, BC and scratch-registry
   infrastructure. `rom_sensitivity`, `rom_vector_potential` and
@@ -54,11 +58,12 @@ precision execution retains the prior contraction path.
 
 ## Open integration and science work
 
-Several long `rom_problem` routines still coordinate substantial work and
-remain active decomposition targets, especially adaptive mode sensitivity,
-fixed/adaptive operator refresh and constrained basis reception. CPU focused
-checks cover the new owners; production streamed closure-fit and constrained
-F/A equivalence still need integrated comparisons.
+Several long `rom_problem` routines still coordinate substantial work,
+especially adaptive mode sensitivity and fixed/adaptive operator refresh.
+Constrained basis reception, objective mask setup and adaptive basis derivative
+preparation already route through their owners. CPU focused checks cover these
+owners; production streamed closure-fit and constrained F/A equivalence still
+need integrated comparisons.
 
 G2 remains partial: the observed projection-transpose and admissibility
 failures are documented baseline defects, and operator-cache lifecycle/science

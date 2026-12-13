@@ -2484,3 +2484,15 @@ implementation. The CPU spatial closure owner diagnostic passes with both
 fitting configurations (rank `1/1`, residual `0`); the integrated app and full
 diagnostic aggregate compile. Production streamed spatial fitting remains
 unverified.
+
+## Volume constraint gradient ownership (`3c04e26`)
+
+`rom_volume_constraint_t%write_gradient` now writes the masked constant-average
+MMA derivative row, including the disabled zero row, through its owner. The
+problem driver retains design extraction and delegates both value and gradient
+work. The CPU objective definition diagnostic checks disabled, maximum and
+minimum rows against `[0.5, 0.25]` and `[-0.5, -0.25]` for the two-point
+fixture. Objective-weight and native objective-definition checks pass, and the
+Release CPU app and complete diagnostic aggregate compile. The existing
+constant-average convention and single raw-design global integration are
+unchanged; GPU execution is unverified.
