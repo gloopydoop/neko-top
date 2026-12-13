@@ -3336,3 +3336,23 @@ established case workspace passed as above. Independent Terra review of
 `56703e0` found no blocking issue and independently reproduced the smoke result.
 Its source-path review covers the scalar algebraic branch; the no-scalar,
 projected and vector-potential runtime paths remain unverified.
+
+## Shared FOM/ROM volume constraint definitions (`81b8796`)
+
+The native `volume_constraint` module now owns the scalar inequality formula
+and raw design density sign. Both its FOM constraint and the ROM volume owner
+call these definitions. Existing FOM mapping/mask handling, ROM mask and
+normalization, disabled sentinel, and ROM mapping rejection remain separate
+and unchanged. The objective-definition diagnostic was stale against the
+current trajectory evaluator and private operator cache API; it now uses the
+current signatures/accessor and supplies the reduced test's domain value.
+
+The CPU app and objective-definition diagnostic build with
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_diagnostics -j2`.
+The objective-definition diagnostic was built directly after repairing its
+stale API calls. From `examples/ROM_low_Re_mini`,
+`OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case`
+exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Independent Terra
+review reran the diagnostic and confirmed min/max signs and preserved mapping
+and mask contracts. This is a focused scalar check, not full optimizer or
+streamed-closure validation.

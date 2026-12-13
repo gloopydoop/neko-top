@@ -511,4 +511,12 @@ smoke exits 0 with 8 modes and objective `1.88349396E+01`. The established
 experimental algebraic warning remains; vector-potential runtime convergence
 is still unverified. Independent Terra review passes with no blocking defect
 and reproduced the scalar algebraic smoke. No-scalar, projected and
-vector-potential runtime paths remain unverified.
+D203 — 2026-12-13 / shared volume constraint definitions / integrated at
+`81b8796`: Define the volume inequality value and raw density sign once in
+Neko-TOP's native constraint module and use them from both the FOM and ROM
+constraints. Keep their distinct masks, mapping, normalization and lifecycle
+paths; ROM continues to reject mapping. Repair the objective-definition
+diagnostic's stale trajectory-evaluator/cache access and set its explicit
+viscous domain. CPU app/test build and native-versus-ROM objective diagnostic
+pass. Independent Terra review confirms the scalar contract and G6 focused
+check pass; streamed closure and integrated optimizer checks remain open.

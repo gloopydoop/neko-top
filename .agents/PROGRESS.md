@@ -383,3 +383,10 @@ interface review passes with no blocker; non-scalar and alternate transform
 paths remain unverified. Continue substantive architecture work;
 constrained production, streamed closure, accelerator and final integration
 gates remain open.
+
+At `81b8796`, FOM and ROM volume constraints share the native inequality and
+raw density-sign definitions. The objective-definition diagnostic was updated
+to the current evaluator/cache APIs and now explicitly sets its viscous domain;
+the CPU diagnostic passes and Terra G6 review found no blocker. Continue with
+remaining closure/objective and problem-driver ownership gaps; the constrained
+production and streamed-closure cases remain open.

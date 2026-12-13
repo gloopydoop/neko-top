@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `2630dd8` (closure configuration ownership);
+implementation: `81b8796` (shared volume constraint definitions);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,9 +164,9 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue the G3 constrained production comparison for fixed and adaptive
-operator publication, then close remaining closure/objective ownership gaps and
-the streamed-closure production comparison. The fixed/adaptive local spatial
+Continue substantive closure/objective and problem-driver ownership work while
+the existing CPU MPMD case runs; do not launch a competing production job. The
+G3 constrained production comparison remains open. The fixed/adaptive local spatial
 block builds now live in `rom_operators_t`; the problem driver retains setup,
 eligibility, lifecycle and initial-state sequencing. Do not weaken existing
 policy distinctions to force a shared path. G2/G3/G6/G8 remain partial.
@@ -442,3 +442,9 @@ streamed closure fitters use borrowed views, diagnostics copy only selected
 rows, and scalar BC restriction is a basis operation. The aggregate CPU build,
 nonorthogonal/cache/scalar transport diagnostics and adaptive scalar smoke
 pass. The constrained production comparison remains open.
+
+At `81b8796`, FOM and ROM volume constraints share the native inequality and
+raw density-sign definitions. The focused objective-definition diagnostic
+passes and independent Terra review confirms the scalar contracts match. ROM
+mapping rejection and the FOM's mapping/mask path are unchanged. Streamed
+closure and full optimizer comparisons remain open.
