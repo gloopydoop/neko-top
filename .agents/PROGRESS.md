@@ -154,3 +154,7 @@ algebra/zero-weight behavior, scalar transport, and basis/operator cache
 revision. The export artifacts are under `/tmp/rom_refactor_p1b_export_recheck/`.
 The focused checks do not replace full replay or streamed optimizer
 comparisons; G2/G3/G6/G8 remain open.
+
+The integrated Release CPU build at `73ea370` passes for `neko-top`,
+`ROM_low_Re_mini` and the complete diagnostics aggregate. This is compile
+evidence only; the remaining G2/G3/G6/G8 runs and final review remain open.

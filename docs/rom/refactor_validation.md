@@ -2669,3 +2669,16 @@ pass: objective algebra; objective zero-weight behavior; scalar transport
 errors `6.9389e-18`, `1.7347e-18`, `3.4694e-18`; and basis/cache revision
 ownership. These are focused diagnostic checks, not full output replay or
 streamed optimizer equivalence.
+
+## Integrated Release CPU aggregate (`73ea370`)
+
+After the configuration, adjoint, facade and output-lifecycle packages were
+integrated, this command passed:
+
+```text
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+```
+
+This confirms the application and full diagnostic aggregate compile on CPU;
+it is not execution of every diagnostic or the full streamed MPMD comparison.
