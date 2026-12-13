@@ -664,3 +664,9 @@ reports exact zero full-stress policy and projection errors.
 The `87723ca` package's one-rank adaptive scalar smoke was rerun on the
 integrated source and exits 0 with 8 modes and objective `1.88349396E+01`;
 the pre-existing experimental algebraic warning is unchanged.
+The current integrated one-rank CPU operator equivalence diagnostic was rerun
+with the maintained `/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case`
+fixture after `87723ca`; exit 0 at `5e-13`, including rectangular Petrov
+convection error `1.07e-16`. The diagnostic launched earlier with the ordinary
+ROM mini case was stopped after identifying that it opens an SST recovery
+stream; it produced no test result and was not a regression failure.

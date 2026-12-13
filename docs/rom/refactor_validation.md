@@ -3637,3 +3637,18 @@ components.
 After `87723ca`, the adaptive scalar smoke also exits 0 from
 `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with 8 modes and objective
 `1.88349396E+01`; the existing experimental algebraic warning is unchanged.
+
+## Integrated one-rank operator equivalence after `87723ca`
+
+Using the maintained fixture `/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case`,
+run from that fixture directory:
+
+`OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_cpu_assembly_regression_diagnostic ROM_cpu_assembly.case /tmp/rom_cpu_assembly_latest.csv`
+
+The current integrated CPU executable exits 0 at the declared `5e-13`
+tolerance. Reported relative Frobenius errors are mass `0`, diffusion
+`1.54e-16`, Brinkman `2.08e-16`, Brinkman lift `1.13e-16`, convection
+`9.23e-17`, scalar linear/constant/quadratic/implicit all `0`, Petrov cross
+mass `3.47e-16`, Petrov Brinkman `2.81e-16`, Petrov Brinkman lift
+`4.23e-16`, and rectangular Petrov convection (test rank 2, trial rank 3)
+`1.07e-16`.
