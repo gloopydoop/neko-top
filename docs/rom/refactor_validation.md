@@ -3924,7 +3924,7 @@ two-point minimum guards against acceptance at one isolated step.
 - At `2e-3`, mapped-chi/design errors are `1.094e-13`/`1.084e-13`; at `1e-3`, `2.197e-13`/`2.194e-13`, against unchanged `4.188e-12` tolerances. The finite-difference estimates differ by about `1.1e-13`; smaller steps show increasing cancellation error. Best scaled errors are `0.02612`/`0.02588`.
 - Independent Terra source/log review — PASS for the diagnostic change and two-point guard. The manufactured basis still emits its existing failed admissibility-projection warning, and optimizer pairing gap (`3.748e-7`) remains outside this test's acceptance; G4–G5 remain partial.
 
-## Nonorthogonal dictionary diagnostic API repair (`de537be`)
+## Nonorthogonal dictionary diagnostic API repair (`e1d4fc6`)
 
 Updated the synthetic BDF1 mode-cotangent fixture to provide its viscous and
 Brinkman masks through `rom_objective_config_t`, matching the current
