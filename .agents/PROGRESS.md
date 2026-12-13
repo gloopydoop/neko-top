@@ -172,3 +172,9 @@ uses the Neko scratch registry instead of allocate/free on every evaluation.
 The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
 diagnostics aggregate passes. Constrained runtime and performance are not
 claimed. Continue open G2/G3/G6/G8 work; the old 2+2 MPMD job remains active.
+
+At `34a8ac2`, adaptive candidate transform setup reuses its existing
+reference-difference vector for the temporary design field and removes one
+design-sized scratch vector. The transform JVP/VJP diagnostic, one-rank
+adaptive smoke, and full CPU diagnostic aggregate build pass. Scientific
+admissibility of the experimental algebraic path remains open.

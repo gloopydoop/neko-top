@@ -344,3 +344,12 @@ scratch registry. Preserve the same matrix difference and initialize the
 linearized adjoint before relinquishing the scratch object. Release CPU app
 and diagnostics aggregate compile; constrained runtime and allocation
 performance are not claimed.
+D181 — 2026-12-13 / adaptive transform storage / integrated at `34a8ac2`:
+Build the adaptive candidate D field in the existing reference-difference
+workspace, form the ratio, then overwrite the workspace with the absolute
+reference difference used for the projection-change decision. Remove one
+design-sized vector from `rom_problem_update_adaptive_modes`; preserve the
+order and values of the design, ratio, and optional vector-potential factor.
+The transform contract diagnostic, one-rank adaptive smoke, and Release CPU
+aggregate build pass. No performance claim; the experimental algebraic path
+remains scientifically unverified.

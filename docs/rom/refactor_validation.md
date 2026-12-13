@@ -2718,3 +2718,23 @@ cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
 
 This verifies compilation only. The live constrained candidate runtime is not
 covered by this build, and no allocation-performance claim is made.
+
+## Adaptive candidate workspace reuse (`34a8ac2`)
+
+`rom_transform_prepare_candidate_design` now builds `D=1+tau*chi` in the
+reference-difference vector, computes the ratio, and overwrites that same
+vector with `|D-D_ref|`. The problem driver no longer requests a third
+design-sized vector for this intermediate. The denominator validity checks,
+ratio values, optional vector-potential factor and projection-change decision
+are preserved. The transform API and its CPU contract diagnostic were updated
+together.
+
+Checks on the CPU:
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_basis_transform_contract_diagnostic ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; JVP/VJP relative error `3.4694e-18`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; 8 modes, objective `1.88349396e+01`. The existing experimental algebraic warning remains.
+- Full CPU `neko-top`, `ROM_low_Re_mini`, and `ROM_rugby_ball_diagnostics` aggregate build — exit 0.
+
+No performance claim is made; GPU execution and the scientific admissibility
+of the experimental algebraic path remain unverified.

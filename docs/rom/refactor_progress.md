@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `27069f3` (closure capability contract and reusable enriched
-candidate matrix scratch);
+implementation: `34a8ac2` (closure capability contract and candidate workspace
+reuse);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -156,6 +156,10 @@ focused checks. At `27069f3`, the per-candidate enriched implicit matrix now
 uses the Neko scratch registry instead of allocating and freeing a dense
 matrix each evaluation. The Release CPU app and diagnostics aggregate compile;
 the live constrained candidate runtime is not exercised by this compile.
+At `34a8ac2`, adaptive candidate preparation reuses its reference-difference
+vector as the temporary D field, removing one design-sized scratch vector.
+Transform JVP/VJP, the CPU adaptive smoke and the full diagnostic aggregate
+build pass; the smoke retains the experimental algebraic warning.
 
 ## Resume and records
 
