@@ -38,7 +38,7 @@ module simulation_POD_state_recover
   use case, only: case_t
   use json_file_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
-       json_extract_item
+       json_extract_item, json_get_subdict_or_empty
   use field, only: field_t
   use registry, only: neko_registry
   use file, only: file_t
@@ -229,6 +229,7 @@ contains
     character(len=:), allocatable :: basis_transform
     character(len=:), allocatable :: closure_type, eddy_mode
     type(json_file) :: closure_parameters
+    type(json_file) :: rom_parameters
     integer :: n_closures, i_closure
 
     ! The forward stream is the state-recovery baseline.  The adjoint stream
@@ -261,11 +262,15 @@ contains
     call json_get_or_default(params, "debug", debug, .false.)
     has_adjoint_stream = params%valid_path('adjoint_stream')
     stream_adjoint = has_adjoint_stream
-    call json_get_or_default(neko_case%params, &
-         "optimization.solver.rom.basis.transformation.type", basis_transform, "none")
-    call json_get_or_default(neko_case%params, &
-         "optimization.solver.rom.basis.transformation.tau", &
-         this%adaptive_basis_transform_tau, 1.0_rp)
+    ! Read ROM transformation defaults from an isolated sub-object. Defaults
+    ! inserted into the shared CASE JSON would be mistaken by rom_config_t for
+    ! explicitly supplied, irrelevant parameters on a fixed transformation.
+    call json_get_subdict_or_empty(neko_case%params, &
+         'optimization.solver.rom', rom_parameters)
+    call json_get_or_default(rom_parameters, &
+         'basis.transformation.type', basis_transform, 'none')
+    call json_get_or_default(rom_parameters, &
+         'basis.transformation.tau', this%adaptive_basis_transform_tau, 1.0_rp)
     this%adaptive_basis_transform = trim(lower_string(basis_transform)) /= "none"
     if (this%adaptive_basis_transform_tau < 0.0_rp) call neko_error( &
          "state_recovery ROM basis_transform_tau must be nonnegative")

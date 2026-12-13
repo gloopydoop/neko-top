@@ -1413,8 +1413,8 @@ contains
     real(kind=rp), intent(out) :: gradient(:)
     real(kind=rp), intent(in), optional :: quadratic_scale
     real(kind=rp) :: scale
-    if (size(linear) /= size(state) .or. size(gradient) /= size(state) .or. &
-         any(shape(quadratic) /= [size(state),size(state)])) &
+    if (size(linear) /= size(gradient) .or. &
+         any(shape(quadratic) /= [size(gradient),size(state)])) &
          error stop 'ROM quadratic gradient shape mismatch'
     scale = 1.0_rp
     if (present(quadratic_scale)) scale = quadratic_scale

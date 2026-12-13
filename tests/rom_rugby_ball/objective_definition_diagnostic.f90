@@ -287,6 +287,21 @@ program rom_objective_definition_diagnostic
   gradient_expected = (linear_check+1.7_rp*matmul(quadratic_check,state_check))/2.5_rp
   if (maxval(abs(gradient_check-gradient_expected)) > 10.0_rp*epsilon(1.0_rp)) &
        call neko_error('shared ROM quadratic gradient changed its matrix action')
+  block
+    real(kind=rp) :: trial_state(2), test_linear(3), cross_quadratic(3,2)
+    real(kind=rp) :: test_gradient(3), test_gradient_expected(3)
+    trial_state = [0.2_rp,-0.7_rp]
+    test_linear = [1.0_rp,-2.0_rp,0.5_rp]
+    cross_quadratic = reshape([0.3_rp,-0.4_rp,0.8_rp, &
+         0.1_rp,0.6_rp,-0.2_rp],[3,2])
+    call rom_quadratic_gradient(trial_state,test_linear,cross_quadratic, &
+         2.5_rp,test_gradient,1.7_rp)
+    test_gradient_expected = (test_linear+ &
+         1.7_rp*matmul(cross_quadratic,trial_state))/2.5_rp
+    if (maxval(abs(test_gradient-test_gradient_expected)) > &
+         10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('shared ROM rectangular objective gradient changed its matrix action')
+  end block
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   call parameters%update('unsteady', .false., found)
