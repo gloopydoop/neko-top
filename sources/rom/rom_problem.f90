@@ -844,13 +844,15 @@ contains
          this%operators%fixed_implicit,this%operators%quadratic,this%initial_state, &
          this%dt,this%n_steps,this%time_start,this%time_end, &
          this%output%get_outer_directory(),pe_rank == 0)
-    call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
+    call this%eddy_viscosity%add_operator_contribution(this%operators%fixed_implicit, &
+         candidate_linear,candidate_implicit)
     call rom_memory_closure_fit_reference_if_needed(this%memory_closure,this%simulation, &
          this%basis,this%weights,this%lift,this%operators%mass,this%operators%trial_mass, &
          candidate_constant,candidate_linear,candidate_implicit,this%operators%quadratic, &
          this%initial_state,this%dt,this%n_steps,this%time_start, &
          this%output%get_outer_iteration(),this%export_reduced_system,pe_rank == 0)
-    call this%memory_closure%add_explicit_operator(candidate_linear)
+    call this%memory_closure%add_operator_contribution(this%operators%fixed_implicit, &
+         candidate_linear,candidate_implicit)
     if (this%export_reduced_system .and. .not. this%reduced_system_exported) then
        call rom_problem_bind_export_view(this, export_view)
        call rom_problem_export_reduced_system(export_view, candidate_constant, &
@@ -869,8 +871,9 @@ contains
             enriched_implicit_index, e, e, .true.)
        enriched_implicit%x = this%operators%enriched_fixed_implicit%x - &
             this%operators%candidate_enriched_brinkman%x
-       call this%eddy_viscosity%add_operator(this%operators%enriched_fixed_implicit, &
-            enriched_implicit)
+       call this%eddy_viscosity%add_operator_contribution( &
+            this%operators%enriched_fixed_implicit, &
+            this%operators%enriched_fixed_linear,enriched_implicit)
        call this%enriched_adjoint_model%init_linearized_adjoint( &
             this%operators%enriched_mass, enriched_implicit)
        call neko_scratch_registry%relinquish_matrix(enriched_implicit_index)

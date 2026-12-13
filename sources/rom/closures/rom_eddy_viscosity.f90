@@ -8,7 +8,8 @@ module rom_eddy_viscosity
   use vector, only: vector_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
-  use rom_closure_contract, only: rom_closure_capabilities_t
+  use rom_closure_contract, only: rom_linear_operator_closure_t, &
+       rom_closure_capabilities_t
   use json_module, only: json_file
   use json_utils, only: json_get_or_default
   use lapack_interfaces, only: dgesv
@@ -21,7 +22,7 @@ module rom_eddy_viscosity
 
   public :: rom_eddy_viscosity_closure_t
 
-  type :: rom_eddy_viscosity_closure_t
+  type, extends(rom_linear_operator_closure_t), public :: rom_eddy_viscosity_closure_t
      real(kind=rp) :: requested_ratio = 0.0_rp
      real(kind=rp) :: max_ratio = 20.0_rp
      real(kind=rp) :: ratio = 0.0_rp
@@ -34,7 +35,8 @@ module rom_eddy_viscosity
           rom_eddy_viscosity_configure_from_json
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
-     procedure, public :: add_operator => rom_eddy_viscosity_add_operator
+     procedure, public :: add_operator_contribution => &
+          rom_eddy_viscosity_add_operator_contribution
      procedure, public :: energy => rom_eddy_viscosity_energy
      procedure, public :: objective_quadratic_scale => &
           rom_eddy_viscosity_objective_quadratic_scale
@@ -275,15 +277,17 @@ contains
     end function fit_error
   end subroutine rom_eddy_viscosity_calibrate
 
-  !> Add the frozen eddy-viscosity multiple to a molecular implicit block.
-  subroutine rom_eddy_viscosity_add_operator(this,molecular,candidate)
+  !> Add the frozen eddy-viscosity residual/Jacobian to the BDF1 implicit block.
+  subroutine rom_eddy_viscosity_add_operator_contribution(this,molecular, &
+       explicit_linear, implicit_linear)
     class(rom_eddy_viscosity_closure_t), intent(in) :: this
     type(matrix_t), intent(in) :: molecular
-    type(matrix_t), intent(inout) :: candidate
-    if (any(shape(molecular%x) /= shape(candidate%x))) &
+    type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
+    if (any(shape(molecular%x) /= shape(implicit_linear%x))) &
          error stop 'ROM eddy-viscosity operator shape mismatch'
-    if (this%ratio > 0.0_rp) candidate%x = candidate%x + this%ratio*molecular%x
-  end subroutine rom_eddy_viscosity_add_operator
+    if (this%ratio > 0.0_rp) &
+         implicit_linear%x = implicit_linear%x + this%ratio*molecular%x
+  end subroutine rom_eddy_viscosity_add_operator_contribution
 
   !> Return the modeled homogeneous viscous energy in the objective norm.
   pure function rom_eddy_viscosity_energy(this,state,viscous_quadratic,domain) result(value)

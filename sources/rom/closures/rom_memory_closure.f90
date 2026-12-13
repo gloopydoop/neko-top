@@ -8,12 +8,13 @@ module rom_memory_closure
   use logger, only: neko_log
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use rom_closure_contract, only: rom_closure_capabilities_t, &
+  use rom_closure_contract, only: rom_linear_operator_closure_t, &
+       rom_closure_capabilities_t, &
        rom_closure_compatibility_t
 
   implicit none
   private
-  type, public :: rom_memory_closure_t
+  type, extends(rom_linear_operator_closure_t), public :: rom_memory_closure_t
      logical :: enabled = .false.
      logical :: use_history = .true.
      real(kind=rp) :: tau = 0.1_rp
@@ -43,8 +44,8 @@ module rom_memory_closure
      procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
      procedure, public :: is_fitted => rom_memory_closure_is_fitted
      procedure, public :: needs_fit => rom_memory_closure_needs_fit
-     procedure, public :: add_explicit_operator => &
-          rom_memory_closure_add_explicit_operator
+     procedure, public :: add_operator_contribution => &
+          rom_memory_closure_add_operator_contribution
      procedure, public :: memory_alpha => rom_memory_closure_alpha
      procedure, public :: memory_beta => rom_memory_closure_beta
      procedure, public :: init_memory_state => rom_memory_closure_init_state
@@ -193,18 +194,21 @@ contains
     rom_memory_closure_needs_fit = this%enabled .and. .not. this%is_fitted()
   end function rom_memory_closure_needs_fit
 
-  !> Add the fitted explicit-memory residual operator to a model linear block.
-  subroutine rom_memory_closure_add_explicit_operator(this, linear)
+  !> Add the memory closure's fixed explicit residual and derivative block.
+  !! Its auxiliary-state residual and derivatives remain in dedicated methods.
+  subroutine rom_memory_closure_add_operator_contribution(this, molecular, &
+       explicit_linear, implicit_linear)
     class(rom_memory_closure_t), intent(in) :: this
-    type(matrix_t), intent(inout) :: linear
+    type(matrix_t), intent(in) :: molecular
+    type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
     if (.not. this%enabled) return
     if (.not. this%is_fitted()) call neko_error( &
          'memory closure explicit operator requested before fitting')
-    if (linear%get_nrows() /= size(this%explicit_operator,1) .or. &
-         linear%get_ncols() /= size(this%explicit_operator,2)) &
+    if (explicit_linear%get_nrows() /= size(this%explicit_operator,1) .or. &
+         explicit_linear%get_ncols() /= size(this%explicit_operator,2)) &
          call neko_error('memory closure explicit operator has incompatible shape')
-    linear%x = linear%x + this%explicit_operator
-  end subroutine rom_memory_closure_add_explicit_operator
+    explicit_linear%x = explicit_linear%x + this%explicit_operator
+  end subroutine rom_memory_closure_add_operator_contribution
 
   subroutine rom_memory_closure_copy_runtime(this, indices, operator, tau)
     class(rom_memory_closure_t), intent(in) :: this

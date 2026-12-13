@@ -8,7 +8,8 @@ program rom_memory_closure_owner_diagnostic
   use vector, only: vector_t
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t, rom_combine_closure_capabilities
+       rom_closure_compatibility_t, rom_linear_operator_closure_t, &
+       rom_combine_closure_capabilities
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -16,9 +17,10 @@ program rom_memory_closure_owner_diagnostic
   use utils, only: neko_error
   implicit none
 
-  type(rom_memory_closure_t) :: closure
+  type(rom_memory_closure_t), target :: closure
   type(rom_memory_closure_t) :: linear_closure
-  type(rom_eddy_viscosity_closure_t) :: eddy
+  type(rom_eddy_viscosity_closure_t), target :: eddy
+  class(rom_linear_operator_closure_t), pointer :: operator_closure
   type(json_file) :: eddy_parameters
   type(rom_closure_compatibility_t) :: compatibility
   type(rom_closure_capabilities_t) :: capabilities
@@ -128,6 +130,8 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('eddy-viscosity owner did not request its configured fit')
   call quadratic(1)%init(1,1)
   call projection_mass%init(1,1); projection_mass%x = 2.0_rp
+  call molecular%init(1,1); molecular%x = 0.0_rp
+  call candidate%init(1,1); candidate%x = 7.0_rp
   quadratic(1)%x = 0.0_rp
   mass = 1.0_rp
   constant = 0.0_rp
@@ -158,9 +162,13 @@ program rom_memory_closure_owner_diagnostic
   if (closure%needs_fit()) &
        call neko_error('fitted memory closure still requested a fit')
   projection_mass%x = 2.0_rp
-  call closure%add_explicit_operator(projection_mass)
+  operator_closure => closure
+  call operator_closure%add_operator_contribution(molecular,projection_mass,candidate)
+  nullify(operator_closure)
   if (maxval(abs(projection_mass%x-3.0_rp)) > tolerance) &
        call neko_error('memory closure explicit operator contribution changed')
+  if (maxval(abs(candidate%x-7.0_rp)) > tolerance) &
+       call neko_error('memory closure modified the implicit derivative block')
 
   if (.not. closure%is_fitted() .or. &
        .not. allocated(closure%explicit_operator) .or. &
@@ -187,9 +195,12 @@ program rom_memory_closure_owner_diagnostic
        maxval(abs(linear_closure%predicted-linear_closure%target)) > tolerance) &
        call neko_error('owned temporal-only closure changed the fitted defect map')
   projection_mass%x = 2.0_rp
-  call linear_closure%add_explicit_operator(projection_mass)
+  candidate%x = 7.0_rp
+  call linear_closure%add_operator_contribution(molecular,projection_mass,candidate)
   if (maxval(abs(projection_mass%x-2.0_rp)) > tolerance) &
        call neko_error('disabled memory closure modified the reduced linear block')
+  if (maxval(abs(candidate%x-7.0_rp)) > tolerance) &
+       call neko_error('disabled memory closure modified the implicit block')
   call linear_closure%free()
   block
     integer :: memory_indices(1)
@@ -226,11 +237,16 @@ program rom_memory_closure_owner_diagnostic
   call projection_mass%free()
   call molecular%init(2,2)
   call candidate%init(2,2)
+  call projection_mass%init(2,2)
   molecular%x = reshape([2.0_rp,-1.0_rp,-1.0_rp,3.0_rp],[2,2])
   candidate%x = 0.0_rp
+  projection_mass%x = 5.0_rp
   eddy%ratio = 0.25_rp
-  call eddy%add_operator(molecular,candidate)
+  operator_closure => eddy
+  call operator_closure%add_operator_contribution(molecular,projection_mass,candidate)
+  nullify(operator_closure)
   if (maxval(abs(candidate%x-0.25_rp*molecular%x)) > tolerance .or. &
+       maxval(abs(projection_mass%x-5.0_rp)) > tolerance .or. &
        abs(eddy%energy([1.0_rp,2.0_rp],reshape([2.0_rp,0.0_rp,0.0_rp,2.0_rp], &
        [2,2]),2.0_rp)-0.625_rp) > tolerance) &
        call neko_error('eddy-viscosity owner changed its operator or energy contribution')

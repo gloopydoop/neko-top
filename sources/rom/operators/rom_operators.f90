@@ -32,6 +32,8 @@ module rom_operators
   private
 
   public :: rom_operators_t
+  public :: rom_operators_assemble_forward_spatial
+  public :: rom_operators_assemble_molecular_full_stress
 
   type :: rom_operators_t
      ! Fixed forward and physical test-space model blocks.

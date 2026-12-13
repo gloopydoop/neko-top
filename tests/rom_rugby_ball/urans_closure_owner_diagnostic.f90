@@ -17,7 +17,8 @@ program rom_urans_closure_owner_diagnostic
        rom_closure_compatibility_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_operators, only: rom_operators_t
+  use rom_operators, only: rom_operators_assemble_forward_spatial, &
+       rom_operators_assemble_molecular_full_stress
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
   use utils, only: neko_error
@@ -44,14 +45,16 @@ program rom_urans_closure_owner_diagnostic
   type(vector_t) :: expected_lift(n_knots)
   type(matrix_t) :: operator
   type(vector_t) :: lift
-  type(rom_operators_t) :: operators
   type(matrix_t) :: full_stress_implicit
   type(vector_t) :: full_stress_constant, molecular_nu
+  type(matrix_t) :: scalar_diffusion_cache
+  type(vector_t) :: scalar_diffusion_lift_cache
   type(matrix_t) :: composed_linear, composed_implicit, expected_linear, expected_implicit
   type(matrix_t) :: composed_quadratic(n_modes), expected_quadratic(n_modes)
   type(vector_t) :: composed_constant, expected_constant
   real(kind=rp) :: full_stress_operator_error, full_stress_lift_error
   real(kind=rp) :: full_stress_policy_error
+  real(kind=rp) :: cache_hit
   real(kind=rp) :: nu_value
   real(kind=rp) :: expected_times(n_knots), times_error, operator_error, lift_error
   real(kind=rp), allocatable :: point_factor(:)
@@ -188,7 +191,7 @@ program rom_urans_closure_owner_diagnostic
   call full_stress_implicit%init(n_modes,n_modes)
   call full_stress_constant%init(n_modes)
   full_stress_constant%x = [0.2_rp,0.3_rp]
-  call operators%assemble_molecular_full_stress(weights,velocity_gradients, &
+  call rom_operators_assemble_molecular_full_stress(weights,velocity_gradients, &
        spatial_lift%gradient_vectors,nu_value,full_stress_implicit,full_stress_constant)
   full_stress_operator_error = maxval(abs(full_stress_implicit%x+operator%x))
   full_stress_lift_error = maxval(abs(full_stress_constant%x- &
@@ -215,15 +218,17 @@ program rom_urans_closure_owner_diagnostic
      composed_quadratic(i)%x = 0.0_rp
      expected_quadratic(i)%x = 0.0_rp
   end do
-  call operators%assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
+  call rom_operators_assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
        velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
        nu_value,.false.,.false.,.false.,composed_linear,composed_constant, &
-       composed_implicit,composed_quadratic,molecular_full_stress=.true.)
-  call operators%assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
+       composed_implicit,composed_quadratic,scalar_diffusion_cache, &
+       scalar_diffusion_lift_cache,cache_hit,molecular_full_stress=.true.)
+  call rom_operators_assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
        velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
        nu_value,.false.,.false.,.false.,expected_linear,expected_constant, &
-       expected_implicit,expected_quadratic)
-  call operators%assemble_molecular_full_stress(weights,velocity_gradients, &
+       expected_implicit,expected_quadratic,scalar_diffusion_cache, &
+       scalar_diffusion_lift_cache,cache_hit)
+  call rom_operators_assemble_molecular_full_stress(weights,velocity_gradients, &
        spatial_lift%gradient_vectors,nu_value,expected_implicit,expected_constant)
   full_stress_policy_error = max(maxval(abs(composed_linear%x-expected_linear%x)), &
        maxval(abs(composed_constant%x-expected_constant%x)), &

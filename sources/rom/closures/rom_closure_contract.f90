@@ -1,8 +1,31 @@
 !> Shared capability and compatibility contracts for ROM closures.
 module rom_closure_contract
   use num_types, only: rp
+  use matrix, only: matrix_t
   implicit none
   private
+
+  !> Common fixed-linear contribution contract for closures represented by
+  !! the ROM model's explicit residual and BDF1 implicit operator.  The two
+  !! output blocks are also the state-derivative blocks consumed by the model
+  !! and exact adjoint. Auxiliary-state and time-varying closures keep their
+  !! additional, mathematically specific operations in their concrete owner.
+  type, abstract, public :: rom_linear_operator_closure_t
+   contains
+     procedure(rom_closure_operator_contribution), deferred, public :: &
+          add_operator_contribution
+  end type rom_linear_operator_closure_t
+
+  abstract interface
+     subroutine rom_closure_operator_contribution(this, molecular, &
+          explicit_linear, implicit_linear)
+       import :: rom_linear_operator_closure_t, matrix_t
+       class(rom_linear_operator_closure_t), intent(in) :: this
+       type(matrix_t), intent(in) :: molecular
+       type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
+     end subroutine rom_closure_operator_contribution
+  end interface
+
   type, public :: rom_closure_capabilities_t
      logical :: fits_reference_trajectory = .false.
      logical :: frozen_between_candidates = .false.
