@@ -3667,3 +3667,6 @@ uses this method instead of writing closure fields. The integrated CPU
 application/diagnostic aggregate build passes. The memory/eddy closure owner
 diagnostic exits 0, retains the expected fit residual `3.88345e-16`, and checks
 that closure policy is unchanged by reset.
+After `222bddc`, the adaptive scalar smoke exits 0 from
+`/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with 8 modes and objective
+`1.88349396E+01`; the existing experimental algebraic warning remains.

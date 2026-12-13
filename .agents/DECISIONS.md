@@ -682,3 +682,6 @@ preserves requested ratio, maximum ratio and objective policy. The integrated
 CPU app and diagnostic aggregate build pass; the memory/eddy closure owner
 diagnostic passes with fit residual `3.88345e-16` and verifies policy survives
 calibration reset.
+The current `222bddc` source also passes the one-rank adaptive scalar smoke:
+8 modes, objective `1.88349396E+01`; the pre-existing experimental algebraic
+warning is unchanged.
