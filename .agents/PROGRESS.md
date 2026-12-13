@@ -250,3 +250,9 @@ enriched workspace outputs against direct kernels, in-place test-mode value
 changes, and storage-revision invalidation. It passes within `1e-12`; the full
 Release CPU app and diagnostics aggregate build passes. GPU pointer execution
 remains unverified.
+
+At `5bd9b39`, forward and enriched Brinkman address tables now have separate
+workspaces to avoid same-rank cross-role cache reuse. The operator diagnostic
+checks distinct equal-rank spaces, in-place value changes and revision refresh
+against direct kernels within `1e-12`; full CPU aggregate builds pass. GPU
+execution remains unverified.

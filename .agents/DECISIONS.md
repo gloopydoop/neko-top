@@ -419,3 +419,10 @@ free with the operator owner. Keep the existing local-table path for callers
 without an owner workspace. CPU aggregate, adaptive smoke and assembly
 equivalence pass; GPU pointer execution remains unverified, with no speedup
 claim.
+D191 — 2026-12-13 / Brinkman role cache keys / integrated at `5bd9b39`:
+Keep distinct forward and constrained enriched address-table workspaces. Rank
+and overall storage revision alone cannot identify two simultaneously live
+roles when their ranks happen to match. The owner diagnostic now checks
+distinct equal-rank spaces, in-place value changes, and storage revision
+refresh against direct kernels. CPU comparisons pass within `1e-12`; GPU
+pointer execution remains unverified.

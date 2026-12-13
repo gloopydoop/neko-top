@@ -2981,3 +2981,11 @@ workspace against direct Brinkman kernels, an in-place test-mode value update
 at constant storage revision, and a changed storage revision. The owner and
 direct results agree within `1e-12`; the diagnostic exits 0. The full Release
 CPU app and diagnostic aggregate rebuild succeeds after adding the check.
+
+At `5bd9b39`, the forward and enriched equations receive distinct retained
+table workspaces. This prevents equal-rank spaces at the same owner revision
+from sharing addresses across roles. The cache diagnostic now uses distinct,
+equal-rank trial and enriched test vectors and verifies both outputs against
+direct kernels before and after in-place updates and a revision change. It
+passes within `1e-12`; the Release CPU app and full diagnostic aggregate build
+pass. GPU pointer execution remains unverified.

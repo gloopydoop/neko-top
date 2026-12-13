@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `f093d54` (Brinkman table cache lifecycle diagnostic);
+implementation: `5bd9b39` (separate forward and enriched Brinkman table caches);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -227,6 +227,12 @@ forward/enriched blocks against direct kernels, updates test values in place,
 and changes the storage revision. All comparisons pass within `1e-12`; the
 diagnostic and full Release CPU aggregate build pass. Device pointer execution
 remains unverified.
+
+At `5bd9b39`, the operator owner separates forward and enriched retained
+address tables to avoid cross-role cache reuse for equal ranks. The diagnostic
+exercises distinct equal-rank test spaces, in-place value changes and storage
+revision refresh against direct kernels; it passes within `1e-12`. The CPU
+aggregate builds. Device pointer execution remains unverified.
 
 ## Resume and records
 
