@@ -2578,3 +2578,14 @@ and copy-back. Preserve the existing standalone scalar-basis call path. The
 native objective-definition diagnostic compares coupled in-place projection
 with standalone projection and verifies all velocity rows remain unchanged;
 it passes on the Release CPU build. Accelerator execution remains unverified.
+
+## Ordinary basis handoff ownership (`72477c3`)
+
+Move the ordinary shared trial/test handoff into
+`rom_receive_standard_basis`, including field validation, basis projection,
+retained forward snapshot, ranks, selection report and shared representation
+storage. The problem driver retains branch dispatch, cache invalidation and
+the following URANS closure message order. The Release CPU app and complete
+diagnostic aggregate compile, and the objective-definition diagnostic passes
+its coupled scalar projection comparison. The live Python/MPMD basis stream
+was not exercised; streaming remains unverified.

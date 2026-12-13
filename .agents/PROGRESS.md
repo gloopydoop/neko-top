@@ -114,13 +114,13 @@ The volume constraint owner now writes its value derivative, including the
 disabled zero row. CPU constraint, objective and aggregate checks pass. The
 constant-average MMA derivative rule is preserved; GPU remains unverified.
 
-Latest source package `1c4ea3e` makes coupled scalar basis restriction in-place;
-the native objective-definition diagnostic compares it against the standalone
-path and checks untouched velocity rows. Recent packages also moved regular
+Latest source package `72477c3` moves ordinary shared basis reception into the
+basis reader; coupled scalar restriction is now in-place and directly compared
+against the standalone projection path. Recent packages also moved regular
 and enriched Brinkman objective assembly into the objective owner and the
 Petrov handoff into the basis reader. CPU app and diagnostic aggregate build;
-objective-definition checks pass. Direct Petrov streaming, URANS streamed
-receive, GPU and integrated constrained optimizer equivalence remain
+objective-definition checks pass. Direct standard/Petrov streaming, URANS
+streamed receive, GPU and integrated constrained optimizer equivalence remain
 unverified. Continue with the first unfinished item in
 `docs/rom/refactor_progress.md`; the active 2+2 MPMD job still limits integrated
 streaming comparisons.

@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `1c4ea3e` (in-place coupled scalar basis restriction);
+implementation: `72477c3` (ordinary basis handoff ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -116,6 +116,12 @@ operation. The coupled scalar restriction now acts in place on its row range,
 with a standalone-vs-coupled projection comparison. CPU builds and targeted
 diagnostics pass; direct Petrov streaming and accelerator paths remain
 unverified.
+
+Ordinary shared trial/test reception now also owns its projection, provenance,
+rank and representation installation in the basis reader. The problem driver
+keeps dispatch and cache invalidation; its subsequent URANS message order is
+unchanged. CPU aggregate compilation passes, while live Python/MPMD reception
+remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
