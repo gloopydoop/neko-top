@@ -16,6 +16,7 @@ program rom_memory_closure_owner_diagnostic
   type(rom_memory_closure_t) :: linear_closure
   type(rom_eddy_viscosity_closure_t) :: eddy
   type(rom_closure_capabilities_t) :: capabilities
+  type(rom_closure_capabilities_t) :: combined_capabilities
   type(matrix_t) :: quadratic(1)
   type(matrix_t) :: molecular, candidate
   type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
@@ -31,6 +32,29 @@ program rom_memory_closure_owner_diagnostic
   logical :: fit_required
 
   call neko_init()
+  combined_capabilities%exact_discrete_adjoint = .true.
+  combined_capabilities%projected_adjoint = .true.
+  capabilities%explicit_residual = .true.
+  capabilities%exact_discrete_adjoint = .true.
+  capabilities%projected_adjoint = .true.
+  call combined_capabilities%merge(capabilities)
+  capabilities = rom_closure_capabilities_t()
+  capabilities%implicit_step_matrix = .true.
+  capabilities%exact_discrete_adjoint = .true.
+  capabilities%projected_adjoint = .true.
+  call combined_capabilities%merge(capabilities)
+  if (.not. combined_capabilities%explicit_residual .or. &
+       .not. combined_capabilities%implicit_step_matrix .or. &
+       .not. combined_capabilities%exact_discrete_adjoint .or. &
+       .not. combined_capabilities%projected_adjoint) &
+       call neko_error('closure capability composition changed union/intersection semantics')
+  capabilities = rom_closure_capabilities_t()
+  capabilities%projected_adjoint = .false.
+  call combined_capabilities%merge(capabilities)
+  if (combined_capabilities%exact_discrete_adjoint .or. &
+       combined_capabilities%projected_adjoint) &
+       call neko_error('closure capability composition accepted an unsupported adjoint path')
+
   call eddy%configure(0.25_rp,20.0_rp,.true.)
   call eddy%prepare_calibration(fit_required)
   if (fit_required .or. .not. eddy%calibrated .or. eddy%ratio /= 0.25_rp) &
