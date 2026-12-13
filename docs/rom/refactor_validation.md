@@ -4128,3 +4128,25 @@ closure policy.
 The existing historical-source MPMD process remains active, now at Neko step
 1348 in its log. It is not final-source equivalence evidence; the canonical
 CASE end-to-end comparison remains UNVERIFIED. GPU/HIP remains unverified.
+
+## ROM closure campaign CASE generator (working tree)
+
+Updated `examples/ROM_closure/rom_campaign_v4.sh` to consume the canonical POD
+CASE and emit nested history/transformation/validation/output settings plus a
+closure list. Its former `memory_closure`, top-level transform fields,
+`state_recovery.type = "rom"`, and binary marker checks were removed. The
+campaign's former `linear` label now generates the supported fixed
+eddy-viscosity closure (ratio 1.0). Removed the redundant recovered-rank field
+from the template CASE and rewrote its README to describe the actual example.
+
+- `DRY_RUN=1 CASE_IDS='01 04 07' bash rom_campaign_v4.sh smoke` — PASS;
+  generated none, fixed eddy-viscosity, and memory cases.
+- `rom_case_schema_diagnostic.py` — PASS across 10 ROM examples.
+- `rom_case_parser_diagnostic.py` — PASS, including ordinary non-ROM POD
+  compatibility.
+- Each of the three generated campaign cases passed `resolve_rom_config` with
+  the expected active closure. Generated cases were discarded after validation.
+
+This example cleanup does not change the active MPMD status: the existing
+historical-executable run remains in progress and a final-source production
+comparison remains UNVERIFIED. GPU/HIP remains UNVERIFIED.

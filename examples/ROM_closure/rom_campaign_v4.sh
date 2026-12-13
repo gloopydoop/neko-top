@@ -63,17 +63,12 @@ DRY_RUN=${DRY_RUN:-0}
 run_timeout=${RUN_TIMEOUT:-$default_timeout}
 if [[ "$run_timeout" != 0 && "$DRY_RUN" == 0 ]]; then command -v timeout >/dev/null || { echo 'GNU timeout required (or RUN_TIMEOUT=0).' >&2; exit 2; }; fi
 
-# Refuse to silently run with a pre-patch executable, as happened previously.
+# Refuse to run without an executable when simulations are requested.
 if [[ "$DRY_RUN" == 0 ]]; then
     bin=${NEKO_BIN:-$TEMPLATE_DIR/neko}
     if [[ ! -x "$bin" ]]; then bin=$(command -v "$bin" || true); fi
     [[ -n "$bin" && -f "$bin" && -x "$bin" ]] || { echo 'Set NEKO_BIN to the rebuilt Neko-TOP executable.' >&2; exit 2; }
     bin=$(realpath "$bin")
-    if ! LC_ALL=C grep -aFq 'memory_closure.use_history' "$bin" || ! LC_ALL=C grep -aFq 'Temporal linear closure' "$bin"; then
-        echo "Executable lacks the temporal linear closure patch markers: $bin" >&2
-        echo 'Apply temporal_linear_closure.patch, rebuild, and set NEKO_BIN correctly.' >&2
-        exit 2
-    fi
 fi
 
 CAMPAIGN_ROOT=$(realpath -m "${CAMPAIGN_ROOT:-$TEMPLATE_DIR/../rom_campaign}")
@@ -104,8 +99,8 @@ selected = set(sys.argv[7].replace(',', ' ').split())
 if stage == 'production' and T not in (15.0, 20.0):
     raise SystemExit('Production time must be 15 or 20.')
 base = json.loads((root/'shared/base.case').read_text())
-if base['state_recovery']['type'] != 'rom':
-    raise SystemExit('Template must use ordinary ROM POD, not URANS.')
+if base['state_recovery']['type'] != 'pod':
+    raise SystemExit('Template must use ordinary POD recovery, not URANS.')
 rom_base = base['optimization']['solver']['rom']
 if rom_base.get('basis', {}).get('forward') != 'enriched' or rom_base.get('basis', {}).get('adjoint') != 'enriched':
     raise SystemExit('Expected E:E template.')
@@ -124,9 +119,9 @@ cases = [
     ('01', primary, 'none',   1, 1.0, 0.0),
     ('02', primary, 'none',   3, 1.0, 0.0),
     ('03', primary, 'none',   5, 1.0, 0.0),
-    ('04', primary, 'linear', 1, 1.0, 0.0),
-    ('05', primary, 'linear', 3, 1.0, 0.0),
-    ('06', primary, 'linear', 5, 1.0, 0.0),
+    ('04', primary, 'eddy_viscosity', 1, 1.0, 0.0),
+    ('05', primary, 'eddy_viscosity', 3, 1.0, 0.0),
+    ('06', primary, 'eddy_viscosity', 5, 1.0, 0.0),
     ('07', primary, 'memory', 1, 1.0, 0.0),
     ('08', primary, 'memory', 3, 1.0, 0.0),
     ('09', primary, 'memory', 5, 1.0, 0.0),
@@ -154,7 +149,6 @@ with (root/'manifest.tsv').open('w', newline='') as mf:
         d = copy.deepcopy(base)
         d['case']['time']['end_time'] = T
         sr = d['state_recovery']
-        sr['reconstruction_n_modes'] = rank
         for key in ('forward_stream', 'adjoint_stream'):
             s = sr[key]
             s.update(n_modes=rank, i_stream=stream, batch_size=batch, write_modes=False)
@@ -167,22 +161,24 @@ with (root/'manifest.tsv').open('w', newline='') as mf:
         opt['max_iterations'] = outer
         opt['checkpoint']['interval'] = -1
         rom = opt['rom']
-        rom.update(inner_iterations=inner, history_outer_iterations=1,
-                   basis_transform='none', differentiate_basis=False,
-                   validate_full_order=False, export_reduced_system=True,
-                   write_trajectory_fields=False)
+        rom.update(inner_iterations=inner)
         rom['basis'].update(forward='enriched', adjoint='enriched',
                             forward_modes=rank, adjoint_modes=rank)
         # Same exponential path for every case, isolating lambda itself.
-        rom['history'] = dict(type='exponential', forgetting_factor=lam,
-                              forward_rank=rank, adjoint_rank=rank)
-        rom['spatial_closure'] = dict(enabled=False)
-        rom.pop('urans_closure', None)
-        if 'eddy_viscosity' in rom:
-            rom['eddy_viscosity'] = {'ratio': 0.0}
-        rom['memory_closure'] = dict(enabled=closure != 'none',
-                                     use_history=closure == 'memory',
-                                     tau=0.1, relative_ridge=0.01)
+        rom['basis']['history'] = dict(type='exponential', forgetting_factor=lam,
+                                       depth=1, forward_rank=rank, adjoint_rank=rank)
+        rom['validation'] = {'full_order': False}
+        rom['output'] = {
+            'reduced_system': {'enabled': True, 'directory': 'rom_reduced_system'},
+            'trajectory': {'fields': False, 'interval': 0.02},
+        }
+        rom['closures'] = []
+        if closure == 'memory':
+            rom['closures'] = [{'type': 'memory', 'use_history': True,
+                                'tau': 0.1, 'relative_ridge': 0.01}]
+        elif closure == 'eddy_viscosity':
+            rom['closures'] = [{'type': 'eddy_viscosity', 'mode': 'fixed',
+                                'ratio': 1.0}]
         # Smoke tests must actually exercise nonzero objective forcing.
         if stage == 'smoke':
             for obj in d['optimization']['objectives']:

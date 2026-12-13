@@ -290,8 +290,7 @@
         },
         "adjoint_stream": {
             "normalization_exponent": 1.0
-        },
-        "reconstruction_n_modes": 4
+        }
     },
     "optimization": {
         "design": {
@@ -331,13 +330,6 @@
     "basis": {
         "forward": "enriched",
         "adjoint": "enriched",
-        "forward_modes": 4,
-        "adjoint_modes": 4,
-        "transformation": {
-            "type": "none",
-            "tau": 1.0,
-            "differentiate": false
-        },
         "history": {
             "type": "exponential",
             "forgetting_factor": 0.7,

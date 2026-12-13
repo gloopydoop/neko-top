@@ -60,3 +60,13 @@ URANS recovery controls are now organized into `averaging` and
 non-ROM interface remains covered. The clean CPU build and focused parser and
 URANS owner checks pass. The existing historical-source production MPMD run
 continues and is not final-source comparison evidence.
+
+Removed another stale public CASE-generation path in `ROM_closure`: the
+campaign script now emits the canonical closure list, nested basis history and
+current output/validation groups. The template no longer repeats recovered
+rank as a separate reconstruction rank, and its README now describes the
+actual POD/memory example. Dry-run generation for none, fixed eddy viscosity,
+and memory cases plus the schema and POD/URANS parser diagnostics pass. The
+existing MPMD process is still active; at last check its historical executable
+had reached step 1953 (65.10%). No final-source run is started while that job
+owns the CPU/streaming resources.
