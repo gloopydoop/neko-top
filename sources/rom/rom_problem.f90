@@ -840,11 +840,7 @@ contains
     class(design_t), intent(in) :: design
     real(kind=rp), intent(out) :: value
     type(matrix_t), intent(inout) :: sensitivity
-    if (this%volume_constraint%enabled) then
-       value = this%volume_constraint%evaluate_design(this%weights,design)
-    else
-       value = this%volume_constraint%value(0.0_rp)
-    end if
+    value = this%volume_constraint%evaluate_design(this%weights,design)
     call this%volume_constraint%write_gradient(sensitivity)
   end subroutine rom_problem_compute_volume_constraint
 

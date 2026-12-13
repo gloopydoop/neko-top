@@ -344,6 +344,8 @@ program rom_objective_definition_diagnostic
        rom_volume%gradient_sign() /= 0.0_rp .or. &
        rom_volume%gradient_scale() /= 0.0_rp) &
        call neko_error('disabled ROM volume constraint changed its sentinel contract')
+  if (rom_volume%evaluate_design(constraint_weights,design) /= -1.0_rp) &
+       call neko_error('disabled ROM volume design evaluation changed its sentinel')
   call constraint_weights%init(2); constraint_weights%x = 1.0_rp
   call objective_config%prepare_masks(constraint_weights,2)
   if (objective_config%viscous_domain /= 2.0_rp .or. &

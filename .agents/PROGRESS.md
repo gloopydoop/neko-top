@@ -285,3 +285,5 @@ G2/G3/G6/G8 gates.
 `rom_volume_constraint_t%write_gradient_array` now owns the legacy host-array
 gradient path as well as transfer/scaling policy. Its CPU diagnostic covers
 max/min signs and scales in matrix and array representations and passes.
+The public disabled volume evaluation also routes through the owner and keeps
+the `-1` sentinel; the same mini-case diagnostic passes.

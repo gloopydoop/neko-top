@@ -3042,3 +3042,5 @@ The legacy host-array sensitivity adapter now calls
 device-to-host mask transfer and gradient scaling. The CPU objective-definition
 diagnostic verifies maximum and minimum gradient signs/scales in both the
 matrix and array interfaces and exits 0.
+The public optimizer-facing volume evaluation now delegates its disabled
+sentinel to `evaluate_design`; the same mini-case diagnostic checks that path.

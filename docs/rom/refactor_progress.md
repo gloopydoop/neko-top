@@ -272,6 +272,8 @@ The legacy host-array volume-gradient adapter now delegates mask transfer and
 gradient scaling to `rom_volume_constraint_t`, matching the production matrix
 path's ownership. The objective-definition diagnostic checks both maximum and
 minimum gradient arrays on CPU and passes; integrated G2/G3/G6/G8 remain open.
+The optimizer-facing volume evaluation now delegates disabled-sentinel handling
+to the same owner method; the mini-case diagnostic verifies that sentinel.
 
 ## Resume and records
 
