@@ -106,7 +106,7 @@ program rom_objective_definition_diagnostic
     operators_check%viscous_constant%x(1) = 0.2_rp
     operators_check%viscous_linear%x(1) = 0.4_rp
     operators_check%viscous_quadratic%x(1,1) = 1.3_rp
-    config_check%has_viscous = .true.
+    call config_check%configure_presence(.true.,.false.,.false.)
     config_check%viscous_weight = 2.0_rp
     config_check%viscous_start = 0.0_rp
     config_check%viscous_end = 1.0_rp
@@ -202,7 +202,7 @@ program rom_objective_definition_diagnostic
     assembly_basis_check%velocity_gradients => assembly_velocity_gradients
     assembly_basis_check%test_velocity_modes => assembly_test_modes
     call assembly_operators_check%mass%init(1,1)
-    config_check%has_viscous = .true.
+    call config_check%configure_presence(.true.,.false.,.false.)
     config_check%viscous_mask = assembly_mask
     call config_check%assemble_operators(assembly_operators_check, &
          assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
@@ -220,7 +220,7 @@ program rom_objective_definition_diagnostic
     if (scalar_mixing_cache_hit /= 1.0_rp) &
          call neko_error('ROM objective owner did not reuse its CPU scalar cache')
     call assembly_chi%init(1); assembly_chi%x = 0.5_rp
-    config_check%has_brinkman = .true.
+    call config_check%configure_presence(.true.,.true.,.false.)
     config_check%brinkman_mask = assembly_mask
     call config_check%assemble_brinkman(weights_check,assembly_chi, &
          assembly_basis_check,assembly_lift_check,assembly_objective_brinkman, &
@@ -356,23 +356,22 @@ program rom_objective_definition_diagnostic
 
   ! Exercise the production adapter that populates ROM objective configuration.
   call rom_problem%init_from_json(parameters, problem)
-  if (.not. rom_problem%objective_config%has_viscous .or. &
-       .not. rom_problem%objective_config%has_brinkman .or. &
-       .not. rom_problem%objective_config%has_scalar_mixing .or. &
+  if (.not. rom_problem%objective_config%includes_viscous() .or. &
+       .not. rom_problem%objective_config%includes_brinkman() .or. &
+       .not. rom_problem%objective_config%includes_scalar_mixing() .or. &
        rom_problem%objective_config%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
-  objective_config%has_viscous = .true.
+  call objective_config%configure_presence(.true.,.false.,.false.)
   objective_config%viscous_start = -1.0_rp
   objective_config%viscous_end = 2.0_rp
-  objective_config%has_brinkman = .true.
+  call objective_config%configure_presence(.true.,.true.,.false.)
   objective_config%brinkman_start = 1.0_rp
   objective_config%brinkman_end = 5.0_rp
   call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
        fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity objective window changed')
-  objective_config%has_viscous = .false.
-  objective_config%has_brinkman = .false.
+  call objective_config%configure_presence(.false.,.false.,.false.)
   call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
        fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &

@@ -109,7 +109,7 @@ program rom_sensitivity_correlation_diagnostic
   brinkman_mask%x = [1.0_rp, 0.35_rp, 0.0_rp, 0.8_rp]
   call objectives%brinkman_mask%init(4)
   objectives%brinkman_mask%x = brinkman_mask%x
-  objectives%has_brinkman = .true.
+  call objectives%configure_presence(.false.,.true.,.false.)
   cost_total = 1.3_rp; domain = 2.4_rp; dt = 0.17_rp
   objectives%brinkman_domain = domain
   cost_sum_a%x = [0.2_rp, -0.1_rp]

@@ -25,15 +25,15 @@ contains
     real(kind=rp), intent(out) :: fit_start, fit_end
     fit_start = time_end
     fit_end = time_start
-    if (objectives%has_scalar_mixing) then
+    if (objectives%includes_scalar_mixing()) then
        fit_start = min(fit_start,objectives%scalar_mixing_start)
        fit_end = max(fit_end,objectives%scalar_mixing_end)
     end if
-    if (objectives%has_viscous) then
+    if (objectives%includes_viscous()) then
        fit_start = min(fit_start,objectives%viscous_start)
        fit_end = max(fit_end,objectives%viscous_end)
     end if
-    if (objectives%has_brinkman) then
+    if (objectives%includes_brinkman()) then
        fit_start = min(fit_start,objectives%brinkman_start)
        fit_end = max(fit_end,objectives%brinkman_end)
     end if

@@ -67,9 +67,9 @@ module rom_objectives
 
   !> Supported ROM objective switches and their native-space windows.
   type :: rom_objective_config_t
-     logical :: has_viscous = .false.
-     logical :: has_brinkman = .false.
-     logical :: has_scalar_mixing = .false.
+     logical, private :: has_viscous = .false.
+     logical, private :: has_brinkman = .false.
+     logical, private :: has_scalar_mixing = .false.
      real(kind=rp) :: viscous_weight = 0.0_rp, brinkman_weight = 0.0_rp
      real(kind=rp) :: scalar_mixing_weight = 0.0_rp
      real(kind=rp) :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
@@ -83,6 +83,10 @@ module rom_objectives
      real(kind=rp) :: scalar_mixing_domain = 0.0_rp
    contains
      procedure :: configure => rom_objective_configure
+     procedure, public :: configure_presence => rom_objective_configure_presence
+     procedure, public :: includes_viscous => rom_objective_includes_viscous
+     procedure, public :: includes_brinkman => rom_objective_includes_brinkman
+     procedure, public :: includes_scalar_mixing => rom_objective_includes_scalar_mixing
      procedure :: prepare_masks => rom_objective_prepare_masks
      procedure :: free_masks => rom_objective_free_masks
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
@@ -119,6 +123,29 @@ module rom_objectives
   end type rom_volume_constraint_t
 
 contains
+
+  logical function rom_objective_includes_viscous(this)
+    class(rom_objective_config_t), intent(in) :: this
+    rom_objective_includes_viscous = this%has_viscous
+  end function rom_objective_includes_viscous
+
+  logical function rom_objective_includes_brinkman(this)
+    class(rom_objective_config_t), intent(in) :: this
+    rom_objective_includes_brinkman = this%has_brinkman
+  end function rom_objective_includes_brinkman
+
+  logical function rom_objective_includes_scalar_mixing(this)
+    class(rom_objective_config_t), intent(in) :: this
+    rom_objective_includes_scalar_mixing = this%has_scalar_mixing
+  end function rom_objective_includes_scalar_mixing
+
+  subroutine rom_objective_configure_presence(this, viscous, brinkman, scalar_mixing)
+    class(rom_objective_config_t), intent(inout) :: this
+    logical, intent(in) :: viscous, brinkman, scalar_mixing
+    this%has_viscous = viscous
+    this%has_brinkman = brinkman
+    this%has_scalar_mixing = scalar_mixing
+  end subroutine rom_objective_configure_presence
 
   !> Assemble objective-owned reduced forms and refresh their scalar cache.
   subroutine rom_objective_assemble_operators(this, operators, basis, weights, &

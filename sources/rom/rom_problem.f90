@@ -472,7 +472,7 @@ contains
           call neko_error('rom_mma supports exactly one passive scalar')
        end if
     end if
-    if (this%objective_config%has_scalar_mixing .and. .not. this%has_scalar) then
+    if (this%objective_config%includes_scalar_mixing() .and. .not. this%has_scalar) then
        call neko_error('scalar_mixing objective requires one passive scalar')
     end if
     ! Reset Neko before constructing the lift so its retained reference fields

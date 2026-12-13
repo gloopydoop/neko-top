@@ -47,9 +47,7 @@ program rom_objective_weight_diagnostic
   problem%time_start = 0.0_rp
   problem%time_end = 1.0_rp
   problem%forward_ready = .true.
-  problem%objective_config%has_viscous = .true.
-  problem%objective_config%has_brinkman = .true.
-  problem%objective_config%has_scalar_mixing = .true.
+  call problem%objective_config%configure_presence(.true.,.true.,.true.)
   problem%objective_config%viscous_start = 0.0_rp
   problem%objective_config%viscous_end = 1.0_rp
   problem%objective_config%brinkman_start = 0.0_rp

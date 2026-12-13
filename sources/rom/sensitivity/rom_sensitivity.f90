@@ -898,7 +898,7 @@ contains
          lift%velocity_vectors(3), lift%velocity_vectors(1), lift%velocity_vectors(2), &
          lift%velocity_vectors(3))
     direct = 0.0_rp
-    if (objectives%has_brinkman) then
+    if (objectives%includes_brinkman()) then
        call vector_cmult2(direct, lift_square, cost_total)
        do c = 1, 3
           call neko_scratch_registry%request_vector(mode_sum(c)%ptr, mode_sum_index(c), n, .true.)

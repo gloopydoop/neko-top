@@ -92,14 +92,12 @@ program production_rom_gradient_diagnostic
   case ('all')
      continue
   case ('viscous')
-     optimizer%rom_problem%objective_config%has_brinkman = .false.
+     call optimizer%rom_problem%objective_config%configure_presence(.true.,.false.,.false.)
      optimizer%rom_problem%objective_config%brinkman_weight = 0.0_rp
-     optimizer%rom_problem%objective_config%has_scalar_mixing = .false.
      optimizer%rom_problem%objective_config%scalar_mixing_weight = 0.0_rp
   case ('brinkman')
-     optimizer%rom_problem%objective_config%has_viscous = .false.
+     call optimizer%rom_problem%objective_config%configure_presence(.false.,.true.,.false.)
      optimizer%rom_problem%objective_config%viscous_weight = 0.0_rp
-     optimizer%rom_problem%objective_config%has_scalar_mixing = .false.
      optimizer%rom_problem%objective_config%scalar_mixing_weight = 0.0_rp
   case default
      call neko_error('Unknown production ROM objective diagnostic mode')
