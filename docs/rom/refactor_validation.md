@@ -3892,3 +3892,14 @@ unchanged.
 - Operator cache revision diagnostic — exit 0.
 - Adaptive scalar sensitivity smoke — exit 0; 8 modes, objective `1.88349396e+01`, existing experimental warning retained.
 - Independent Terra review — PASS for the bounded extraction. Full G3 formulation, MPI and GPU coverage remains unverified.
+
+## Current closure owner diagnostics (`92050b9`)
+
+Rebuilt and ran the focused memory, spatial, and URANS owner diagnostics against
+the current integrated library. Memory fit residual is `3.88345e-16`; spatial
+retained rank is `1/1` with zero residual; URANS full-stress policy and owner
+projection errors are zero. These synthetic owner checks do not replace the
+still-open streamed production-fit and constrained optimizer comparisons.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_rugby_ball_urans_closure_owner_diagnostic -j2` — exit 0.
+- All three diagnostics from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with `OMP_NUM_THREADS=1` — exit 0.
