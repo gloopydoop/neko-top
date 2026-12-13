@@ -1,7 +1,8 @@
 # ROM refactor progress ledger
 
-State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bf665e2` (adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
+State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
+source implementation: `ff261e5` (canonical CASE schema and recovery parity).
+The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
 sensitivity-owned adaptive pullback dispatch, and encapsulated basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
@@ -21,6 +22,13 @@ untracked instructions, archives and closure CSVs are preserved.
 | G8 integration and final review | PARTIAL | `neko-top`, `ROM_low_Re_mini` and the complete diagnostic aggregate compile on CPU. Focused diagnostics and a one-rank non-ROM MMA optimizer smoke pass; the aggregate is not an executable suite. Final integrated scientific comparisons and independent final review remain open. HPC remains unverified and is not submitted without established permission. |
 
 ## Current implementation
+
+The canonical CASE interface is documented in
+[configuration.md](configuration.md). Python schema and POD/URANS parser
+diagnostics pass, as do the current incremental CPU build, basis lifecycle
+diagnostic and memory/spatial/URANS closure-owner diagnostics. The final-source
+production CPU MPMD comparison remains open while the existing historical
+2+2-rank URANS run is still active; GPU/HIP remains unverified.
 
 The production source is grouped under `basis/`, `operators/`, `schemes/`,
 `closures/`, `objectives/`, `sensitivity/`, `math/` and `io/`. Basis, closure,

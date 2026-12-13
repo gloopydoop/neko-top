@@ -21,7 +21,7 @@ program rom_memory_closure_owner_diagnostic
   type(rom_memory_closure_t) :: linear_closure
   type(rom_eddy_viscosity_closure_t), target :: eddy
   class(rom_linear_operator_closure_t), pointer :: operator_closure
-  type(json_file) :: eddy_parameters
+  type(json_file) :: eddy_parameters, closure_parameters
   type(rom_closure_compatibility_t) :: compatibility
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_closure_capabilities_t) :: combined_capabilities
@@ -52,13 +52,12 @@ program rom_memory_closure_owner_diagnostic
   call get_command_argument(1,case_file)
   call neko_init()
   eddy_parameters = json_read_file(trim(case_file))
-  call eddy_parameters%update( &
-       'optimization.solver.rom.memory_closure.enabled',.true.,found)
-  call eddy_parameters%update( &
-       'optimization.solver.rom.memory_closure.use_history',.true.,found)
   call eddy_parameters%update('state_recovery.type','pod',found)
   call eddy_parameters%update('state_recovery.forward_stream.n_modes',2,found)
-  call closure%configure_from_json(eddy_parameters)
+  call closure_parameters%deserialize( &
+       '{"type":"memory","tau":0.1,"relative_ridge":0.01,'// &
+       '"use_history":true}')
+  call closure%configure_from_json(closure_parameters)
   compatibility%basis_forward_modes = 2
   call closure%validate_configuration(compatibility,eddy_parameters)
   if (.not. closure%is_enabled() .or. .not. closure%uses_history()) &
@@ -122,9 +121,9 @@ program rom_memory_closure_owner_diagnostic
        eddy%effective_scale() /= 0.25_rp) &
        call neko_error('eddy-viscosity owner did not select its fixed ratio')
   call eddy%reset_calibration()
-  call eddy_parameters%update( &
-       'optimization.solver.rom.eddy_viscosity.include_in_objective',.true.,found)
-  call eddy%configure(-1.0_rp,'none',eddy_parameters)
+  call closure_parameters%deserialize( &
+       '{"type":"eddy_viscosity","mode":"fit"}')
+  call eddy%configure_from_json('none',closure_parameters)
   call eddy%capabilities(capabilities)
   if (.not. capabilities%implicit_step_matrix .or. &
        .not. capabilities%projected_adjoint .or. &

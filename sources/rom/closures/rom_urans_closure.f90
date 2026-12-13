@@ -82,35 +82,21 @@ contains
          this%molecular_full_stress = .true.
   end subroutine rom_urans_closure_configure
 
-  subroutine rom_urans_closure_configure_from_json(this, parameters)
+  subroutine rom_urans_closure_configure_from_json(this, closure_parameters, parameters)
     class(rom_urans_closure_t), intent(inout) :: this
+    type(json_file), intent(inout) :: closure_parameters
     type(json_file), intent(inout) :: parameters
-    character(len=:), allocatable :: mode, representation, statistics
-    logical :: enabled
-    call json_get_or_default(parameters,'optimization.solver.rom.urans_closure.mode', &
-         mode,'off')
-    mode = trim(adjustl(mode))
-    select case (mode)
-    case ('off')
-       enabled = .false.
-    case ('eddy')
-       enabled = .true.
-    case default
-       call neko_error('optimization.solver.rom.urans_closure.mode must be off or eddy')
-    end select
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.urans_closure.representation',representation,'direct')
-    representation = trim(adjustl(representation))
-    if (representation /= 'direct') call neko_error( &
-         'optimization.solver.rom.urans_closure.representation must be direct')
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.urans_closure.objective_statistics',statistics, &
-         'reference')
+    character(len=:), allocatable :: statistics
+    if (closure_parameters%valid_path('mode') .or. &
+         closure_parameters%valid_path('representation')) call neko_error( &
+         'URANS closure is activated by list presence and uses its internal direct representation')
+    call json_get_or_default(closure_parameters, 'objective_statistics', statistics, &
+         'mean_only')
     statistics = trim(adjustl(statistics))
     if (statistics /= 'reference' .and. statistics /= 'mean_only') &
-         call neko_error('urans_closure.objective_statistics must be reference or mean_only')
-    call this%configure(enabled,parameters)
-    this%representation = representation
+         call neko_error('closures[].objective_statistics must be reference or mean_only')
+    call this%configure(.true.,parameters)
+    this%representation = 'direct'
     this%objective_statistics = statistics
   end subroutine rom_urans_closure_configure_from_json
 

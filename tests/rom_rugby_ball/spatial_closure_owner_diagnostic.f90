@@ -14,7 +14,7 @@ program rom_spatial_closure_owner_diagnostic
   type(rom_spatial_closure_t) :: closure
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_closure_compatibility_t) :: compatibility
-  type(json_file) :: parameters
+  type(json_file) :: parameters, closure_parameters
   type(matrix_t) :: diffusion, linear, quadratic(2)
   real(kind=rp) :: times(3), coefficients(2,3), targets(2,3)
   real(kind=rp) :: high_convection(2,3), lift_convection(2)
@@ -33,10 +33,9 @@ program rom_spatial_closure_owner_diagnostic
   call get_command_argument(1,case_file)
   call neko_init()
   parameters = json_read_file(trim(case_file))
-  call parameters%update('optimization.solver.rom.spatial_closure.enabled', &
-       .true.,found)
   call parameters%update('state_recovery.type','pod',found)
-  call closure%configure_from_json(parameters)
+  call closure_parameters%deserialize('{"type":"spatial"}')
+  call closure%configure_from_json(closure_parameters)
   call closure%validate_configuration(compatibility,parameters)
   if (.not. closure%is_enabled() .or. closure%uses_fd_check() .or. &
        closure%relative_cutoff_value() /= 0.0_rp) call neko_error( &

@@ -4006,3 +4006,49 @@ releases both bundles. No contraction order or formula changed.
 - Objective-definition diagnostic — exit 0; all 3 native definitions reported, repeated same-shape objective-moment preparation checked.
 - Adaptive sensitivity smoke — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
 - Independent Terra review reran the three diagnostics and passed. The smoke invokes one production pullback per run; GPU behavior and performance are unverified, and no performance claim is made.
+
+## Canonical ROM CASE schema and recovery parity (`ff261e5`)
+
+Implemented the ROM-only public CASE redesign without changing ordinary
+non-ROM state recovery: ROM MMA is selected by
+`optimization.solver.type = "rom_mma"`; ROM basis, history, transform,
+projection, reduced integration, closure list, validation, output and
+diagnostics live under `optimization.solver.rom`. Python resolution is shared
+by POD and URANS stream consumers. Fortran closure implementations receive
+individual objects from the same list. Old ROM parser aliases and the
+`state_recovery.type = "rom"` factory alias are removed. Adjoint POD
+normalization retains its existing default of zero. URANS objective statistics
+default to supported `mean_only`; history defaults to depth one for URANS,
+memory and spatial closures and three otherwise.
+
+- Python `py_compile` for the four recovery/configuration modules and both new
+  diagnostics — exit 0.
+- `rom_case_schema_diagnostic.py` — PASS across six ROM examples, all four
+  basis pairs, transforms/defaults, closure objects and invalid configuration
+  cases.
+- `rom_case_parser_diagnostic.py` — PASS for common POD/URANS stream settings,
+  inherited settings/defaults and ordinary flat non-ROM POD/URANS parsing.
+- `formulation_configuration_diagnostic.py` — PASS; all four supported basis
+  pairs.
+- Incremental integrated CPU build of `neko-top`, `ROM_low_Re_mini` and the
+  affected closure/objective diagnostics — exit 0. Prior clean-first build of
+  the same targets passed before the final Python-only schema refinements.
+- Final executable provenance: source revision `ff261e5`; the repository's
+  `examples/ROM_low_Re_mini/neko` executable SHA-256 is
+  `3f4217293c57aa682ed7824b613f4196d2c15d1277ae3c570b379fcd4081d357`.
+- Current integrated lifecycle diagnostic — PASS for basis ownership and
+  projected-cache revisions. Current-source memory and spatial closure owner
+  diagnostics pass; memory fit residual `3.88345e-16`, spatial rank `1/1`
+  with zero residual. URANS owner diagnostic passes with zero reported policy
+  and projection errors. The nonorthogonal dictionary binary was not present
+  in the integrated build directory; its earlier result remains historical
+  evidence and was not rerun here.
+- `git diff --check` — PASS.
+
+The existing 2+2-rank production URANS MPMD process remains active in
+`/tmp/neko-top-current-mini-e2e` (PID 3587476 launcher, 3587479 Python streamer,
+3587481 Neko; over one day elapsed at last check). No competing production MPMD
+case was launched. Therefore a final-source, canonical-CASE end-to-end
+comparison is still UNVERIFIED. GPU/HIP hardware is unavailable; no GPU result
+or performance claim is made. The configuration change does not alter the
+previously recorded scientific baseline discrepancies.

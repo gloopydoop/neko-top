@@ -279,7 +279,7 @@
     },
     "unsteady": true,
     "state_recovery": {
-        "type": "rom",
+        "type": "pod",
         "forward_stream": {
             "batch_size": 200,
             "n_modes": 4,
@@ -327,45 +327,56 @@
             "max_iterations": 100,
             "tolerance": 1e-12,
             "rom": {
-                "enabled": true,
-                "inner_iterations": 3,
-                "basis_transform": "none",
-                "differentiate_basis": false,
-                "basis_transform_tau": 1.0,
-                "basis": {
-                    "forward": "enriched",
-                    "adjoint": "enriched",
-                    "forward_modes": 4,
-                    "adjoint_modes": 4
-                },
-                "history": {
-                    "type": "exponential",
-                    "forgetting_factor": 0.7
-                },
-                "substeps": 1,
-                "history_outer_iterations": 1,
-                "scalar_metric_weight": 1.0,
-                "validate_full_order": false,
-                "admissibility_projection": "direct_pod",
-                "time_scheme": "bdf1",
-                "pressure_treatment": "solenoidal_galerkin",
-                "strict_admissibility": false,
-                "export_reduced_system": true,
-                "reduced_system_export_directory": "rom_reduced_system",
-                "write_trajectory_fields": false,
-                "trajectory_output_interval": 0.02,
-                "lift": {
-                    "source": "initial_velocity"
-                },
-                "spatial_closure": {
-                    "enabled": false
-                },
-                "memory_closure": {
-                    "enabled": true,
-                    "tau": 0.1,
-                    "relative_ridge": 0.01
-                }
-            },
+    "inner_iterations": 3,
+    "basis": {
+        "forward": "enriched",
+        "adjoint": "enriched",
+        "forward_modes": 4,
+        "adjoint_modes": 4,
+        "transformation": {
+            "type": "none",
+            "tau": 1.0,
+            "differentiate": false
+        },
+        "history": {
+            "type": "exponential",
+            "forgetting_factor": 0.7,
+            "depth": 1
+        },
+        "scalar_metric_weight": 1.0,
+        "projection": {
+            "type": "direct_pod",
+            "strict": false
+        }
+    },
+    "lift": {
+        "source": "initial_velocity"
+    },
+    "time_integration": {
+        "substeps": 1
+    },
+    "validation": {
+        "full_order": false
+    },
+    "output": {
+        "reduced_system": {
+            "enabled": true,
+            "directory": "rom_reduced_system"
+        },
+        "trajectory": {
+            "fields": false,
+            "interval": 0.02
+        }
+    },
+    "closures": [
+        {
+            "type": "memory",
+            "tau": 0.1,
+            "relative_ridge": 0.01,
+            "use_history": true
+        }
+    ]
+},
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,

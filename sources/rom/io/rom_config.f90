@@ -1,8 +1,8 @@
 !> @file rom_config.f90
-!! @brief Canonical ROM configuration and migration handling.
+!! @brief Canonical ROM configuration resolution.
 module rom_config
   use json_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default
+  use json_utils, only: json_get, json_get_or_default, json_extract_item
   use num_types, only: rp
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -13,7 +13,6 @@ module rom_config
 
   !> Canonical settings shared by the ROM optimiser and ROM problem.
   type :: rom_config_t
-     logical :: enabled = .true.
      ! ROM convection may use over-integration independently of the full-order
      ! solver.  When omitted, initialization inherits case.numerics.dealias.
      logical :: dealias = .false.
@@ -40,10 +39,6 @@ module rom_config
      character(len=256) :: reduced_system_export_directory = 'rom_reduced_system'
      character(len=32) :: time_scheme = 'bdf1'
      character(len=64) :: pressure_treatment = 'solenoidal_galerkin'
-     character(len=64) :: admissibility_projection = 'pressure'
-     logical :: strict_admissibility = .false.
-     character(len=256) :: projection_diagnostics_file = &
-          'rom_projection_diagnostics.csv'
      character(len=64) :: lift_source = 'initial_velocity'
      logical :: validate_full_order = .true.
      real(kind=rp) :: validation_tolerance = 5.0e-2_rp
@@ -64,9 +59,7 @@ contains
 
   !> Resolve the one supported ROM configuration location.
   !!
-  !! ROM cases use only `optimization.solver.rom`.  Reject the former
-  !! top-level object so Python and Fortran cannot silently read different
-  !! scientific settings.
+  !! ROM cases use only `optimization.solver.rom`.
   !! @param[in] parameters Complete case JSON object.
   !! @param[out] rom_parameters Resolved ROM object.
   !! @param[out] found Whether either supported location was present.
@@ -74,12 +67,11 @@ contains
     type(json_file), intent(inout) :: parameters
     type(json_file), intent(out) :: rom_parameters
     logical, intent(out) :: found
-    logical :: nested, legacy
+    logical :: nested
 
     nested = parameters%valid_path('optimization.solver.rom')
-    legacy = 'rom' .in. parameters
-    if (legacy) call neko_error( &
-         'top-level rom configuration was removed; use optimization.solver.rom')
+    if ('rom' .in. parameters) call neko_error( &
+         'top-level rom configuration is unsupported; use optimization.solver.rom')
     found = nested
     if (nested) call json_get(parameters, 'optimization.solver.rom', rom_parameters)
   end subroutine rom_config_get_json
@@ -91,104 +83,162 @@ contains
     class(rom_config_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
-    logical :: found, has_basis_forward, has_basis_adjoint, dealias_fallback
+    logical :: found, dealias_fallback, has_single_history_closure
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
-    character(len=:), allocatable :: pressure_treatment, admissibility_projection
-    character(len=:), allocatable :: diagnostics_file, lift_source
+    character(len=:), allocatable :: pressure_treatment, lift_source
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: history_type, closure_type
+    type(json_file) :: closure_parameters
+    integer :: history_default, n_closures, i_closure
+    integer :: stream_forward_rank, stream_adjoint_rank
 
     call rom_config_get_json(parameters, rom_parameters, found)
     if (.not. found) call neko_error( &
          'ROM configuration requires optimization.solver.rom')
 
-    has_basis_forward = rom_parameters%valid_path('basis.forward')
-    has_basis_adjoint = rom_parameters%valid_path('basis.adjoint')
-    call json_get_or_default(rom_parameters, 'enabled', this%enabled, .true.)
+    if ('enabled' .in. rom_parameters) call neko_error( &
+         'optimization.solver.rom.enabled was removed; select rom_mma with optimization.solver.type')
+    if (rom_parameters%valid_path('formulation') .or. &
+         ('sensitivity_source' .in. rom_parameters) .or. &
+         rom_parameters%valid_path('history_outer_iterations') .or. &
+         rom_parameters%valid_path('rank_forward') .or. &
+         rom_parameters%valid_path('rank_adjoint') .or. &
+         rom_parameters%valid_path('rank_enriched') .or. &
+         rom_parameters%valid_path('rank_total_max') .or. &
+         rom_parameters%valid_path('substeps') .or. &
+         rom_parameters%valid_path('scalar_metric_weight') .or. &
+         rom_parameters%valid_path('admissibility_tolerance') .or. &
+         rom_parameters%valid_path('enable_output') .or. &
+         rom_parameters%valid_path('write_trajectory_fields') .or. &
+         rom_parameters%valid_path('trajectory_output_interval') .or. &
+         rom_parameters%valid_path('export_reduced_system') .or. &
+         rom_parameters%valid_path('reduced_system_export_directory') .or. &
+         rom_parameters%valid_path('time_scheme') .or. &
+         rom_parameters%valid_path('pressure_treatment') .or. &
+         rom_parameters%valid_path('admissibility_projection') .or. &
+         rom_parameters%valid_path('strict_admissibility') .or. &
+         rom_parameters%valid_path('projection_diagnostics_file') .or. &
+         rom_parameters%valid_path('validate_full_order') .or. &
+         rom_parameters%valid_path('validation_tolerance') .or. &
+         rom_parameters%valid_path('validation_gradient_tolerance') .or. &
+         rom_parameters%valid_path('diagnostic_audit') .or. &
+         rom_parameters%valid_path('audit_exact_algebraic') .or. &
+         rom_parameters%valid_path('basis_transform') .or. &
+         rom_parameters%valid_path('differentiate_basis') .or. &
+         rom_parameters%valid_path('basis_transform_tau') .or. &
+         rom_parameters%valid_path('basis_transform_model') .or. &
+         rom_parameters%valid_path('algebraic_sensitivity') .or. &
+         rom_parameters%valid_path('basis_pod_source') .or. &
+         rom_parameters%valid_path('history') .or. &
+         rom_parameters%valid_path('projection') .or. &
+         rom_parameters%valid_path('eddy_viscosity') .or. &
+         rom_parameters%valid_path('memory_closure') .or. &
+         rom_parameters%valid_path('spatial_closure') .or. &
+         rom_parameters%valid_path('urans_closure')) call neko_error( &
+         'obsolete optimization.solver.rom syntax; use nested basis, '// &
+         'time_integration and closures settings')
+
     call json_get(parameters, 'case.numerics.dealias', dealias_fallback)
     call json_get_or_default(rom_parameters, 'dealias', this%dealias, &
          dealias_fallback)
 
-    if (rom_parameters%valid_path('formulation') .or. &
-         ('sensitivity_source' .in. rom_parameters) .or. &
-         rom_parameters%valid_path('rank_forward') .or. &
-         rom_parameters%valid_path('rank_adjoint') .or. &
-         rom_parameters%valid_path('rank_enriched') .or. &
-         rom_parameters%valid_path('rank_total_max')) call neko_error( &
-         'removed ROM selection; use basis.forward, basis.adjoint and '// &
-         'state_recovery.forward_stream.n_modes')
-    if (.not. has_basis_forward .or. .not. has_basis_adjoint) call neko_error( &
-         'optimization.solver.rom requires basis.forward and basis.adjoint; '// &
-         'supported pairs are (forward,forward), (forward,adjoint), '// &
-         '(forward,enriched) and (enriched,enriched)')
-    call json_get(rom_parameters, 'basis.forward', basis_forward)
-    call json_get(rom_parameters, 'basis.adjoint', basis_adjoint)
-    this%basis_forward = trim(basis_forward)
-    this%basis_adjoint = trim(basis_adjoint)
+    call json_get_or_default(rom_parameters, 'basis.forward', basis_forward, 'forward')
+    call json_get_or_default(rom_parameters, 'basis.adjoint', basis_adjoint, 'forward')
+    this%basis_forward = trim(adjustl(basis_forward))
+    this%basis_adjoint = trim(adjustl(basis_adjoint))
     call json_get_or_default(rom_parameters, 'basis.forward_modes', &
          this%basis_forward_modes, 0)
     call json_get_or_default(rom_parameters, 'basis.adjoint_modes', &
          this%basis_adjoint_modes, 0)
     if (this%basis_forward_modes < 0 .or. this%basis_adjoint_modes < 0) &
          call neko_error('ROM basis.forward_modes and basis.adjoint_modes must be nonnegative')
+    call json_get_or_default(parameters, 'state_recovery.forward_stream.n_modes', &
+         stream_forward_rank, 0)
+    call json_get_or_default(parameters, 'state_recovery.adjoint_stream.n_modes', &
+         stream_adjoint_rank, stream_forward_rank)
+    if ((this%basis_forward == 'enriched' .or. this%basis_adjoint /= 'forward') .and. &
+         .not. parameters%valid_path('state_recovery.adjoint_stream')) call neko_error( &
+         'selected enriched/adjoint ROM basis requires state_recovery.adjoint_stream')
+    if (this%basis_forward_modes > 0) then
+       if (this%basis_forward == 'forward' .and. &
+            this%basis_forward_modes > stream_forward_rank) call neko_error( &
+            'optimization.solver.rom.basis.forward_modes exceeds forward_stream.n_modes')
+       if (this%basis_forward == 'enriched' .and. &
+            this%basis_forward_modes > stream_forward_rank + stream_adjoint_rank) &
+            call neko_error('basis.forward_modes exceeds the recovered enriched rank')
+    end if
+    if (this%basis_adjoint_modes > 0) then
+       if (this%basis_adjoint == 'forward' .and. &
+            this%basis_adjoint_modes > stream_forward_rank) call neko_error( &
+            'optimization.solver.rom.basis.adjoint_modes exceeds forward_stream.n_modes')
+       if (this%basis_adjoint == 'adjoint' .and. &
+            this%basis_adjoint_modes > stream_adjoint_rank) call neko_error( &
+            'optimization.solver.rom.basis.adjoint_modes exceeds adjoint_stream.n_modes')
+       if (this%basis_adjoint == 'enriched' .and. &
+            this%basis_adjoint_modes > stream_forward_rank + stream_adjoint_rank) &
+            call neko_error('basis.adjoint_modes exceeds the recovered enriched rank')
+    end if
     call rom_config_derive_formulation(this)
     call json_get_or_default(rom_parameters, 'inner_iterations', &
          this%inner_iterations, 3)
-    call json_get_or_default(rom_parameters, 'history_outer_iterations', &
-         this%history_outer_iterations, 3)
-    call json_get_or_default(rom_parameters, 'substeps', this%substeps, 1)
-    call json_get_or_default(rom_parameters, 'scalar_metric_weight', &
+    history_default = 3
+    has_single_history_closure = .false.
+    n_closures = 0
+    if (rom_parameters%valid_path('closures')) &
+         call rom_parameters%info('closures', n_children=n_closures)
+    do i_closure = 1, n_closures
+       call json_extract_item(rom_parameters, 'closures', i_closure, closure_parameters)
+       call json_get_or_default(closure_parameters, 'type', closure_type, '')
+       if (trim(closure_type) == 'urans' .or. trim(closure_type) == 'memory' .or. &
+            trim(closure_type) == 'spatial') has_single_history_closure = .true.
+    end do
+    if (has_single_history_closure) history_default = 1
+    call json_get_or_default(rom_parameters, 'basis.history.depth', &
+         this%history_outer_iterations, history_default)
+    call json_get_or_default(rom_parameters, 'basis.history.type', history_type, &
+         'fixed_depth')
+    if (trim(history_type) /= 'fixed_depth' .and. trim(history_type) /= 'exponential') &
+         call neko_error('optimization.solver.rom.basis.history.type must be fixed_depth or exponential')
+    call json_get_or_default(rom_parameters, 'time_integration.substeps', this%substeps, 1)
+    call json_get_or_default(rom_parameters, 'basis.scalar_metric_weight', &
          this%scalar_metric_weight, 1.0_rp)
-    call json_get_or_default(rom_parameters, 'admissibility_tolerance', &
+    call json_get_or_default(rom_parameters, 'basis.projection.tolerance', &
          this%admissibility_tolerance, 1.0e-8_rp)
-    call json_get_or_default(rom_parameters, 'petrov_svd_relative_tolerance', &
+    call json_get_or_default(rom_parameters, 'basis.petrov_svd_relative_tolerance', &
          this%petrov_svd_relative_tolerance, 1.0e-8_rp)
-    call json_get_or_default(rom_parameters, 'enable_output', this%enable_output, .true.)
-    call json_get_or_default(rom_parameters, 'write_trajectory_fields', &
+    call json_get_or_default(rom_parameters, 'output.enabled', this%enable_output, .true.)
+    call json_get_or_default(rom_parameters, 'output.trajectory.fields', &
          this%write_trajectory_fields, .false.)
-    call json_get_or_default(rom_parameters, 'trajectory_output_interval', &
+    call json_get_or_default(rom_parameters, 'output.trajectory.interval', &
          this%trajectory_output_interval, 0.5_rp)
-    call json_get_or_default(rom_parameters, 'export_reduced_system', &
+    call json_get_or_default(rom_parameters, 'output.reduced_system.enabled', &
          this%export_reduced_system, .false.)
-    call json_get_or_default(rom_parameters, 'reduced_system_export_directory', &
+    call json_get_or_default(rom_parameters, 'output.reduced_system.directory', &
          reduced_directory, 'rom_reduced_system')
     this%reduced_system_export_directory = trim(reduced_directory)
-    call json_get_or_default(rom_parameters, 'time_scheme', time_scheme, 'bdf1')
+    time_scheme = 'bdf1'
     this%time_scheme = trim(time_scheme)
-    call json_get_or_default(rom_parameters, 'pressure_treatment', &
-         pressure_treatment, 'solenoidal_galerkin')
+    pressure_treatment = 'solenoidal_galerkin'
     this%pressure_treatment = trim(pressure_treatment)
-    call json_get_or_default(rom_parameters, 'admissibility_projection', &
-         admissibility_projection, 'pressure')
-    this%admissibility_projection = trim(admissibility_projection)
-    call json_get_or_default(rom_parameters, 'strict_admissibility', &
-         this%strict_admissibility, .false.)
-    call json_get_or_default(rom_parameters, 'projection_diagnostics_file', &
-         diagnostics_file, 'rom_projection_diagnostics.csv')
-    this%projection_diagnostics_file = trim(diagnostics_file)
     call json_get_or_default(rom_parameters, 'lift.source', lift_source, &
          'initial_velocity')
     this%lift_source = trim(lift_source)
-    call json_get_or_default(rom_parameters, 'validate_full_order', &
+    call json_get_or_default(rom_parameters, 'validation.full_order', &
          this%validate_full_order, .true.)
-    call json_get_or_default(rom_parameters, 'validation_tolerance', &
+    call json_get_or_default(rom_parameters, 'validation.objective_tolerance', &
          this%validation_tolerance, 5.0e-2_rp)
-    call json_get_or_default(rom_parameters, 'validation_gradient_tolerance', &
+    call json_get_or_default(rom_parameters, 'validation.gradient_tolerance', &
          this%validation_gradient_tolerance, 5.0e-2_rp)
-    call json_get_or_default(rom_parameters, 'diagnostic_audit', &
+    call json_get_or_default(rom_parameters, 'diagnostics.audit', &
          this%diagnostic_audit, .false.)
-    call json_get_or_default(rom_parameters, 'audit_exact_algebraic', &
+    call json_get_or_default(rom_parameters, 'diagnostics.audit_exact_algebraic', &
          this%audit_exact_algebraic, .false.)
-    call json_get_or_default(rom_parameters, 'basis_transform', &
+    call json_get_or_default(rom_parameters, 'basis.transformation.type', &
          basis_transform, 'none')
     this%basis_transform = trim(basis_transform)
-    call json_get_or_default(rom_parameters, 'differentiate_basis', &
+    call json_get_or_default(rom_parameters, 'basis.transformation.differentiate', &
          this%differentiate_basis, .false.)
-    if (('basis_transform_model' .in. rom_parameters) .or. &
-         ('algebraic_sensitivity' .in. rom_parameters) .or. &
-         ('basis_pod_source' .in. rom_parameters)) call neko_error( &
-         'legacy basis transformation settings were removed; use '// &
-         'basis_transform and differentiate_basis')
     this%experimental_algebraic = trim(this%basis_transform) == 'algebraic'
     if (this%experimental_algebraic) then
        if (this%differentiate_basis) then
@@ -216,7 +266,7 @@ contains
        ! even when the independently selected adjoint basis is enriched.
        this%sensitivity_source = 'exact_galerkin'
     end if
-    call json_get_or_default(rom_parameters, 'basis_transform_tau', &
+    call json_get_or_default(rom_parameters, 'basis.transformation.tau', &
          this%basis_transform_tau, 1.0_rp)
 
     if (this%inner_iterations < 0 .or. this%history_outer_iterations < 1 .or. &

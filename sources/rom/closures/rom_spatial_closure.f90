@@ -104,8 +104,8 @@ contains
          call neko_error('spatial closure frozen directional FD check requires '// &
          'at least one MMA inner iteration')
     call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
-    if (trim(recovery_type) /= 'pod' .and. trim(recovery_type) /= 'rom') &
-         call neko_error('spatial POD closure requires ordinary POD/ROM state recovery')
+    if (trim(recovery_type) /= 'pod') &
+         call neko_error('spatial closure requires state_recovery.type=pod')
     if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
          'spatial POD closure cannot be combined with molecular eddy_viscosity')
   end subroutine rom_spatial_closure_validate_configuration
@@ -141,14 +141,13 @@ contains
     type(json_file), intent(inout) :: parameters
     logical :: enabled, fd_check
     real(kind=rp) :: relative_cutoff
-    call json_get_or_default(parameters,'optimization.solver.rom.spatial_closure.enabled', &
-         enabled,.false.)
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.spatial_closure.frozen_directional_fd_check', &
-         fd_check,.false.)
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.spatial_closure.relative_cutoff', &
-         relative_cutoff,0.0_rp)
+    if (parameters%valid_path('enabled')) call neko_error( &
+         'closures[].enabled is not used; presence activates the spatial closure')
+    if (parameters%valid_path('frozen_directional_fd_check')) call neko_error( &
+         'frozen_directional_fd_check is a developer diagnostic, not a CASE closure parameter')
+    enabled = .true.
+    call json_get_or_default(parameters, 'relative_cutoff', relative_cutoff,0.0_rp)
+    fd_check = .false.
     call this%configure(enabled,fd_check,relative_cutoff)
   end subroutine rom_spatial_closure_configure_from_json
 

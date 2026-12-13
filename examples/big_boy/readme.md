@@ -39,23 +39,15 @@ requires `adjoint_stream`. Adjoint snapshot normalization is configured only
 on `adjoint_stream.normalization_exponent` and defaults to `0.0`.
 
 History defaults to fixed-depth recycling over three outer iterations; set
-`optimization.solver.rom.history.type` to `exponential` to select the bounded
+`optimization.solver.rom.basis.history.type` to `exponential` to select the bounded
 exponential accumulator. A checkpoint restart validates the saved forward and
 adjoint stream settings, including batch size, mode count, snapshot stride,
 dtype, output flags and normalization exponent, before reusing prior history.
 
-The canonical interface is:
+See [the ROM CASE reference](../../docs/rom/configuration.md) for the canonical
+configuration hierarchy.
 
-```json
-"optimization": {"solver": {"rom": {
-  "basis": {"forward": "forward", "adjoint": "adjoint"},
-  "dealias": true,
-  "inner_iterations": 5, "history_outer_iterations": 3,
-  "substeps": 4
-}}}
-```
-
-`dealias` selects over-integration for ROM convection. If omitted, the ROM
+`rom.dealias` selects over-integration for ROM convection. If omitted, the ROM
 inherits `case.numerics.dealias`; the maintained case omits this setting and
 inherits `false`. Set it to `true` to enable ROM convection over-integration
 independently of the full-order case.

@@ -112,13 +112,11 @@ contains
     type(json_file), intent(inout) :: parameters
     real(kind=rp) :: max_ratio
     logical :: contributes_to_objective
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.eddy_viscosity.max_ratio',max_ratio,20.0_rp)
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.eddy_viscosity.include_in_objective', &
+    call json_get_or_default(parameters, 'max_ratio',max_ratio,20.0_rp)
+    call json_get_or_default(parameters, 'include_in_objective', &
          contributes_to_objective,.true.)
     if (requested_ratio < 0.0_rp .and. requested_ratio /= -1.0_rp) &
-         call neko_error('ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
+         call neko_error('closures[].ratio must be nonnegative for a fixed eddy_viscosity closure')
     if (max_ratio <= 0.0_rp) &
          call neko_error('ROM eddy_viscosity.max_ratio must be positive')
     if (requested_ratio /= 0.0_rp .and. trim(basis_transform) /= 'none') &
@@ -133,8 +131,26 @@ contains
     character(len=*), intent(in) :: basis_transform
     type(json_file), intent(inout) :: parameters
     real(kind=rp) :: requested_ratio
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.eddy_viscosity.ratio',requested_ratio,0.0_rp)
+    character(len=:), allocatable :: mode
+    if (parameters%valid_path('enabled')) call neko_error( &
+         'closures[].enabled is not used; presence activates eddy_viscosity')
+    call json_get_or_default(parameters, 'mode', mode, '')
+    mode = trim(adjustl(mode))
+    select case (mode)
+    case ('fixed')
+       if (parameters%valid_path('max_ratio') .or. &
+            parameters%valid_path('include_in_objective')) call neko_error( &
+            'fixed eddy_viscosity accepts only mode and ratio')
+       call json_get_or_default(parameters, 'ratio', requested_ratio, -1.0_rp)
+       if (requested_ratio < 0.0_rp) call neko_error( &
+            'closures[].ratio is required and nonnegative for fixed eddy_viscosity')
+    case ('fit')
+       if (parameters%valid_path('ratio')) call neko_error( &
+            'fit eddy_viscosity uses max_ratio, not ratio')
+       requested_ratio = -1.0_rp
+    case default
+       call neko_error('closures[].mode for eddy_viscosity must be fixed or fit')
+    end select
     call this%configure(requested_ratio,basis_transform,parameters)
   end subroutine rom_eddy_viscosity_configure_from_json
 

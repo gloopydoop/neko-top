@@ -1,0 +1,228 @@
+# ROM CASE configuration
+
+ROM optimisation is selected by `optimization.solver.type: "rom_mma"`. State
+recovery remains a separate operation: use `state_recovery.type: "pod"` for
+ordinary snapshot POD and `"urans_pod"` when window statistics are required.
+ROM cases use `forward_stream` and, when needed, `adjoint_stream` objects. The
+same ordinary POD recovery implementation remains available to non-ROM Neko-TOP
+applications.
+
+## Minimal fixed-basis optimisation
+
+```json
+{
+  "state_recovery": {
+    "type": "pod",
+    "forward_stream": {
+      "batch_size": 10,
+      "n_modes": 16,
+      "i_stream": 4,
+      "dtype": "double"
+    },
+    "adjoint_stream": {
+      "normalization_exponent": 0.0
+    }
+  },
+  "optimization": {
+    "solver": {
+      "type": "rom_mma",
+      "rom": {
+        "inner_iterations": 5,
+        "basis": {
+          "forward": "enriched",
+          "adjoint": "enriched"
+        }
+      }
+    }
+  }
+}
+```
+
+The adjoint normalization exponent defaults to **0.0**, preserving the
+unweighted snapshot convention. The explicit value above is illustrative; set
+it to the exponent intended for a particular experiment. Basis selections
+default to `forward`/`forward`. Valid pairs are F:F, F:A, F:E and E:E:
+
+| `basis.forward` | `basis.adjoint` | Mathematical spaces |
+| --- | --- | --- |
+| `forward` | `forward` | F:F |
+| `forward` | `adjoint` | F:A |
+| `forward` | `enriched` | F:E |
+| `enriched` | `enriched` | E:E |
+
+For E, the dictionary remains `[F,A]`; A is not orthogonalised against F. The
+forward baseflow always uses the forward space, independent of the adjoint
+selection.
+
+## Ranks, history and transformations
+
+POD stream ranks (`forward_stream.n_modes` and `adjoint_stream.n_modes`),
+streaming SVD working ranks (`internal_pod_rank`), retained ROM ranks
+(`basis.forward_modes` and `basis.adjoint_modes`), and history ranks
+(`basis.history.forward_rank` and `.adjoint_rank`) are distinct. If a retained
+ROM rank is omitted or zero, the recovered rank is used. History ranks default
+to the corresponding recovered stream rank. History defaults to a fixed depth
+of three; URANS, memory, and spatial closures default to depth one because
+their current methods require one reference window.
+
+```json
+"rom": {
+  "basis": {
+    "forward": "forward",
+    "adjoint": "enriched",
+    "forward_modes": 8,
+    "adjoint_modes": 16,
+    "history": {
+      "type": "fixed_depth",
+      "depth": 3,
+      "forgetting_factor": 0.7
+    },
+    "transformation": {
+      "type": "algebraic",
+      "tau": 1.0,
+      "differentiate": true
+    },
+    "projection": {
+      "type": "pressure",
+      "tolerance": 1.0e-8,
+      "strict": false,
+      "solver": {
+        "absolute_tolerance": 1.0e-10,
+        "relative_tolerance": 0.0,
+        "max_iterations": 80,
+        "outer_iterations": 1
+      }
+    },
+    "scalar_metric_weight": 1.0,
+    "petrov_svd_relative_tolerance": 1.0e-8
+  },
+  "time_integration": {"substeps": 1}
+}
+```
+
+Transformation types are `none`, `algebraic`, `projected`, and
+`vector_potential`. The type defaults to `none`, `tau` to 1, and
+`differentiate` to false. Only the implemented compatible combinations are
+accepted. Sensitivity-source metadata is derived by the implementation. The
+ROM time scheme remains BDF1; pressure treatment remains solenoidal Galerkin.
+Projection defaults to pressure projection with tolerance `1e-8`; solver
+settings inherit the existing Neko pressure-solver defaults. The implemented
+projection selectors are `pressure`, `direct_pod`, `direct`, `none`, `legacy`,
+and `velocity_inlet_xmin`.
+
+## Closures
+
+`closures` is optional and defaults to an empty list. Presence activates an
+entry; do not add `enabled`.
+
+```json
+"closures": [{"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0}]
+```
+
+For automatic fitting:
+
+```json
+"closures": [{
+  "type": "eddy_viscosity",
+  "mode": "fit",
+  "max_ratio": 20.0,
+  "include_in_objective": true
+}]
+```
+
+The fitted ratio uses the existing bounded trajectory fit. `max_ratio` defaults
+to 20 and objective inclusion defaults to true. For memory closure:
+
+```json
+"closures": [{
+  "type": "memory",
+  "tau": 0.1,
+  "relative_ridge": 0.01,
+  "use_history": true
+}]
+```
+
+Memory defaults are `tau=0.1`, `relative_ridge=0.01`, and `use_history=true`.
+For spatial closure:
+
+```json
+"closures": [{"type": "spatial", "relative_cutoff": 0.0}]
+```
+
+Its cutoff defaults to zero. This method uses the recovered POD space for the
+spatial fit and may retain a smaller ROM rank. For URANS closure:
+
+```json
+"state_recovery": {
+  "type": "urans_pod",
+  "forward_stream": {"batch_size": 10, "n_modes": 8, "i_stream": 1,
+                      "dtype": "double"},
+  "window_duration": 0.05
+},
+"optimization": {"solver": {"type": "rom_mma", "rom": {
+  "basis": {"forward": "forward", "adjoint": "forward"},
+  "closures": [{"type": "urans"}]
+}}}
+```
+
+URANS objective statistics default to `mean_only`; `reference` remains
+unsupported by the current streamed payload. Fixed and fitted eddy viscosity,
+memory, and spatial closure combinations are checked against the existing
+closure contracts. The current methods reject unsupported combinations before
+streamed fitting. At present, use no closure or one closure entry per CASE;
+eddy viscosity, memory, spatial, and URANS closures cannot be combined with
+one another under their current basis, recovery, history, and adjoint
+restrictions. Duplicate closure types are rejected. The `fit_eddy_viscosity`
+and scalar diffusivity settings under `state_recovery` govern POD field fitting
+for the recovered reference data; they are separate from the ROM `closures`
+list.
+
+## Recovery stream settings
+
+Ordinary POD and URANS POD share `forward_stream` and `adjoint_stream` for
+equivalent stream controls: `batch_size`, `n_modes`, `i_stream`, `dtype`,
+`write_modes`, and output policy. The adjoint stream inherits omitted common
+values from the forward stream. `adjoint_stream.normalization_exponent` defaults
+to 0.0 and retains its existing weighting meaning. URANS-only
+`window_duration`, `averaging_method`, and closure-fit controls remain at the
+`state_recovery` level. Existing non-ROM state-recovery input remains
+supported.
+
+## Acceptance, output and diagnostics
+
+`validation` owns full-order acceptance settings, `output` owns trajectories
+and reduced-system export, and `diagnostics` owns projection audits. These are
+optional. Normal CASE files should omit defaults. The parser rejects unknown
+ROM keys, invalid JSON types, invalid enum values, incompatible ranks, and
+unsupported closure combinations with configuration paths in the error.
+
+At startup the ROM reports its effective basis pair and ranks, history,
+transformation, closures, stream settings, and reduced time integration.
+
+## GPU/HIP verification
+
+Configure and build with the repository's linked Neko/HIP backend:
+
+```bash
+export NEKO_DIR=/path/to/hip-enabled/neko/install
+cmake -S . -B build-hip -DNEKO_DIR="$NEKO_DIR" -DBUILD_TESTING=ON
+cmake --build build-hip --target neko-top ROM_rugby_ball_diagnostics -j
+cmake --build build-hip --target ROM_low_Re_mini -j
+```
+
+Then run the focused lifecycle, basis, operator, sensitivity and closure
+diagnostics with the site's normal HIP/MPI launcher. For a representative
+MPMD case, use the normal example runner with the executable produced by that
+build:
+
+```bash
+cd examples/ROM_low_Re_mini
+export MAIN_DIR="$(cd ../.. && pwd)"
+export NEKO_BIN="$MAIN_DIR/examples/ROM_low_Re_mini/neko"
+export NEKO_RANKS=2 PY_RANKS=2 OMP_NUM_THREADS=1
+./run.sh ROM_low_Re_mini.case
+```
+
+On a scheduler, run this through the site's standard allocation/launcher setup
+and match the rank counts to the allocation. The exact launcher is site
+specific; no GPU execution or performance result is claimed here.

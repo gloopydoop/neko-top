@@ -5,7 +5,8 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `bf665e2`; URANS, memory, spatial, objective, constraint and
+Branch: `ROM_REFACTOR_LUNA`. Latest committed source: `ff261e5` (canonical ROM
+CASE schema and recovery parity); URANS, memory, spatial, objective, constraint and
 output-policy ownership boundaries are integrated. Eddy-viscosity state queries
 are validated and recorded. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user
@@ -35,3 +36,13 @@ diagnostics and the time-varying BDF1 closure oracle also pass; metrics and exac
 commands are in `docs/rom/refactor_validation.md`. The active 2+2 URANS run in
 `/tmp/neko-top-current-mini-e2e/` uses a historical executable and remains in
 progress, so a fresh integrated comparison is still required.
+
+The CASE redesign now uses solver-based ROM activation, basis-owned nested
+settings, a list of active closure objects, shared ROM POD/URANS stream
+configuration and strict Python schema validation. Six ROM examples and the
+ordinary non-ROM POD/URANS parser paths pass focused diagnostics. The current
+incremental build and basis/memory/spatial/URANS owner checks pass. The existing
+historical-executable 2+2 MPMD run is still active; no competing production
+case has been started. Final-source MPMD comparison remains UNVERIFIED. See
+`docs/rom/configuration.md` and the latest entry in
+`docs/rom/refactor_validation.md`.

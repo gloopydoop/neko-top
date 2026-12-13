@@ -19,13 +19,11 @@ except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .statistical_closure import reynolds_stress, fit_scalar_gammat
 try:
     from rom_config_tools import (
-        derive_rom_basis_pair,
-        derive_rom_transform,
+        resolve_rom_config,
     )
 except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .rom_config_tools import (
-        derive_rom_basis_pair,
-        derive_rom_transform,
+        resolve_rom_config,
     )
 from mpi4py import MPI
 
@@ -1753,11 +1751,22 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise ValueError(
             "top-level rom configuration was removed; use optimization.solver.rom"
         )
+    rom_active = (isinstance(solver, dict) and
+                  str(solver.get("type", "")).strip() == "rom_mma")
+    if rom_active and state_recovery.get("type", "pod") != "pod":
+        raise ValueError(
+            "POD ROM recovery requires state_recovery.type=pod; "
+            "use the URANS POD recovery tool for urans_pod"
+        )
     if nested_rom is None:
-        raise KeyError("case requires optimization.solver.rom for the ROM peer")
-    rom_cfg = nested_rom
+        if rom_active:
+            raise KeyError("rom_mma requires optimization.solver.rom")
+        rom_cfg = {}
+    else:
+        rom_cfg = nested_rom
     if not isinstance(rom_cfg, dict):
         raise KeyError("optimization.solver.rom must be a JSON object")
+    rom_schema = resolve_rom_config(rom_cfg)
     if "stream_adjoint" in rom_cfg:
         raise ValueError(
             "optimization.solver.rom.stream_adjoint is obsolete; use "
@@ -1772,6 +1781,18 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     # with the nested schema: that made Python and Fortran resolve different
     # values depending on which field happened to be present.
     forward_stream_raw = state_recovery.get("forward_stream")
+    legacy_flat_stream = forward_stream_raw is None and not rom_active
+    if forward_stream_raw is None:
+        if rom_active:
+            raise ValueError("state_recovery.forward_stream must be an object")
+        flat_keys = {
+            "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
+            "internal_pod_rank", "output_reconstruction", "output_precision",
+            "output_format", "output_file_name", "reconstruction_output_precision",
+            "reconstruction_output_format", "reconstruction_output_file_name",
+        }
+        forward_stream_raw = {key: value for key, value in state_recovery.items()
+                              if key in flat_keys}
     if not isinstance(forward_stream_raw, dict):
         raise ValueError("state_recovery.forward_stream must be an object")
     legacy_stream_keys = {
@@ -1781,14 +1802,22 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         "output_format", "output_file_name", "reconstruction_output_precision",
         "reconstruction_output_format", "reconstruction_output_file_name",
     }
-    legacy_present = legacy_stream_keys.intersection(state_recovery)
+    legacy_present = legacy_stream_keys.intersection(state_recovery) if not legacy_flat_stream else set()
     if legacy_present:
         raise ValueError(
             "legacy flat state_recovery stream fields are not supported with "
             "forward_stream: " + ", ".join(sorted(legacy_present))
         )
-    adjoint_present = "adjoint_stream" in state_recovery
+    adjoint_present = ("adjoint_stream" in state_recovery or
+                       (legacy_flat_stream and as_bool(state_recovery.get("stream_adjoint"), False)))
     adjoint_stream_raw = state_recovery.get("adjoint_stream")
+    if legacy_flat_stream and adjoint_present:
+        adjoint_stream_raw = {
+            "i_stream": state_recovery.get("adjoint_i_stream", state_recovery.get("i_stream", 1)),
+            "normalization_exponent": state_recovery.get(
+                "adjoint_pod_normalization_exponent", 0.0
+            ),
+        }
     if adjoint_present and not isinstance(adjoint_stream_raw, dict):
         raise ValueError("state_recovery.adjoint_stream must be an object")
 
@@ -1813,6 +1842,13 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
                 "supported; reconstruction output is forward-stream only"
             )
         values = {**base, **raw}
+        if rom_active:
+            name = "adjoint_stream" if adjoint else "forward_stream"
+            for key in ("write_modes", "output_reconstruction"):
+                if key in values and not isinstance(values[key], bool):
+                    raise ValueError(
+                        f"state_recovery.{name}.{key} must be a JSON boolean"
+                    )
         required = ("batch_size", "n_modes", "i_stream", "dtype")
         missing = [key for key in required if key not in values]
         if missing:
@@ -1904,7 +1940,6 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         }, adjoint=True)
         if adjoint_present else None
     )
-
     enabled_scalars = count_enabled_scalars(case)
     include_scalar = enabled_scalars > 0
     if enabled_scalars > 1:
@@ -1960,29 +1995,39 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             "removed ROM fields " + ", ".join(present_obsolete) +
             "; use basis.forward, basis.adjoint and state_recovery.forward_stream.n_modes"
         )
-    basis_cfg = rom_cfg.get("basis")
-    if not isinstance(basis_cfg, dict) or \
-            "forward" not in basis_cfg or "adjoint" not in basis_cfg:
-        raise ValueError(
-            "optimization.solver.rom requires basis.forward and "
-            "basis.adjoint; supported pairs are (forward,forward), "
-            "(forward,adjoint), (forward,enriched) and (enriched,enriched)"
-        )
-    basis_forward = str(basis_cfg["forward"]).strip().lower()
-    basis_adjoint = str(basis_cfg["adjoint"]).strip().lower()
-    formulation, sensitivity_source = derive_rom_basis_pair(
-        basis_forward, basis_adjoint
-    )
+    basis_cfg = rom_cfg.get("basis", {})
+    if not isinstance(basis_cfg, dict):
+        raise ValueError("optimization.solver.rom.basis must be an object")
+    basis_forward = rom_schema["basis_forward"]
+    basis_adjoint = rom_schema["basis_adjoint"]
+    formulation = rom_schema["formulation"]
+    sensitivity_source = rom_schema["sensitivity_source"]
+    requested_forward_rank = basis_cfg.get("forward_modes", 0)
+    requested_adjoint_rank = basis_cfg.get("adjoint_modes", 0)
+    for key, value in (("forward_modes", requested_forward_rank),
+                       ("adjoint_modes", requested_adjoint_rank)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"optimization.solver.rom.basis.{key} must be a nonnegative integer")
+    if basis_forward == "enriched" and adjoint_stream is None:
+        raise ValueError("basis.forward=enriched requires state_recovery.adjoint_stream")
+    if basis_adjoint != "forward" and adjoint_stream is None:
+        raise ValueError(f"basis.adjoint={basis_adjoint} requires state_recovery.adjoint_stream")
+    forward_limit = forward_stream.n_modes
+    if basis_forward == "enriched":
+        forward_limit += adjoint_stream.n_modes
+    adjoint_limit = forward_stream.n_modes
+    if basis_adjoint == "adjoint":
+        adjoint_limit = adjoint_stream.n_modes if adjoint_stream is not None else 0
+    elif basis_adjoint == "enriched":
+        adjoint_limit += adjoint_stream.n_modes if adjoint_stream is not None else 0
+    if requested_forward_rank > forward_limit:
+        raise ValueError("optimization.solver.rom.basis.forward_modes exceeds the recovered basis rank")
+    if requested_adjoint_rank > adjoint_limit:
+        raise ValueError("optimization.solver.rom.basis.adjoint_modes exceeds the recovered basis rank")
 
-    history_cfg = rom_cfg.get("history", {})
-    if not isinstance(history_cfg, dict):
-        raise ValueError("optimization.solver.rom.history must be an object")
-    history_type = str(history_cfg.get("type", "fixed_depth")).strip().lower()
-    if history_type not in ("fixed_depth", "exponential"):
-        raise ValueError("ROM history.type must be fixed_depth or exponential")
-    forgetting_factor = float(history_cfg.get("forgetting_factor", 0.7))
-    if not np.isfinite(forgetting_factor) or not 0.0 <= forgetting_factor <= 1.0:
-        raise ValueError("history.forgetting_factor must be finite in [0, 1]")
+    history_cfg = basis_cfg.get("history", {})
+    history_type = rom_schema["history_type"]
+    forgetting_factor = rom_schema["history_forgetting_factor"]
     def history_rank(name, default):
         value = history_cfg.get(name, default)
         if isinstance(value, bool) or int(value) != value or int(value) < 1:
@@ -1994,11 +2039,12 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         (adjoint_stream.n_modes if adjoint_stream is not None
          else forward_stream.n_modes),
     )
+    projection_type = rom_schema["projection_type"]
 
-    (basis_transform, basis_transform_tau, differentiate_basis,
-     sensitivity_source) = derive_rom_transform(
-        rom_cfg, basis_forward, basis_adjoint
-    )
+    basis_transform = rom_schema["basis_transform"]
+    basis_transform_tau = rom_schema["basis_transform_tau"]
+    differentiate_basis = rom_schema["differentiate_basis"]
+    sensitivity_source = rom_schema["sensitivity_source"]
     adjoint_pod_normalization_exponent = (
         adjoint_stream.normalization_exponent if adjoint_stream is not None else 0.0
     )
@@ -2052,22 +2098,15 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         turbulent_schmidt=float(state_recovery.get("turbulent_schmidt", 0.7)),
         stream_adjoint=adjoint_present,
         adjoint_i_stream=(adjoint_stream.i_stream if adjoint_stream is not None else i_stream),
-        history_outer_iterations=max(1, int(rom_cfg.get("history_outer_iterations", 3))),
+        history_outer_iterations=rom_schema["history_depth"],
         history_type=history_type,
         forgetting_factor=forgetting_factor,
         history_forward_rank=history_forward_rank,
         history_adjoint_rank=history_adjoint_rank,
         basis_forward=basis_forward,
         basis_adjoint=basis_adjoint,
-        scalar_metric_weight=float(rom_cfg.get("scalar_metric_weight", 1.0)),
-        admissibility_projection=str(
-            rom_cfg.get(
-                "admissibility_projection",
-                state_recovery.get(
-                    "admissibility_projection", "velocity_inlet_xmin"
-                ),
-            )
-        ).lower(),
+        scalar_metric_weight=rom_schema["scalar_metric_weight"],
+        admissibility_projection=str(projection_type),
         formulation=formulation,
         sensitivity_source=sensitivity_source,
         basis_transform=basis_transform,
@@ -2097,11 +2136,6 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise ValueError("turbulent_schmidt must be positive")
     if cfg.scalar_metric_weight <= 0.0:
         raise ValueError("scalar_metric_weight must be positive")
-    if cfg.basis_adjoint != "forward" and not cfg.stream_adjoint:
-        raise ValueError(
-            f"basis.adjoint={cfg.basis_adjoint} requires "
-            "state_recovery.adjoint_stream (an object; it may be empty)"
-        )
     if cfg.input_mode == "windowed_statistics" and cfg.window_duration <= 0.0:
         raise ValueError("window_duration must be positive for windowed_statistics")
     return case, cfg
@@ -2268,11 +2302,11 @@ def make_admissibility_projector(mesh: Mesh, bm: np.ndarray, cfg: PODConfig):
     """
 
     if cfg.admissibility_projection not in (
-        "velocity_inlet_xmin", "direct_pod", "none"
+        "velocity_inlet_xmin", "direct_pod", "pressure", "none"
     ):
         raise RuntimeError(
             "unsupported ROM admissibility_projection; expected "
-            "velocity_inlet_xmin, direct_pod or none"
+            "velocity_inlet_xmin, direct_pod, pressure or none"
         )
 
     def project(vector: np.ndarray) -> np.ndarray:

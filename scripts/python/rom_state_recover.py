@@ -6,6 +6,7 @@ import sys
 from mpi4py import MPI
 from pod_state_recover import main as pod_main
 from urans_pod_state_recover_tools import load_case_config
+from rom_config_tools import validate_rom_closures
 
 
 def main() -> None:
@@ -14,18 +15,18 @@ def main() -> None:
         return
     case = load_case_config(sys.argv[1])
     rom = case.get("optimization", {}).get("solver", {}).get("rom", {})
-    urans_closure = rom.get("urans_closure", {}) if isinstance(rom, dict) else {}
+    closures = (rom.get("closures", []) if isinstance(rom, dict) else [])
+    has_urans_closure = "urans" in validate_rom_closures(closures)
     recovery_type = case.get("state_recovery", {}).get("type", "pod")
-    mode = str(urans_closure.get("mode", "off")).strip().lower()
-    if recovery_type == "urans_pod" and mode != "eddy":
+    if recovery_type == "urans_pod" and not has_urans_closure:
         message = (
-            "ROM peer with state_recovery.type=urans_pod requires explicit "
-            "optimization.solver.rom.urans_closure.mode=eddy"
+            "ROM peer with state_recovery.type=urans_pod requires an active "
+            "optimization.solver.rom.closures entry of type urans"
         )
         print(message, file=sys.stderr, flush=True)
         MPI.COMM_WORLD.Abort(2)
         raise RuntimeError(message)
-    if mode == "eddy":
+    if has_urans_closure:
         from urans_pod_state_recover import main as urans_main
 
         urans_main()

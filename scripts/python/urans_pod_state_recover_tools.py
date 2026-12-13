@@ -12,6 +12,10 @@ try:
     from statistical_closure import reynolds_stress, fit_scalar_gammat
 except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
     from .statistical_closure import reynolds_stress, fit_scalar_gammat
+try:
+    from rom_config_tools import resolve_rom_config
+except ModuleNotFoundError:  # imported as scripts.python.* from the repo root
+    from .rom_config_tools import resolve_rom_config
 from mpi4py import MPI
 
 from pysemtools.datatypes.msh import Mesh
@@ -232,20 +236,60 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise KeyError("case['state_recovery'] must be a dict")
 
     rom = case.get("optimization", {}).get("solver", {}).get("rom", {})
-    urans_rom = rom.get("urans_closure", {}) if isinstance(rom, dict) else {}
-    rom_mode = str(urans_rom.get("mode", "off")).strip().lower()
-    representation = str(urans_rom.get("representation", "direct")).strip().lower()
-    objective_statistics = str(
-        urans_rom.get("objective_statistics", "reference")
-    ).strip().lower()
-    if rom_mode not in ("off", "eddy"):
-        raise ValueError("urans_closure.mode must be 'off' or 'eddy'")
-    if representation != "direct":
-        raise ValueError("URANS ROM supports only direct closure representation")
+    if not isinstance(rom, dict):
+        rom = {}
+    rom_schema = resolve_rom_config(rom)
+    closure_by_type = rom_schema["closures"]
+    urans_closure = closure_by_type.get("urans")
+    rom_closure_enabled = urans_closure is not None
+    objective_statistics = (
+        urans_closure["objective_statistics"]
+        if urans_closure is not None else "mean_only"
+    )
     if objective_statistics not in ("reference", "mean_only"):
-        raise ValueError("urans_closure.objective_statistics must be reference or mean_only")
-    rom_closure_enabled = rom_mode == "eddy"
-    rom_basis_enabled = isinstance(rom, dict) and as_bool(rom.get("enabled", False), False)
+        raise ValueError("optimization.solver.rom.closures[].objective_statistics must be reference or mean_only")
+    solver = case.get("optimization", {}).get("solver", {})
+    rom_basis_enabled = isinstance(solver, dict) and str(solver.get("type", "")).strip() == "rom_mma"
+    forward_stream = state_recovery.get("forward_stream")
+    if forward_stream is None:
+        if rom_basis_enabled:
+            raise ValueError("ROM URANS recovery requires state_recovery.forward_stream")
+        forward_stream = state_recovery
+    if not isinstance(forward_stream, dict):
+        raise ValueError("state_recovery.forward_stream must be an object")
+    if rom_basis_enabled:
+        allowed_forward = {
+            "batch_size", "n_modes", "i_stream", "dtype", "write_modes",
+            "internal_pod_rank", "output_reconstruction", "output_precision",
+            "output_format", "output_file_name",
+        }
+        unknown = set(forward_stream) - allowed_forward
+        if unknown:
+            raise ValueError(f"unsupported state_recovery.forward_stream fields: {sorted(unknown)}")
+        for key in ("write_modes", "output_reconstruction"):
+            if key in forward_stream and not isinstance(forward_stream[key], bool):
+                raise ValueError(f"state_recovery.forward_stream.{key} must be a JSON boolean")
+        for key in ("batch_size", "n_modes", "i_stream", "internal_pod_rank"):
+            if key in forward_stream and (isinstance(forward_stream[key], bool) or
+                                          not isinstance(forward_stream[key], int) or
+                                          forward_stream[key] < 1):
+                raise ValueError(f"state_recovery.forward_stream.{key} must be a positive integer")
+        if "dtype" in forward_stream and forward_stream["dtype"] not in ("single", "double"):
+            raise ValueError("state_recovery.forward_stream.dtype must be single or double")
+    adjoint_stream = state_recovery.get("adjoint_stream", {})
+    if adjoint_stream is None:
+        adjoint_stream = {}
+    if not isinstance(adjoint_stream, dict):
+        raise ValueError("state_recovery.adjoint_stream must be an object")
+    if rom_basis_enabled:
+        unknown = set(adjoint_stream) - {"batch_size", "n_modes", "i_stream", "dtype", "write_modes"}
+        if unknown:
+            raise ValueError(f"unsupported state_recovery.adjoint_stream fields: {sorted(unknown)}")
+        for key in ("batch_size", "n_modes", "i_stream"):
+            if key in adjoint_stream and (isinstance(adjoint_stream[key], bool) or
+                                          not isinstance(adjoint_stream[key], int) or
+                                          adjoint_stream[key] < 1):
+                raise ValueError(f"state_recovery.adjoint_stream.{key} must be a positive integer")
     rom_mean_enabled = True
     adjoint_fluid = case.get("case", {}).get("adjoint_fluid", {})
     adjoint_scalar = case.get("case", {}).get("adjoint_scalar", {})
@@ -256,21 +300,15 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         and as_bool(adjoint_scalar.get("variable_material_properties"), False)
     )
     direct_closure_enabled = fom_closure_enabled or rom_closure_enabled
-    basis_cfg = rom.get("basis", {}) if isinstance(rom, dict) else {}
-    if not isinstance(basis_cfg, dict):
-        raise ValueError("optimization.solver.rom.basis must be a dict")
-    rom_adjoint_basis = str(basis_cfg.get("adjoint", "forward")).strip().lower()
+    rom_adjoint_basis = rom_schema["basis_adjoint"]
     if not rom_adjoint_basis:
         raise ValueError("optimization.solver.rom.basis.adjoint must be non-empty")
-    adjoint_stream_cfg = state_recovery.get("adjoint_stream", {})
-    if adjoint_stream_cfg is None:
-        adjoint_stream_cfg = {}
-    if not isinstance(adjoint_stream_cfg, dict):
-        raise ValueError("state_recovery.adjoint_stream must be a dict")
-    adjoint_stream_cadence = int(adjoint_stream_cfg.get("i_stream", 1))
+    inherited_stride = (forward_stream.get("i_stream", 1)
+                        if "forward_stream" in state_recovery else 1)
+    adjoint_stream_cadence = int(adjoint_stream.get("i_stream", inherited_stride))
     if adjoint_stream_cadence < 1:
         raise ValueError("state_recovery.adjoint_stream.i_stream must be >= 1")
-    scalar_metric_weight = float(rom.get("scalar_metric_weight", 1.0)) if isinstance(rom, dict) else 1.0
+    scalar_metric_weight = rom_schema["scalar_metric_weight"]
     if rom_closure_enabled:
         if objective_statistics == "reference":
             raise ValueError(
@@ -279,15 +317,22 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             )
         if state_recovery.get("type") != "urans_pod":
             raise ValueError("URANS ROM closure requires state_recovery.type=urans_pod")
+        if (rom_schema["basis_forward"], rom_schema["basis_adjoint"]) not in (
+            ("forward", "forward"), ("enriched", "enriched")
+        ):
+            raise ValueError(
+                "optimization.solver.rom.closures.urans supports only F:F and E:E"
+            )
         # Supported basis family is selected by the Fortran ROM contract.
         # The Python window-statistics peer does not impose an F:F restriction.
-        if float(rom.get("eddy_viscosity", {}).get("ratio", 0.0)) != 0.0:
-            raise ValueError("URANS ROM closure cannot combine legacy eddy_viscosity.ratio")
-        if str(rom.get("basis_transform", "none")) != "none":
+        if "eddy_viscosity" in closure_by_type:
+            raise ValueError("URANS closure cannot be combined with eddy_viscosity")
+        transform_type = rom_schema["basis_transform"]
+        if transform_type != "none" or rom_schema["differentiate_basis"]:
             raise ValueError("URANS ROM closure does not support transformed/adaptive bases")
-        history_depth = int(rom.get("history_outer_iterations", 1))
+        history_depth = rom_schema["history_depth"]
         if history_depth != 1:
-            raise ValueError("URANS ROM currently requires history_outer_iterations=1")
+            raise ValueError("URANS ROM currently requires basis.history.depth=1")
         if not np.isfinite(scalar_metric_weight) or scalar_metric_weight <= 0.0:
             raise ValueError("URANS ROM scalar_metric_weight must be finite and positive")
 
@@ -299,7 +344,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             "scalar in the case."
         )
 
-    dtype_name = str(state_recovery.get("dtype", "double")).strip().lower()
+    dtype_name = str(forward_stream.get("dtype", "double")).strip().lower()
     if dtype_name == "single":
         dtype = np.float32
     elif dtype_name == "double":
@@ -308,7 +353,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise ValueError(f"Unsupported dtype '{dtype_name}'")
 
     output_precision = str(
-        state_recovery.get("output_precision", "sp")
+        forward_stream.get("output_precision", "sp")
     ).strip().lower()
     if output_precision in ("sp", "single"):
         mode_output_dtype = np.float32
@@ -320,17 +365,17 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         )
 
     mode_output_format = str(
-        state_recovery.get("output_format", "fld")
+        forward_stream.get("output_format", "fld")
     ).strip().lower()
     mode_output_file_name = str(
-        state_recovery.get("output_file_name", "POD_modes")
+        forward_stream.get("output_file_name", "POD_modes")
     ).strip()
 
     cfg = PODConfig(
-        batch_size=int(state_recovery["batch_size"]),
-        keep_modes=int(state_recovery["n_modes"]),
+        batch_size=int(forward_stream["batch_size"]),
+        keep_modes=int(forward_stream["n_modes"]),
         dtype=dtype,
-        write_modes=as_bool(state_recovery.get("write_modes")),
+        write_modes=as_bool(forward_stream.get("write_modes")),
         mode_output_dtype=mode_output_dtype,
         mode_output_format=mode_output_format,
         mode_output_file_name=mode_output_file_name,
@@ -379,7 +424,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         rom_basis_enabled=rom_basis_enabled,
         rom_adjoint_basis=rom_adjoint_basis,
         adjoint_stream_cadence=adjoint_stream_cadence,
-        rom_closure_representation=representation,
+        rom_closure_representation="direct",
         rom_objective_statistics=objective_statistics,
         rom_scalar_metric_weight=scalar_metric_weight,
     )

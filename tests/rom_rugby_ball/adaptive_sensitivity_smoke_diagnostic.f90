@@ -62,21 +62,22 @@ program adaptive_sensitivity_smoke_diagnostic
   call parameters%update('optimization.solver.rom.basis.adjoint', &
        'forward', found)
   if (.not. found) call neko_error('Could not select a forward test basis')
-  call parameters%update('optimization.solver.rom.basis_transform', &
+  if (parameters%valid_path('optimization.solver.rom.closures')) &
+       call parameters%remove('optimization.solver.rom.closures')
+  call parameters%update('optimization.solver.rom.basis.transformation.type', &
        'algebraic', found)
   if (.not. found) call neko_error('Could not select algebraic mode adaptation')
-  call parameters%update('optimization.solver.rom.urans_closure.mode', &
-       'off', found)
-  if (.not. found) call neko_error('Could not disable the URANS ROM closure')
-  call parameters%update('optimization.solver.rom.differentiate_basis', &
+  call parameters%update('optimization.solver.rom.basis.transformation.differentiate', &
        .true., found)
   if (.not. found) call neko_error('Could not enable basis differentiation')
-  call parameters%update('optimization.solver.rom.enable_output', .false., found)
-  call parameters%update('optimization.solver.rom.write_trajectory_fields', &
+  call parameters%update('optimization.solver.rom.output.enabled', .false., found)
+  if (.not. found) call parameters%add('optimization.solver.rom.output.enabled', .false.)
+  call parameters%update('optimization.solver.rom.output.trajectory.fields', &
        .false., found)
   if (.not. found) call neko_error('Could not disable trajectory output for the smoke')
-  call parameters%update('optimization.solver.rom.export_reduced_system', &
+  call parameters%update('optimization.solver.rom.output.reduced_system.enabled', &
        .false., found)
+  if (.not. found) call neko_error('Could not disable reduced-system export for the smoke')
   if (.not. found) call neko_error('Could not disable reduced-system export')
   call parameters%update('optimization.solver.enable_output', .false., found)
   call user_setup(simulation%neko_case%user)

@@ -78,11 +78,14 @@ The `-c` option cleans launcher logs and `-r` forces execution when
 
 The main case controls are in `ROM_rugby_ball.case`:
 
-* `state_recovery.rank_forward` — forward POD rank;
+* `state_recovery.forward_stream.n_modes` — forward POD stream rank;
 * `rom.inner_iterations` — reduced MMA iterations per refresh;
 * `optimization.solver.mma.move_limit` — MMA's per-inner-update move limit;
-* `state_recovery.history_outer_iterations` — positive recycling history
+* `optimization.solver.rom.basis.history.depth` — positive recycling history
   length.
+
+See [the ROM CASE reference](../../docs/rom/configuration.md) for basis pairs,
+closure options and configuration defaults.
 
 Do not treat the warning-fallback run as scientifically validated. The strict
 independent check can be repeated without the lifecycle:
@@ -137,9 +140,9 @@ Useful overrides are shell variables, for example:
       OUT_DIR=results/ROM_rugby_ball/engineering_forward_only_trial \
       ./tests/rom_rugby_ball/run_engineering.sh
 
-Change `state_recovery.rank_forward`, `rom.inner_iterations`,
+Change `state_recovery.forward_stream.n_modes`, `rom.inner_iterations`,
 `optimization.solver.mma.move_limit`, and
-`state_recovery.history_outer_iterations` in the case file before running.
+`rom.basis.history.depth` in the case file before running.
 The supplied diagnostic field contains one mode, so the engineering hook caps
 its supplied-basis rank at one; a larger configured rank requires a
 corresponding multi-mode field and the scientific path still requires

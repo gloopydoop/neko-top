@@ -447,7 +447,7 @@ contains
     family = 'forward'
     if (present(basis_family)) family = trim(basis_family)
     call rom_get_parameters(simulation, rom_parameters)
-    call json_get_or_default(rom_parameters, 'admissibility_projection', &
+    call json_get_or_default(rom_parameters, 'basis.projection.type', &
          projection, 'pressure')
     select case (trim(projection))
     case ('direct_pod', 'direct', 'none')
@@ -532,15 +532,15 @@ contains
        call neko_error('direct_pod scalar basis supplied to a scalar-free simulation')
     end if
     call rom_get_parameters(simulation, rom_parameters)
-    call json_get_or_default(rom_parameters, 'admissibility_tolerance', &
+    call json_get_or_default(rom_parameters, 'basis.projection.tolerance', &
          admissibility_tolerance, 1.0e-8_rp)
-    call json_get_or_default(rom_parameters, 'strict_admissibility', &
+    call json_get_or_default(rom_parameters, 'basis.projection.strict', &
          strict_admissibility, .false.)
-    call json_get_or_default(rom_parameters, 'projection_diagnostics_file', &
+    call json_get_or_default(rom_parameters, 'diagnostics.projection_file', &
          diagnostics_file, 'rom_direct_pod_diagnostics.csv')
     call rom_basis_family_filename(diagnostics_file, family)
     call rom_basis_diagnostics_path(simulation, diagnostics_file)
-    call json_get_or_default(rom_parameters, 'scalar_metric_weight', &
+    call json_get_or_default(rom_parameters, 'basis.scalar_metric_weight', &
          scalar_weight, 1.0_rp)
     if (admissibility_tolerance <= 0.0_rp .or. scalar_weight <= 0.0_rp) then
        call neko_error('invalid direct_pod ROM admissibility settings')
@@ -812,24 +812,24 @@ contains
     family = 'forward'
     if (present(basis_family)) family = trim(basis_family)
     call json_get_or_default(rom_parameters, &
-         'projection_pressure_absolute_tolerance', pressure_abs_tol, &
+         'basis.projection.solver.absolute_tolerance', pressure_abs_tol, &
          1.0e-10_rp)
     call json_get_or_default(rom_parameters, &
-         'projection_pressure_relative_tolerance', pressure_rel_tol, &
+         'basis.projection.solver.relative_tolerance', pressure_rel_tol, &
          0.0_rp)
     call json_get_or_default(rom_parameters, &
-         'projection_pressure_max_iterations', pressure_max_iter, &
+         'basis.projection.solver.max_iterations', pressure_max_iter, &
          simulation%fluid%ksp_prs%max_iter)
     call json_get_or_default(rom_parameters, &
-         'projection_outer_iterations', projection_outer_iterations, 1)
+         'basis.projection.solver.outer_iterations', projection_outer_iterations, 1)
     call json_get_or_default(rom_parameters, &
-         'admissibility_tolerance', admissibility_tolerance, 1.0e-8_rp)
+         'basis.projection.tolerance', admissibility_tolerance, 1.0e-8_rp)
     call json_get_or_default(rom_parameters, &
-         'projection_diagnostics_file', diagnostics_file, &
+         'diagnostics.projection_file', diagnostics_file, &
          'rom_projection_diagnostics.csv')
     call rom_basis_family_filename(diagnostics_file, family)
     call rom_basis_diagnostics_path(simulation, diagnostics_file)
-    call json_get_or_default(rom_parameters, 'strict_admissibility', &
+    call json_get_or_default(rom_parameters, 'basis.projection.strict', &
          strict_admissibility, .false.)
     if (pressure_abs_tol <= 0.0_rp .or. pressure_rel_tol < 0.0_rp .or. &
          pressure_max_iter < 1 .or. projection_outer_iterations < 1) then

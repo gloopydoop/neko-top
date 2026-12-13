@@ -61,7 +61,7 @@ module rom_problem
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
-       json_get_or_lookup_or_default
+       json_get_or_lookup_or_default, json_extract_item
   use vector, only: vector_t
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_add2, &
@@ -370,9 +370,16 @@ contains
     class(problem_t), intent(in) :: problem
     type(rom_config_t) :: config
     type(rom_closure_compatibility_t) :: closure_compatibility
-    type(json_file) :: numerics_parameters
+    type(json_file) :: numerics_parameters, closure_parameters
     logical :: dealias, variable_dt
-    integer :: time_order, polynomial_order
+    logical :: has_eddy, has_memory, has_spatial, has_urans
+    integer :: time_order, polynomial_order, n_closures, i_closure
+    integer :: stream_forward_rank, stream_adjoint_rank, stream_forward_stride
+    integer :: stream_adjoint_stride, stream_forward_batch, stream_adjoint_batch
+    character(len=:), allocatable :: closure_type
+    character(len=:), allocatable :: stream_dtype
+    character(len=128) :: closure_summary
+    character(len=256) :: effective_message
 
     call this%free()
     call config%init(parameters)
@@ -380,14 +387,43 @@ contains
     this%basis%basis_adjoint = trim(config%basis_adjoint)
     this%basis%basis_forward_modes = config%basis_forward_modes
     this%basis%basis_adjoint_modes = config%basis_adjoint_modes
-    call this%memory_closure%configure_from_json(parameters)
-    call this%spatial_closure%configure_from_json(parameters)
     this%formulation = trim(config%formulation)
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
     this%history_outer_iterations = config%history_outer_iterations
-    call this%urans_closure%configure_from_json(parameters)
-    call this%eddy_viscosity%configure_from_json(config%basis_transform,parameters)
+    has_eddy = .false.; has_memory = .false.; has_spatial = .false.; has_urans = .false.
+    n_closures = 0
+    if (parameters%valid_path('optimization.solver.rom.closures')) &
+         call parameters%info('optimization.solver.rom.closures', &
+              n_children=n_closures)
+    do i_closure = 1, n_closures
+       call json_extract_item(parameters, 'optimization.solver.rom.closures', &
+            i_closure, closure_parameters)
+       call json_get(closure_parameters, 'type', closure_type)
+       closure_type = trim(adjustl(closure_type))
+       select case (closure_type)
+       case ('eddy_viscosity')
+          if (has_eddy) call neko_error('duplicate ROM closure type eddy_viscosity')
+          has_eddy = .true.
+          call this%eddy_viscosity%configure_from_json(config%basis_transform, &
+               closure_parameters)
+       case ('memory')
+          if (has_memory) call neko_error('duplicate ROM closure type memory')
+          has_memory = .true.
+          call this%memory_closure%configure_from_json(closure_parameters)
+       case ('spatial')
+          if (has_spatial) call neko_error('duplicate ROM closure type spatial')
+          has_spatial = .true.
+          call this%spatial_closure%configure_from_json(closure_parameters)
+       case ('urans')
+          if (has_urans) call neko_error('duplicate ROM closure type urans')
+          has_urans = .true.
+          call this%urans_closure%configure_from_json(closure_parameters, parameters)
+       case default
+          call neko_error('unsupported ROM closure type '//closure_type// &
+               '; supported types are eddy_viscosity, memory, spatial and urans')
+       end select
+    end do
     closure_compatibility%basis_forward = config%basis_forward
     closure_compatibility%basis_adjoint = config%basis_adjoint
     closure_compatibility%formulation = config%formulation
@@ -446,6 +482,55 @@ contains
     this%validate_full_order = config%validate_full_order
     this%validation_tolerance = config%validation_tolerance
     this%validation_gradient_tolerance = config%validation_gradient_tolerance
+    closure_summary = 'none'
+    if (has_eddy .or. has_memory .or. has_spatial .or. has_urans) then
+       closure_summary = ''
+       if (has_eddy) closure_summary = trim(closure_summary)//'eddy_viscosity '
+       if (has_memory) closure_summary = trim(closure_summary)//'memory '
+       if (has_spatial) closure_summary = trim(closure_summary)//'spatial '
+       if (has_urans) closure_summary = trim(closure_summary)//'urans '
+    end if
+    stream_forward_rank = 0; stream_adjoint_rank = 0
+    stream_forward_stride = 1; stream_adjoint_stride = 1
+    stream_forward_batch = 0; stream_adjoint_batch = 0
+    stream_dtype = 'double'
+    call json_get_or_default(parameters, 'state_recovery.forward_stream.dtype', &
+         stream_dtype, 'double')
+    call json_get_or_default(parameters, 'state_recovery.forward_stream.n_modes', &
+         stream_forward_rank, 0)
+    call json_get_or_default(parameters, 'state_recovery.adjoint_stream.n_modes', &
+         stream_adjoint_rank, stream_forward_rank)
+    call json_get_or_default(parameters, 'state_recovery.forward_stream.i_stream', &
+         stream_forward_stride, 1)
+    call json_get_or_default(parameters, 'state_recovery.adjoint_stream.i_stream', &
+         stream_adjoint_stride, stream_forward_stride)
+    call json_get_or_default(parameters, 'state_recovery.forward_stream.batch_size', &
+         stream_forward_batch, 0)
+    call json_get_or_default(parameters, 'state_recovery.adjoint_stream.batch_size', &
+         stream_adjoint_batch, stream_forward_batch)
+    call neko_log%message('ROM spaces forward='//trim(config%basis_forward)// &
+         ', adjoint='//trim(config%basis_adjoint))
+    write(effective_message,'(A,I0,A,I0,A,I0,A,I0,A)') &
+         'ROM retained rank requests=',config%basis_forward_modes,'/', &
+         config%basis_adjoint_modes,'; POD streams=',stream_forward_rank,'/', &
+         stream_adjoint_rank,' (rank 0 uses recovered rank)'
+    call neko_log%message(trim(effective_message))
+    write(effective_message,'(A,I0,A,I0,A,I0,A,I0)') &
+         'ROM stream strides=',stream_forward_stride,'/',stream_adjoint_stride, &
+         '; history depth=',config%history_outer_iterations, &
+         '; reduced substeps=',config%substeps
+    call neko_log%message(trim(effective_message))
+    write(effective_message,'(A,A,A,ES12.4,A,A,A,A,A)') &
+         'ROM transformation=',trim(config%basis_transform),', tau=', &
+         config%basis_transform_tau,', differentiate=', &
+         merge('true ','false',config%differentiate_basis),'; dealias=', &
+         merge('true ','false',config%dealias),'; closures='
+    call neko_log%message(trim(effective_message)//trim(closure_summary))
+    write(effective_message,'(A,I0,A,I0,A,I0,A,I0,A,A)') &
+         'ROM stream batch=',stream_forward_batch,'/',stream_adjoint_batch, &
+         '; stride=',stream_forward_stride,'/',stream_adjoint_stride, &
+         '; dtype=',trim(stream_dtype)
+    call neko_log%message(trim(effective_message))
     call neko_log%message('ROM effective sensitivity source: '// &
          trim(this%sensitivity_source))
     ! Canonical formulations use Galerkin forward dynamics.  The old flag is

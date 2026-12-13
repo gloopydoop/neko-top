@@ -271,24 +271,27 @@
     },
     "unsteady": true,
     "state_recovery": {
-        "type": "urans_pod",
+    "type": "urans_pod",
+    "window_duration": 0.05,
+    "adjoint_stream": {
+        "i_stream": 80
+    },
+    "fit_eddy_viscosity": true,
+    "scalar_closure": "flux_least_squares",
+    "strain_regularisation": 1e-08,
+    "gammat_regularisation": 1e-08,
+    "nut_max": 1.0,
+    "gammat_max": 1.0,
+    "debug": true,
+    "forward_stream": {
         "batch_size": 10,
         "n_modes": 8,
         "dtype": "double",
-        "window_duration": 0.05,
-        "adjoint_stream": {
-            "i_stream": 80
-        },
-        "fit_eddy_viscosity": true,
-        "scalar_closure": "flux_least_squares",
-        "strain_regularisation": 1e-08,
-        "gammat_regularisation": 1e-08,
-        "nut_max": 1.0,
-        "gammat_max": 1.0,
         "write_modes": false,
         "output_reconstruction": false,
-        "debug": true
-    },
+        "i_stream": 1
+    }
+},
     "optimization": {
         "design": {
             "type": "brinkman",
@@ -323,43 +326,52 @@
             "max_iterations": 100,
             "tolerance": 1.0e-12,
             "rom": {
-                "enabled": true,
-                "inner_iterations": 5,
-                "basis_transform": "none",
-                "differentiate_basis": false,
-                "basis_transform_tau": 1.0,
-                "basis": {
-                    "forward": "enriched",
-                    "adjoint": "enriched"
-                },
-                "history": {
-                    "type": "exponential",
-                    "forgetting_factor": 0.7
-                },
-                "substeps": 1,
-                "history_outer_iterations": 1,
-                "scalar_metric_weight": 1.0,
-                "validate_full_order": true,
-                "admissibility_projection": "direct_pod",
-                "time_scheme": "bdf1",
-                "pressure_treatment": "solenoidal_galerkin",
-                "strict_admissibility": false,
-                "export_reduced_system": true,
-                "reduced_system_export_directory": "rom_reduced_system",
-                "write_trajectory_fields": false,
-                "trajectory_output_interval": 0.02,
-                "lift": {
-                    "source": "initial_velocity"
-                },
-                "eddy_viscosity": {
-                    "ratio": 0.0
-                },
-                "urans_closure": {
-                    "mode": "eddy",
-                    "representation": "direct",
-                    "objective_statistics": "mean_only"
-                }
-            },
+    "inner_iterations": 5,
+    "basis": {
+        "forward": "enriched",
+        "adjoint": "enriched",
+        "transformation": {
+            "type": "none",
+            "tau": 1.0,
+            "differentiate": false
+        },
+        "history": {
+            "type": "exponential",
+            "forgetting_factor": 0.7,
+            "depth": 1
+        },
+        "scalar_metric_weight": 1.0,
+        "projection": {
+            "type": "direct_pod",
+            "strict": false
+        }
+    },
+    "lift": {
+        "source": "initial_velocity"
+    },
+    "time_integration": {
+        "substeps": 1
+    },
+    "validation": {
+        "full_order": true
+    },
+    "output": {
+        "reduced_system": {
+            "enabled": true,
+            "directory": "rom_reduced_system"
+        },
+        "trajectory": {
+            "fields": false,
+            "interval": 0.02
+        }
+    },
+    "closures": [
+        {
+            "type": "urans",
+            "objective_statistics": "mean_only"
+        }
+    ]
+},
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,

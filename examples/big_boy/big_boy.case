@@ -174,7 +174,7 @@
     },
     "unsteady": true,
     "state_recovery": {
-        "type": "rom",
+        "type": "pod",
         "forward_stream": {
             "batch_size": 10,
             "n_modes": 8,
@@ -219,33 +219,46 @@
             "max_iterations": 100,
             "tolerance": 1.0e-12,
             "rom": {
-                "enabled": true,
-                "inner_iterations": 5,
-                "basis_transform": "none",
-                "differentiate_basis": false,
-                "basis_transform_tau": 1.0,
-                "basis": {
-                    "forward": "enriched",
-                    "adjoint": "enriched"
-                },
-                "history": {
-                    "type": "exponential",
-                    "forgetting_factor": 0.7
-                },
-                "substeps": 1,
-                "history_outer_iterations": 3,
-                "scalar_metric_weight": 1.0,
-                "validate_full_order": true,
-                "admissibility_projection": "direct_pod",
-                "time_scheme": "bdf1",
-                "pressure_treatment": "solenoidal_galerkin",
-                "strict_admissibility": false,
-                "export_reduced_system": true,
-                "reduced_system_export_directory": "rom_reduced_system",
-                "write_trajectory_fields": false,
-                "trajectory_output_interval": 0.02,
-                "lift": {"source": "initial_velocity"}
-            },
+    "inner_iterations": 5,
+    "basis": {
+        "forward": "enriched",
+        "adjoint": "enriched",
+        "transformation": {
+            "type": "none",
+            "tau": 1.0,
+            "differentiate": false
+        },
+        "history": {
+            "type": "exponential",
+            "forgetting_factor": 0.7,
+            "depth": 3
+        },
+        "scalar_metric_weight": 1.0,
+        "projection": {
+            "type": "direct_pod",
+            "strict": false
+        }
+    },
+    "lift": {
+        "source": "initial_velocity"
+    },
+    "time_integration": {
+        "substeps": 1
+    },
+    "validation": {
+        "full_order": true
+    },
+    "output": {
+        "reduced_system": {
+            "enabled": true,
+            "directory": "rom_reduced_system"
+        },
+        "trajectory": {
+            "fields": false,
+            "interval": 0.02
+        }
+    }
+},
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,

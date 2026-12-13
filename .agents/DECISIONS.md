@@ -840,3 +840,21 @@ BDF1/objective, objective-definition, and adaptive-sensitivity diagnostics pass;
 repeated same-shape preparation is exercised by the moment diagnostics.
 Independent Terra review passes and reruns the three diagnostics. No performance
 claim is made; GPU allocation behavior remains unverified.
+
+D250 — 2026-12-13 / canonical ROM CASE schema / integrated at `ff261e5`:
+Select ROM through `optimization.solver.type =
+rom_mma`; make `optimization.solver.rom` the sole ROM configuration object;
+use basis-owned nested options and a list of active closure objects; use common
+`forward_stream` and `adjoint_stream` settings for ROM POD and URANS recovery.
+Remove obsolete ROM aliases and the ROM state-recovery factory alias while
+retaining ordinary non-ROM flat POD/URANS parsing. Keep adjoint POD
+normalization at its existing zero default; use supported `mean_only` URANS
+statistics and depth-one history for URANS/memory/spatial closures. Implemented
+in `rom_config_tools`, `rom_config`, recovery parsers, closure owners, examples
+and focused schema/parser diagnostics. Python schema, non-ROM parser, four-pair
+mapping, incremental integrated CPU build, lifecycle and closure-owner checks
+pass. No scientific formula or objective/optimizer policy changed. Final-source
+production MPMD comparison remains UNVERIFIED while the prior 2+2 process is
+active; GPU/HIP remains UNVERIFIED. Follow-up: run representative final-source
+E:E and F:E CPU MPMD comparisons when the existing process completes, then
+close remaining feasible numerical gates.

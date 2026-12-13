@@ -28,7 +28,7 @@ program rom_objective_definition_diagnostic
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
-  type(json_file) :: parameters, design_parameters, item
+  type(json_file) :: parameters, design_parameters, item, closure_parameters
   type(simulation_t) :: simulation
   type(problem_t) :: problem
   type(rom_problem_t) :: rom_problem
@@ -137,9 +137,8 @@ program rom_objective_definition_diagnostic
          10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-closure_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('Eddy closure energy or derivative contribution changed')
-    call parameters%update( &
-         'optimization.solver.rom.eddy_viscosity.include_in_objective',.false.,found)
-    call eddy_closure%configure(2.0_rp,'none',parameters)
+    call closure_parameters%deserialize('{"include_in_objective":false}')
+    call eddy_closure%configure(2.0_rp,'none',closure_parameters)
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
          terminal_check,enriched_running_check,enriched_terminal_check, &

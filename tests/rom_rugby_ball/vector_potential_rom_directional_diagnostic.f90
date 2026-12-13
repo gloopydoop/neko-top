@@ -79,19 +79,19 @@ program vector_potential_rom_directional_diagnostic
        'forward', found)
   call parameters%update('optimization.solver.rom.basis.adjoint', &
        'forward', found)
-  call parameters%update('optimization.solver.rom.basis_transform', &
+  if (parameters%valid_path('optimization.solver.rom.closures')) &
+       call parameters%remove('optimization.solver.rom.closures')
+  call parameters%update('optimization.solver.rom.basis.transformation.type', &
        'vector_potential', found)
-  call parameters%update('optimization.solver.rom.basis_transform_tau', &
+  call parameters%update('optimization.solver.rom.basis.transformation.tau', &
        1.0_rp, found)
   call parameters%update('optimization.solver.rom.dealias', .false., found)
-  call parameters%update('optimization.solver.rom.urans_closure.mode', &
-       'off', found)
-  call parameters%update('optimization.solver.rom.differentiate_basis', &
+  call parameters%update('optimization.solver.rom.basis.transformation.differentiate', &
        .true., found)
-  call parameters%update('optimization.solver.rom.enable_output', .false., found)
-  call parameters%update('optimization.solver.rom.write_trajectory_fields', &
+  call parameters%update('optimization.solver.rom.output.enabled', .false., found)
+  call parameters%update('optimization.solver.rom.output.trajectory.fields', &
        .false., found)
-  call parameters%update('optimization.solver.rom.export_reduced_system', &
+  call parameters%update('optimization.solver.rom.output.reduced_system.enabled', &
        .false., found)
   call parameters%update('optimization.solver.enable_output', .false., found)
   call json_get(parameters, 'unsteady', configured_logical)
@@ -105,25 +105,26 @@ program vector_potential_rom_directional_diagnostic
        configured_text)
   if (trim(configured_text) /= 'forward') call neko_error( &
        'JSON readback did not select a forward test basis')
-  call json_get(parameters, 'optimization.solver.rom.basis_transform', &
+  call json_get(parameters, 'optimization.solver.rom.basis.transformation.type', &
        configured_text)
   if (trim(configured_text) /= 'vector_potential') call neko_error( &
        'JSON readback did not select vector_potential')
-  call json_get(parameters, 'optimization.solver.rom.basis_transform_tau', &
+  call json_get(parameters, 'optimization.solver.rom.basis.transformation.tau', &
        configured_tau)
   if (abs(configured_tau-1.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
        call neko_error('JSON readback did not set vector-potential tau to one')
-  call json_get(parameters, 'optimization.solver.rom.differentiate_basis', &
+  call json_get(parameters, 'optimization.solver.rom.basis.transformation.differentiate', &
        configured_logical)
   if (.not. configured_logical) call neko_error( &
        'JSON readback did not enable basis differentiation')
-  call json_get(parameters, 'optimization.solver.rom.enable_output', &
+  call json_get(parameters, 'optimization.solver.rom.output.enabled', &
        configured_logical)
   if (configured_logical) call neko_error('ROM diagnostic output must be disabled')
-  call json_get(parameters, 'optimization.solver.rom.write_trajectory_fields', &
+  call json_get(parameters, 'optimization.solver.rom.output.trajectory.fields', &
        configured_logical)
   if (configured_logical) call neko_error('Trajectory output must be disabled')
-  call json_get(parameters, 'optimization.solver.rom.export_reduced_system', &
+  call json_get(parameters, &
+       'optimization.solver.rom.output.reduced_system.enabled', &
        configured_logical)
   if (configured_logical) call neko_error('Reduced-system export must be disabled')
   call json_get(parameters, 'optimization.solver.enable_output', configured_logical)

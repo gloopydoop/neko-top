@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 
 SUPPORTED_BASIS_PAIRS = (
@@ -12,39 +13,96 @@ SUPPORTED_BASIS_PAIRS = (
     ("enriched", "enriched"),
 )
 SUPPORTED_BASIS_TRANSFORMS = ("none", "algebraic", "projected", "vector_potential")
+ROM_CLOSURE_FIELDS = {
+    "eddy_viscosity": {"type", "mode", "ratio", "max_ratio", "include_in_objective"},
+    "memory": {"type", "tau", "relative_ridge", "use_history"},
+    "spatial": {"type", "relative_cutoff"},
+    "urans": {"type", "objective_statistics"},
+}
 
 
-def derive_adjoint_pod_normalization_exponent(state_recovery_cfg: dict) -> float:
-    """Read and validate the optional adjoint snapshot normalization exponent.
+def validate_rom_closures(value: object) -> dict[str, dict]:
+    """Validate and resolve the canonical list of active ROM closures."""
 
-    The value belongs to ``state_recovery`` because it controls construction
-    of the adjoint POD from streamed snapshots. Zero is the legacy, unweighted
-    behavior. Positive exponents progressively reduce the influence of
-    snapshots with large physical mass norm.
-    """
+    if not isinstance(value, list):
+        raise ValueError("optimization.solver.rom.closures must be an array")
+    resolved: dict[str, dict] = {}
 
-    raw_exponent = state_recovery_cfg.get("adjoint_pod_normalization_exponent", 0.0)
-    if isinstance(raw_exponent, bool):
+    def number(item: Mapping, key: str, default: float | None = None) -> float:
+        raw = item.get(key, default)
+        if raw is None and key not in item:
+            raise ValueError(f"closures[].{key} is required")
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError(f"closures[].{key} must be a finite number")
+        try:
+            result = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"closures[].{key} must be a finite number") from exc
+        if not math.isfinite(result):
+            raise ValueError(f"closures[].{key} must be a finite number")
+        return result
+
+    for index, entry in enumerate(value):
+        path = f"optimization.solver.rom.closures[{index}]"
+        if not isinstance(entry, dict) or not isinstance(entry.get("type"), str):
+            raise ValueError(f"{path}.type must be a string")
+        kind = entry["type"].strip()
+        if kind not in ROM_CLOSURE_FIELDS:
+            raise ValueError(f"{path}.type has unsupported value {kind!r}")
+        if kind in resolved:
+            raise ValueError(f"{path}.type duplicates active closure {kind!r}")
+        unknown = set(entry) - ROM_CLOSURE_FIELDS[kind]
+        if unknown:
+            raise ValueError(f"unsupported {path} fields: {sorted(unknown)}")
+        item = dict(entry)
+        if kind == "eddy_viscosity":
+            mode = item.get("mode")
+            if mode not in ("fixed", "fit"):
+                raise ValueError(f"{path}.mode must be fixed or fit")
+            if mode == "fixed":
+                if "max_ratio" in item or "include_in_objective" in item:
+                    raise ValueError(f"{path} fixed mode only accepts ratio")
+                ratio = number(item, "ratio")
+                if ratio < 0:
+                    raise ValueError(f"{path}.ratio must be nonnegative")
+            else:
+                if "ratio" in item:
+                    raise ValueError(f"{path} fit mode does not accept ratio; use max_ratio")
+                maximum = number(item, "max_ratio", 20.0)
+                if maximum <= 0:
+                    raise ValueError(f"{path}.max_ratio must be positive")
+            if "include_in_objective" in item and not isinstance(item["include_in_objective"], bool):
+                raise ValueError(f"{path}.include_in_objective must be a JSON boolean")
+        elif kind == "memory":
+            if number(item, "tau", 0.1) <= 0:
+                raise ValueError(f"{path}.tau must be positive")
+            if number(item, "relative_ridge", 0.01) < 0:
+                raise ValueError(f"{path}.relative_ridge must be nonnegative")
+            if "use_history" in item and not isinstance(item["use_history"], bool):
+                raise ValueError(f"{path}.use_history must be a JSON boolean")
+        elif kind == "spatial":
+            if number(item, "relative_cutoff", 0.0) < 0:
+                raise ValueError(f"{path}.relative_cutoff must be nonnegative")
+        elif kind == "urans":
+            statistics = item.get("objective_statistics", "mean_only")
+            if statistics not in ("mean_only", "reference"):
+                raise ValueError(f"{path}.objective_statistics must be mean_only or reference")
+            item["objective_statistics"] = statistics
+        resolved[kind] = item
+
+    active = set(resolved)
+    if len(active) > 1:
         raise ValueError(
-            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
+            "optimization.solver.rom.closures has unsupported combination: "
+            + ", ".join(sorted(active))
         )
-    try:
-        exponent = float(raw_exponent)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
-        ) from exc
-    if not math.isfinite(exponent) or exponent < 0.0:
-        raise ValueError(
-            "state_recovery.adjoint_pod_normalization_exponent must be finite and nonnegative"
-        )
-    return exponent
+    return resolved
 
 
 def derive_rom_basis_pair(forward: str, adjoint: str) -> tuple[str, str]:
     """Derive the existing ROM implementation from public basis names."""
 
-    pair = (str(forward).strip().lower(), str(adjoint).strip().lower())
+    pair = (str(forward).strip(), str(adjoint).strip())
     implementation = {
         ("forward", "forward"): ("forward_galerkin", "exact_galerkin"),
         ("forward", "adjoint"): ("separate_pod", "projected_adjoint"),
@@ -85,27 +143,38 @@ def derive_rom_transform(
             + "; use basis.forward, basis.adjoint, state_recovery.n_modes, "
             "basis_transform and differentiate_basis"
         )
-    transform = str(rom_cfg.get("basis_transform", "none")).strip().lower()
+    basis = rom_cfg.get("basis", {})
+    if not isinstance(basis, dict):
+        raise ValueError("optimization.solver.rom.basis must be an object")
+    transform_cfg = basis.get("transformation", {})
+    if not isinstance(transform_cfg, dict):
+        raise ValueError("optimization.solver.rom.basis.transformation must be an object")
+    allowed = {"type", "tau", "differentiate"}
+    unknown = set(transform_cfg) - allowed
+    if unknown:
+        raise ValueError(f"unsupported basis.transformation fields: {sorted(unknown)}")
+    transform_value = transform_cfg.get("type", "none")
+    if not isinstance(transform_value, str):
+        raise ValueError("optimization.solver.rom.basis.transformation.type must be a string")
+    transform = transform_value.strip()
     if transform not in SUPPORTED_BASIS_TRANSFORMS:
         raise ValueError(
-            "basis_transform must be none, algebraic, projected or vector_potential"
+            "optimization.solver.rom.basis.transformation.type must be one of "
+            "none, algebraic, projected, vector_potential"
         )
-    tau = float(rom_cfg.get("basis_transform_tau", 1.0))
+    tau_raw = transform_cfg.get("tau", 1.0)
+    if isinstance(tau_raw, bool) or not isinstance(tau_raw, (int, float)):
+        raise ValueError("basis.transformation.tau must be finite and nonnegative")
+    tau = float(tau_raw)
     if not math.isfinite(tau) or tau < 0.0:
-        raise ValueError("basis_transform_tau must be finite and nonnegative")
-    differentiate = rom_cfg.get("differentiate_basis", False)
-    if isinstance(differentiate, str):
-        normalized = differentiate.strip().lower()
-        if normalized in ("true", "yes", "1", "on"):
-            differentiate = True
-        elif normalized in ("false", "no", "0", "off", ""):
-            differentiate = False
-        else:
-            raise ValueError("differentiate_basis must be a boolean")
-    elif not isinstance(differentiate, bool):
-        raise ValueError("differentiate_basis must be a boolean")
+        raise ValueError(
+            "optimization.solver.rom.basis.transformation.tau must be finite and nonnegative"
+        )
+    differentiate = transform_cfg.get("differentiate", False)
+    if not isinstance(differentiate, bool):
+        raise ValueError("basis.transformation.differentiate must be a JSON boolean")
 
-    pair = (str(forward).strip().lower(), str(adjoint).strip().lower())
+    pair = (str(forward).strip(), str(adjoint).strip())
     _, sensitivity = derive_rom_basis_pair(*pair)
     if transform == "projected" and pair != ("forward", "forward"):
         raise ValueError(
@@ -126,3 +195,274 @@ def derive_rom_transform(
         # consistent adjoint. Independent adjoint spaces remain diagnostic.
         sensitivity = "exact_galerkin"
     return transform, tau, differentiate, sensitivity
+
+
+def resolve_rom_config(rom_cfg: object) -> dict:
+    """Resolve shared ROM schema values consumed by POD and URANS peers."""
+
+    if not isinstance(rom_cfg, dict):
+        raise ValueError("optimization.solver.rom must be an object")
+    allowed = {
+        "inner_iterations", "dealias", "basis", "time_integration", "closures",
+        "validation", "output", "diagnostics", "lift",
+    }
+    unknown = set(rom_cfg) - allowed
+    if unknown:
+        raise ValueError(f"unsupported optimization.solver.rom fields: {sorted(unknown)}")
+    if "dealias" in rom_cfg and not isinstance(rom_cfg["dealias"], bool):
+        raise ValueError("optimization.solver.rom.dealias must be a JSON boolean")
+    inner_iterations = rom_cfg.get("inner_iterations", 3)
+    if (isinstance(inner_iterations, bool) or not isinstance(inner_iterations, int) or
+            inner_iterations < 0):
+        raise ValueError(
+            "optimization.solver.rom.inner_iterations must be a nonnegative integer"
+        )
+    closures = validate_rom_closures(rom_cfg.get("closures", []))
+    basis = rom_cfg.get("basis", {})
+    if not isinstance(basis, dict):
+        raise ValueError("optimization.solver.rom.basis must be an object")
+    basis_allowed = {
+        "forward", "adjoint", "forward_modes", "adjoint_modes", "history",
+        "transformation", "projection", "scalar_metric_weight",
+        "petrov_svd_relative_tolerance",
+    }
+    extra = set(basis) - basis_allowed
+    if extra:
+        raise ValueError(f"unsupported optimization.solver.rom.basis fields: {sorted(extra)}")
+    for key in ("forward_modes", "adjoint_modes"):
+        value = basis.get(key, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"optimization.solver.rom.basis.{key} must be a nonnegative integer")
+    forward_value = basis.get("forward", "forward")
+    adjoint_value = basis.get("adjoint", "forward")
+    if not isinstance(forward_value, str):
+        raise ValueError("optimization.solver.rom.basis.forward must be a string")
+    if not isinstance(adjoint_value, str):
+        raise ValueError("optimization.solver.rom.basis.adjoint must be a string")
+    forward = forward_value.strip()
+    adjoint = adjoint_value.strip()
+    formulation, sensitivity = derive_rom_basis_pair(forward, adjoint)
+    transform, tau, differentiate, sensitivity = derive_rom_transform(
+        rom_cfg, forward, adjoint
+    )
+    history = basis.get("history", {})
+    if not isinstance(history, dict):
+        raise ValueError("optimization.solver.rom.basis.history must be an object")
+    if set(history) - {"type", "depth", "forgetting_factor", "forward_rank", "adjoint_rank"}:
+        raise ValueError(
+            "unsupported optimization.solver.rom.basis.history fields at "
+            "optimization.solver.rom.basis.history"
+        )
+    history_type = history.get("type", "fixed_depth")
+    if not isinstance(history_type, str):
+        raise ValueError("optimization.solver.rom.basis.history.type must be a string")
+    if history_type not in ("fixed_depth", "exponential"):
+        raise ValueError(
+            "optimization.solver.rom.basis.history.type must be fixed_depth or exponential"
+        )
+    if "forgetting_factor" in history:
+        factor = history["forgetting_factor"]
+        if (isinstance(factor, bool) or not isinstance(factor, (int, float)) or
+                not math.isfinite(float(factor)) or not 0.0 <= float(factor) <= 1.0):
+            raise ValueError("basis.history.forgetting_factor must be finite and in [0, 1]")
+    default_depth = 1 if set(closures) & {"urans", "memory", "spatial"} else 3
+    depth = history.get("depth", default_depth)
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+        raise ValueError("basis.history.depth must be a positive integer")
+    if "memory" in closures or "spatial" in closures:
+        if (forward, adjoint) not in (("forward", "forward"),
+                                      ("enriched", "enriched")):
+            raise ValueError(
+                f"optimization.solver.rom.closures.{next(iter(closures))} "
+                "supports only F:F and E:E"
+            )
+        if transform != "none" or differentiate:
+            raise ValueError(
+                f"optimization.solver.rom.closures.{next(iter(closures))} "
+                "requires a fixed basis with differentiate=false"
+            )
+        if depth != 1:
+            raise ValueError(
+                f"optimization.solver.rom.closures.{next(iter(closures))} "
+                "requires basis.history.depth=1"
+            )
+    if "eddy_viscosity" in closures:
+        eddy = closures["eddy_viscosity"]
+        active = eddy["mode"] == "fit" or eddy.get("ratio", 0.0) != 0.0
+        if active and transform != "none":
+            raise ValueError(
+                "optimization.solver.rom.closures.eddy_viscosity requires a fixed basis"
+            )
+    if "urans" in closures:
+        if (forward, adjoint) not in (("forward", "forward"),
+                                      ("enriched", "enriched")):
+            raise ValueError(
+                "optimization.solver.rom.closures.urans supports only F:F and E:E"
+            )
+        if transform != "none" or differentiate:
+            raise ValueError(
+                "optimization.solver.rom.closures.urans requires a fixed basis"
+            )
+        if depth != 1:
+            raise ValueError(
+                "optimization.solver.rom.closures.urans requires basis.history.depth=1"
+            )
+    projection = basis.get("projection", {})
+    if not isinstance(projection, dict):
+        raise ValueError("optimization.solver.rom.basis.projection must be an object")
+    unknown_projection = set(projection) - {"type", "tolerance", "strict", "solver"}
+    if unknown_projection:
+        raise ValueError(
+            "unsupported optimization.solver.rom.basis.projection fields: "
+            f"{sorted(unknown_projection)}"
+        )
+    projection_type = projection.get("type", "pressure")
+    valid_projection_types = (
+        "pressure", "direct_pod", "direct", "none", "legacy", "velocity_inlet_xmin"
+    )
+    if not isinstance(projection_type, str) or projection_type not in valid_projection_types:
+        raise ValueError(
+            "optimization.solver.rom.basis.projection.type must be one of "
+            + ", ".join(valid_projection_types)
+        )
+    if "strict" in projection and not isinstance(projection["strict"], bool):
+        raise ValueError("optimization.solver.rom.basis.projection.strict must be a JSON boolean")
+    projection_tolerance = projection.get("tolerance", 1.0e-8)
+    if (isinstance(projection_tolerance, bool) or
+            not isinstance(projection_tolerance, (int, float)) or
+            not math.isfinite(float(projection_tolerance)) or projection_tolerance <= 0.0):
+        raise ValueError(
+            "optimization.solver.rom.basis.projection.tolerance must be finite and positive"
+        )
+    projection_solver = projection.get("solver", {})
+    if not isinstance(projection_solver, dict):
+        raise ValueError("optimization.solver.rom.basis.projection.solver must be an object")
+    projection_solver_allowed = {
+        "absolute_tolerance", "relative_tolerance", "max_iterations", "outer_iterations"
+    }
+    if set(projection_solver) - projection_solver_allowed:
+        raise ValueError(
+            "unsupported optimization.solver.rom.basis.projection.solver fields: "
+            f"{sorted(set(projection_solver) - projection_solver_allowed)}"
+        )
+    for key in ("absolute_tolerance", "relative_tolerance"):
+        value = projection_solver.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or
+            not math.isfinite(float(value)) or value < 0.0
+        ):
+            raise ValueError(
+                f"optimization.solver.rom.basis.projection.solver.{key} "
+                "must be finite and nonnegative"
+            )
+    for key in ("max_iterations", "outer_iterations"):
+        value = projection_solver.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            raise ValueError(
+                f"optimization.solver.rom.basis.projection.solver.{key} must be positive"
+            )
+    for key, predicate, description in (
+        ("scalar_metric_weight", lambda value: value > 0.0, "finite and positive"),
+        ("petrov_svd_relative_tolerance", lambda value: 0.0 < value <= 1.0, "in (0, 1]"),
+    ):
+        value = basis.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or
+            not math.isfinite(float(value)) or not predicate(float(value))
+        ):
+            raise ValueError(
+                f"optimization.solver.rom.basis.{key} must be {description}"
+            )
+    time_integration = rom_cfg.get("time_integration", {})
+    if not isinstance(time_integration, dict) or set(time_integration) - {"substeps"}:
+        raise ValueError("time_integration supports only substeps")
+    substeps = time_integration.get("substeps", 1)
+    if isinstance(substeps, bool) or not isinstance(substeps, int) or substeps < 1:
+        raise ValueError("time_integration.substeps must be a positive integer")
+    section_fields = {
+        "validation": {"full_order", "objective_tolerance", "gradient_tolerance"},
+        "diagnostics": {"audit", "audit_exact_algebraic", "projection_file"},
+        "lift": {"source"},
+    }
+    sections = {}
+    for section, fields in section_fields.items():
+        item = rom_cfg.get(section, {})
+        if not isinstance(item, dict):
+            raise ValueError(f"optimization.solver.rom.{section} must be an object")
+        unknown_fields = set(item) - fields
+        if unknown_fields:
+            raise ValueError(
+                f"unsupported optimization.solver.rom.{section} fields: "
+                f"{sorted(unknown_fields)}"
+            )
+        sections[section] = item
+    for section, fields in (
+        ("validation", ("full_order",)),
+        ("diagnostics", ("audit", "audit_exact_algebraic")),
+    ):
+        for key in fields:
+            value = sections[section].get(key)
+            if value is not None and not isinstance(value, bool):
+                raise ValueError(
+                    f"optimization.solver.rom.{section}.{key} must be a JSON boolean"
+                )
+    for key in ("objective_tolerance", "gradient_tolerance"):
+        value = sections["validation"].get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or
+            not math.isfinite(float(value)) or value <= 0.0
+        ):
+            raise ValueError(
+                f"optimization.solver.rom.validation.{key} must be finite and positive"
+            )
+    if "source" in sections["lift"]:
+        source = sections["lift"]["source"]
+        if not isinstance(source, str) or source not in (
+            "initial_velocity", "reference_velocity"
+        ):
+            raise ValueError(
+                "optimization.solver.rom.lift.source must be initial_velocity or reference_velocity"
+            )
+    output = rom_cfg.get("output", {})
+    if not isinstance(output, dict) or set(output) - {"enabled", "trajectory", "reduced_system"}:
+        raise ValueError("optimization.solver.rom.output has unsupported settings")
+    trajectory = output.get("trajectory", {})
+    reduced = output.get("reduced_system", {})
+    if not isinstance(trajectory, dict) or set(trajectory) - {"fields", "interval"}:
+        raise ValueError("optimization.solver.rom.output.trajectory has unsupported settings")
+    if not isinstance(reduced, dict) or set(reduced) - {"enabled", "directory"}:
+        raise ValueError("optimization.solver.rom.output.reduced_system has unsupported settings")
+    for key, value in (
+        ("enabled", output.get("enabled")),
+        ("trajectory.fields", trajectory.get("fields")),
+        ("reduced_system.enabled", reduced.get("enabled")),
+    ):
+        if value is not None and not isinstance(value, bool):
+            raise ValueError(f"optimization.solver.rom.output.{key} must be a JSON boolean")
+    if "interval" in trajectory:
+        value = trajectory["interval"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value <= 0.0:
+            raise ValueError(
+                "optimization.solver.rom.output.trajectory.interval must be finite and positive"
+            )
+    if "directory" in reduced and not isinstance(reduced["directory"], str):
+        raise ValueError("optimization.solver.rom.output.reduced_system.directory must be a string")
+    return {
+        "closures": closures,
+        "basis_forward": forward,
+        "basis_adjoint": adjoint,
+        "formulation": formulation,
+        "sensitivity_source": sensitivity,
+        "basis_transform": transform,
+        "basis_transform_tau": tau,
+        "differentiate_basis": differentiate,
+        "history_type": history_type,
+        "history_depth": depth,
+        "substeps": substeps,
+        "history_forgetting_factor": float(history.get("forgetting_factor", 0.7)),
+        "projection_type": projection_type,
+        "scalar_metric_weight": float(basis.get("scalar_metric_weight", 1.0)),
+        "inner_iterations": inner_iterations,
+        "sections": sections,
+        "output": output,
+    }

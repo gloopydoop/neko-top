@@ -37,7 +37,7 @@ module simulation_URANS_POD_state_recover
   use num_types, only: rp, sp, dp
   use case, only: case_t
   use json_file_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default
+  use json_utils, only: json_get, json_get_or_default, json_extract_item
   use field, only: field_t
   use registry, only: neko_registry
   use file, only: file_t
@@ -226,9 +226,15 @@ contains
     real(kind=rp) :: window_duration
     integer :: adjoint_i_stream
     logical :: stream_adjoint
+    logical :: nested_stream
     character(len=:), allocatable :: averaging_method
 
-    call json_get(params, "n_modes", n_modes)
+    nested_stream = params%valid_path('forward_stream')
+    if (nested_stream) then
+       call json_get(params, "forward_stream.n_modes", n_modes)
+    else
+       call json_get(params, "n_modes", n_modes)
+    end if
     call json_get(params, "window_duration", window_duration)
     call json_get_or_default(params, "averaging_method", averaging_method, &
          "constant")
@@ -237,8 +243,13 @@ contains
          averaging_method /= 'piecewise_linear') then
        call neko_error('state_recovery.averaging_method must be constant or piecewise_linear')
     end if
-    call json_get_or_default(params, "dtype", dtype, "double")
-    call json_get_or_default(params, "write_modes", write_modes, .false.)
+    if (nested_stream) then
+       call json_get_or_default(params, "forward_stream.dtype", dtype, "double")
+       call json_get_or_default(params, "forward_stream.write_modes", write_modes, .false.)
+    else
+       call json_get_or_default(params, "dtype", dtype, "double")
+       call json_get_or_default(params, "write_modes", write_modes, .false.)
+    end if
     ! URANS-POD snapshots contain all applicable closure fields by default.
     ! An explicit false/off value remains available as an opt-out.
     call json_get_or_default(params, "fit_eddy_viscosity", fit_eddy_viscosity, .true.)
@@ -251,20 +262,31 @@ contains
          'optimization.solver.rom.basis.adjoint', adjoint_basis, 'forward')
     if (trim(lower_string(adjoint_basis)) /= 'forward') stream_adjoint = .true.
     adjoint_i_stream = 1
+    if (params%valid_path('forward_stream.i_stream')) &
+         call json_get(params, 'forward_stream.i_stream', adjoint_i_stream)
     if (stream_adjoint .and. params%valid_path('adjoint_stream.i_stream')) then
        call json_get(params, 'adjoint_stream.i_stream', adjoint_i_stream)
        if (adjoint_i_stream < 1) call neko_error( &
             'state_recovery.adjoint_stream.i_stream must be positive')
     end if
     call json_get_or_default(params, "debug", debug, .false.)
-    call json_get_or_default(params, "output_reconstruction", &
-         output_reconstruction, .false.)
-    call json_get_or_default(params, "output_precision", &
-         mode_output_precision_str, "sp")
-    call json_get_or_default(params, "output_format", &
-         mode_output_format, "fld")
-    call json_get_or_default(params, "output_file_name", mode_file_name, &
-         "POD_modes")
+    if (nested_stream) then
+       call json_get_or_default(params, "forward_stream.output_reconstruction", &
+            output_reconstruction, .false.)
+       call json_get_or_default(params, "forward_stream.output_precision", &
+            mode_output_precision_str, "sp")
+       call json_get_or_default(params, "forward_stream.output_format", &
+            mode_output_format, "fld")
+       call json_get_or_default(params, "forward_stream.output_file_name", mode_file_name, &
+            "POD_modes")
+    else
+       call json_get_or_default(params, "output_reconstruction", &
+            output_reconstruction, .false.)
+       call json_get_or_default(params, "output_precision", &
+            mode_output_precision_str, "sp")
+       call json_get_or_default(params, "output_format", mode_output_format, "fld")
+       call json_get_or_default(params, "output_file_name", mode_file_name, "POD_modes")
+    end if
 
     mode_output_precision = precision_from_string(mode_output_precision_str, &
          'state_recovery.output_precision')
@@ -372,7 +394,9 @@ contains
     character(len=80) :: str
     logical :: variable_timestep
     character(len=:), allocatable :: restart_file
-    character(len=:), allocatable :: rom_closure_mode
+    character(len=:), allocatable :: solver_type, rom_closure_type
+    type(json_file) :: rom_closure_parameters
+    integer :: n_rom_closures, i_rom_closure
     logical :: fom_scalar_closure
 
     this%neko_case => neko_case
@@ -404,12 +428,23 @@ contains
     this%window_step = 0
     this%window_count = 0
     this%coef => neko_case%fluid%c_Xh
-    call json_get_or_default(neko_case%params, &
-         'optimization.solver.rom.urans_closure.mode', rom_closure_mode, 'off')
-    this%rom_closure_enabled = trim(lower_string(rom_closure_mode)) == 'eddy'
+    this%rom_closure_enabled = .false.
+    n_rom_closures = 0
+    if (neko_case%params%valid_path('optimization.solver.rom.closures')) &
+         call neko_case%params%info('optimization.solver.rom.closures', &
+              n_children=n_rom_closures)
+    do i_rom_closure = 1, n_rom_closures
+       call json_extract_item(neko_case%params, &
+            'optimization.solver.rom.closures', i_rom_closure, &
+            rom_closure_parameters)
+       call json_get(rom_closure_parameters, 'type', rom_closure_type)
+       if (trim(lower_string(rom_closure_type)) == 'urans') &
+            this%rom_closure_enabled = .true.
+    end do
     this%rom_mean_enabled = .true.
     call json_get_or_default(neko_case%params, &
-         'optimization.solver.rom.enabled', this%rom_basis_enabled, .false.)
+         'optimization.solver.type', solver_type, '')
+    this%rom_basis_enabled = trim(lower_string(solver_type)) == 'rom_mma'
     this%fom_closure_enabled = &
          neko_case%params%valid_path('case.adjoint_fluid.nut_field')
     call json_get_or_default(neko_case%params, &

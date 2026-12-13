@@ -96,8 +96,8 @@ contains
          compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
          'memory_closure is independent of spatial/URANS/eddy viscosity closures')
     call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
-    if (trim(recovery_type) /= 'pod' .and. trim(recovery_type) /= 'rom') &
-         call neko_error('memory_closure requires ordinary streamed POD recovery')
+    if (trim(recovery_type) /= 'pod') &
+         call neko_error('memory closure requires state_recovery.type=pod')
     call json_get(parameters,'state_recovery.forward_stream.n_modes',stream_rank)
     if (compatibility%basis_forward_modes > 0 .and. &
          stream_rank /= compatibility%basis_forward_modes) call neko_error( &
@@ -154,14 +154,12 @@ contains
     type(json_file), intent(inout) :: parameters
     logical :: enabled, use_history
     real(kind=rp) :: tau, relative_ridge
-    call json_get_or_default(parameters,'optimization.solver.rom.memory_closure.enabled', &
-         enabled,.false.)
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.memory_closure.use_history',use_history,.true.)
-    call json_get_or_default(parameters,'optimization.solver.rom.memory_closure.tau', &
-         tau,0.1_rp)
-    call json_get_or_default(parameters, &
-         'optimization.solver.rom.memory_closure.relative_ridge',relative_ridge,0.01_rp)
+    if (parameters%valid_path('enabled')) call neko_error( &
+         'closures[].enabled is not used; presence activates the memory closure')
+    enabled = .true.
+    call json_get_or_default(parameters, 'use_history',use_history,.true.)
+    call json_get_or_default(parameters, 'tau',tau,0.1_rp)
+    call json_get_or_default(parameters, 'relative_ridge',relative_ridge,0.01_rp)
     call this%configure(enabled,use_history,tau,relative_ridge)
   end subroutine rom_memory_closure_configure_from_json
 

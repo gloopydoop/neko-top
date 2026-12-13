@@ -37,7 +37,8 @@ module simulation_POD_state_recover
   use num_types, only: rp, sp, dp
   use case, only: case_t
   use json_file_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default, json_get_or_lookup
+  use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
+       json_extract_item
   use field, only: field_t
   use registry, only: neko_registry
   use file, only: file_t
@@ -220,14 +221,15 @@ contains
     integer :: mode_output_precision
     integer :: recon_output_precision
     integer :: adjoint_i_stream
-    real(kind=rp) :: rom_eddy_ratio
-    logical :: stream_adjoint, has_adjoint_stream, spatial_closure_enabled
-    logical :: memory_closure_enabled
+    logical :: stream_adjoint, has_adjoint_stream
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
     real(kind=rp), allocatable :: forward_lift(:)
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: closure_type, eddy_mode
+    type(json_file) :: closure_parameters
+    integer :: n_closures, i_closure
 
     ! The forward stream is the state-recovery baseline.  The adjoint stream
     ! is optional; its object presence enables adjoint snapshots, and any
@@ -260,9 +262,9 @@ contains
     has_adjoint_stream = params%valid_path('adjoint_stream')
     stream_adjoint = has_adjoint_stream
     call json_get_or_default(neko_case%params, &
-         "optimization.solver.rom.basis_transform", basis_transform, "none")
+         "optimization.solver.rom.basis.transformation.type", basis_transform, "none")
     call json_get_or_default(neko_case%params, &
-         "optimization.solver.rom.basis_transform_tau", &
+         "optimization.solver.rom.basis.transformation.tau", &
          this%adaptive_basis_transform_tau, 1.0_rp)
     this%adaptive_basis_transform = trim(lower_string(basis_transform)) /= "none"
     if (this%adaptive_basis_transform_tau < 0.0_rp) call neko_error( &
@@ -356,15 +358,27 @@ contains
     this%stream_adjoint = stream_adjoint
     this%adjoint_i_stream = adjoint_i_stream
     this%adaptive_design_pending = this%adaptive_basis_transform
-    call json_get_or_default(neko_case%params, &
-         'optimization.solver.rom.eddy_viscosity.ratio', rom_eddy_ratio, 0.0_rp)
-    call json_get_or_default(neko_case%params, &
-         'optimization.solver.rom.memory_closure.enabled', memory_closure_enabled, .false.)
-    this%retain_rom_reference = rom_eddy_ratio == -1.0_rp .or. memory_closure_enabled
-    call json_get_or_default(neko_case%params, &
-         'optimization.solver.rom.spatial_closure.enabled', &
-         spatial_closure_enabled, .false.)
-    this%retain_spatial_reference = spatial_closure_enabled
+    this%retain_rom_reference = .false.
+    this%retain_spatial_reference = .false.
+    n_closures = 0
+    if (neko_case%params%valid_path('optimization.solver.rom.closures')) &
+         call neko_case%params%info('optimization.solver.rom.closures', &
+              n_children=n_closures)
+    do i_closure = 1, n_closures
+       call json_extract_item(neko_case%params, &
+            'optimization.solver.rom.closures', i_closure, closure_parameters)
+       call json_get(closure_parameters, 'type', closure_type)
+       select case (trim(lower_string(closure_type)))
+       case ('memory')
+          this%retain_rom_reference = .true.
+       case ('spatial')
+          this%retain_spatial_reference = .true.
+       case ('eddy_viscosity')
+          call json_get_or_default(closure_parameters, 'mode', eddy_mode, '')
+          if (trim(lower_string(eddy_mode)) == 'fit') &
+               this%retain_rom_reference = .true.
+       end select
+    end do
     this%rom_reference_ready = .false.
   end subroutine POD_state_recover_init_from_json
 

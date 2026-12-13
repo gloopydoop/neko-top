@@ -105,7 +105,7 @@
     },
     "unsteady" : true,
     "state_recovery": {
-        "type": "rom",
+        "type": "pod",
         "forward_stream": {
             "batch_size": 30,
             "n_modes": 4,
@@ -150,30 +150,42 @@
             "max_iterations": 10,
             "tolerance": 1.0e-12,
             "rom": {
-                "enabled": true,
-                "basis": {
-                    "forward": "forward",
-                    "adjoint": "forward"
-                },
-                "inner_iterations": 10,
-                "history_outer_iterations": 3,
-                "scalar_metric_weight": 1.0,
-                "validate_full_order": false,
-                "admissibility_projection": "velocity_inlet_xmin",
-                "time_scheme": "bdf1",
-                "pressure_treatment": "solenoidal_galerkin",
-                "projection_outer_iterations": 1,
-                "projection_pressure_absolute_tolerance": 1.0e-10,
-                "projection_pressure_relative_tolerance": 0.0,
-                "projection_pressure_max_iterations": 80,
-                "projection_diagnostics_file": "rom_projection_diagnostics.csv",
-                "strict_admissibility": false,
-                "write_trajectory_fields": false,
-                "trajectory_output_interval": 0.5,
-                "lift": {
-                    "source": "initial_velocity"
-                }
-            },
+    "basis": {
+        "forward": "forward",
+        "adjoint": "forward",
+        "history": {
+            "depth": 3,
+            "type": "fixed_depth"
+        },
+        "scalar_metric_weight": 1.0,
+        "projection": {
+            "type": "velocity_inlet_xmin",
+            "strict": false,
+            "solver": {
+                "outer_iterations": 1,
+                "absolute_tolerance": 1e-10,
+                "relative_tolerance": 0.0,
+                "max_iterations": 80
+            }
+        }
+    },
+    "inner_iterations": 10,
+    "lift": {
+        "source": "initial_velocity"
+    },
+    "validation": {
+        "full_order": false
+    },
+    "output": {
+        "trajectory": {
+            "fields": false,
+            "interval": 0.5
+        }
+    },
+    "diagnostics": {
+        "projection_file": "rom_projection_diagnostics.csv"
+    }
+},
             "mma": {
                 "scale": 1.0,
                 "move_limit": 0.10,

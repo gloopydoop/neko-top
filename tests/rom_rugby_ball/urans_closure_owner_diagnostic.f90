@@ -28,7 +28,7 @@ program rom_urans_closure_owner_diagnostic
 
   integer, parameter :: n_knots = 3, n_modes = 2
   real(kind=rp), parameter :: tolerance = 100.0_rp*epsilon(1.0_rp)
-  type(json_file) :: parameters
+  type(json_file) :: parameters, closure_parameters
   type(simulation_t) :: simulation
   type(field_t), allocatable :: received_fields(:)
   type(fluid_pnpn_t), pointer :: fluid
@@ -83,28 +83,23 @@ program rom_urans_closure_owner_diagnostic
   if (eddy_closure%maximum_scale() /= 20.0_rp .or. &
        .not. eddy_closure%includes_objective()) &
        call neko_error('eddy-viscosity closure default configuration changed')
-  call parameters%update('optimization.solver.rom.eddy_viscosity.max_ratio', &
-       4.5_rp,found)
-  call parameters%update('optimization.solver.rom.eddy_viscosity.include_in_objective', &
-       .false.,found)
-  call eddy_closure%configure(-1.0_rp,'none',parameters)
+  call closure_parameters%deserialize( &
+       '{"type":"eddy_viscosity","mode":"fit","max_ratio":4.5,'// &
+       '"include_in_objective":false}')
+  call eddy_closure%configure_from_json('none',closure_parameters)
   if (eddy_closure%maximum_scale() /= 4.5_rp .or. &
        eddy_closure%includes_objective() .or. &
        eddy_closure%requested_scale() /= -1.0_rp) &
        call neko_error('eddy-viscosity closure explicit configuration changed')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
-  call parameters%update('optimization.solver.rom.urans_closure.mode', &
-       'off',found)
-  call closure%configure_from_json(parameters)
+  call closure%configure(.false.,parameters)
   if (closure%is_enabled()) call neko_error( &
-       'URANS closure JSON default should leave the closure disabled')
-  call parameters%update('optimization.solver.rom.urans_closure.mode', &
-       'eddy',found)
-  call parameters%update('optimization.solver.rom.urans_closure.objective_statistics', &
-       'mean_only',found)
+       'URANS closure remains inactive when no closure entry is selected')
+  call closure_parameters%deserialize( &
+       '{"type":"urans","objective_statistics":"mean_only"}')
   call parameters%update('state_recovery.type','urans_pod',found)
-  call closure%configure_from_json(parameters)
+  call closure%configure_from_json(closure_parameters,parameters)
   compatibility%basis_forward = 'enriched'
   compatibility%basis_adjoint = 'enriched'
   compatibility%formulation = 'enriched_galerkin'

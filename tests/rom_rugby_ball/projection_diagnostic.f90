@@ -106,10 +106,14 @@ program rom_projection_diagnostic
      ! `project` is the controlled projection-only path: it uses the settings
      ! in the case file and preserves the per-mode CSV even when the scientific
      ! gate is not met.  `production` retains the fail-closed acceptance test.
-     call parameters%update('rom.strict_admissibility', run_production, found)
+     call parameters%update( &
+          'optimization.solver.rom.basis.projection.strict', run_production, found)
+     if (.not. found) call parameters%add( &
+          'optimization.solver.rom.basis.projection.strict', run_production)
      ! This executable is the legacy pressure-projection diagnostic even when
      ! the engineering ROM example selects the direct-POD handoff.
-     call parameters%update('rom.admissibility_projection', 'pressure', found)
+     call parameters%update( &
+          'optimization.solver.rom.basis.projection.type', 'pressure', found)
      call basis_owner%project_trial_modes(simulation, basis, n_modes, n_fields)
      if (n_modes < 1) call neko_error('Projection diagnostic returned no modes')
   end if
