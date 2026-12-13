@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `b3a0157` (eddy objective contribution ownership);
+implementation: `bd79603` (uniform physical coefficient validation ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -462,3 +462,11 @@ diagnostic verifies ratio zero, ratio two included, and ratio two excluded
 value/gradient paths; the CPU app and full diagnostic aggregate build pass.
 Independent Terra review found no blocker. Streamed fitting and integrated
 optimizer comparisons remain open.
+
+At `bd79603`, fixed assembly delegates weighted uniform viscosity/density
+validation to `rom_operators_t`; the formula, reduction, threshold, scratch
+lifecycle and call order are unchanged. The CPU aggregate build,
+native objective-definition diagnostic and adaptive scalar smoke pass.
+Independent Terra review passes the ownership move. Continue the ready
+architecture and CPU comparison work; G2/G3/G4–G8 remain partial as listed
+above.

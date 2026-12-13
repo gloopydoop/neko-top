@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2630dd8`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `bd79603`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -402,3 +402,10 @@ objective/closure dependency cycle. The ratio 0/2 included/excluded diagnostic
 passes, as do the CPU app and full diagnostic aggregate build. Terra G6 review
 passes. Continue with the remaining problem-driver decomposition; the fixed
 assembly routine is still the largest direct orchestration block.
+
+At `bd79603`, weighted uniform-coefficient validation moved into the operator
+owner with its formula and call order unchanged. CPU aggregate build,
+objective-definition diagnostic and adaptive scalar smoke pass; Terra review
+found no blocker. The fixed assembly orchestration and constrained/streamed
+integration gates remain open. The existing 2+2 MPMD case still runs on an
+older executable; do not start a competing production case.

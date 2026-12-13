@@ -3384,3 +3384,24 @@ rejecting a mapping; the FOM still initializes and applies its mapping handler.
 The existing objective-definition diagnostic was independently rerun and
 passed with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The CPU app and
 diagnostic target build, and the Terra review found no blocker.
+
+## Uniform physical coefficient validation ownership (`bd79603`)
+
+The weighted uniformity check for scalar-stored viscosity and density moved
+from `rom_problem` into `rom_operators_t`. The weighted mean, residual
+variance, `1e-12` relative-variation threshold, device-aware field transfer,
+global reductions, scratch cleanup and rejection message are unchanged. Fixed
+assembly still checks viscosity then density after fixed metric preparation
+and before scalar diffusivity/cache setup.
+
+The CPU aggregate command
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2`
+passes. From `examples/ROM_low_Re_mini`, the objective-definition diagnostic
+exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The adaptive scalar
+smoke from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` exits 0 with
+8 modes and objective `1.88349396E+01`; it traverses fixed assembly and the
+moved coefficient checks, while retaining the existing experimental
+algebraic warning. Independent Terra review confirms source equivalence and
+unchanged call ordering; the objective-definition diagnostic alone does not
+assert coefficient uniformity. `git diff --check` passes. The long 2+2 MPMD
+case remains on its pre-change executable and is not evidence for this SHA.

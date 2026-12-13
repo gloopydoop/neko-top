@@ -535,3 +535,12 @@ scale methods. Preserve closure breakdown even when excluded from the weighted
 objective. The focused diagnostic checks ratio 0, ratio 2 included and ratio 2
 excluded values/gradients; CPU app and diagnostic aggregate build pass. Terra
 G6 review passes; streamed fitting and full optimizer integration remain open.
+D206 — 2026-12-13 / uniform physical coefficient ownership / integrated at
+`bd79603`: Move weighted mean and relative-variation validation for uniform
+viscosity/density fields from `rom_problem` to the operator owner. Preserve
+the weighted contractions, `1e-12` tolerance, global reduction behavior,
+scratch lifecycle, error handling, and fixed-assembly call order. CPU app and
+diagnostic aggregate build pass; adaptive scalar smoke passes with the same
+8-mode objective. Independent Terra review confirms the move is source
+equivalent and introduces no operator or adjoint change. Full production
+integration remains subject to open G2/G3/G6/G8 gates.
