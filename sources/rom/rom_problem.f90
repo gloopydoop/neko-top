@@ -582,7 +582,8 @@ contains
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%set_mode_representations(basis,basis,n_fields,.true.)
     call this%basis%set_family_provenance(n_modes,n_modes,n_modes,.true.)
-    call rom_problem_restrict_scalar_basis(this, simulation)
+    if (n_fields == 4) call rom_restrict_scalar_basis(simulation, &
+         this%basis%modes%x, n_modes, 3*simulation%fluid%u%dof%size())
     ! This matrix remains host staging.  assemble_fixed performs the one
     ! basis-refresh upload for each retained mesh mode vector; a second device
     ! copy of the complete basis would duplicate transfer and storage.
@@ -1674,25 +1675,6 @@ contains
     call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
          this%basis,this%admissibility_tolerance,this%has_scalar)
   end subroutine rom_problem_load_local_petrov_basis
-
-  !> Apply scalar boundary restrictions to the owned basis matrix.
-  subroutine rom_problem_restrict_scalar_basis(this, simulation)
-    class(rom_problem_t), intent(inout) :: this
-    type(simulation_t), intent(inout) :: simulation
-    real(kind=rp), allocatable :: scalar_basis(:, :)
-    integer :: n_velocity, n_scalar
-    if (this%basis%n_fields /= 4) return
-    if (.not. associated(simulation%scalars)) call neko_error( &
-         'scalar ROM basis supplied to a scalar-free simulation')
-    n_velocity = simulation%fluid%u%dof%size()
-    n_scalar = simulation%scalars%scalar_fields(1)%scalar%s%dof%size()
-    if (n_scalar /= n_velocity) call neko_error( &
-         'coupled ROM basis requires matching velocity and scalar local sizes')
-    allocate(scalar_basis(n_scalar, this%basis%n_modes))
-    scalar_basis = this%basis%modes%x(3*n_velocity+1:4*n_velocity, :)
-    call rom_restrict_scalar_basis(simulation, scalar_basis, this%basis%n_modes)
-    this%basis%modes%x(3*n_velocity+1:4*n_velocity, :) = scalar_basis
-  end subroutine rom_problem_restrict_scalar_basis
 
   !> Assemble mass, lift, convection and diffusion operators independent of design.
   subroutine rom_problem_assemble_fixed(this, simulation)

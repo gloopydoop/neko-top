@@ -21,6 +21,7 @@ program rom_objective_definition_diagnostic
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
+  use rom_basis_projection, only: rom_restrict_scalar_basis
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
@@ -46,6 +47,9 @@ program rom_objective_definition_diagnostic
   real(kind=rp) :: state_check(2), linear_check(2), quadratic_check(2,2)
   real(kind=rp) :: gradient_check(2), gradient_expected(2)
   integer :: argc, n_objectives, i
+  integer :: scalar_rows, scalar_point
+  real(kind=rp), allocatable :: coupled_basis_check(:, :), scalar_basis_check(:, :)
+  real(kind=rp) :: scalar_projection_error
   logical :: found
   character(len=1024) :: case_file
 
@@ -249,6 +253,23 @@ program rom_objective_definition_diagnostic
   call parameters%update('unsteady', .false., found)
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
+  scalar_rows = simulation%scalars%scalar_fields(1)%scalar%s%dof%size()
+  allocate(coupled_basis_check(4*scalar_rows,1),scalar_basis_check(scalar_rows,1))
+  coupled_basis_check = 0.0_rp
+  do scalar_point = 1,scalar_rows
+     coupled_basis_check(3*scalar_rows+scalar_point,1) = &
+          sin(real(scalar_point,rp)*0.001_rp)
+  end do
+  scalar_basis_check(:,1) = coupled_basis_check(3*scalar_rows+1:4*scalar_rows,1)
+  call rom_restrict_scalar_basis(simulation,coupled_basis_check,1,3*scalar_rows)
+  call rom_restrict_scalar_basis(simulation,scalar_basis_check,1)
+  scalar_projection_error = maxval(abs( &
+       coupled_basis_check(3*scalar_rows+1:4*scalar_rows,1)-scalar_basis_check(:,1)))
+  if (scalar_projection_error > 10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('in-place coupled scalar basis restriction changed native projection')
+  if (maxval(abs(coupled_basis_check(1:3*scalar_rows,1))) /= 0.0_rp) &
+       call neko_error('in-place scalar basis restriction changed velocity rows')
+  deallocate(coupled_basis_check,scalar_basis_check)
   call json_get(parameters, 'optimization.design', design_parameters)
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)

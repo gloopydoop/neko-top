@@ -330,16 +330,26 @@ contains
   !! host array is used only at the basis staging boundary; on an accelerator
   !! each column is uploaded once, projected by Neko and downloaded once before
   !! the coupled velocity--scalar orthogonalisation.
-  subroutine rom_restrict_scalar_basis(simulation, scalar_basis, n_modes)
+  subroutine rom_restrict_scalar_basis(simulation, basis, n_modes, scalar_offset)
     type(simulation_t), intent(inout) :: simulation
-    real(kind=rp), allocatable, intent(inout) :: scalar_basis(:, :)
+    real(kind=rp), intent(inout) :: basis(:, :)
     integer, intent(in) :: n_modes
+    integer, intent(in), optional :: scalar_offset
     type(field_t), pointer :: work
-    integer :: work_index, n, mode
+    integer :: work_index, n, mode, row_offset
 
-    if (n_modes < 1 .or. .not. associated(simulation%scalars)) return
+    if (n_modes < 1) return
+    if (.not. associated(simulation%scalars)) call neko_error( &
+         'scalar ROM basis supplied to a scalar-free simulation')
     n = simulation%scalars%scalar_fields(1)%scalar%s%dof%size()
-    if (size(scalar_basis, 1) /= n .or. size(scalar_basis, 2) < n_modes) then
+    row_offset = 0
+    if (present(scalar_offset)) row_offset = scalar_offset
+    if (size(basis,2) < n_modes) &
+         call neko_error('ROM scalar basis shape is inconsistent with scalar dofs')
+    if (present(scalar_offset)) then
+       if (row_offset /= 3*n .or. row_offset+n > size(basis,1)) &
+            call neko_error('coupled ROM basis requires matching velocity and scalar local sizes')
+    else if (size(basis,1) /= n) then
        call neko_error('ROM scalar basis shape is inconsistent with scalar dofs')
     end if
     call neko_scratch_registry%request_field(work, work_index, &
@@ -347,7 +357,7 @@ contains
     select type (scalar_scheme => simulation%scalars%scalar_fields(1)%scalar)
     type is (scalar_pnpn_t)
        do mode = 1, n_modes
-          work%x = reshape(scalar_basis(:, mode), shape(work%x))
+          work%x = reshape(basis(row_offset+1:row_offset+n,mode), shape(work%x))
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call work%copy_from(HOST_TO_DEVICE, sync = .true.)
           end if
@@ -355,7 +365,7 @@ contains
           if (NEKO_BCKND_DEVICE .eq. 1) then
              call work%copy_from(DEVICE_TO_HOST, sync = .true.)
           end if
-          scalar_basis(:, mode) = reshape(work%x, [n])
+          basis(row_offset+1:row_offset+n,mode) = reshape(work%x,[n])
        end do
     class default
        call neko_error('ROM scalar basis restriction requires scalar_pnpn')
