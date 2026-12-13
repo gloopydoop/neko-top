@@ -27,14 +27,9 @@ module rom_problem
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
-       rom_adaptive_bdf1_moments_t, rom_sensitivity_adaptive_bdf1_moments, &
        rom_adaptive_mode_cotangent_workspace_t, &
-       rom_sensitivity_accumulate_bdf1_linear_mode_cotangents, &
-       rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
-       rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
-       rom_sensitivity_accumulate_initial_projection_from_fields, &
-       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents, &
-       rom_sensitivity_apply_sem_gradient_transpose
+       rom_adaptive_sensitivity_options_t, rom_adaptive_sensitivity_timing_t, &
+       rom_sensitivity_add_adaptive_mode_density
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
@@ -54,8 +49,7 @@ module rom_problem
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
        rom_snapshot_projector_t
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
-       rom_objective_values_t, &
-       rom_objective_pullback_moments_t
+       rom_objective_values_t
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
   use rom_basis_projection, only: rom_restrict_scalar_basis
@@ -1483,24 +1477,11 @@ contains
   subroutine rom_problem_add_adaptive_mode_density(this, density)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
-    type(vector_t), pointer :: mode_value(:, :), mode_gradient(:, :, :)
-    type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
-    type(rom_objective_pullback_moments_t) :: objective_moments
-    type(vector_t), pointer :: adjoint_initial, initial_cotangent
-    type(vector_t), pointer :: product, product_two, current_chi, candidate_D, inv_D2
-    type(vector_t), pointer :: total, projected_cotangent, transform_factor
-    type(vector_t), pointer :: factor_cotangent
-    type(field_t), pointer :: field_work, transpose_work, cot_x, cot_y, cot_z
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
-    integer :: n, r, c, i
-    integer :: adjoint_initial_index, initial_cotangent_index
-    integer :: product_index, product_two_index, current_chi_index, candidate_D_index
-    integer :: inv_D2_index, total_index, projected_cotangent_index
-    integer :: transform_factor_index, field_work_index, transpose_work_index
-    integer :: factor_cotangent_index
-    integer :: cot_x_index, cot_y_index, cot_z_index
-    real(kind=rp) :: nu, timer_start
+    type(rom_adaptive_sensitivity_options_t) :: options
+    type(rom_adaptive_sensitivity_timing_t) :: timing
+    integer :: r
 
     if (.not. this%basis_transform_adaptive) return
     if (this%petrov_galerkin) &
@@ -1516,7 +1497,6 @@ contains
     class default
        call neko_error('adaptive mode pullback requires a Pn/Pn fluid')
     end select
-    n = this%weights%size()
     r = this%operators%mass%get_nrows()
     if (size(this%basis%velocity_modes, 2) /= r .or. &
          size(this%basis%reference_velocity_modes, 2) /= r .or. &
@@ -1524,128 +1504,34 @@ contains
          .not. this%forward_constrained_enriched)) &
          call neko_error('adaptive mode pullback rank mismatch')
 
-    nu = this%viscosity / this%density
-    call this%adaptive_mode_cotangents%init(n,r, &
-         this%basis_transform == 'vector_potential')
-    mode_value => this%adaptive_mode_cotangents%values
-    mode_gradient => this%adaptive_mode_cotangents%gradients
-
-    call neko_scratch_registry%request_vector(adjoint_initial, adjoint_initial_index, r, .true.)
-    call neko_scratch_registry%request_vector(initial_cotangent, initial_cotangent_index, r, .true.)
-    call neko_scratch_registry%request_vector(product, product_index, n, .true.)
-    call neko_scratch_registry%request_vector(product_two, product_two_index, n, .true.)
-    call neko_scratch_registry%request_vector(current_chi, current_chi_index, n, .true.)
-    call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
-    call neko_scratch_registry%request_vector(inv_D2, inv_D2_index, n, .true.)
-    call neko_scratch_registry%request_vector(total, total_index, n, .true.)
-    call neko_scratch_registry%request_vector(projected_cotangent, &
-         projected_cotangent_index, n, .true.)
-    call neko_scratch_registry%request_vector(transform_factor, transform_factor_index, n, .true.)
-    if (this%basis_transform == 'vector_potential') &
-         call neko_scratch_registry%request_vector(factor_cotangent, &
-         factor_cotangent_index, n, .true.)
-    call neko_scratch_registry%request_field(field_work, field_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(transpose_work, transpose_work_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(cot_x, cot_x_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(cot_y, cot_y_index, fluid%dm_Xh, .true.)
-    call neko_scratch_registry%request_field(cot_z, cot_z_index, fluid%dm_Xh, .true.)
-
     chi_field => neko_registry%get_field('brinkman_amplitude')
-    call field_to_vector(current_chi, chi_field)
-    if (this%basis_transform == 'vector_potential') then
-       call this%basis%prepare_transform_pullback(current_chi, &
-            this%basis_transform_tau,candidate_D,inv_D2,product,transform_factor)
-    else
-       call this%basis%prepare_transform_pullback(current_chi, &
-            this%basis_transform_tau,candidate_D,inv_D2,product)
-    end if
-    nullify(chi_field)
-
-    ! With an independently selected adjoint basis, use the separately stored
-    ! exact forward-ROM adjoint. Equal-space FF and E:E run that exact adjoint
-    ! in `adjoint` directly.
-    if (this%forward_constrained_enriched) then
-       adjoint_initial%x = this%exact_adjoint%x(:,1)
-    else
-       adjoint_initial%x = this%adjoint%x(:,1)
-    end if
-    call this%rom%solve_mass_transpose(adjoint_initial, initial_cotangent)
-    call rom_sensitivity_accumulate_initial_projection_from_fields( &
-         this%basis,this%initial_state,fluid,this%lift%velocity, &
-         initial_cotangent,field_work,mode_value)
-
-    call this%objective_config%pullback_moments(this%trajectory%states, &
-         this%time_start, this%dt, this%n_steps, &
-         this%objective_config%viscous_domain, &
-         this%objective_config%brinkman_domain,this%viscosity,objective_moments)
-    call rom_sensitivity_adaptive_bdf1_moments(this%trajectory%states, &
-         this%lambda_history,this%n_steps,bdf1_moments)
-
-    call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(this%basis, &
-         this%lift,bdf1_moments,this%dt,nu,mode_value,mode_gradient,product)
-
-    ! Quadratic velocity convection is a sensitivity-owned local contraction.
-    timer_start = real(MPI_WTIME(),rp)
-    call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
-         this%basis,bdf1_moments,this%dt,mode_value,mode_gradient,product)
+    options%n_steps = this%n_steps
+    options%time_start = this%time_start
+    options%dt = this%dt
+    options%viscosity = this%viscosity
+    options%nu = this%viscosity / this%density
+    options%tau = this%basis_transform_tau
+    options%admissibility_tolerance = this%admissibility_tolerance
+    options%vector_potential = this%basis_transform == 'vector_potential'
+    options%experimental_algebraic = this%experimental_algebraic
+    options%forward_constrained_enriched = this%forward_constrained_enriched
+    options%has_scalar = this%has_scalar
+    call rom_sensitivity_add_adaptive_mode_density( &
+         this%adaptive_mode_cotangents,this%basis,this%lift,this%objective_config, &
+         this%rom,this%trajectory%states,this%lambda_history,this%adjoint, &
+         this%exact_adjoint,this%initial_state,fluid,this%weights,chi_field, &
+         options,density,timing)
     this%velocity_mode_cotangent_seconds = this%velocity_mode_cotangent_seconds + &
-         real(MPI_WTIME(),rp) - timer_start
-
-    call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-         this%basis,this%lift,bdf1_moments,this%dt,nu,current_chi, &
-         this%objective_config%viscous_mask,this%objective_config%brinkman_mask, &
-         objective_moments%viscous_first,objective_moments%viscous_second, &
-         objective_moments%brinkman_first,objective_moments%brinkman_second, &
-         mode_value,mode_gradient,product,product_two)
-
-    ! Scalar advection is contracted by the sensitivity owner using the
-    ! same replicated BDF1 moments and explicit scalar metric weight.
-    if (this%has_scalar) then
-       timer_start = real(MPI_WTIME(),rp)
-       call rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents( &
-            this%basis,this%lift,bdf1_moments,this%dt, &
-            this%basis%scalar_metric_weight,mode_value,product)
-       this%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
-    end if
-
-    timer_start = real(MPI_WTIME(),rp)
-    call rom_sensitivity_apply_sem_gradient_transpose(fluid,this%weights, &
-         mode_value,mode_gradient,field_work,transpose_work,product,total, &
-         cot_x,cot_y,cot_z)
+         timing%velocity_mode_cotangent
+    this%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds + &
+         timing%scalar_mode_cotangent
     this%derivative_transpose_seconds = this%derivative_transpose_seconds + &
-         real(MPI_WTIME(),rp) - timer_start
-    do i = 1,r
-       timer_start = real(MPI_WTIME(),rp)
-       call this%basis%pullback_transform_velocity_column(fluid, &
-            this%basis%reference_velocity_modes(:,i), transform_factor, &
-            inv_D2, this%weights, product, product_two, &
-            total, density, projected_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
-            this%adaptive_mode_cotangents%transform_cotangent, &
-            this%admissibility_tolerance, &
-            this%experimental_algebraic, mode_index=i)
-       if (this%basis_transform == 'vector_potential') then
-          this%potential_transpose_seconds = this%potential_transpose_seconds + &
-               real(MPI_WTIME(),rp) - timer_start
-       end if
-       this%basis_transform_pullback_seconds = &
-            this%basis_transform_pullback_seconds + real(MPI_WTIME(),rp) - timer_start
-    end do
-
-    call neko_scratch_registry%relinquish_field([field_work_index, transpose_work_index, &
-         cot_x_index, cot_y_index, cot_z_index])
-    call neko_scratch_registry%relinquish_vector([adjoint_initial_index, &
-         initial_cotangent_index, product_index, product_two_index, current_chi_index, &
-         candidate_D_index, inv_D2_index, total_index, projected_cotangent_index, &
-         transform_factor_index])
-    if (this%basis_transform == 'vector_potential') &
-         call neko_scratch_registry%relinquish_vector(factor_cotangent_index)
-    nullify(mode_value,mode_gradient)
-    nullify(adjoint_initial); nullify(initial_cotangent)
-    nullify(product); nullify(product_two); nullify(current_chi); nullify(candidate_D)
-    nullify(inv_D2); nullify(total); nullify(projected_cotangent); nullify(transform_factor)
-    nullify(factor_cotangent)
-    nullify(field_work); nullify(transpose_work); nullify(cot_x); nullify(cot_y); nullify(cot_z)
+         timing%derivative_transpose
+    this%basis_transform_pullback_seconds = this%basis_transform_pullback_seconds + &
+         timing%basis_transform_pullback
+    this%potential_transpose_seconds = this%potential_transpose_seconds + &
+         timing%potential_transpose
+    nullify(chi_field)
     nullify(fluid)
   end subroutine rom_problem_add_adaptive_mode_density
 
