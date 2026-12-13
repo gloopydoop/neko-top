@@ -109,12 +109,12 @@ module rom_objectives
 
   !> Supported unmapped design-volume constraint definition and algebra.
   type :: rom_volume_constraint_t
-     character(len=80) :: mask_name = ''
+     character(len=80), private :: mask_name = ''
      logical, private :: enabled = .false.
      logical, private :: is_max = .false.
      real(kind=rp), private :: limit = 0.0_rp
-     type(vector_t) :: mask
-     real(kind=rp) :: domain = 0.0_rp
+     type(vector_t), private :: mask
+     real(kind=rp), private :: domain = 0.0_rp
    contains
      procedure :: configure => rom_volume_constraint_configure
      procedure :: configure_policy => rom_volume_constraint_configure_policy
@@ -122,6 +122,8 @@ module rom_objectives
      procedure :: is_maximum => rom_volume_constraint_is_maximum
      procedure :: limit_value => rom_volume_constraint_limit_value
      procedure :: prepare_mask => rom_volume_constraint_prepare_mask
+     procedure :: set_prepared_mask => rom_volume_constraint_set_prepared_mask
+     procedure :: domain_measure => rom_volume_constraint_domain_measure
      procedure :: free_mask => rom_volume_constraint_free_mask
      procedure :: value => rom_volume_constraint_value
      procedure :: evaluate => rom_volume_constraint_evaluate
@@ -849,6 +851,23 @@ contains
     call this%mask%free()
     this%domain = 0.0_rp
   end subroutine rom_volume_constraint_free_mask
+
+  !> Install a prepared mask and its SEM measure for a synthetic adapter.
+  !! Production configuration prepares both together from the registered zone.
+  subroutine rom_volume_constraint_set_prepared_mask(this, mask, domain)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    type(vector_t), intent(in) :: mask
+    real(kind=rp), intent(in) :: domain
+    call this%free_mask()
+    call this%mask%init(mask%size())
+    call vector_copy(this%mask,mask)
+    this%domain = domain
+  end subroutine rom_volume_constraint_set_prepared_mask
+
+  real(kind=rp) function rom_volume_constraint_domain_measure(this)
+    class(rom_volume_constraint_t), intent(in) :: this
+    rom_volume_constraint_domain_measure = this%domain
+  end function rom_volume_constraint_domain_measure
 
   !> Evaluate the configured inequality using the production sign convention.
   function rom_volume_constraint_value(this, volume) result(value)
