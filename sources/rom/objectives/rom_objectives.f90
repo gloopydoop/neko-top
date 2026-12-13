@@ -21,7 +21,7 @@ module rom_objectives
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use volume_constraint, only: volume_constraint_inequality_value, &
-       volume_constraint_density_sign
+       volume_constraint_density_sign, volume_constraint_read_parameters
   use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use rom_operators, only: rom_operators_t
@@ -575,8 +575,9 @@ contains
     class(rom_volume_constraint_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
     type(json_file) :: item
-    character(len=:), allocatable :: typ, mask_name
+    character(len=:), allocatable :: typ, name, mask_name
     integer :: n_items
+    logical :: has_mapping
 
     call this%free_mask()
     this%enabled = .false.
@@ -590,10 +591,9 @@ contains
     call json_extract_item(parameters, 'optimization.constraints', 1, item)
     call json_get(item, 'type', typ)
     if (trim(typ) /= 'volume') call neko_error('rom_mma only supports a volume constraint')
-    call json_get_or_default(item, 'mask_name', mask_name, '')
-    call json_get(item, 'limit', this%limit)
-    call json_get_or_default(item, 'is_max', this%is_max, .false.)
-    if ('mapping' .in. item) call neko_error( &
+    call volume_constraint_read_parameters(item,name,mask_name,this%is_max, &
+         this%limit,has_mapping)
+    if (has_mapping) call neko_error( &
          'ROM volume constraint does not support a separate mapping')
     this%mask_name = trim(mask_name)
     this%enabled = .true.

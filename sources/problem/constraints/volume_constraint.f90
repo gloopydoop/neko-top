@@ -65,6 +65,7 @@ module volume_constraint
 
   public :: volume_constraint_inequality_value
   public :: volume_constraint_density_sign
+  public :: volume_constraint_read_parameters
 
   !> A constraint on the volume of the design.
   type, public, extends(constraint_t) :: volume_constraint_t
@@ -139,6 +140,20 @@ contains
     if (is_max) sign = 1.0_rp
   end function volume_constraint_density_sign
 
+  !> Read the shared attributes from one volume-constraint JSON object.
+  subroutine volume_constraint_read_parameters(json, name, mask_name, is_max, &
+       limit, has_mapping)
+    type(json_file), intent(inout) :: json
+    character(len=:), allocatable, intent(out) :: name, mask_name
+    logical, intent(out) :: is_max, has_mapping
+    real(kind=rp), intent(out) :: limit
+    call json_get_or_default(json,'name',name,'Volume constraint')
+    call json_get_or_default(json,'mask_name',mask_name,'')
+    call json_get_or_default(json,'is_max',is_max,.false.)
+    call json_get(json,'limit',limit)
+    has_mapping = 'mapping' .in. json
+  end subroutine volume_constraint_read_parameters
+
   !> The common constructor using a JSON object.
   !! @param this the constraint.
   !! @param json the JSON object.
@@ -152,19 +167,17 @@ contains
 
     character(len=:), allocatable :: mask_name
     character(len=:), allocatable :: name
-    logical :: is_max
+    logical :: is_max, has_mapping
     real(kind=rp) :: limit
 
-    call json_get_or_default(json, "name", name, "Volume constraint")
-    call json_get_or_default(json, "mask_name", mask_name, "")
-    call json_get_or_default(json, "is_max", is_max, .false.)
-    call json_get(json, "limit", limit)
+    call volume_constraint_read_parameters(json,name,mask_name,is_max,limit, &
+         has_mapping)
 
     call this%init_from_components(design, simulation, name, mask_name, &
          is_max, limit)
 
     ! check if we have a mapping
-    if ('mapping' .in. json) then
+    if (has_mapping) then
        ! Initialize the mapper
        call this%mapping%init_base(this%c_Xh)
        call this%mapping%add(json, 'mapping')
