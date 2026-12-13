@@ -641,28 +641,31 @@ contains
 
   !> Assemble the reduced Brinkman operator and its lift contribution.
   subroutine rom_assemble_brinkman(weights, chi, velocity_modes, lift_velocity, &
-       brinkman, lift_vector)
+       brinkman, lift_vector, values_workspace)
     type(vector_t), intent(in) :: weights, chi
     type(vector_t), intent(in) :: velocity_modes(:, :), lift_velocity(:)
     type(matrix_t), intent(inout) :: brinkman
     type(vector_t), intent(inout) :: lift_vector
+    real(kind=rp), target, intent(inout), optional :: values_workspace(:)
     call rom_assemble_brinkman_petrov(weights, chi, velocity_modes, velocity_modes, &
-         lift_velocity, brinkman, lift_vector)
+         lift_velocity, brinkman, lift_vector, values_workspace)
   end subroutine rom_assemble_brinkman
 
   !> Assemble the Petrov--Galerkin Brinkman operator and lift contribution.
   !! Test modes are used only on the left; trial modes are used on the right.
   subroutine rom_assemble_brinkman_petrov(weights, chi, trial_velocity_modes, &
-       test_velocity_modes, lift_velocity, brinkman, lift_vector)
+       test_velocity_modes, lift_velocity, brinkman, lift_vector, values_workspace)
     type(vector_t), intent(in) :: weights, chi
     type(vector_t), intent(in) :: trial_velocity_modes(:, :), test_velocity_modes(:, :)
     type(vector_t), intent(in) :: lift_velocity(:)
     type(matrix_t), intent(inout) :: brinkman
     type(vector_t), intent(inout) :: lift_vector
+    real(kind=rp), target, intent(inout), optional :: values_workspace(:)
     type(vector_t), pointer :: effective
     integer :: effective_index
     integer :: n, n_trial, n_test, i, j, component
-    real(kind=rp), allocatable :: values(:)
+    real(kind=rp), allocatable, target :: local_values(:)
+    real(kind=rp), pointer :: values(:)
     type(rom_device_mode_table_t) :: test_tables(3)
 
     n = weights%size(); n_trial = size(trial_velocity_modes, 2); n_test = size(test_velocity_modes, 2)
@@ -683,7 +686,14 @@ contains
     do component = 1, 3
        call test_tables(component)%init(test_velocity_modes(component,:))
     end do
-    allocate(values(n_test))
+    if (present(values_workspace)) then
+       if (size(values_workspace) < n_test) &
+            error stop 'ROM Brinkman assembly workspace is too small'
+       values => values_workspace(1:n_test)
+    else
+       allocate(local_values(n_test))
+       values => local_values
+    end if
     do j = 1, n_trial
        do component = 1, 3
           call test_tables(component)%evaluate(trial_velocity_modes(component,j), &
@@ -697,7 +707,8 @@ contains
        lift_vector%x = lift_vector%x + values
     end do
     call rom_reduce_matrix_vector(brinkman, lift_vector)
-    deallocate(values)
+    if (allocated(local_values)) deallocate(local_values)
+    nullify(values)
     do component = 1, 3
        call test_tables(component)%free()
     end do
