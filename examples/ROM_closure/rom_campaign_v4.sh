@@ -390,8 +390,8 @@ if nonfinite:
 if complete!=expected:
     notes.append(f'completed {len(complete)}/{outer} outer groups')
     if status=='PASS': status='INCOMPLETE'
-# Verify the fit actually ran, and that linear regression did not include history.
-# The patched routine records use_history in each rom_memory_fit CSV.
+# Verify memory-closure fitting and its configured history use. The memory
+# closure records this policy in each rom_memory_fit CSV.
 for o in sorted(complete):
     try:
         fit=case/f'rom_memory_fit_outer_{o:04d}.csv'
