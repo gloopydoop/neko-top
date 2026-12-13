@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `2d23073` (memory closure fit-request ownership);
+implementation: `7dfb8ba` (objective and volume mask ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -79,6 +79,11 @@ ledger; vector-potential execution remains unverified.
 The memory closure now owns fit-request selection and disabled-safe explicit
 operator contribution. Its CPU owner diagnostic and integrated aggregate
 build pass; streamed production fitting remains unverified.
+Objective configuration and volume constraint now own their zone masks,
+domain measures and lifecycle. The problem driver delegates setup, while the
+same single global measure reductions, raw-design integration and MMA gradient
+convention remain. CPU objective-weight, objective-algebra and native objective
+definition diagnostics pass.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
@@ -93,11 +98,10 @@ whole-routine merge was identified in the read-only review. Closure fitting,
 local configuration checks, adaptive transform/cotangent math, objective
 evaluation, constrained basis handoff and active metric checks now route
 through their owners; their driver routines remain sequencers over narrow
-interfaces. The next implementation target is objective mask/domain lifecycle
-still held by `rom_problem`: move objective-zone masks and measure validation
-into `rom_objective_config_t`, and the volume-zone mask/domain into
-`rom_volume_constraint_t`, while preserving the existing single global
-reduction per measure. Then pursue remaining G2/G3/G6/G8 integration evidence. Run established integrated
+interfaces. Continue with the remaining narrow closure-specific fitting and
+adaptive sensitivity orchestration in `rom_problem`, preserving explicit
+mathematical ownership and avoiding problem-wide context interfaces. Pursue
+remaining G2/G3/G6/G8 integration evidence as independent resources allow. Run established integrated
 CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
 not evidence for the current source and a competing full run is deferred while

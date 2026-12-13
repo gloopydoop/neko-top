@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2d23073`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `7dfb8ba`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -98,3 +98,9 @@ diagnostics pass; the algebraic smoke retains its experimental warning.
 Memory closure fit selection and disabled operator behavior are now closure
 owned. CPU owner and integrated aggregate builds pass; streamed production
 closure fitting remains unverified.
+
+Objective configuration and volume constraint now own their masks, measures
+and lifecycle; problem-level setup delegates to them. CPU objective-weight,
+objective-algebra and native-definition checks pass, and the integrated CPU
+aggregate builds. Continue with the remaining substantive architecture and
+open G2/G3/G6/G8 evidence.

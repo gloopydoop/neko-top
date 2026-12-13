@@ -2446,3 +2446,24 @@ The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
 diagnostic exits 0 with the existing memory fit residual `3.88345e-16` and
 reports `MEMORY_CLOSURE_OWNER_PASSED`. Production streamed fitting remains
 unverified; no accelerator or performance claim is made.
+
+## Objective and volume mask ownership (`7dfb8ba`)
+
+`rom_objective_config_t` now owns viscous, Brinkman and scalar-mixing masks,
+their globally reduced domain measures, validation and mask teardown.
+`rom_volume_constraint_t` owns its zone mask and domain measure, as well as
+inequality evaluation and gradient scaling. `rom_problem` delegates setup and
+uses those owner values in objective assembly, trajectory evaluation and
+sensitivity. The point-zone mask builder now has one implementation. Each
+measure still uses one Neko global `vector_glsc2`; the raw-design volume integral
+still uses its single global `vector_glsc3`. Device mask upload/readback
+boundaries and the full-order MMA constant-average gradient convention are
+unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeeds. The objective-weight
+diagnostic passes with its existing totals; the objective algebra and native
+objective-definition diagnostics pass, reporting
+`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Owner tests verify full-mask
+measures and disabled/maximum/minimum volume behavior. This is CPU evidence;
+GPU execution remains unverified.
