@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `81b8796` (shared volume constraint definitions);
+implementation: `4814b03` (shared volume constraint JSON attributes);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -448,3 +448,8 @@ raw density-sign definitions. The focused objective-definition diagnostic
 passes and independent Terra review confirms the scalar contracts match. ROM
 mapping rejection and the FOM's mapping/mask path are unchanged. Streamed
 closure and full optimizer comparisons remain open.
+
+At `4814b03`, both paths also read the common volume constraint name, mask,
+limit, min/max flag and mapping presence through one native JSON helper. ROM
+keeps its explicit mapping rejection and the FOM keeps its mapping handler.
+The focused CPU diagnostic and independent review pass.

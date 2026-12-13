@@ -3356,3 +3356,13 @@ exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Independent Terra
 review reran the diagnostic and confirmed min/max signs and preserved mapping
 and mask contracts. This is a focused scalar check, not full optimizer or
 streamed-closure validation.
+
+## Shared volume constraint JSON attributes (`4814b03`)
+
+The native constraint module now reads the common volume name, mask name,
+`is_max`, required `limit` and mapping-presence flag. The FOM initializer and
+ROM parser share this helper. The ROM continues checking the `volume` type and
+rejecting a mapping; the FOM still initializes and applies its mapping handler.
+The existing objective-definition diagnostic was independently rerun and
+passed with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The CPU app and
+diagnostic target build, and the Terra review found no blocker.

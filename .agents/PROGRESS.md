@@ -390,3 +390,8 @@ to the current evaluator/cache APIs and now explicitly sets its viscous domain;
 the CPU diagnostic passes and Terra G6 review found no blocker. Continue with
 remaining closure/objective and problem-driver ownership gaps; the constrained
 production and streamed-closure cases remain open.
+
+At `4814b03`, FOM and ROM volume-constraint JSON attributes now use one native
+reader while retaining separate mapping policy. CPU app and objective
+diagnostic pass; Terra review found no blocker. Remaining objective/closure
+integration and the large production comparisons are still open.

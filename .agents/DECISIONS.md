@@ -520,3 +520,10 @@ diagnostic's stale trajectory-evaluator/cache access and set its explicit
 viscous domain. CPU app/test build and native-versus-ROM objective diagnostic
 pass. Independent Terra review confirms the scalar contract and G6 focused
 check pass; streamed closure and integrated optimizer checks remain open.
+D204 — 2026-12-13 / shared volume constraint JSON / integrated at `4814b03`:
+Read `name`, `mask_name`, `is_max`, `limit` and mapping presence through one
+native volume-constraint JSON helper. The FOM initializer and ROM configuration
+owner use the same attribute defaults; the ROM still checks `type=volume` and
+rejects mapping while the FOM retains its mapping handler. CPU build and the
+objective-definition diagnostic pass. Independent Terra review confirms the
+default and rejection behavior; full optimizer equivalence remains open.
