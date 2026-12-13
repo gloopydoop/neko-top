@@ -7,12 +7,15 @@ program rom_reduced_system_export_diagnostic
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
+  use rom_urans_closure, only: rom_urans_closure_t
   use utils, only: neko_error
   implicit none
 
   integer, parameter :: n = 2, n_steps = 6
   real(kind=rp), parameter :: dt = 0.05_rp
+  real(kind=rp) :: closure_times(2), closure_operators(2,2,2), closure_lifts(2,2)
   type(rom_model_t) :: model
+  type(rom_urans_closure_t) :: urans_closure
   type(rom_bdf1_export_context_t) :: export_context
   type(matrix_t) :: mass, linear, implicit_linear, states
   type(matrix_t), allocatable :: quadratic(:)
@@ -53,12 +56,20 @@ program rom_reduced_system_export_diagnostic
   export_context%adjoint_basis_rank = n + 1
   export_context%enriched_basis_rank = n + 1
   export_context%time_start = 0.1_rp
+  closure_times = [0.0_rp,0.2_rp]
+  closure_operators = 0.0_rp
+  closure_operators(:,:,1) = reshape([1.0_rp,2.0_rp,3.0_rp,4.0_rp],[2,2])
+  closure_operators(:,:,2) = 2.0_rp*closure_operators(:,:,1)
+  closure_lifts = reshape([0.3_rp,-0.2_rp,0.1_rp,0.4_rp],[2,2])
+  call urans_closure%init_reduced(0.0_rp,closure_times,closure_operators,closure_lifts)
   call model%init(mass, constant, linear, quadratic, implicit_linear)
   call states%init(n, n_steps + 1)
-  call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context)
+  call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context, &
+       urans_closure)
   call integrate_model(model, initial_state, dt, states)
   write(*,'(A,2(1X,ES16.8))') 'export diagnostic final state:', states%x(:,n_steps+1)
 
+  call urans_closure%free()
   call model%free(); call states%free()
   call mass%free(); call linear%free(); call implicit_linear%free()
   call constant%free(); call initial_state%free()

@@ -94,11 +94,11 @@ program urans_ff_reference_diagnostic
   if (optimizer%rom_problem%urans_closure%is_enabled()) then
      if (.not. optimizer%rom_problem%urans_closure%is_ready()) call neko_error( &
           'URANS diagnostic did not receive and assemble the closure knots')
-     if (optimizer%rom_problem%urans_closure%outer_id /= 0) call neko_error( &
+     if (optimizer%rom_problem%urans_closure%received_outer_id() /= 0) call neko_error( &
           'URANS diagnostic received closure for an unexpected outer design')
      if (.not. allocated(optimizer%rom_problem%urans_closure%knot_times)) &
           call neko_error('URANS diagnostic did not retain closure times')
-     if (size(optimizer%rom_problem%urans_closure%knot_times) /= 2) call neko_error( &
+     if (optimizer%rom_problem%urans_closure%knot_count() /= 2) call neko_error( &
           'URANS mini diagnostic requires exactly two complete closure windows')
   end if
 
@@ -209,9 +209,9 @@ program urans_ff_reference_diagnostic
   if (pe_rank == 0) then
      write(*,'(A)') 'URANS F:F reference diagnostic; objective_statistics=mean_only'
      if (optimizer%rom_problem%urans_closure%is_enabled()) then
-        write(*,'(A,I0,A,I0)') 'closure_outer_id=', &
-             optimizer%rom_problem%urans_closure%outer_id, &
-             ' knots=', size(optimizer%rom_problem%urans_closure%knot_times)
+       write(*,'(A,I0,A,I0)') 'closure_outer_id=', &
+             optimizer%rom_problem%urans_closure%received_outer_id(), &
+             ' knots=', optimizer%rom_problem%urans_closure%knot_count()
      else
         write(*,'(A)') 'closure_mode=off; basis transport remains enabled'
      end if

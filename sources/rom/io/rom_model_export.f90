@@ -48,6 +48,7 @@ contains
     integer :: unit, ios, i, j, k, knot
     integer, allocatable :: memory_indices(:)
     real(kind=rp), allocatable :: memory_operator(:,:)
+    real(kind=rp), allocatable :: closure_times(:), closure_operators(:,:,:), closure_lifts(:,:)
     real(kind=rp) :: memory_tau
     character(len=1024) :: filename
 
@@ -71,21 +72,22 @@ contains
 
     if (present(closure)) then
        call closure%validate_shape(this%n_state)
+       call closure%copy_reduced_data(context%time_start,closure_times, &
+            closure_operators,closure_lifts)
        filename = trim(context%directory)//'/closure_times.csv'
        ! The closure table stores times relative to the simulation origin.
        ! Export those in the case's absolute time coordinate; the integration
        ! offset is only used to query the closure during a restarted ROM solve.
-       call rom_model_write_vector_csv(trim(filename), closure%knot_times + &
-            context%time_start)
+       call rom_model_write_vector_csv(trim(filename), closure_times)
        filename = trim(context%directory)//'/closure_operators.csv'
        open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM closure operator export')
        write(unit, '(A)') 'knot,i,j,value'
-       do knot = 1, size(closure%reduced_operator)
+       do knot = 1, size(closure_operators,3)
           do i = 1, this%n_state
              do j = 1, this%n_state
                 write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') knot, i, j, &
-                     closure%reduced_operator(knot)%x(i,j)
+                     closure_operators(i,j,knot)
              end do
           end do
        end do
@@ -94,13 +96,14 @@ contains
        open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM closure lift export')
        write(unit, '(A)') 'knot,i,value'
-       do knot = 1, size(closure%lift)
+       do knot = 1, size(closure_lifts,2)
           do i = 1, this%n_state
              write(unit, '(I0,",",I0,",",ES27.16E3)') knot, i, &
-                  closure%lift(knot)%x(i)
+                  closure_lifts(i,knot)
           end do
        end do
        close(unit)
+       deallocate(closure_times,closure_operators,closure_lifts)
     end if
 
     if (this%memory_closure%has_runtime()) then

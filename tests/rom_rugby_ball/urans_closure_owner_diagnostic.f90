@@ -58,6 +58,7 @@ program rom_urans_closure_owner_diagnostic
   real(kind=rp) :: nu_value
   real(kind=rp) :: expected_times(n_knots), times_error, operator_error, lift_error
   real(kind=rp), allocatable :: point_factor(:)
+  real(kind=rp), allocatable :: projected_times(:), projected_operators(:,:,:), projected_lifts(:,:)
   integer :: n, i, j, c, d, k, p, nranks, ierr
   logical :: found
   character(len=1024) :: case_file
@@ -275,19 +276,21 @@ program rom_urans_closure_owner_diagnostic
   ! This is the owner path used after state recovery has populated reference_fields.
   basis%velocity_gradients => velocity_gradients
   call closure%project_basis(weights,basis,spatial_lift)
-  times_error = maxval(abs(closure%knot_times - expected_times))
+  call closure%copy_reduced_data(0.0_rp,projected_times,projected_operators,projected_lifts)
+  times_error = maxval(abs(projected_times - expected_times))
   operator_error = 0.0_rp
   lift_error = 0.0_rp
   do k = 1, n_knots
      operator_error = max(operator_error, maxval(abs( &
-          closure%reduced_operator(k)%x - expected_operator(k)%x)))
-     lift_error = max(lift_error, maxval(abs(closure%lift(k)%x - expected_lift(k)%x)))
+          projected_operators(:,:,k) - expected_operator(k)%x)))
+     lift_error = max(lift_error, maxval(abs(projected_lifts(:,k) - expected_lift(k)%x)))
   end do
   write(*,'(A,3(1X,ES14.6))') 'URANS_OWNER_PROJECTION_ERRORS', &
        times_error, operator_error, lift_error
   if (.not. closure%is_ready() .or. times_error /= 0.0_rp .or. &
        operator_error > tolerance .or. lift_error > tolerance) &
        call neko_error('URANS streamed closure projection did not preserve knot data')
+  deallocate(projected_times,projected_operators,projected_lifts)
 
   call closure%free()
   nullify(basis%velocity_gradients)

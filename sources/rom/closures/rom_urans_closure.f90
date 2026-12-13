@@ -27,11 +27,11 @@ module rom_urans_closure
      character(len=16), private :: objective_statistics = 'reference'
      real(kind=rp), private :: integration_start_rel = 0.0_rp
      real(kind=rp), allocatable :: knot_times(:)
-     type(matrix_t), allocatable :: reduced_operator(:)
-     type(vector_t), allocatable :: lift(:)
+     type(matrix_t), allocatable, private :: reduced_operator(:)
+     type(vector_t), allocatable, private :: lift(:)
      type(field_t), allocatable :: reference_fields(:)
      integer :: fields_per_knot = 0
-     integer :: outer_id = -1
+     integer, private :: outer_id = -1
      logical, private :: ready = .false.
    contains
      procedure, public :: configure => rom_urans_closure_configure
@@ -45,6 +45,9 @@ module rom_urans_closure
      procedure, public :: validate_shape => rom_urans_closure_validate_shape
      procedure, public :: interpolate => rom_urans_closure_interpolate
      procedure, public :: interpolate_step => rom_urans_closure_interpolate_step
+     procedure, public :: knot_count => rom_urans_closure_knot_count
+     procedure, public :: received_outer_id => rom_urans_closure_received_outer_id
+     procedure, public :: copy_reduced_data => rom_urans_closure_copy_reduced_data
      procedure, public :: has_reference => rom_urans_closure_has_reference
      procedure, public :: is_enabled => rom_urans_closure_is_enabled
      procedure, public :: is_ready => rom_urans_closure_is_ready
@@ -331,6 +334,36 @@ contains
     class(rom_urans_closure_t), intent(in) :: this
     rom_urans_closure_has_reference = allocated(this%reference_fields)
   end function rom_urans_closure_has_reference
+
+  integer function rom_urans_closure_knot_count(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_knot_count = 0
+    if (allocated(this%knot_times)) rom_urans_closure_knot_count = size(this%knot_times)
+  end function rom_urans_closure_knot_count
+
+  integer function rom_urans_closure_received_outer_id(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_received_outer_id = this%outer_id
+  end function rom_urans_closure_received_outer_id
+
+  !> Return a host snapshot for the standalone reduced-system exporter.
+  !! These arrays are reduced-size; full spatial reference fields stay owned.
+  subroutine rom_urans_closure_copy_reduced_data(this, time_origin, times, &
+       operators, lifts)
+    class(rom_urans_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: time_origin
+    real(kind=rp), allocatable, intent(out) :: times(:), operators(:,:,:), lifts(:,:)
+    integer :: n, n_knots, knot
+    if (.not. this%ready) error stop 'URANS reduced export requested before projection'
+    n = size(this%reduced_operator(1)%x,1)
+    n_knots = size(this%reduced_operator)
+    allocate(times(n_knots),operators(n,n,n_knots),lifts(n,n_knots))
+    times = this%knot_times + time_origin
+    do knot = 1,n_knots
+       operators(:,:,knot) = this%reduced_operator(knot)%x
+       lifts(:,knot) = this%lift(knot)%x
+    end do
+  end subroutine rom_urans_closure_copy_reduced_data
 
   logical function rom_urans_closure_is_enabled(this)
     class(rom_urans_closure_t), intent(in) :: this
