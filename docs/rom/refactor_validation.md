@@ -2657,3 +2657,15 @@ projection errors `0,0,0`; and time-varying BDF1/adjoint FD error
 `6.9215e-11` with decreasing quadratic Taylor remainders. These checks cover
 owner contracts only and do not close streamed production, GPU, constrained
 optimizer or final integrated gates.
+
+## IO, objectives, operators and basis owner checks (`73ea370`)
+
+The reduced-system export diagnostic passes in
+`/tmp/rom_refactor_p1b_export_recheck/`, emitting `metadata.json`, `H.csv`,
+`Q.csv`, `a0.csv`, `b.csv`, `linear_explicit.csv`, and `linear_implicit.csv`.
+Metadata preserves the pre-forward BDF1 stage, rank/iteration fields, reduced
+coefficient layout and Q indexing description. Additional serial CPU checks
+pass: objective algebra; objective zero-weight behavior; scalar transport
+errors `6.9389e-18`, `1.7347e-18`, `3.4694e-18`; and basis/cache revision
+ownership. These are focused diagnostic checks, not full output replay or
+streamed optimizer equivalence.

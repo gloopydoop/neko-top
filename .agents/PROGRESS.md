@@ -148,3 +148,9 @@ trajectory/objective/sensitivity and FD, basis-transform JVP/VJP, memory and
 spatial closure fitting, case-backed URANS basis projection, and time-varying
 BDF1/adjoint FD/Taylor checks. Full G2/G3/G6/G8 integrated coverage is still
 open; see the canonical validation ledger for measured values and limits.
+
+Additional current CPU checks pass for reduced-system export schema, objective
+algebra/zero-weight behavior, scalar transport, and basis/operator cache
+revision. The export artifacts are under `/tmp/rom_refactor_p1b_export_recheck/`.
+The focused checks do not replace full replay or streamed optimizer
+comparisons; G2/G3/G6/G8 remain open.
