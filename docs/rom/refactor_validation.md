@@ -3572,3 +3572,14 @@ its existing experimental algebraic warning. Terra review found no CPU lifecycle
 ordering, or aliasing blocker. Reused `matrix_t` host/device mirror coherence
 remains unverified without accelerator runtime coverage; no GPU or performance
 claim is made.
+
+## Fixed objective block lifecycle (`5d6e92e`)
+
+`rom_operators_t%prepare_objective_blocks(rank)` now owns the three fixed
+viscous objective reduced matrices. It retains and zeroes same-rank storage,
+and frees/rebuilds when the rank changes. `rom_problem_assemble_fixed` delegates
+this lifecycle after closure fitting instead of allocating the arrays itself.
+The operator cache revision diagnostic exercises same-rank reset and rank
+change. The integrated CPU application/diagnostic aggregate build and the
+adaptive scalar smoke pass (8 modes, objective `1.88349396E+01`). GPU mirror
+coherence remains unverified.

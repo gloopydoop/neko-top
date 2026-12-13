@@ -467,3 +467,8 @@ derivative terms. Memory auxiliary-state and URANS time-varying paths stay
 specialized. CPU owner and BDF1 diagnostics plus the adaptive smoke pass, and
 Terra review found no sign/placement issue. The first unfinished package is
 the remaining fixed-assembly ownership review; G2/G3/G6/G8 are still partial.
+
+Latest source package `5d6e92e` moves fixed objective block storage preparation
+into the operator owner. CPU aggregate build, cache revision diagnostic and
+adaptive smoke pass. Continue CPU architecture work on production closure-fit
+integration and basis role storage; G2/G3/G6/G8 remain open.

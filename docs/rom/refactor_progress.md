@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `432c961` (common fixed-linear closure contribution contract);
+implementation: `5d6e92e` (operator-owned fixed objective block lifecycle);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,11 +164,13 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue the remaining `rom_problem_assemble_fixed` ownership review without
-moving the whole driver routine. The compatible fixed-linear closure contract
-is integrated at `432c961`; auxiliary memory and time-varying URANS remain
-closure-specific. The existing CPU MPMD case is still running; do not launch a
-competing production job. G2/G3/G6/G8 remain partial.
+Continue CPU architecture work on production closure-fit ownership/integration
+and basis role storage. `rom_problem_assemble_fixed` delegates basis preparation,
+metrics, spatial assembly, objective-block lifecycle, projection and closure
+fitting to owners; it is a coordinator, so do not relocate it wholesale. The
+compatible fixed-linear closure contract is integrated at `432c961`; auxiliary
+memory and time-varying URANS remain closure-specific. G2/G3/G6/G8 remain
+partial.
 
 At `2630dd8`, closure JSON configuration and compatibility checks moved into
 the concrete memory, spatial POD, URANS and eddy-viscosity owners. The closure

@@ -621,3 +621,11 @@ the spatial POD closure is fit-only. CPU build and memory/URANS owner plus
 time-varying BDF1 diagnostics pass. Adaptive smoke retains its objective.
 Independent Terra review finds no placement/sign/derivative blocker. Streamed
 production closure fits and constrained optimizer equivalence remain open.
+
+D215 — 2026-12-13 / fixed objective block storage ownership / integrated at
+`5d6e92e`: Move fixed viscous objective reduced-block preparation into
+`rom_operators_t%prepare_objective_blocks`. Same-rank storage is retained and
+reset; rank changes rebuild all three blocks. `rom_problem_assemble_fixed`
+continues to coordinate assembly while the operator owner controls storage.
+The integrated CPU aggregate build, operator cache revision diagnostic and
+adaptive scalar smoke pass. Accelerator mirror coverage remains unverified.
