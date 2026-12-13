@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `5a1676a` (basis-owned trial/test sharing policy);
+implementation: `2630dd8` (closure configuration ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -170,6 +170,25 @@ the streamed-closure production comparison. The fixed/adaptive local spatial
 block builds now live in `rom_operators_t`; the problem driver retains setup,
 eligibility, lifecycle and initial-state sequencing. Do not weaken existing
 policy distinctions to force a shared path. G2/G3/G6/G8 remain partial.
+
+At `2630dd8`, closure JSON configuration and compatibility checks moved into
+the concrete memory, spatial POD, URANS and eddy-viscosity owners. The closure
+owner CPU diagnostics and aggregate build passed as recorded. Independent
+review found no blocking source issue, while noting that first-error precedence
+may differ when multiple independent settings are invalid. The independent
+diagnostic rerun could not execute because system `mpi4py` cannot import
+`MPI`; streamed production closure fitting remains unverified.
+
+At `56703e0`, `rom_basis_t%update_from_design` takes ownership of candidate
+transform setup, scratch lifecycle, active mode application, derivative
+preparation, optional diagnostics, and basis revision advancement. The problem
+driver now supplies mesh fields/maps and policy, then accumulates the returned
+timings. CPU app and diagnostic aggregate builds pass; the adaptive sensitivity
+smoke exits with its established 8-mode objective of `1.88349396E+01`. The
+experimental algebraic warning remains, and vector-potential runtime
+convergence is still unverified. Independent Terra review passed with no
+blocking finding and reproduced the scalar algebraic smoke. No-scalar,
+projected and vector-potential runtime paths remain open.
 
 Adaptive local spatial-block construction has now moved to
 `rom_operators_t%assemble_adaptive_spatial_blocks`; the driver retains only

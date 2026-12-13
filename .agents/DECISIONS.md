@@ -488,7 +488,7 @@ BC projector and row selection remain unchanged; the value revision advances
 when this preprocessing modifies the representation. CPU app and diagnostic
 aggregate builds pass; nonorthogonal, cache, scalar transport and adaptive
 scalar smoke checks pass. No spatial dictionary copy was introduced.
-D201 — 2026-12-13 / closure configuration ownership / integrated at pending:
+D201 — 2026-12-13 / closure configuration ownership / integrated at `2630dd8`:
 Keep closure-specific JSON parsing and closure compatibility validation with
 the memory, spatial POD, URANS, and eddy-viscosity owners. `rom_config_t`
 retains shared ROM controls; `rom_problem` passes only a small compatibility
@@ -496,4 +496,19 @@ record to concrete validators. Preserve all former defaults and reject rules.
 The CPU aggregate and closure owner diagnostics build/pass; Python formulation
 configuration passes all supported basis pairs. The early lift still reads
 URANS mode to enforce fixed native BCs before closure initialization. Full
-streamed production fitting remains unverified.
+streamed production fitting remains unverified. Independent review found no
+blocking defect; first-error precedence may change for multiply-invalid
+configurations because closure parsing now precedes compatibility checks.
+Independent diagnostic rerun is unverified because system `mpi4py` cannot
+import `MPI`; the package's recorded CPU diagnostic runs passed.
+D202 — 2026-12-13 / adaptive basis update ownership / integrated at `56703e0`:
+Move candidate design transform construction, scratch allocation, active mode
+application, gradient preparation, optional admissibility diagnostics and
+revision advancement into `rom_basis_t%update_from_design`. The problem passes
+narrow Neko field/map, weight and transform-policy inputs and retains timer
+aggregation. CPU app and diagnostic aggregate builds pass; adaptive sensitivity
+smoke exits 0 with 8 modes and objective `1.88349396E+01`. The established
+experimental algebraic warning remains; vector-potential runtime convergence
+is still unverified. Independent Terra review passes with no blocking defect
+and reproduced the scalar algebraic smoke. No-scalar, projected and
+vector-potential runtime paths remain unverified.

@@ -3309,3 +3309,30 @@ validation, full-stress composition, and basis projection. Their fit errors
 remain `3.88345e-16`, `0`, and `0`, respectively. The Python formulation
 configuration diagnostic passes for all four supported basis pairs. Full
 streamed production closure fitting remains unverified under G6.
+
+## Adaptive basis update ownership (`56703e0`)
+
+`rom_basis_t%update_from_design` now owns the full candidate design transform
+setup, reusable scratch fields/vectors, active mode application, gradient
+rebuild, optional diagnostics, and active value revision update. The problem
+passes fluid fields, maps, weights and transform policy, and continues to own
+only sequence and performance counter aggregation. Scalar and no-scalar calls
+retain separate optional data paths; vector-potential retains its transform
+factor and diagnostic path.
+
+The Release CPU build command
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini -j2`
+passes. The full diagnostic aggregate command
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2`
+also passes. The one-rank adaptive smoke command
+`OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin`
+from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` exits 0 with 8
+modes and objective `1.88349396E+01`. Its pre-existing experimental algebraic
+warning remains; this smoke does not verify that sensitivity scientifically.
+The vector-potential production runtime remains unverified because its existing
+fixture stops at the Poisson convergence gate. An initial invocation from the
+repository root could not locate the relative `box.nmsh`; rerunning from the
+established case workspace passed as above. Independent Terra review of
+`56703e0` found no blocking issue and independently reproduced the smoke result.
+Its source-path review covers the scalar algebraic branch; the no-scalar,
+projected and vector-potential runtime paths remain unverified.

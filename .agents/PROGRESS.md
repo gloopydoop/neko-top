@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2bbf5cf`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `2630dd8`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -365,8 +365,21 @@ projection is now a basis operation. The CPU application and diagnostics
 aggregate build, nonorthogonal/cache/scalar transport diagnostics and adaptive
 scalar smoke pass. The constrained CPU production comparison remains open.
 
-Latest active source package moves closure JSON parsing and closure-specific
-compatibility validation into the memory, spatial POD, URANS and eddy-viscosity
-owners. The full CPU aggregate and all closure owner diagnostics build/pass;
-Python supported-pair checks pass. The constrained CPU production comparison
-remains open.
+At `2630dd8`, closure JSON parsing and compatibility validation moved into the
+memory, spatial POD, URANS and eddy-viscosity owners. The CPU aggregate and
+closure owner diagnostics passed as recorded; independent source review found
+no blocker, but could not rerun diagnostics because this environment's
+`mpi4py` cannot import `MPI`. Multi-invalid configuration error precedence can
+change. The constrained CPU production comparison and streamed closure
+production fitting remain open. Continue with a substantive architecture item
+while the prior 2+2 streamed case runs; do not launch a competing MPMD job.
+
+At `56703e0`, the basis now owns the full adaptive design update, including
+candidate transform scratch, mode application, derivative rebuild, optional
+mode diagnostics, and revision advancement. The problem retains only sequence
+and timing aggregation. The CPU app and diagnostic aggregate compile; the
+adaptive sensitivity smoke passes at the established 8-mode objective. Terra
+interface review passes with no blocker; non-scalar and alternate transform
+paths remain unverified. Continue substantive architecture work;
+constrained production, streamed closure, accelerator and final integration
+gates remain open.
