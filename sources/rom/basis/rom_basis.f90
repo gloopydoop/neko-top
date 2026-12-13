@@ -2129,12 +2129,18 @@ contains
     if (associated(this%scalar_modes)) then
        do i = 1, size(this%scalar_modes)
           call this%scalar_modes(i)%free()
+       end do
+       deallocate(this%scalar_modes)
+       nullify(this%scalar_modes)
+    end if
+    if (associated(this%scalar_gradients)) then
+       do i = 1, size(this%scalar_gradients, 1)
           do j = 1, size(this%scalar_gradients, 2)
              call this%scalar_gradients(i, j)%free()
           end do
        end do
-       deallocate(this%scalar_modes, this%scalar_gradients)
-       nullify(this%scalar_modes, this%scalar_gradients)
+       deallocate(this%scalar_gradients)
+       nullify(this%scalar_gradients)
     end if
     if (associated(this%test_scalar_modes)) then
        do i = 1, size(this%test_scalar_modes)

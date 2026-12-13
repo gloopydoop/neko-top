@@ -49,6 +49,7 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
 
   call neko_init()
+  call verify_scalar_basis_lifecycle()
   call scalar_cache_weights%init(2); scalar_cache_weights%x = 1.0_rp
   call scalar_cache_diffusivity%init(2); scalar_cache_diffusivity%x = 1.0_rp
   do i = 1, 3
@@ -572,6 +573,112 @@ program rom_operator_cache_revision_diagnostic
   write(*,'(A)') 'ROM basis ownership and projected-cache revision checks passed'
 
 contains
+
+  subroutine verify_scalar_basis_lifecycle()
+    type(rom_basis_t) :: local_basis
+    real(kind=rp), allocatable :: trial(:,:), test(:,:)
+    logical :: shared
+    integer :: i, j
+
+    ! Trial/test modes may exist before gradient preparation.  Exercise both
+    ! shared and independent vector tables at this partial lifecycle point.
+    allocate(local_basis%scalar_modes(2))
+    local_basis%test_scalar_modes => local_basis%scalar_modes
+    do i = 1,2
+       call local_basis%scalar_modes(i)%init(2)
+    end do
+    call local_basis%free_working_scalar()
+    if (associated(local_basis%scalar_modes) .or. &
+         associated(local_basis%test_scalar_modes) .or. &
+         associated(local_basis%scalar_gradients)) &
+         error stop 'ROM scalar basis partial shared teardown retained storage'
+
+    allocate(local_basis%scalar_modes(2),local_basis%test_scalar_modes(3))
+    do i = 1,2
+       call local_basis%scalar_modes(i)%init(2)
+    end do
+    do i = 1,3
+       call local_basis%test_scalar_modes(i)%init(2)
+    end do
+    call local_basis%free_working_scalar()
+    if (associated(local_basis%scalar_modes) .or. &
+         associated(local_basis%test_scalar_modes)) &
+         error stop 'ROM scalar basis partial independent teardown retained storage'
+
+    ! Fully prepared shared vectors and gradients must also be freed once.
+    allocate(local_basis%scalar_modes(2),local_basis%scalar_gradients(2,3))
+    local_basis%test_scalar_modes => local_basis%scalar_modes
+    local_basis%test_scalar_gradients => local_basis%scalar_gradients
+    do i = 1,2
+       call local_basis%scalar_modes(i)%init(2)
+       do j = 1,3
+          call local_basis%scalar_gradients(i,j)%init(2)
+       end do
+    end do
+    call local_basis%free_working_scalar()
+    if (associated(local_basis%scalar_modes) .or. &
+         associated(local_basis%test_scalar_modes) .or. &
+         associated(local_basis%scalar_gradients) .or. &
+         associated(local_basis%test_scalar_gradients)) &
+         error stop 'ROM scalar basis full shared teardown retained storage'
+
+    allocate(local_basis%scalar_modes(2),local_basis%scalar_gradients(2,3), &
+         local_basis%test_scalar_modes(3),local_basis%test_scalar_gradients(3,3))
+    do i = 1,2
+       call local_basis%scalar_modes(i)%init(2)
+       do j = 1,3
+          call local_basis%scalar_gradients(i,j)%init(2)
+       end do
+    end do
+    do i = 1,3
+       call local_basis%test_scalar_modes(i)%init(2)
+       do j = 1,3
+          call local_basis%test_scalar_gradients(i,j)%init(2)
+       end do
+    end do
+    call local_basis%free_working_scalar()
+    if (associated(local_basis%scalar_modes) .or. &
+         associated(local_basis%test_scalar_modes) .or. &
+         associated(local_basis%scalar_gradients) .or. &
+         associated(local_basis%test_scalar_gradients)) &
+         error stop 'ROM scalar basis full independent teardown retained storage'
+
+    ! Repeated materialization must survive an early teardown before gradient
+    ! preparation, in both the equal-space and separate-space cases.
+    allocate(trial(8,2),test(8,2)); trial = 0.0_rp; test = trial
+    call local_basis%set_mode_representations(trial,test,4,.true.)
+    do i = 1,2
+       call local_basis%materialize_active_modes(2,.true.,.false.,.false.,shared)
+       if (.not. shared .or. .not. associated(local_basis%test_scalar_modes, &
+            local_basis%scalar_modes)) &
+            error stop 'ROM scalar equal-space materialization lost shared storage'
+       call local_basis%free_working_scalar()
+    end do
+    deallocate(test)
+    allocate(test(8,2)); test = 0.0_rp
+    test(1,1) = 1.0_rp
+    call local_basis%set_mode_representations(trial,test,4,.false.)
+    call local_basis%materialize_active_modes(2,.true.,.false.,.false.,shared)
+    if (shared .or. associated(local_basis%test_scalar_modes, &
+         local_basis%scalar_modes)) &
+         error stop 'ROM scalar independent materialization aliased storage'
+    call local_basis%free_working_scalar()
+    call local_basis%free()
+    deallocate(trial,test)
+
+    ! Scalar-disabled materialization allocates no scalar vectors or gradients.
+    allocate(trial(6,2),test(6,2)); trial = 0.0_rp; test = trial
+    call local_basis%set_mode_representations(trial,test,3,.true.)
+    call local_basis%materialize_active_modes(2,.false.,.false.,.false.,shared)
+    call local_basis%free_working_scalar()
+    if (associated(local_basis%scalar_modes) .or. &
+         associated(local_basis%test_scalar_modes) .or. &
+         associated(local_basis%scalar_gradients) .or. &
+         associated(local_basis%test_scalar_gradients)) &
+         error stop 'ROM scalar-disabled basis allocated scalar storage'
+    call local_basis%free()
+    deallocate(trial,test)
+  end subroutine verify_scalar_basis_lifecycle
 
   subroutine require_reuse(expected, forward_rank, adjoint_rank, value_rev, &
        storage_rev, adaptive, dealias, device_backend)
