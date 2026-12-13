@@ -33,6 +33,8 @@ module rom_eddy_viscosity
      procedure, public :: configure => rom_eddy_viscosity_configure
      procedure, public :: configure_from_json => &
           rom_eddy_viscosity_configure_from_json
+     procedure, public :: reset_calibration => &
+          rom_eddy_viscosity_reset_calibration
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
      procedure, public :: add_operator_contribution => &
@@ -44,6 +46,14 @@ module rom_eddy_viscosity
   end type rom_eddy_viscosity_closure_t
 
 contains
+
+  !> Clear only candidate/reference calibration state; keep user policy.
+  subroutine rom_eddy_viscosity_reset_calibration(this)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    this%calibrated = .false.
+    this%ratio = 0.0_rp
+    this%fit_error = -1.0_rp
+  end subroutine rom_eddy_viscosity_reset_calibration
 
   subroutine rom_eddy_viscosity_capabilities(this, capabilities)
     class(rom_eddy_viscosity_closure_t), intent(in) :: this

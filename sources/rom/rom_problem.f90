@@ -2295,9 +2295,7 @@ contains
     call this%convection_gl%free()
     call this%memory_closure%free()
     call this%spatial_closure%free()
-    this%eddy_viscosity%calibrated = .false.
-    this%eddy_viscosity%ratio = 0.0_rp
-    this%eddy_viscosity%fit_error = -1.0_rp
+    call this%eddy_viscosity%reset_calibration()
     preserve_indices = .false.
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     call this%operators%free()

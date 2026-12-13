@@ -124,7 +124,12 @@ program rom_memory_closure_owner_diagnostic
        .not. capabilities%projected_adjoint .or. &
        .not. capabilities%objective_contribution) &
        call neko_error('eddy-viscosity closure capability contract is incorrect')
-  eddy%calibrated = .false.
+  eddy%fit_error = 0.125_rp
+  call eddy%reset_calibration()
+  if (eddy%calibrated .or. eddy%ratio /= 0.0_rp .or. &
+       eddy%fit_error /= -1.0_rp .or. eddy%requested_ratio /= -1.0_rp .or. &
+       eddy%max_ratio /= 20.0_rp .or. .not. eddy%contributes_to_objective) &
+       call neko_error('eddy-viscosity calibration reset changed closure policy')
   call eddy%prepare_calibration(fit_required)
   if (.not. fit_required .or. eddy%calibrated .or. eddy%ratio /= -1.0_rp) &
        call neko_error('eddy-viscosity owner did not request its configured fit')
