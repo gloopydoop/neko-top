@@ -867,3 +867,11 @@ covers each case. Ordinary non-ROM parsing is unchanged. Current Python parser
 and schema diagnostics pass. No numerical change. The full spatial assembly
 regression needs a live ADIOS2 peer and remains unverified pending the active
 production MPMD run.
+
+D252 — 2026-12-13 / basis lifecycle regression matrix / accepted: Extend the
+existing operator-cache revision diagnostic with shared/independent velocity
+mode and gradient teardown, including modes-only partial preparation. Existing
+scalar lifecycle checks already cover partial/full storage, repeated
+materialization, scalar-disabled operation, reference snapshots and teardown.
+The rebuilt diagnostic passes. No ownership design or numerical behavior
+changed. Device-pointer lifetime remains unverified pending GPU/HIP hardware.

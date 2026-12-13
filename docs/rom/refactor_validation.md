@@ -4095,3 +4095,12 @@ time-varying closure. The full CPU assembly regression requires a live ADIOS2
 stream; its standalone attempt waited at SST open and was interrupted, so that
 case is UNVERIFIED. The existing production stream is still active, and no new
 MPMD comparison was launched.
+
+## Velocity/scalar basis teardown matrix (`a0e0881` plus working test update)
+
+Expanded `ROM_rugby_ball_operator_cache_revision_diagnostic` lifecycle coverage
+to exercise velocity modes before gradients exist, shared and independent
+trial/test ownership with and without gradients, repeated scalar materialization
+before gradient preparation, scalar-disabled materialization, reference capture,
+and idempotent teardown. The rebuilt diagnostic passes after the additions.
+CPU ownership is verified; GPU device-pointer lifetime remains unverified.

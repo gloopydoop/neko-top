@@ -578,7 +578,76 @@ contains
     type(rom_basis_t) :: local_basis
     real(kind=rp), allocatable :: trial(:,:), test(:,:)
     logical :: shared
-    integer :: i, j
+    integer :: i, j, k
+
+    ! Velocity mode and gradient arrays have independent lifetimes too.
+    allocate(local_basis%velocity_modes(3,2))
+    local_basis%test_velocity_modes => local_basis%velocity_modes
+    do i = 1,3
+       do j = 1,2
+          call local_basis%velocity_modes(i,j)%init(2)
+       end do
+    end do
+    call local_basis%free_working_velocity()
+    if (associated(local_basis%velocity_modes) .or. &
+         associated(local_basis%test_velocity_modes) .or. &
+         associated(local_basis%velocity_gradients)) &
+         error stop 'ROM velocity basis partial shared teardown retained storage'
+
+    allocate(local_basis%velocity_modes(3,2),local_basis%test_velocity_modes(3,3))
+    do i = 1,3
+       do j = 1,2
+          call local_basis%velocity_modes(i,j)%init(2)
+       end do
+       do j = 1,3
+          call local_basis%test_velocity_modes(i,j)%init(2)
+       end do
+    end do
+    call local_basis%free_working_velocity()
+    if (associated(local_basis%velocity_modes) .or. &
+         associated(local_basis%test_velocity_modes)) &
+         error stop 'ROM velocity basis partial independent teardown retained storage'
+
+    allocate(local_basis%velocity_modes(3,2),local_basis%velocity_gradients(3,2,3))
+    local_basis%test_velocity_modes => local_basis%velocity_modes
+    local_basis%test_velocity_gradients => local_basis%velocity_gradients
+    do i = 1,3
+       do j = 1,2
+          call local_basis%velocity_modes(i,j)%init(2)
+          do k = 1,3
+             call local_basis%velocity_gradients(i,j,k)%init(2)
+          end do
+       end do
+    end do
+    call local_basis%free_working_velocity()
+    if (associated(local_basis%velocity_modes) .or. &
+         associated(local_basis%test_velocity_modes) .or. &
+         associated(local_basis%velocity_gradients) .or. &
+         associated(local_basis%test_velocity_gradients)) &
+         error stop 'ROM velocity basis full shared teardown retained storage'
+
+    allocate(local_basis%velocity_modes(3,2),local_basis%velocity_gradients(3,2,3), &
+         local_basis%test_velocity_modes(3,3),local_basis%test_velocity_gradients(3,3,3))
+    do i = 1,3
+       do j = 1,2
+          call local_basis%velocity_modes(i,j)%init(2)
+          do k = 1,3
+             call local_basis%velocity_gradients(i,j,k)%init(2)
+          end do
+       end do
+       do j = 1,3
+          call local_basis%test_velocity_modes(i,j)%init(2)
+          do k = 1,3
+             call local_basis%test_velocity_gradients(i,j,k)%init(2)
+          end do
+       end do
+    end do
+    call local_basis%free_working_velocity()
+    if (associated(local_basis%velocity_modes) .or. &
+         associated(local_basis%test_velocity_modes) .or. &
+         associated(local_basis%velocity_gradients) .or. &
+         associated(local_basis%test_velocity_gradients)) &
+         error stop 'ROM velocity basis full independent teardown retained storage'
 
     ! Trial/test modes may exist before gradient preparation.  Exercise both
     ! shared and independent vector tables at this partial lifecycle point.
