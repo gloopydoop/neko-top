@@ -846,8 +846,9 @@ contains
          size(trial_gradients,2) /= r .or. size(trial_gradients,3) /= 3 .or. &
          size(lift_velocity) /= 3 .or. size(lift_gradients,1) /= 3 .or. &
          size(lift_gradients,2) /= 3) error stop 'ROM lift convection shape mismatch'
-    call linear%init(e, r)
-    call constant%init(e)
+    if (linear%get_nrows() /= e .or. linear%get_ncols() /= r) &
+         call linear%init(e,r)
+    if (constant%size() /= e) call constant%init(e)
     linear%x = 0.0_rp
     constant%x = 0.0_rp
     call neko_scratch_registry%request_vector(pointwise, pointwise_index, n, .true.)
@@ -934,7 +935,8 @@ contains
        if (size(lift_gradients,1) /= 3 .or. size(lift_gradients,2) /= 3) &
             error stop 'ROM diffusion lift shape mismatch'
     end if
-    call implicit_linear%init(e, r)
+    if (implicit_linear%get_nrows() /= e .or. implicit_linear%get_ncols() /= r) &
+         call implicit_linear%init(e,r)
     implicit_linear%x = 0.0_rp
     if (present(lift_gradients)) then
        allocate(lift_delta(e))
@@ -1517,8 +1519,9 @@ contains
     end do
     call rom_reduce_buffer(local)
 
-    call implicit_linear%init(nt,nr)
-    call lift_constant%init(nt)
+    if (implicit_linear%get_nrows() /= nt .or. implicit_linear%get_ncols() /= nr) &
+         call implicit_linear%init(nt,nr)
+    if (lift_constant%size() /= nt) call lift_constant%init(nt)
     do j = 1, nr
        do i = 1, nt
           implicit_linear%x(i,j) = local((j-1)*nt+i)
