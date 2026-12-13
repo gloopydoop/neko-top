@@ -3144,3 +3144,8 @@ while retaining the same forward/test basis storage and assembly workspace. It
 compares forward, enriched-test and lift blocks against fresh direct-kernel
 assembly at `1e-12`; the diagnostic exits 0. This verifies candidate design
 updates do not reuse stale Brinkman values.
+
+The scalar diffusivity preparation extraction also passes the two-rank CPU
+assembly regression (`mpirun -n 2`): diffusivity relative error is `0.0`, and
+the largest packed-vs-legacy relative error is `2.06e-16` against the
+`5e-13` tolerance.

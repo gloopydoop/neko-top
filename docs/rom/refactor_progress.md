@@ -346,6 +346,11 @@ storage revision and compares forward/enriched Brinkman and lift outputs to
 direct kernels within `1e-12`; it passes. Continue constrained candidate
 integration and any remaining invalidation edges; G2/G3/G6/G8 remain partial.
 
+The scalar diffusivity owner extraction also passes the two-rank CPU assembly
+comparison. Diffusivity field error is zero and the largest packed-vs-legacy
+relative error is `2.06e-16`, within `5e-13`. Constrained candidate integration
+remains open.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`
