@@ -3107,3 +3107,12 @@ receiving duplicate values. The integrated CPU app and diagnostic aggregate
 build pass. `ROM_rugby_ball_sensitivity_correlation_diagnostic` passes both
 exact and projected raw-density checks; adaptive smoke exits 0 with 8 modes and
 objective `1.88349396E+01`.
+
+## Scalar-mixing cache dependency invalidation (working tree)
+
+The scalar-mixing objective cache now includes scalar-mode value and storage
+revisions with its forward/test ranks. The cache owner diagnostic rejects
+same-rank revision changes; the adaptive smoke confirms that velocity-only
+candidate updates retain the cache path. The Release CPU app and full diagnostic
+aggregate build pass; cache diagnostic exits 0 and adaptive smoke exits 0 with
+8 modes and objective `1.88349396E+01`.

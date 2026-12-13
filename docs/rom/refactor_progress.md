@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `9baabe0` (URANS assembly policy closure ownership);
+implementation: `0143427` (objective-owned sensitivity configuration);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -316,6 +316,12 @@ pass after the interface change. The objective and URANS configuration
 ownership changes compile in the integrated CPU aggregate. Continue with P3B
 lift/design invalidation and remaining streamed closure integration; G2/G3/G6/G8
 remain partial.
+
+Scalar-mixing objective cache reuse now also checks scalar-mode value/storage
+revisions, closing the second same-rank scalar cache invalidation path. The
+operator cache diagnostic and adaptive smoke pass; CPU app and diagnostics
+aggregate build pass. Continue P3B lift/design invalidation paths and integrated
+constrained coverage; G2/G3/G6/G8 remain partial.
 
 URANS activation and molecular full-stress selection now belong to the URANS
 closure owner, preserving adjoint/fluid fallback and nut-field override

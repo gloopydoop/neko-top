@@ -71,13 +71,15 @@ program rom_operator_cache_revision_diagnostic
        operators%can_reuse_scalar_transport(1,2,.true.,10_i8,20_i8)) &
        error stop 'ROM scalar transport cache revision ownership check failed'
   call operators%invalidate_scalar_transport_cache()
-  call operators%retain_scalar_mixing_cache(2,3,.true.)
-  if (.not. operators%can_reuse_scalar_mixing(2,3) .or. &
-       operators%can_reuse_scalar_mixing(2,2) .or. &
-       operators%can_reuse_scalar_mixing(1,3)) &
+  call operators%retain_scalar_mixing_cache(2,3,.true.,10_i8,20_i8)
+  if (.not. operators%can_reuse_scalar_mixing(2,3,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_mixing(2,2,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_mixing(1,3,10_i8,20_i8) .or. &
+       operators%can_reuse_scalar_mixing(2,3,11_i8,20_i8) .or. &
+       operators%can_reuse_scalar_mixing(2,3,10_i8,21_i8)) &
        error stop 'ROM scalar mixing cache rank ownership check failed'
   call operators%invalidate_scalar_mixing_cache()
-  if (operators%can_reuse_scalar_mixing(2,3)) &
+  if (operators%can_reuse_scalar_mixing(2,3,10_i8,20_i8)) &
        error stop 'ROM scalar mixing cache invalidation failed'
   call operators%record_projected_tensor_cache_hit(.true.)
   call operators%record_scalar_mixing_cache_hit(.true.)

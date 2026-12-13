@@ -75,6 +75,8 @@ module rom_operators
      logical, private :: scalar_mixing_cache_valid = .false.
      integer, private :: scalar_mixing_cache_forward_rank = 0
      integer, private :: scalar_mixing_cache_adjoint_rank = 0
+     integer(i8), private :: scalar_mixing_cache_basis_value_revision = -1_i8
+     integer(i8), private :: scalar_mixing_cache_basis_storage_revision = -1_i8
      logical, private :: scalar_transport_cache_valid = .false.
      integer, private :: scalar_transport_cache_forward_rank = 0
      integer, private :: scalar_transport_cache_adjoint_rank = 0
@@ -200,27 +202,37 @@ contains
     this%scalar_mixing_cache_valid = .false.
     this%scalar_mixing_cache_forward_rank = 0
     this%scalar_mixing_cache_adjoint_rank = 0
+    this%scalar_mixing_cache_basis_value_revision = -1_i8
+    this%scalar_mixing_cache_basis_storage_revision = -1_i8
   end subroutine rom_operators_invalidate_scalar_mixing_cache
 
   !> Check the objective cache key for forward and optional test ranks.
   logical function rom_operators_can_reuse_scalar_mixing(this, &
-       forward_rank, adjoint_rank) result(reusable)
+       forward_rank, adjoint_rank, basis_value_revision, &
+       basis_storage_revision) result(reusable)
     class(rom_operators_t), intent(in) :: this
     integer, intent(in) :: forward_rank, adjoint_rank
+    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
     reusable = this%scalar_mixing_cache_valid .and. &
          this%scalar_mixing_cache_forward_rank == forward_rank .and. &
-         this%scalar_mixing_cache_adjoint_rank == adjoint_rank
+         this%scalar_mixing_cache_adjoint_rank == adjoint_rank .and. &
+         this%scalar_mixing_cache_basis_value_revision == basis_value_revision .and. &
+         this%scalar_mixing_cache_basis_storage_revision == basis_storage_revision
   end function rom_operators_can_reuse_scalar_mixing
 
   !> Publish the cache key after objective blocks have been assembled.
   subroutine rom_operators_retain_scalar_mixing_cache(this, &
-       forward_rank, adjoint_rank, eligible)
+       forward_rank, adjoint_rank, eligible, basis_value_revision, &
+       basis_storage_revision)
     class(rom_operators_t), intent(inout) :: this
     integer, intent(in) :: forward_rank, adjoint_rank
     logical, intent(in) :: eligible
+    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
     this%scalar_mixing_cache_valid = eligible
     this%scalar_mixing_cache_forward_rank = forward_rank
     this%scalar_mixing_cache_adjoint_rank = adjoint_rank
+    this%scalar_mixing_cache_basis_value_revision = basis_value_revision
+    this%scalar_mixing_cache_basis_storage_revision = basis_storage_revision
   end subroutine rom_operators_retain_scalar_mixing_cache
 
   !> Reset all per-evaluation cache-hit indicators.
