@@ -23,6 +23,7 @@ program rom_objective_definition_diagnostic
   use rom_lift, only: rom_lift_t
   use rom_basis_projection, only: rom_restrict_scalar_basis
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
+  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_objective_fit_window
   use user, only: user_setup
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -86,6 +87,7 @@ program rom_objective_definition_diagnostic
     integer :: j
     real(kind=rp) :: assembly_objective_constant
     real(kind=rp) :: expected_value, expected_gradient
+    real(kind=rp) :: closure_energy, closure_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
     real(kind=rp) :: family_norms(2), family_crosses(2)
     integer :: family_indices(2), family_retained
@@ -110,7 +112,7 @@ program rom_objective_definition_diagnostic
     config_check%viscous_end = 1.0_rp
     config_check%viscous_domain = 2.0_rp
     call config_check%evaluate_trajectory(operators_check,states_check, &
-         0.0_rp,1.0_rp,1.0_rp,1,0.0_rp,.false.,.false., &
+         0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false., &
          running_check,terminal_check,enriched_running_check, &
          enriched_terminal_check,cost_a_check,cost_aa_check,values_check)
     expected_value = 0.5_rp*(0.2_rp+2.0_rp*0.4_rp*0.7_rp+1.3_rp*0.7_rp**2)/2.0_rp
@@ -120,6 +122,33 @@ program rom_objective_definition_diagnostic
          abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM objective trajectory evaluator changed value or gradient')
+    eddy_closure%ratio = 2.0_rp
+    closure_energy = 0.5_rp*eddy_closure%ratio*1.3_rp*0.7_rp**2/2.0_rp
+    closure_gradient = 2.0_rp*(0.4_rp+3.0_rp*1.3_rp*0.7_rp)/2.0_rp
+    call config_check%evaluate_trajectory(operators_check,states_check, &
+         0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
+         terminal_check,enriched_running_check,enriched_terminal_check, &
+         cost_a_check,cost_aa_check,values_check)
+    if (abs(values_check%viscous-expected_value-closure_energy) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(values_check%viscous_closure-closure_energy) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(values_check%objective-2.0_rp*(expected_value+closure_energy)) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(terminal_check%x(1)-closure_gradient) > 10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('Eddy closure energy or derivative contribution changed')
+    eddy_closure%contributes_to_objective = .false.
+    call config_check%evaluate_trajectory(operators_check,states_check, &
+         0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
+         terminal_check,enriched_running_check,enriched_terminal_check, &
+         cost_a_check,cost_aa_check,values_check)
+    if (abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(values_check%viscous_closure-closure_energy) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(values_check%objective-2.0_rp*expected_value) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('Eddy objective inclusion policy changed')
     call config_check%pullback_moments(states_check,0.0_rp,1.0_rp,1, &
          2.0_rp,1.0_rp,0.4_rp,pullback_moments_check)
     if (abs(pullback_moments_check%viscous_first(1)-0.28_rp) > &
@@ -335,14 +364,14 @@ program rom_objective_definition_diagnostic
   objective_config%has_brinkman = .true.
   objective_config%brinkman_start = 1.0_rp
   objective_config%brinkman_end = 5.0_rp
-  call eddy_closure%objective_fit_window(objective_config, 0.0_rp, 4.0_rp, &
-       fit_start, fit_end)
+  call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
+       fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity objective window changed')
   objective_config%has_viscous = .false.
   objective_config%has_brinkman = .false.
-  call eddy_closure%objective_fit_window(objective_config, 0.0_rp, 4.0_rp, &
-       fit_start, fit_end)
+  call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
+       fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity empty objective window fallback changed')
   if (rom_volume%value(0.7_rp) /= -1.0_rp .or. &

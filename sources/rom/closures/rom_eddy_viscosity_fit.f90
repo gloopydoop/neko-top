@@ -16,7 +16,38 @@ module rom_eddy_viscosity_fit
   private
   public :: rom_eddy_viscosity_fit_from_pod
   public :: rom_eddy_viscosity_calibrate_reference
+  public :: rom_eddy_viscosity_objective_fit_window
 contains
+  !> Select the objective-covered reference fit interval.
+  !! The fit is bounded by the simulation interval; an empty selection falls
+  !! back to the full trajectory.
+  subroutine rom_eddy_viscosity_objective_fit_window(objectives, time_start, &
+       time_end, fit_start, fit_end)
+    type(rom_objective_config_t), intent(in) :: objectives
+    real(kind=rp), intent(in) :: time_start, time_end
+    real(kind=rp), intent(out) :: fit_start, fit_end
+    fit_start = time_end
+    fit_end = time_start
+    if (objectives%has_scalar_mixing) then
+       fit_start = min(fit_start,objectives%scalar_mixing_start)
+       fit_end = max(fit_end,objectives%scalar_mixing_end)
+    end if
+    if (objectives%has_viscous) then
+       fit_start = min(fit_start,objectives%viscous_start)
+       fit_end = max(fit_end,objectives%viscous_end)
+    end if
+    if (objectives%has_brinkman) then
+       fit_start = min(fit_start,objectives%brinkman_start)
+       fit_end = max(fit_end,objectives%brinkman_end)
+    end if
+    if (fit_end <= fit_start) then
+       fit_start = time_start
+       fit_end = time_end
+    end if
+    fit_start = max(fit_start,time_start)
+    fit_end = min(fit_end,time_end)
+  end subroutine rom_eddy_viscosity_objective_fit_window
+
   !> Apply the configured one-time fit policy and calibrate from the streamed
   !! reference only when this closure requested fitting and is not calibrated.
   subroutine rom_eddy_viscosity_calibrate_reference(closure, simulation, basis, weights, lift, &
@@ -77,7 +108,8 @@ contains
        call neko_error('ROM eddy viscosity fit requires streamed POD state recovery')
     end select
     nullify(trial_dictionary)
-    call closure%objective_fit_window(objectives,time_start,time_end,fit_start,fit_end)
+    call rom_eddy_viscosity_objective_fit_window(objectives,time_start,time_end, &
+         fit_start,fit_end)
     call closure%calibrate(mass,trial_mass,constant,linear,implicit_linear,molecular, &
          quadratic,initial,dt,n_steps,time_start,times,reference,fit_start,fit_end, &
          output_directory,is_root)

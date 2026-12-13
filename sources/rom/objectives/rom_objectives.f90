@@ -27,6 +27,7 @@ module rom_objectives
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
+  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use utils, only: neko_error
   implicit none
   private
@@ -399,7 +400,7 @@ contains
   !! The problem driver owns trajectory/model lifecycle checks; this operation
   !! owns time windows, temporary reduced vectors and gradient accumulation.
   subroutine rom_objective_evaluate_trajectory(this, operators, states, &
-       time_start, time_end, dt, n_steps, eddy_ratio, eddy_contributes, enriched, &
+       time_start, time_end, dt, n_steps, eddy_viscosity, enriched, &
        running_gradient, terminal_gradient, enriched_running_gradient, &
        enriched_terminal_gradient, cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
@@ -407,8 +408,8 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-    real(kind=rp), intent(in) :: eddy_ratio
-    logical, intent(in) :: eddy_contributes, enriched
+    type(rom_eddy_viscosity_closure_t), intent(in) :: eddy_viscosity
+    logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
     type(vector_t), intent(inout) :: cost_sum_a
@@ -418,7 +419,7 @@ contains
     integer :: state_index, state_gradient_index, enriched_state_gradient_index
     real(kind=rp) :: viscous_measure, brinkman_measure, scalar_measure
     real(kind=rp) :: time_value, viscous_time_weight, brinkman_time_weight
-    real(kind=rp) :: scalar_time_weight, wv, wb, ws, objective_ratio
+    real(kind=rp) :: scalar_time_weight, wv, wb, ws, viscous_quadratic_scale
     real(kind=rp) :: molecular_cost, closure_cost, state_cost
     integer :: step, i, j
 
@@ -451,8 +452,7 @@ contains
          call neko_error('ROM scalar mixing objective time window contains no timestep')
 
     values = rom_objective_values_t()
-    objective_ratio = 0.0_rp
-    if (eddy_contributes) objective_ratio = eddy_ratio
+    viscous_quadratic_scale = eddy_viscosity%objective_quadratic_scale()
     running_gradient%x = 0.0_rp
     terminal_gradient%x = 0.0_rp
     if (enriched) then
@@ -480,12 +480,11 @@ contains
        if (this%has_viscous) then
           molecular_cost = rom_quadratic_value(state,operators%viscous_constant%x(1), &
                operators%viscous_linear,operators%viscous_quadratic,this%viscous_domain)
-          closure_cost = 0.0_rp
-          if (eddy_ratio > 0.0_rp) closure_cost = 0.5_rp*eddy_ratio* &
-               dot_product(state%x,matmul(operators%viscous_quadratic%x,state%x))/ &
-               max(this%viscous_domain,tiny(1.0_rp))
+          closure_cost = eddy_viscosity%energy(state%x, &
+               operators%viscous_quadratic%x,this%viscous_domain)
           state_cost = molecular_cost
-          if (eddy_contributes) state_cost = state_cost+closure_cost
+          if (eddy_viscosity%contributes_to_objective) &
+               state_cost = state_cost+closure_cost
           values%viscous_molecular = values%viscous_molecular+ &
                dt*viscous_time_weight*molecular_cost
           values%viscous_closure = values%viscous_closure+ &
@@ -494,12 +493,12 @@ contains
           values%objective = values%objective+dt*wv*state_cost
           call rom_quadratic_gradient(state%x,operators%viscous_linear%x, &
                operators%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
-               state_gradient%x,1.0_rp+objective_ratio)
+               state_gradient%x,viscous_quadratic_scale)
           if (enriched) then
              call rom_quadratic_gradient(state%x,operators%enriched_viscous_linear%x, &
                   operators%enriched_viscous_cross%x, &
                   max(this%viscous_domain,tiny(1.0_rp)),enriched_state_gradient%x, &
-                  1.0_rp+objective_ratio)
+                  viscous_quadratic_scale)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+wv*enriched_state_gradient%x
              if (step == n_steps) enriched_terminal_gradient%x = &
