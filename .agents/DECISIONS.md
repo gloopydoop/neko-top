@@ -426,3 +426,14 @@ roles when their ranks happen to match. The owner diagnostic now checks
 distinct equal-rank spaces, in-place value changes, and storage revision
 refresh against direct kernels. CPU comparisons pass within `1e-12`; GPU
 pointer execution remains unverified.
+D192 — 2026-12-13 / fixed full-stress composition / integrated at `77690bc`:
+Keep molecular full-stress selection and its order with velocity convection
+and scalar transport in `rom_operators_t`. Fixed problem assembly supplies
+the policy and explicit spatial inputs; adaptive reassembly retains the
+ordinary path. The URANS CPU owner diagnostic compares composed and explicit
+blocks exactly.
+D193 — 2026-12-13 / eddy-viscosity configuration ownership / integrated at
+`a7e132f`: Parse maximum calibration ratio and objective inclusion inside the
+eddy-viscosity closure. Keep the requested ratio in shared ROM configuration
+because formulation validation consumes it. Default and explicit override
+diagnostics pass, as does the CPU adaptive smoke.
