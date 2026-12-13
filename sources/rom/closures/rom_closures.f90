@@ -3,6 +3,8 @@
 !! Reduced knot operators and lifts then remain owned here for the BDF1
 !! integrator and its exact discrete adjoint.
 module rom_closures
+  use json_module, only: json_file
+  use json_utils, only: json_get, json_get_or_default
   use num_types, only: rp
   use field, only: field_t
   use device, only: HOST_TO_DEVICE
@@ -45,6 +47,7 @@ module rom_closures
 
   type, public :: rom_urans_closure_t
      logical :: enabled = .false.
+     logical :: molecular_full_stress = .false.
      real(kind=rp) :: integration_start_rel = 0.0_rp
      real(kind=rp), allocatable :: knot_times(:)
      type(matrix_t), allocatable :: reduced_operator(:)
@@ -54,6 +57,7 @@ module rom_closures
      integer :: outer_id = -1
      logical :: ready = .false.
    contains
+     procedure, public :: configure => rom_urans_closure_configure
      procedure, public :: init_reduced => rom_urans_closure_init_reduced
      procedure, public :: init => rom_urans_closure_init_reduced
      procedure, public :: free => rom_urans_closure_free
@@ -136,6 +140,26 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Configure closure activation and its molecular stress assembly policy.
+  !! The adjoint Neko setting takes precedence; the fluid setting is the
+  !! legacy fallback, and a nut field requires the full-stress path.
+  subroutine rom_urans_closure_configure(this, enabled, parameters)
+    class(rom_urans_closure_t), intent(inout) :: this
+    logical, intent(in) :: enabled
+    type(json_file), intent(inout) :: parameters
+    this%enabled = enabled
+    call json_get_or_default(parameters, &
+         'case.adjoint_fluid.full_stress_formulation', &
+         this%molecular_full_stress, .false.)
+    if (.not. this%molecular_full_stress .and. &
+         parameters%valid_path('case.fluid.full_stress_formulation')) then
+       call json_get(parameters, 'case.fluid.full_stress_formulation', &
+            this%molecular_full_stress)
+    end if
+    if (parameters%valid_path('case.adjoint_fluid.nut_field')) &
+         this%molecular_full_stress = .true.
+  end subroutine rom_urans_closure_configure
 
   !> Combine active closure declarations: contribution support is a union,
   !! while a requested adjoint path must be supported by every active owner.

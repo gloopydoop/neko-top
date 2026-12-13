@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `7e3951c`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `c839f1b`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -26,8 +26,12 @@ Latest bounded source change: scalar transport cache reuse is keyed by scalar
 mode value/storage revisions as well as ranks. The cache diagnostic rejects
 same-rank revision changes; adaptive smoke preserves scalar-cache reuse across
 velocity-only updates. CPU app and diagnostics aggregate build pass at
-`7e3951c`. Resume with remaining objective/closure configuration consolidation
-and P3B dependency invalidation evidence; gates remain open.
+`7e3951c`. At `c839f1b`, objective trajectory normalization reads directly
+from the objective owner; the CPU aggregate and objective/adaptive diagnostics
+pass. URANS activation/full-stress configuration has now moved to its closure
+owner with default, explicit and disabled states covered by the owner diagnostic.
+Resume with lift/design invalidation and remaining streamed closure evidence;
+gates remain open.
 
 The scalar diffusivity field operation now has direct regression coverage in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`: on the one-rank CPU fixture `field_invcol3` vs copy/`field_invcol2` relative error is `0.0`; full assembly equivalence exits 0 under `5e-13`.
 

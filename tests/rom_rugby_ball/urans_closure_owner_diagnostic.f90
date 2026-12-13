@@ -66,6 +66,16 @@ program rom_urans_closure_owner_diagnostic
   call parameters%update('unsteady', .false., found)
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
+  call closure%configure(.true.,parameters)
+  if (.not. closure%enabled .or. closure%molecular_full_stress) &
+       call neko_error('URANS closure configuration default changed')
+  call parameters%update('case.adjoint_fluid.full_stress_formulation',.true.,found)
+  call closure%configure(.true.,parameters)
+  if (.not. closure%enabled .or. .not. closure%molecular_full_stress) &
+       call neko_error('URANS closure full-stress configuration was not retained')
+  call closure%configure(.false.,parameters)
+  if (closure%enabled .or. .not. closure%molecular_full_stress) &
+       call neko_error('URANS closure activation configuration was not retained')
   select type (fluid_in => simulation%fluid)
   type is (fluid_pnpn_t)
      fluid => fluid_in

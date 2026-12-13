@@ -196,7 +196,6 @@ module rom_problem
      ! Actual ranks after the received POD blocks have been projected and
      ! orthonormalised.
      integer :: history_outer_iterations = 3
-     logical :: urans_full_stress_molecular = .false.
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
      logical :: enable_output = .true.
      logical :: rom_ready = .false.
@@ -448,17 +447,7 @@ contains
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
     this%history_outer_iterations = config%history_outer_iterations
-    this%urans_closure%enabled = config%urans_closure_enabled
-    call json_get_or_default(parameters, &
-         'case.adjoint_fluid.full_stress_formulation', &
-         this%urans_full_stress_molecular, .false.)
-    if (.not. this%urans_full_stress_molecular .and. &
-         parameters%valid_path('case.fluid.full_stress_formulation')) then
-       call json_get(parameters, 'case.fluid.full_stress_formulation', &
-            this%urans_full_stress_molecular)
-    end if
-    if (parameters%valid_path('case.adjoint_fluid.nut_field')) &
-         this%urans_full_stress_molecular = .true.
+    call this%urans_closure%configure(config%urans_closure_enabled,parameters)
     this%basis%rank_forward = 0
     this%basis%rank_adjoint = 0
     this%basis%rank_enriched = 0
@@ -1722,7 +1711,7 @@ contains
     ! operator call. Preserve the full-stress replacement ordering explicitly:
     ! its scalar-free velocity pass precedes the dedicated molecular stress,
     ! then scalar transport is accumulated as a second operator contribution.
-    if (this%has_scalar .and. .not. this%urans_full_stress_molecular) then
+    if (this%has_scalar .and. .not. this%urans_closure%molecular_full_stress) then
        call this%operators%assemble_forward_spatial(this%weights, &
             this%basis%velocity_modes,this%basis%velocity_gradients, &
             this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
@@ -1741,14 +1730,14 @@ contains
             this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
-            .not. this%urans_full_stress_molecular,linear_local,constant_local, &
+            .not. this%urans_closure%molecular_full_stress,linear_local,constant_local, &
             implicit_local,quad_local,overintegration=this%convection_gl,velocity_terms=.true.)
     end if
-    if (this%urans_full_stress_molecular) &
+    if (this%urans_closure%molecular_full_stress) &
          call this%operators%assemble_molecular_full_stress(this%weights, &
               this%basis%velocity_gradients,this%lift%gradient_vectors,nu, &
               implicit_local,constant_local)
-    if (this%has_scalar .and. this%urans_full_stress_molecular) &
+    if (this%has_scalar .and. this%urans_closure%molecular_full_stress) &
          call this%operators%assemble_forward_spatial(this%weights, &
             this%basis%velocity_modes,this%basis%velocity_gradients, &
             this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &

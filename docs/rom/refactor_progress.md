@@ -310,6 +310,13 @@ objective algebra diagnostic, native objective-definition diagnostic, and
 adaptive smoke pass. Continue P3B dependency invalidation and remaining closure
 integration; G2/G3/G6/G8 remain partial.
 
+URANS activation and molecular full-stress selection now belong to the URANS
+closure owner, preserving adjoint/fluid fallback and nut-field override
+precedence. The integrated CPU aggregate builds; its owner diagnostic exercises
+default, explicit full-stress and disabled states and passes with zero projection
+errors. Continue P3B lift/design invalidation and remaining streamed closure
+integration; G2/G3/G6/G8 remain partial.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

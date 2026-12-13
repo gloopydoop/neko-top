@@ -3087,3 +3087,14 @@ Release CPU app and diagnostics aggregate build pass. The objective algebra
 diagnostic exits 0, the mini-case objective definition diagnostic reports all
 three native objective definitions passed, and the adaptive smoke exits 0 with
 8 modes and objective `1.88349396E+01`.
+
+## URANS closure configuration ownership (working tree)
+
+URANS activation and the existing molecular full-stress selection now live in
+`rom_urans_closure_t%configure`. The adjoint full-stress setting, fluid fallback,
+and nut-field override retain their previous precedence. The Release CPU app and
+diagnostics aggregate build pass. `ROM_rugby_ball_urans_closure_owner_diagnostic`
+passes from the mini-case mesh directory and exercises default, explicit
+full-stress and disabled activation states. An initial run from the closure
+example directory could not find its relative `box.nmsh`; rerunning from the
+available mini-case mesh directory completed with zero projection errors.
