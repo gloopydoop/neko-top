@@ -148,6 +148,7 @@ module rom_operators
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
      procedure :: prepare_fixed_metrics => rom_operators_prepare_fixed_metrics
+     procedure :: prepare_objective_blocks => rom_operators_prepare_objective_blocks
      procedure :: assemble_fixed_spatial_blocks => &
           rom_operators_assemble_fixed_spatial_blocks
      procedure :: assemble_adaptive_spatial_blocks => &
@@ -674,6 +675,22 @@ contains
     call neko_scratch_registry%relinquish_matrix([mass_index,trial_mass_index])
     nullify(mass_local,trial_mass_local)
   end subroutine rom_operators_prepare_fixed_metrics
+
+  !> Prepare and clear the reduced objective forms owned by this operator set.
+  !! Same-rank optimization evaluations retain the host-side dense storage.
+  subroutine rom_operators_prepare_objective_blocks(this, rank)
+    class(rom_operators_t), intent(inout) :: this
+    integer, intent(in) :: rank
+    if (rank < 1) call neko_error('ROM objective operator rank must be positive')
+    if (this%viscous_constant%size() /= rank) &
+         call this%viscous_constant%init(rank)
+    if (this%viscous_linear%size() /= rank) &
+         call this%viscous_linear%init(rank)
+    call rom_operators_ensure_matrix(this%viscous_quadratic,rank,rank)
+    this%viscous_constant%x = 0.0_rp
+    this%viscous_linear%x = 0.0_rp
+    this%viscous_quadratic%x = 0.0_rp
+  end subroutine rom_operators_prepare_objective_blocks
 
   !> Prepare persistent forward spatial blocks for a fixed or adaptive basis.
   subroutine rom_operators_prepare_forward_spatial_storage(this, rank)

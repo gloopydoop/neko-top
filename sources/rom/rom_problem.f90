@@ -1608,9 +1608,7 @@ contains
          this%convection_gl,this%has_scalar,this%dealias,nu,this%operators%trial_mass, &
          this%operators%fixed_linear,this%operators%fixed_implicit, &
          this%operators%quadratic,max(0,this%output%get_outer_iteration()),pe_rank==0)
-    call this%operators%viscous_constant%init(r); call this%operators%viscous_linear%init(r)
-    call this%operators%viscous_quadratic%init(r,r); this%operators%viscous_constant%x = 0.0_rp
-    this%operators%viscous_linear%x = 0.0_rp; this%operators%viscous_quadratic%x = 0.0_rp
+    call this%operators%prepare_objective_blocks(r)
     ! Project Neko's canonical initial condition after subtracting the same
     ! spatial lift used to homogenise the streamed POD snapshots.  The fields
     ! are read from the reset Neko case itself rather than from a cached lift

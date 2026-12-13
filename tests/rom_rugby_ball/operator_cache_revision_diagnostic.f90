@@ -8,6 +8,7 @@ program rom_operator_cache_revision_diagnostic
   use rom_assembly, only: rom_assemble_brinkman_petrov
   use rom_model, only: rom_model_t
   use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
+  use utils, only: neko_error
   implicit none
 
   type(rom_operators_t) :: operators
@@ -229,6 +230,22 @@ program rom_operator_cache_revision_diagnostic
   call operators%prepare_quadratic_blocks(2)
   operators%quadratic(1)%x = quadratic_local(1)%x
   operators%quadratic(2)%x = quadratic_local(2)%x
+  call operators%prepare_objective_blocks(2)
+  operators%viscous_constant%x = 1.0_rp
+  operators%viscous_linear%x = 2.0_rp
+  operators%viscous_quadratic%x = 3.0_rp
+  call operators%prepare_objective_blocks(2)
+  if (any(operators%viscous_constant%x /= 0.0_rp) .or. &
+       any(operators%viscous_linear%x /= 0.0_rp) .or. &
+       any(operators%viscous_quadratic%x /= 0.0_rp)) &
+       call neko_error('same-rank objective operator preparation did not reset values')
+  call operators%prepare_objective_blocks(1)
+  if (operators%viscous_constant%size() /= 1 .or. &
+       operators%viscous_linear%size() /= 1 .or. &
+       operators%viscous_quadratic%get_nrows() /= 1 .or. &
+       operators%viscous_quadratic%get_ncols() /= 1) &
+       call neko_error('objective operator preparation did not rebuild on rank change')
+  call operators%prepare_objective_blocks(2)
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local)
   call operators%set_enriched_blocks(mass_local,linear_local,implicit_local)
