@@ -3770,3 +3770,7 @@ The viscous, Brinkman and scalar-mixing presence flags are private to `rom_objec
 ## Objective-owned eddy-fit interval (`77d46c5`)
 
 The objective configuration now selects the reference eddy-viscosity fit window, owning the existing objective interval union, trajectory clipping and full-trajectory fallback. `rom_eddy_viscosity_fit` calls that method and the duplicate free helper is removed. CPU app, mini-app and full diagnostics aggregate builds pass; native objective-definition diagnostic exits 0 with all 3 definitions. Independent Terra review confirms the old interval logic is preserved. No calibration policy changed.
+
+## URANS reference-payload lifecycle (`ef6872d`)
+
+Knot times, streamed fields and fields-per-knot are private. `receive` now uses local recovery buffers then transfers them through `adopt_reference_payload`; the owner validates metadata/count, copies times and move_allocs field storage. `mark_received` is private. CPU app, mini-app and URANS owner/FF diagnostic targets build; the owner diagnostic exits 0 with full-stress policy and time/operator/lift projection errors all zero. Independent Terra review confirms protocol and scientific behavior unchanged. Production recovery/downstream validation still covers finite/order and field-layout constraints; adoption only checks metadata/count. Streamed production-fit evidence is still unverified.
