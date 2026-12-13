@@ -2,13 +2,18 @@
 program rom_spatial_closure_owner_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp
+  use json_module, only: json_file
+  use json_utils_ext, only: json_read_file
   use matrix, only: matrix_t
-  use rom_closures, only: rom_spatial_closure_t, rom_closure_capabilities_t
+  use rom_closures, only: rom_spatial_closure_t, rom_closure_capabilities_t, &
+       rom_closure_compatibility_t
   use utils, only: neko_error
   implicit none
 
   type(rom_spatial_closure_t) :: closure
   type(rom_closure_capabilities_t) :: capabilities
+  type(rom_closure_compatibility_t) :: compatibility
+  type(json_file) :: parameters
   type(matrix_t) :: diffusion, linear, quadratic(2)
   real(kind=rp) :: times(3), coefficients(2,3), targets(2,3)
   real(kind=rp) :: high_convection(2,3), lift_convection(2)
@@ -17,8 +22,22 @@ program rom_spatial_closure_owner_diagnostic
   integer :: forward_indices(1)
   integer :: i, k
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
+  logical :: found
+  character(len=1024) :: case_file
 
+  if (command_argument_count() /= 1) &
+       call neko_error('Usage: spatial_closure_owner_diagnostic CASE')
+  call get_command_argument(1,case_file)
   call neko_init()
+  parameters = json_read_file(trim(case_file))
+  call parameters%update('optimization.solver.rom.spatial_closure.enabled', &
+       .true.,found)
+  call parameters%update('state_recovery.type','pod',found)
+  call closure%configure_from_json(parameters)
+  call closure%validate_configuration(compatibility,parameters)
+  if (.not. closure%enabled .or. closure%fd_check .or. &
+       closure%relative_cutoff /= 0.0_rp) call neko_error( &
+       'spatial closure JSON configuration owner changed defaults')
   call closure%capabilities(capabilities)
   if (.not. capabilities%fits_reference_trajectory .or. &
        .not. capabilities%diagnostic_fit_only .or. &

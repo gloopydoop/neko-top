@@ -15,7 +15,8 @@ module rom_problem
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
-       rom_spatial_closure_t, rom_closure_capabilities_t
+       rom_spatial_closure_t, rom_closure_capabilities_t, &
+       rom_closure_compatibility_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
@@ -426,6 +427,7 @@ contains
     type(json_file), intent(inout) :: parameters
     class(problem_t), intent(in) :: problem
     type(rom_config_t) :: config
+    type(rom_closure_compatibility_t) :: closure_compatibility
     type(json_file) :: numerics_parameters
     logical :: dealias, variable_dt
     integer :: time_order, polynomial_order
@@ -436,16 +438,31 @@ contains
     this%basis%basis_adjoint = trim(config%basis_adjoint)
     this%basis%basis_forward_modes = config%basis_forward_modes
     this%basis%basis_adjoint_modes = config%basis_adjoint_modes
-    call this%memory_closure%configure(config%memory_closure_enabled, &
-         config%memory_closure_use_history,config%memory_closure_tau, &
-         config%memory_closure_relative_ridge)
-    call this%spatial_closure%configure(config%spatial_closure_enabled, &
-         config%spatial_closure_fd_check,config%spatial_closure_relative_cutoff)
+    call this%memory_closure%configure_from_json(parameters)
+    call this%spatial_closure%configure_from_json(parameters)
     this%formulation = trim(config%formulation)
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
     this%history_outer_iterations = config%history_outer_iterations
-    call this%urans_closure%configure(config%urans_closure_enabled,parameters)
+    call this%urans_closure%configure_from_json(parameters)
+    call this%eddy_viscosity%configure_from_json(config%basis_transform,parameters)
+    closure_compatibility%basis_forward = config%basis_forward
+    closure_compatibility%basis_adjoint = config%basis_adjoint
+    closure_compatibility%formulation = config%formulation
+    closure_compatibility%basis_transform = config%basis_transform
+    closure_compatibility%sensitivity_source = config%sensitivity_source
+    closure_compatibility%time_scheme = config%time_scheme
+    closure_compatibility%differentiate_basis = config%differentiate_basis
+    closure_compatibility%diagnostic_audit = config%diagnostic_audit
+    closure_compatibility%spatial_closure_enabled = this%spatial_closure%enabled
+    closure_compatibility%urans_closure_enabled = this%urans_closure%enabled
+    closure_compatibility%history_outer_iterations = config%history_outer_iterations
+    closure_compatibility%inner_iterations = config%inner_iterations
+    closure_compatibility%basis_forward_modes = config%basis_forward_modes
+    closure_compatibility%eddy_viscosity_ratio = this%eddy_viscosity%requested_ratio
+    call this%memory_closure%validate_configuration(closure_compatibility,parameters)
+    call this%spatial_closure%validate_configuration(closure_compatibility,parameters)
+    call this%urans_closure%validate_configuration(closure_compatibility,parameters)
     this%basis%rank_forward = 0
     this%basis%rank_adjoint = 0
     this%basis%rank_enriched = 0
@@ -470,7 +487,6 @@ contains
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call this%basis%configure_transform(this%basis_transform)
     this%dealias = config%dealias
-    call this%eddy_viscosity%configure(config%eddy_viscosity_ratio,parameters)
     if (this%dealias .and. this%basis_transform_adaptive) call neko_error( &
          'ROM dealiasing currently requires a fixed basis (basis_transform=none)')
     this%dealias_gl_order = 0

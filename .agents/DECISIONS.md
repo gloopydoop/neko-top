@@ -488,3 +488,12 @@ BC projector and row selection remain unchanged; the value revision advances
 when this preprocessing modifies the representation. CPU app and diagnostic
 aggregate builds pass; nonorthogonal, cache, scalar transport and adaptive
 scalar smoke checks pass. No spatial dictionary copy was introduced.
+D201 — 2026-12-13 / closure configuration ownership / integrated at pending:
+Keep closure-specific JSON parsing and closure compatibility validation with
+the memory, spatial POD, URANS, and eddy-viscosity owners. `rom_config_t`
+retains shared ROM controls; `rom_problem` passes only a small compatibility
+record to concrete validators. Preserve all former defaults and reject rules.
+The CPU aggregate and closure owner diagnostics build/pass; Python formulation
+configuration passes all supported basis pairs. The early lift still reads
+URANS mode to enforce fixed native BCs before closure initialization. Full
+streamed production fitting remains unverified.

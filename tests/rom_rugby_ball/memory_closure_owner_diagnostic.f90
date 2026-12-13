@@ -2,9 +2,12 @@
 program rom_memory_closure_owner_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp, i8
+  use json_module, only: json_file
+  use json_utils_ext, only: json_read_file
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_closures, only: rom_memory_closure_t, rom_closure_capabilities_t
+  use rom_closures, only: rom_memory_closure_t, rom_closure_capabilities_t, &
+       rom_closure_compatibility_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -15,6 +18,8 @@ program rom_memory_closure_owner_diagnostic
   type(rom_memory_closure_t) :: closure
   type(rom_memory_closure_t) :: linear_closure
   type(rom_eddy_viscosity_closure_t) :: eddy
+  type(json_file) :: eddy_parameters
+  type(rom_closure_compatibility_t) :: compatibility
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_closure_capabilities_t) :: combined_capabilities
   type(matrix_t) :: quadratic(1)
@@ -30,8 +35,25 @@ program rom_memory_closure_owner_diagnostic
   integer :: indices(1), i
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
   logical :: fit_required
+  logical :: found
+  character(len=1024) :: case_file
 
+  if (command_argument_count() /= 1) &
+       call neko_error('Usage: memory_closure_owner_diagnostic CASE')
+  call get_command_argument(1,case_file)
   call neko_init()
+  eddy_parameters = json_read_file(trim(case_file))
+  call eddy_parameters%update( &
+       'optimization.solver.rom.memory_closure.enabled',.true.,found)
+  call eddy_parameters%update( &
+       'optimization.solver.rom.memory_closure.use_history',.true.,found)
+  call eddy_parameters%update('state_recovery.type','pod',found)
+  call eddy_parameters%update('state_recovery.forward_stream.n_modes',2,found)
+  call closure%configure_from_json(eddy_parameters)
+  compatibility%basis_forward_modes = 2
+  call closure%validate_configuration(compatibility,eddy_parameters)
+  if (.not. closure%enabled .or. .not. closure%use_history) &
+       call neko_error('memory closure JSON configuration owner changed defaults')
   combined_capabilities%exact_discrete_adjoint = .true.
   combined_capabilities%projected_adjoint = .true.
   capabilities%explicit_residual = .true.
@@ -55,11 +77,13 @@ program rom_memory_closure_owner_diagnostic
        combined_capabilities%projected_adjoint) &
        call neko_error('closure capability composition accepted an unsupported adjoint path')
 
-  call eddy%configure(0.25_rp,20.0_rp,.true.)
+  call eddy%configure(0.25_rp,'none',eddy_parameters)
   call eddy%prepare_calibration(fit_required)
   if (fit_required .or. .not. eddy%calibrated .or. eddy%ratio /= 0.25_rp) &
        call neko_error('eddy-viscosity owner did not select its fixed ratio')
-  call eddy%configure(-1.0_rp,20.0_rp,.true.)
+  call eddy_parameters%update( &
+       'optimization.solver.rom.eddy_viscosity.include_in_objective',.true.,found)
+  call eddy%configure(-1.0_rp,'none',eddy_parameters)
   call eddy%capabilities(capabilities)
   if (.not. capabilities%implicit_step_matrix .or. &
        .not. capabilities%projected_adjoint .or. &

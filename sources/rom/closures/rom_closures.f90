@@ -45,9 +45,30 @@ module rom_closures
      procedure, public :: merge => rom_closure_capabilities_merge
   end type rom_closure_capabilities_t
 
+  !> Shared ROM settings consumed only by closure compatibility checks.
+  !! This record deliberately excludes runtime problem state and fit data.
+  type, public :: rom_closure_compatibility_t
+     character(len=32) :: basis_forward = 'forward'
+     character(len=32) :: basis_adjoint = 'forward'
+     character(len=64) :: formulation = 'forward_galerkin'
+     character(len=32) :: basis_transform = 'none'
+     character(len=32) :: sensitivity_source = 'exact_galerkin'
+     character(len=32) :: time_scheme = 'bdf1'
+     logical :: differentiate_basis = .false.
+     logical :: diagnostic_audit = .false.
+     logical :: spatial_closure_enabled = .false.
+     logical :: urans_closure_enabled = .false.
+     integer :: history_outer_iterations = 1
+     integer :: inner_iterations = 1
+     integer :: basis_forward_modes = 0
+     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
+  end type rom_closure_compatibility_t
+
   type, public :: rom_urans_closure_t
      logical :: enabled = .false.
      logical :: molecular_full_stress = .false.
+     character(len=16), private :: representation = 'direct'
+     character(len=16), private :: objective_statistics = 'reference'
      real(kind=rp) :: integration_start_rel = 0.0_rp
      real(kind=rp), allocatable :: knot_times(:)
      type(matrix_t), allocatable :: reduced_operator(:)
@@ -58,6 +79,10 @@ module rom_closures
      logical :: ready = .false.
    contains
      procedure, public :: configure => rom_urans_closure_configure
+     procedure, public :: configure_from_json => &
+          rom_urans_closure_configure_from_json
+     procedure, public :: validate_configuration => &
+          rom_urans_closure_validate_configuration
      procedure, public :: init_reduced => rom_urans_closure_init_reduced
      procedure, public :: init => rom_urans_closure_init_reduced
      procedure, public :: free => rom_urans_closure_free
@@ -91,6 +116,10 @@ module rom_closures
      real(kind=rp), private :: runtime_tau = 0.0_rp
    contains
      procedure, public :: configure => rom_memory_closure_configure
+     procedure, public :: configure_from_json => &
+          rom_memory_closure_configure_from_json
+     procedure, public :: validate_configuration => &
+          rom_memory_closure_validate_configuration
      procedure, public :: fit => rom_memory_closure_fit
      procedure, public :: project_reference => rom_memory_closure_project_reference
      procedure, public :: set_runtime => rom_memory_closure_set_runtime
@@ -132,6 +161,10 @@ module rom_closures
      real(kind=rp) :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
    contains
      procedure, public :: configure => rom_spatial_closure_configure
+     procedure, public :: configure_from_json => &
+          rom_spatial_closure_configure_from_json
+     procedure, public :: validate_configuration => &
+          rom_spatial_closure_validate_configuration
      procedure, public :: fit => rom_spatial_closure_fit
      procedure, public :: form_residual_targets => rom_spatial_closure_form_residual_targets
      procedure, public :: project_reference => rom_spatial_closure_project_reference
@@ -160,6 +193,135 @@ contains
     if (parameters%valid_path('case.adjoint_fluid.nut_field')) &
          this%molecular_full_stress = .true.
   end subroutine rom_urans_closure_configure
+
+  subroutine rom_urans_closure_configure_from_json(this, parameters)
+    class(rom_urans_closure_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: mode, representation, statistics
+    logical :: enabled
+    call json_get_or_default(parameters,'optimization.solver.rom.urans_closure.mode', &
+         mode,'off')
+    mode = trim(adjustl(mode))
+    select case (mode)
+    case ('off')
+       enabled = .false.
+    case ('eddy')
+       enabled = .true.
+    case default
+       call neko_error('optimization.solver.rom.urans_closure.mode must be off or eddy')
+    end select
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.urans_closure.representation',representation,'direct')
+    representation = trim(adjustl(representation))
+    if (representation /= 'direct') call neko_error( &
+         'optimization.solver.rom.urans_closure.representation must be direct')
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.urans_closure.objective_statistics',statistics, &
+         'reference')
+    statistics = trim(adjustl(statistics))
+    if (statistics /= 'reference' .and. statistics /= 'mean_only') &
+         call neko_error('urans_closure.objective_statistics must be reference or mean_only')
+    call this%configure(enabled,parameters)
+    this%representation = representation
+    this%objective_statistics = statistics
+  end subroutine rom_urans_closure_configure_from_json
+
+  subroutine rom_urans_closure_validate_configuration(this, compatibility, &
+       parameters)
+    class(rom_urans_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: recovery_type
+    if (.not. this%enabled) return
+    call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
+    if (trim(recovery_type) /= 'urans_pod') call neko_error( &
+         'URANS ROM closure requires state_recovery.type=urans_pod')
+    if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+         trim(compatibility%basis_adjoint) == 'forward') .or. &
+         (trim(compatibility%basis_forward) == 'enriched' .and. &
+         trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+         'URANS ROM closure currently supports only equal-space F:F or E:E bases')
+    if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+         'URANS ROM closure cannot be combined with legacy eddy_viscosity.ratio')
+    if (this%objective_statistics == 'reference') call neko_error( &
+         'URANS ROM reference objective requires trace_R and scalar variance '// &
+         'payload support; select mean_only explicitly')
+    if (trim(compatibility%basis_transform) /= 'none') call neko_error( &
+         'URANS ROM closure does not support adaptive or transformed bases')
+    if (compatibility%history_outer_iterations /= 1) call neko_error( &
+         'URANS ROM currently requires history_outer_iterations=1')
+  end subroutine rom_urans_closure_validate_configuration
+
+  subroutine rom_memory_closure_validate_configuration(this, compatibility, parameters)
+    class(rom_memory_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: recovery_type
+    integer :: stream_rank
+    if (.not. this%enabled) return
+    if (compatibility%spatial_closure_enabled .or. &
+         compatibility%urans_closure_enabled .or. &
+         compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+         'memory_closure is independent of spatial/URANS/eddy viscosity closures')
+    call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
+    if (trim(recovery_type) /= 'pod' .and. trim(recovery_type) /= 'rom') &
+         call neko_error('memory_closure requires ordinary streamed POD recovery')
+    call json_get(parameters,'state_recovery.forward_stream.n_modes',stream_rank)
+    if (compatibility%basis_forward_modes > 0 .and. &
+         stream_rank /= compatibility%basis_forward_modes) call neko_error( &
+         'memory_closure requires matching forward recovery and ROM ranks')
+    if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+         trim(compatibility%basis_adjoint) == 'forward') .or. &
+         (trim(compatibility%basis_forward) == 'enriched' .and. &
+         trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+         'memory_closure supports only F:F and E:E')
+    if (trim(compatibility%formulation) /= 'forward_galerkin' .and. &
+         trim(compatibility%formulation) /= 'enriched_galerkin') call neko_error( &
+         'memory_closure requires a square matching Galerkin basis')
+    if (trim(compatibility%basis_transform) /= 'none' .or. &
+         compatibility%differentiate_basis .or. &
+         compatibility%history_outer_iterations /= 1 .or. &
+         compatibility%diagnostic_audit .or. &
+         trim(compatibility%sensitivity_source) /= 'exact_galerkin' .or. &
+         trim(compatibility%time_scheme) /= 'bdf1') call neko_error( &
+         'memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
+  end subroutine rom_memory_closure_validate_configuration
+
+  subroutine rom_spatial_closure_validate_configuration(this, compatibility, parameters)
+    class(rom_spatial_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: recovery_type
+    if (.not. this%enabled) return
+    if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+         trim(compatibility%basis_adjoint) == 'forward') .or. &
+         (trim(compatibility%basis_forward) == 'enriched' .and. &
+         trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+         'spatial POD closure currently supports only F:F or E:E bases')
+    if (trim(compatibility%formulation) /= 'forward_galerkin' .and. &
+         trim(compatibility%formulation) /= 'enriched_galerkin') call neko_error( &
+         'spatial POD closure requires a square Galerkin trial/test family')
+    if (compatibility%history_outer_iterations /= 1) call neko_error( &
+         'spatial POD closure requires history_outer_iterations=1')
+    if (trim(compatibility%basis_transform) /= 'none' .or. &
+         compatibility%differentiate_basis) call neko_error( &
+         'spatial POD closure requires basis_transform=none and '// &
+         'differentiate_basis=false')
+    if (trim(compatibility%sensitivity_source) /= 'exact_galerkin') &
+         call neko_error('spatial POD closure requires sensitivity_source=exact_galerkin')
+    if (compatibility%diagnostic_audit) call neko_error( &
+         'spatial POD closure does not support diagnostic_audit; use exact_galerkin sensitivity')
+    if (trim(compatibility%time_scheme) /= 'bdf1') call neko_error( &
+         'spatial POD closure currently requires time_scheme=bdf1')
+    if (this%fd_check .and. compatibility%inner_iterations < 1) &
+         call neko_error('spatial closure frozen directional FD check requires '// &
+         'at least one MMA inner iteration')
+    call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
+    if (trim(recovery_type) /= 'pod' .and. trim(recovery_type) /= 'rom') &
+         call neko_error('spatial POD closure requires ordinary POD/ROM state recovery')
+    if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+         'spatial POD closure cannot be combined with molecular eddy_viscosity')
+  end subroutine rom_spatial_closure_validate_configuration
 
   !> Combine active closure declarations: contribution support is a union,
   !! while a requested adjoint path must be supported by every active owner.
@@ -272,6 +434,22 @@ contains
     this%relative_ridge = relative_ridge
   end subroutine rom_memory_closure_configure
 
+  subroutine rom_memory_closure_configure_from_json(this, parameters)
+    class(rom_memory_closure_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    logical :: enabled, use_history
+    real(kind=rp) :: tau, relative_ridge
+    call json_get_or_default(parameters,'optimization.solver.rom.memory_closure.enabled', &
+         enabled,.false.)
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.memory_closure.use_history',use_history,.true.)
+    call json_get_or_default(parameters,'optimization.solver.rom.memory_closure.tau', &
+         tau,0.1_rp)
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.memory_closure.relative_ridge',relative_ridge,0.01_rp)
+    call this%configure(enabled,use_history,tau,relative_ridge)
+  end subroutine rom_memory_closure_configure_from_json
+
   subroutine rom_spatial_closure_configure(this, enabled, fd_check, relative_cutoff)
     class(rom_spatial_closure_t), intent(inout) :: this
     logical, intent(in) :: enabled, fd_check
@@ -285,6 +463,22 @@ contains
     this%fd_check = fd_check
     this%relative_cutoff = relative_cutoff
   end subroutine rom_spatial_closure_configure
+
+  subroutine rom_spatial_closure_configure_from_json(this, parameters)
+    class(rom_spatial_closure_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    logical :: enabled, fd_check
+    real(kind=rp) :: relative_cutoff
+    call json_get_or_default(parameters,'optimization.solver.rom.spatial_closure.enabled', &
+         enabled,.false.)
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.spatial_closure.frozen_directional_fd_check', &
+         fd_check,.false.)
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.spatial_closure.relative_cutoff', &
+         relative_cutoff,0.0_rp)
+    call this%configure(enabled,fd_check,relative_cutoff)
+  end subroutine rom_spatial_closure_configure_from_json
 
   !> Store the runtime part of the frozen temporal memory closure.
   subroutine rom_memory_closure_set_runtime(this, indices, operator, tau)

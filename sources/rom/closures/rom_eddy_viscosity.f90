@@ -31,6 +31,8 @@ module rom_eddy_viscosity
      logical :: calibrated = .false.
    contains
      procedure, public :: configure => rom_eddy_viscosity_configure
+     procedure, public :: configure_from_json => &
+          rom_eddy_viscosity_configure_from_json
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
      procedure, public :: objective_fit_window => rom_eddy_viscosity_objective_fit_window
@@ -55,9 +57,10 @@ contains
     capabilities%overintegrated_quadrature = .true.
   end subroutine rom_eddy_viscosity_capabilities
 
-  subroutine rom_eddy_viscosity_configure(this, requested_ratio, parameters)
+  subroutine rom_eddy_viscosity_configure(this, requested_ratio, basis_transform, parameters)
     class(rom_eddy_viscosity_closure_t), intent(inout) :: this
     real(kind=rp), intent(in) :: requested_ratio
+    character(len=*), intent(in) :: basis_transform
     type(json_file), intent(inout) :: parameters
     real(kind=rp) :: max_ratio
     logical :: contributes_to_objective
@@ -70,10 +73,22 @@ contains
          call neko_error('ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
     if (max_ratio <= 0.0_rp) &
          call neko_error('ROM eddy_viscosity.max_ratio must be positive')
+    if (requested_ratio /= 0.0_rp .and. trim(basis_transform) /= 'none') &
+         call neko_error('ROM eddy viscosity currently requires a fixed basis')
     this%requested_ratio = requested_ratio
     this%max_ratio = max_ratio
     this%contributes_to_objective = contributes_to_objective
   end subroutine rom_eddy_viscosity_configure
+
+  subroutine rom_eddy_viscosity_configure_from_json(this, basis_transform, parameters)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    character(len=*), intent(in) :: basis_transform
+    type(json_file), intent(inout) :: parameters
+    real(kind=rp) :: requested_ratio
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.eddy_viscosity.ratio',requested_ratio,0.0_rp)
+    call this%configure(requested_ratio,basis_transform,parameters)
+  end subroutine rom_eddy_viscosity_configure_from_json
 
   !> Select the configured fixed ratio or request the reference fit once.
   subroutine rom_eddy_viscosity_prepare_calibration(this, fit_required)

@@ -19,6 +19,7 @@ module rom_lift
   use no_slip, only: no_slip_t
   use scalar_pnpn, only: scalar_pnpn_t
   use json_module, only: json_file
+  use json_utils, only: json_get_or_default
   use field_math, only: field_add2s2, field_copy
   use operators, only: grad
   use scratch_registry, only: neko_scratch_registry
@@ -91,6 +92,7 @@ contains
     type(json_file) :: unused_parameters
     logical :: found
     character(len=64) :: source
+    character(len=:), allocatable :: urans_mode
     integer :: component, direction
 
     call this%free()
@@ -102,7 +104,8 @@ contains
        return
     end if
     call rom_parameters%init(neko_case%params)
-    if (rom_parameters%urans_closure_enabled) then
+    call json_get_or_default(unused_parameters,'urans_closure.mode',urans_mode,'off')
+    if (trim(adjustl(urans_mode)) == 'eddy') then
        call rom_lift_check_fixed_velocity_bcs(neko_case%fluid%bcs_vel)
        if (allocated(neko_case%scalars)) then
           if (size(neko_case%scalars%scalar_fields) > 0) then

@@ -364,3 +364,9 @@ streamed closure fitting bind borrowed basis-owned views; scalar boundary
 projection is now a basis operation. The CPU application and diagnostics
 aggregate build, nonorthogonal/cache/scalar transport diagnostics and adaptive
 scalar smoke pass. The constrained CPU production comparison remains open.
+
+Latest active source package moves closure JSON parsing and closure-specific
+compatibility validation into the memory, spatial POD, URANS and eddy-viscosity
+owners. The full CPU aggregate and all closure owner diagnostics build/pass;
+Python supported-pair checks pass. The constrained CPU production comparison
+remains open.

@@ -3289,3 +3289,23 @@ errors are unchanged at roundoff scale. The adaptive scalar sensitivity smoke
 also exits 0 with 8 modes and objective `1.88349396E+01`; the established
 experimental algebraic warning remains. No dictionary copy was added and no
 projection or scalar boundary mathematics changed.
+
+## Closure configuration ownership
+
+`rom_config_t` now holds shared ROM controls only. Memory, spatial POD,
+URANS, and eddy-viscosity owners parse their own JSON settings and validate
+their supported combinations against a small closure compatibility record.
+The validation rules and error conditions for basis pairs, recovery modes,
+history, transforms, objectives, and cross-closure combinations were moved
+without changing the accepted combination set. The lift retains its early
+URANS-mode query because it must enforce native fixed-boundary requirements
+before closure initialization.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini`, the diagnostics
+aggregate, and all three closure owner diagnostics passes. Memory and spatial
+owner diagnostics exercise their JSON configuration and valid compatibility
+path; the URANS diagnostic exercises off/eddy configuration, `mean_only`
+validation, full-stress composition, and basis projection. Their fit errors
+remain `3.88345e-16`, `0`, and `0`, respectively. The Python formulation
+configuration diagnostic passes for all four supported basis pairs. Full
+streamed production closure fitting remains unverified under G6.

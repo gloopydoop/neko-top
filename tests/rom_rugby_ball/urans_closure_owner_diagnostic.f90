@@ -12,7 +12,8 @@ program rom_urans_closure_owner_diagnostic
   use fluid_pnpn, only: fluid_pnpn_t
   use user, only: user_setup
   use neko_ext, only: field_to_vector
-  use rom_closures, only: rom_urans_closure_t, rom_closure_capabilities_t
+  use rom_closures, only: rom_urans_closure_t, rom_closure_capabilities_t, &
+       rom_closure_compatibility_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_operators, only: rom_operators_t
@@ -31,6 +32,7 @@ program rom_urans_closure_owner_diagnostic
   type(rom_urans_closure_t) :: closure
   type(rom_eddy_viscosity_closure_t) :: eddy_closure
   type(rom_closure_capabilities_t) :: capabilities
+  type(rom_closure_compatibility_t) :: compatibility
   type(rom_basis_t) :: basis
   type(rom_lift_t) :: spatial_lift
   type(vector_t) :: weights
@@ -71,7 +73,7 @@ program rom_urans_closure_owner_diagnostic
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   call parameters%update('unsteady', .false., found)
-  call eddy_closure%configure(0.0_rp,parameters)
+  call eddy_closure%configure(0.0_rp,'none',parameters)
   if (eddy_closure%max_ratio /= 20.0_rp .or. &
        .not. eddy_closure%contributes_to_objective) &
        call neko_error('eddy-viscosity closure default configuration changed')
@@ -79,13 +81,31 @@ program rom_urans_closure_owner_diagnostic
        4.5_rp,found)
   call parameters%update('optimization.solver.rom.eddy_viscosity.include_in_objective', &
        .false.,found)
-  call eddy_closure%configure(-1.0_rp,parameters)
+  call eddy_closure%configure(-1.0_rp,'none',parameters)
   if (eddy_closure%max_ratio /= 4.5_rp .or. &
        eddy_closure%contributes_to_objective .or. &
        eddy_closure%requested_ratio /= -1.0_rp) &
        call neko_error('eddy-viscosity closure explicit configuration changed')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
+  call parameters%update('optimization.solver.rom.urans_closure.mode', &
+       'off',found)
+  call closure%configure_from_json(parameters)
+  if (closure%enabled) call neko_error( &
+       'URANS closure JSON default should leave the closure disabled')
+  call parameters%update('optimization.solver.rom.urans_closure.mode', &
+       'eddy',found)
+  call parameters%update('optimization.solver.rom.urans_closure.objective_statistics', &
+       'mean_only',found)
+  call parameters%update('state_recovery.type','urans_pod',found)
+  call closure%configure_from_json(parameters)
+  compatibility%basis_forward = 'enriched'
+  compatibility%basis_adjoint = 'enriched'
+  compatibility%formulation = 'enriched_galerkin'
+  compatibility%history_outer_iterations = 1
+  call closure%validate_configuration(compatibility,parameters)
+  if (.not. closure%enabled) call neko_error( &
+       'URANS closure JSON configuration failed to activate the owner')
   call closure%configure(.true.,parameters)
   if (.not. closure%enabled .or. closure%molecular_full_stress) &
        call neko_error('URANS closure configuration default changed')
