@@ -21,6 +21,7 @@ program rom_nonorthogonal_dictionary_diagnostic
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
        rom_sensitivity_accumulate_initial_projection_cotangents, &
        rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
+  use rom_objectives, only: rom_objective_config_t
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
@@ -36,6 +37,7 @@ program rom_nonorthogonal_dictionary_diagnostic
   real(kind=rp) :: unused_sensitivity
   type(matrix_t) :: scratch_states, scratch_adjoint
   type(rom_basis_t) :: metric_basis, shared_basis
+  type(rom_objective_config_t) :: objectives
   type(matrix_t) :: basis_trial_metric, basis_test_metric, basis_cross_metric
   type(vector_t) :: basis_weights
   real(kind=rp), parameter :: metric(n) = [0.8_rp,1.3_rp,1.1_rp,1.7_rp]
@@ -201,6 +203,8 @@ contains
     moments%new_state = 1.2_rp; moments%lambda = 0.6_rp
     viscous_first = 0.4_rp; viscous_second = 0.2_rp
     brinkman_first = 0.3_rp; brinkman_second = 0.5_rp
+    call objectives%set_prepared_mask('viscous_dissipation',viscous_mask,1.0_rp)
+    call objectives%set_prepared_mask('brinkman_dissipation',brinkman_mask,1.0_rp)
     call product%init(n); call product_two%init(n)
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
          basis,moments,local_dt,values,gradients,product)
@@ -254,7 +258,7 @@ contains
        end do
     end do
     call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-         basis,lift,moments,local_dt,0.9_rp,chi,viscous_mask,brinkman_mask, &
+         basis,lift,moments,local_dt,0.9_rp,chi,objectives, &
          viscous_first,viscous_second,brinkman_first,brinkman_second, &
          values,gradients,product,product_two)
     do c = 1,3

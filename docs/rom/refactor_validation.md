@@ -3923,3 +3923,13 @@ two-point minimum guards against acceptance at one isolated step.
 - Run from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213`: `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_production_rom_gradient_diagnostic ROM_low_Re_mini.case unused viscous manufactured` — exit 0; full log `/tmp/rom_gradient_pullback_current.log`.
 - At `2e-3`, mapped-chi/design errors are `1.094e-13`/`1.084e-13`; at `1e-3`, `2.197e-13`/`2.194e-13`, against unchanged `4.188e-12` tolerances. The finite-difference estimates differ by about `1.1e-13`; smaller steps show increasing cancellation error. Best scaled errors are `0.02612`/`0.02588`.
 - Independent Terra source/log review — PASS for the diagnostic change and two-point guard. The manufactured basis still emits its existing failed admissibility-projection warning, and optimizer pairing gap (`3.748e-7`) remains outside this test's acceptance; G4–G5 remain partial.
+
+## Nonorthogonal dictionary diagnostic API repair (`de537be`)
+
+Updated the synthetic BDF1 mode-cotangent fixture to provide its viscous and
+Brinkman masks through `rom_objective_config_t`, matching the current
+sensitivity-owner contract. The expected arrays and contraction formulas are
+unchanged.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; physical trajectory error `1.1102e-16`, objective error `1.7347e-18`, exact sensitivity error `1.0842e-19`, maximum BDF1 sensitivity FD error `3.0570e-13`.
