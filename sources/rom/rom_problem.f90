@@ -1398,9 +1398,7 @@ contains
 
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
-    call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config%has_brinkman, &
-         this%objective_config%brinkman_mask, &
-         this%objective_config%brinkman_domain, &
+    call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config, &
          this%objective_values%cost_total, this%cost_sum_a, &
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &

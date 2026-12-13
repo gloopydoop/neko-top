@@ -3098,3 +3098,12 @@ passes from the mini-case mesh directory and exercises default, explicit
 full-stress and disabled activation states. An initial run from the closure
 example directory could not find its relative `box.nmsh`; rerunning from the
 available mini-case mesh directory completed with zero projection errors.
+
+## Sensitivity reuse of objective configuration (working tree)
+
+`rom_sensitivity_compute_density` now consumes the objective configuration
+owner for Brinkman enablement, mask and domain normalization instead of
+receiving duplicate values. The integrated CPU app and diagnostic aggregate
+build pass. `ROM_rugby_ball_sensitivity_correlation_diagnostic` passes both
+exact and projected raw-density checks; adaptive smoke exits 0 with 8 modes and
+objective `1.88349396E+01`.

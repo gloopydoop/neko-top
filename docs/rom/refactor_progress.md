@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `4c25d51` (operator cache-hit metric ownership);
+implementation: `9baabe0` (URANS assembly policy closure ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -309,6 +309,13 @@ from `rom_objective_config_t`, removing duplicate configuration plumbing through
 objective algebra diagnostic, native objective-definition diagnostic, and
 adaptive smoke pass. Continue P3B dependency invalidation and remaining closure
 integration; G2/G3/G6/G8 remain partial.
+
+Physical sensitivity now consumes the objective owner for Brinkman activation,
+mask and normalization. Exact/projected raw-density checks and adaptive smoke
+pass after the interface change. The objective and URANS configuration
+ownership changes compile in the integrated CPU aggregate. Continue with P3B
+lift/design invalidation and remaining streamed closure integration; G2/G3/G6/G8
+remain partial.
 
 URANS activation and molecular full-stress selection now belong to the URANS
 closure owner, preserving adjoint/fluid fallback and nut-field override

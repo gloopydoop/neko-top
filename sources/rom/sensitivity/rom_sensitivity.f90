@@ -832,19 +832,20 @@ contains
   !> Assemble the raw pointwise physical density before design mapping.
   !! The resulting vector is not mass weighted. The Brinkman mapping and its
   !! average SEM sensitivity projection are applied by the routines below.
-  subroutine rom_sensitivity_compute_density(basis, lift, has_brinkman, &
-       brinkman_mask, brinkman_domain, cost_total, cost_sum_a, cost_sum_aa, &
+  subroutine rom_sensitivity_compute_density(basis, lift, objectives, &
+       cost_total, cost_sum_a, cost_sum_aa, &
        lambda_sum, correlation, enriched_lambda_sum, enriched_correlation, &
        dt, forward_constrained_enriched, experimental_algebraic, &
        basis_transform_adaptive, basis_transform_tau, source_name, density)
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    logical, intent(in) :: has_brinkman, forward_constrained_enriched
+    type(rom_objective_config_t), intent(in) :: objectives
+    logical, intent(in) :: forward_constrained_enriched
     logical, intent(in) :: experimental_algebraic, basis_transform_adaptive
-    type(vector_t), intent(in) :: brinkman_mask, cost_sum_a, lambda_sum
+    type(vector_t), intent(in) :: cost_sum_a, lambda_sum
     type(matrix_t), intent(in) :: cost_sum_aa, correlation, enriched_correlation
     type(vector_t), intent(in) :: enriched_lambda_sum
-    real(kind=rp), intent(in) :: brinkman_domain, cost_total, dt, basis_transform_tau
+    real(kind=rp), intent(in) :: cost_total, dt, basis_transform_tau
     character(len=*), intent(in) :: source_name
     type(vector_t), intent(inout) :: density
     type(vector_t), pointer :: lift_square, direct, masked_direct, product, component_sum
@@ -870,7 +871,7 @@ contains
          call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
 
     r = size(basis%velocity_modes, 2)
-    n = brinkman_mask%size()
+    n = objectives%brinkman_mask%size()
     e = basis%enriched_adjoint_rank
     if (use_projected) then
        if (enriched_lambda_sum%size() /= e .or. &
@@ -894,7 +895,7 @@ contains
          lift%velocity_vectors(3), lift%velocity_vectors(1), lift%velocity_vectors(2), &
          lift%velocity_vectors(3))
     direct = 0.0_rp
-    if (has_brinkman) then
+    if (objectives%has_brinkman) then
        call vector_cmult2(direct, lift_square, cost_total)
        do c = 1, 3
           call neko_scratch_registry%request_vector(mode_sum(c)%ptr, mode_sum_index(c), n, .true.)
@@ -916,8 +917,9 @@ contains
              call vector_add2s2(direct, component_sum, cost_sum_aa%x(j,c))
           end do
        end do
-       call vector_col3(masked_direct, brinkman_mask, direct)
-       call vector_cmult(masked_direct, 0.5_rp / max(brinkman_domain, tiny(1.0_rp)))
+       call vector_col3(masked_direct, objectives%brinkman_mask, direct)
+       call vector_cmult(masked_direct, 0.5_rp / &
+            max(objectives%brinkman_domain, tiny(1.0_rp)))
        density = masked_direct
     end if
 

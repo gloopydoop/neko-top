@@ -6,6 +6,7 @@ program rom_sensitivity_correlation_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
+  use rom_objectives, only: rom_objective_config_t
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density
   use utils, only: neko_error
@@ -19,6 +20,7 @@ program rom_sensitivity_correlation_diagnostic
   type(matrix_t) :: cost_sum_aa, correlation, enriched_correlation
   type(rom_basis_t) :: basis
   type(rom_lift_t) :: lift
+  type(rom_objective_config_t) :: objectives
   real(kind=rp) :: expected_exact(r,r), expected_projected(e,r)
   real(kind=rp) :: expected_exact_sum(r), expected_projected_sum(e)
   real(kind=rp) :: expected_density(4), domain, cost_total, dt
@@ -105,7 +107,11 @@ program rom_sensitivity_correlation_diagnostic
   call cost_sum_aa%init(r,r); call lambda_sum%init(r); call correlation%init(r,r)
   call enriched_lambda_sum%init(e); call enriched_correlation%init(e,r)
   brinkman_mask%x = [1.0_rp, 0.35_rp, 0.0_rp, 0.8_rp]
+  call objectives%brinkman_mask%init(4)
+  objectives%brinkman_mask%x = brinkman_mask%x
+  objectives%has_brinkman = .true.
   cost_total = 1.3_rp; domain = 2.4_rp; dt = 0.17_rp
+  objectives%brinkman_domain = domain
   cost_sum_a%x = [0.2_rp, -0.1_rp]
   cost_sum_aa%x = reshape([0.3_rp, -0.08_rp, 0.12_rp, 0.25_rp], [r,r])
   lambda_sum%x = [0.4_rp, -0.2_rp]
@@ -115,16 +121,16 @@ program rom_sensitivity_correlation_diagnostic
        0.06_rp, -0.04_rp, 0.01_rp], [e,r])
 
   call expected_raw_density(.false., expected_density)
-  call rom_sensitivity_compute_density(basis, lift, .true., brinkman_mask, &
-       domain, cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
+  call rom_sensitivity_compute_density(basis, lift, objectives, &
+       cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
        enriched_lambda_sum, enriched_correlation, dt, .false., .false., .false., &
        0.0_rp, 'exact_galerkin', density)
   if (maxval(abs(density%x - expected_density)) > 1.0e-13_rp) &
        call neko_error('exact ROM physical sensitivity density diagnostic failed')
 
   call expected_raw_density(.true., expected_density)
-  call rom_sensitivity_compute_density(basis, lift, .true., brinkman_mask, &
-       domain, cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
+  call rom_sensitivity_compute_density(basis, lift, objectives, &
+       cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
        enriched_lambda_sum, enriched_correlation, dt, .true., .false., .false., &
        0.0_rp, 'projected_adjoint', density)
   if (maxval(abs(density%x - expected_density)) > 1.0e-13_rp) &
@@ -132,6 +138,7 @@ program rom_sensitivity_correlation_diagnostic
   write(*,'(A)') 'ROM raw density passed: masked Brinkman, exact r x r, projected e x r'
 
   call density%free(); call brinkman_mask%free(); call cost_sum_a%free()
+  call objectives%free_masks()
   call cost_sum_aa%free(); call lambda_sum%free(); call correlation%free()
   call enriched_lambda_sum%free(); call enriched_correlation%free()
   do i = 1, r
