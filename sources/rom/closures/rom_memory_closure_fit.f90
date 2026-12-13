@@ -6,13 +6,10 @@ module rom_memory_closure_fit
   use vector, only: vector_t
   use matrix, only: matrix_t
   use simulation_m, only: simulation_t
-  use simulation_POD_state_recover, only: POD_state_recover_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_memory_closure, only: rom_memory_closure_t
   use utils, only: neko_error
-  use neko_config, only: NEKO_BCKND_DEVICE
-  use device, only: DEVICE_TO_HOST
   use mpi_f08, only: MPI_WTIME
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
@@ -50,7 +47,6 @@ contains
     type(vector_t), intent(inout) :: weights
     type(rom_lift_t), intent(inout) :: lift
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
-    type(matrix_t), pointer :: trial_dictionary
     type(vector_t), intent(in) :: constant, initial_state
     real(kind=rp), intent(in) :: dt, time_offset
     integer, intent(in) :: n_steps, outer_id
@@ -65,18 +61,8 @@ contains
          call neko_error('memory closure requires forward-family indices')
     indices = basis%forward_family_indices
     rf = size(indices)
-    if (.not. allocated(simulation%state_recover)) &
-         call neko_error('memory closure requires ordinary POD state recovery')
-    if (NEKO_BCKND_DEVICE .eq. 1) call weights%copy_from(DEVICE_TO_HOST,sync=.true.)
-    call basis%bind_trial_dictionary(trial_dictionary)
-    select type (recovery => simulation%state_recover)
-    type is (POD_state_recover_t)
-       call recovery%project_rom_reference(trial_dictionary%x,weights%x, &
-            basis%scalar_metric_weight,lift,times,reference,expected_rank=rf)
-    class default
-       call neko_error('memory closure requires ordinary streamed POD state recovery')
-    end select
-    nullify(trial_dictionary)
+    call basis%project_reference_trajectory(simulation,weights,lift,times,reference, &
+         expected_rank=rf)
     nt = size(times)
     call closure%project_reference(trial_mass,reference)
     if (any(.not. ieee_is_finite(times))) &

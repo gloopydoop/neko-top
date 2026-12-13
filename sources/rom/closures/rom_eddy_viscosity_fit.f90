@@ -4,14 +4,11 @@ module rom_eddy_viscosity_fit
   use vector, only: vector_t
   use matrix, only: matrix_t
   use simulation_m, only: simulation_t
-  use simulation_POD_state_recover, only: POD_state_recover_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_objectives, only: rom_objective_config_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use utils, only: neko_error
-  use neko_config, only: NEKO_BCKND_DEVICE
-  use device, only: DEVICE_TO_HOST
   implicit none
   private
   public :: rom_eddy_viscosity_fit_from_pod
@@ -85,7 +82,6 @@ contains
     type(rom_lift_t), intent(inout) :: lift
     type(rom_objective_config_t), intent(in) :: objectives
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, molecular
-    type(matrix_t), pointer :: trial_dictionary
     type(vector_t), intent(in) :: constant, initial
     type(matrix_t), intent(in) :: quadratic(:)
     real(kind=rp), intent(in) :: dt, time_start, time_end
@@ -95,19 +91,7 @@ contains
     real(kind=rp), allocatable :: times(:), reference(:,:)
     real(kind=rp) :: fit_start, fit_end
 
-    if (.not. allocated(simulation%state_recover)) &
-         call neko_error('ROM eddy viscosity fit requires POD state recovery')
-    if (NEKO_BCKND_DEVICE .eq. 1) &
-         call weights%copy_from(DEVICE_TO_HOST,sync=.true.)
-    call basis%bind_trial_dictionary(trial_dictionary)
-    select type (recovery => simulation%state_recover)
-    type is (POD_state_recover_t)
-       call recovery%project_rom_reference(trial_dictionary%x,weights%x, &
-            basis%scalar_metric_weight,lift,times,reference)
-    class default
-       call neko_error('ROM eddy viscosity fit requires streamed POD state recovery')
-    end select
-    nullify(trial_dictionary)
+    call basis%project_reference_trajectory(simulation,weights,lift,times,reference)
     call rom_eddy_viscosity_objective_fit_window(objectives,time_start,time_end, &
          fit_start,fit_end)
     call closure%calibrate(mass,trial_mass,constant,linear,implicit_linear,molecular, &

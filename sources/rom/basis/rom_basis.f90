@@ -29,6 +29,9 @@ module rom_basis
        rom_vector_potential_basis_transform_t, rom_create_basis_transform
   use fluid_pnpn, only: fluid_pnpn_t
   use simulation_m, only: simulation_t
+  use simulation_POD_state_recover, only: POD_state_recover_t
+  use rom_lift, only: rom_lift_t
+  use device, only: DEVICE_TO_HOST
   use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device, rom_restrict_scalar_basis
@@ -146,6 +149,8 @@ module rom_basis
           rom_basis_bind_trial_dictionary
      procedure, pass(this) :: bind_test_dictionary => &
           rom_basis_bind_test_dictionary
+     procedure, pass(this) :: project_reference_trajectory => &
+          rom_basis_project_reference_trajectory
      procedure, pass(this) :: copy_trial_rows => rom_basis_copy_trial_rows
      procedure, pass(this) :: restrict_scalar_representation => &
           rom_basis_restrict_scalar_representation
@@ -222,6 +227,42 @@ module rom_basis
   end type rom_basis_t
 
 contains
+
+  !> Project the streamed FOM trajectory into this basis' trial coordinates.
+  !! The basis owns dictionary selection; this operation also stages SEM
+  !! weights to host because the native POD recovery projection consumes host
+  !! arrays. The streamed lift and optional expected rank are passed by the
+  !! closure that owns their mathematical policy.
+  subroutine rom_basis_project_reference_trajectory(this, simulation, weights, lift, &
+       times, reference, expected_rank)
+    class(rom_basis_t), intent(in) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    real(kind=rp), allocatable, intent(out) :: times(:), reference(:,:)
+    integer, intent(in), optional :: expected_rank
+    type(matrix_t), pointer :: dictionary
+
+    if (.not. allocated(simulation%state_recover)) &
+         call neko_error('ROM reference projection requires POD state recovery')
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call weights%copy_from(DEVICE_TO_HOST,sync=.true.)
+    call this%bind_trial_dictionary(dictionary)
+    select type (recovery => simulation%state_recover)
+    type is (POD_state_recover_t)
+       if (present(expected_rank)) then
+          call recovery%project_rom_reference(dictionary%x,weights%x, &
+               this%scalar_metric_weight,lift,times,reference, &
+               expected_rank=expected_rank)
+       else
+          call recovery%project_rom_reference(dictionary%x,weights%x, &
+               this%scalar_metric_weight,lift,times,reference)
+       end if
+    class default
+       call neko_error('ROM reference projection requires streamed POD state recovery')
+    end select
+    nullify(dictionary)
+  end subroutine rom_basis_project_reference_trajectory
 
   !> Own the append-only forward/adjoint family maps and their retained ranks.
   subroutine rom_basis_set_family_provenance(this, forward_rank, adjoint_rank, &
