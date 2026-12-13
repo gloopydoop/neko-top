@@ -392,6 +392,20 @@ program rom_operator_cache_revision_diagnostic
        .not. basis%has_independent_test_reference()) &
        error stop 'ROM independent test reference storage was incorrectly shared'
   deallocate(independent_trial,independent_test)
+  allocate(independent_trial(6,2),independent_test(6,3))
+  independent_trial = 0.0_rp; independent_test = 0.0_rp
+  independent_trial(1,1) = 1.0_rp; independent_trial(2,2) = 1.0_rp
+  independent_test(1,1) = 1.0_rp; independent_test(2,2) = 1.0_rp
+  independent_test(3,3) = 1.0_rp
+  call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
+  call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
+  if (shared_trial_test_modes .or. size(basis%velocity_modes,2) /= 2 .or. &
+       size(basis%test_velocity_modes,2) /= 3 .or. basis%enriched_adjoint_rank /= 3) &
+       error stop 'ROM basis did not publish the constrained enriched test rank'
+  call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
+  if (size(basis%test_velocity_modes,2) /= 3 .or. basis%enriched_adjoint_rank /= 3) &
+       error stop 'ROM basis repeated materialization lost the enriched test rank'
+  deallocate(independent_trial,independent_test)
   call basis%free_working()
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()

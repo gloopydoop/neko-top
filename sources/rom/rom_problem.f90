@@ -1607,8 +1607,6 @@ contains
             this%urans_closure%uses_molecular_full_stress(),this%forward_constrained_enriched, &
             this%admissibility_tolerance,.false.,this%convection_gl)
     end if
-    if (this%forward_constrained_enriched) this%basis%enriched_adjoint_rank = &
-         size(this%basis%test_velocity_modes,2)
     call rom_spatial_closure_fit_from_pod(this%spatial_closure,simulation, &
          this%basis,this%weights,this%lift,this%scalar_diffusivity, &
          this%convection_gl,this%has_scalar,this%dealias,nu,this%operators%trial_mass, &
@@ -1878,8 +1876,6 @@ contains
          forward_seconds=forward_assembly_seconds, &
          adjoint_seconds=adjoint_assembly_seconds,mass_condition=mass_condition)
     this%adaptive_mass_condition = mass_condition
-    if (this%forward_constrained_enriched) this%basis%enriched_adjoint_rank = &
-         size(this%basis%test_velocity_modes,2)
     this%forward_local_operator_assembly_seconds = &
          this%forward_local_operator_assembly_seconds + forward_assembly_seconds
     this%adjoint_local_operator_assembly_seconds = &

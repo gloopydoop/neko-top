@@ -898,6 +898,7 @@ contains
          this%n_rows /= n*merge(4,3,has_scalar) .or. &
          this%test_basis%n_rows /= this%n_rows) call neko_error( &
          'ROM active mode materialization received inconsistent dictionary dimensions')
+    if (forward_constrained_enriched) this%enriched_adjoint_rank = e
     shared_trial_test_modes = this%active_modes_can_share(petrov_galerkin, &
          forward_constrained_enriched)
     call this%free_working_velocity()
