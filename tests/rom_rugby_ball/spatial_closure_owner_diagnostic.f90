@@ -20,8 +20,10 @@ program rom_spatial_closure_owner_diagnostic
   real(kind=rp) :: high_convection(2,3), lift_convection(2)
   real(kind=rp) :: linear_before(2,2)
   real(kind=rp) :: other_diffusion(2,3), other_scalar_diffusion(2,3)
+  real(kind=rp), allocatable :: operator_result(:,:), predicted_result(:,:)
+  real(kind=rp) :: other_scalar_diffusion_norm
   integer :: forward_indices(1)
-  integer :: i, k
+  integer :: i, k, retained_rank
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
   logical :: found
   character(len=1024) :: case_file
@@ -37,7 +39,7 @@ program rom_spatial_closure_owner_diagnostic
   call closure%configure_from_json(parameters)
   call closure%validate_configuration(compatibility,parameters)
   if (.not. closure%is_enabled() .or. closure%uses_fd_check() .or. &
-       closure%relative_cutoff /= 0.0_rp) call neko_error( &
+       closure%relative_cutoff_value() /= 0.0_rp) call neko_error( &
        'spatial closure JSON configuration owner changed defaults')
   call closure%capabilities(capabilities)
   if (.not. capabilities%fits_reference_trajectory .or. &
@@ -74,16 +76,18 @@ program rom_spatial_closure_owner_diagnostic
   forward_indices = [1]
   call closure%fit(times,coefficients,targets,diffusion,linear, &
        other_diffusion,other_scalar_diffusion,forward_indices,.true.,0)
-  if (.not. allocated(closure%operator) .or. &
-       maxval(abs(closure%operator-reshape([2.0_rp,0.0_rp,0.0_rp,0.0_rp], &
+  call closure%copy_fit_result(operator_result,predicted_result,retained_rank, &
+       other_scalar_diffusion_norm)
+  if (maxval(abs(operator_result-reshape([2.0_rp,0.0_rp,0.0_rp,0.0_rp], &
        [2,2]))) > tolerance .or. &
-       maxval(abs(linear%x-(linear_before+closure%operator))) > tolerance .or. &
-       maxval(abs(closure%predicted-targets)) > tolerance .or. &
-       closure%retained_rank /= 1) &
+       maxval(abs(linear%x-(linear_before+operator_result))) > tolerance .or. &
+       maxval(abs(predicted_result-targets)) > tolerance .or. retained_rank /= 1) &
        call neko_error('spatial closure owner changed the fitted forward-family operator')
   call closure%fit(times,coefficients,targets,diffusion,linear, &
        other_diffusion,forward_indices=forward_indices,is_root=.false.,outer_id=0)
-  if (closure%other_scalar_diffusion_norm /= 0.0_rp) &
+  call closure%copy_fit_result(operator_result,predicted_result,retained_rank, &
+       other_scalar_diffusion_norm)
+  if (other_scalar_diffusion_norm /= 0.0_rp) &
        call neko_error('scalar-free spatial closure retained a scalar diffusion diagnostic')
   block
     type(matrix_t) :: projected_mass, projected_low, projected_scalar_low
@@ -107,6 +111,7 @@ program rom_spatial_closure_owner_diagnostic
     call projected_scalar_low%free()
   end block
   call closure%free()
+  deallocate(operator_result,predicted_result)
   call quadratic(1)%free(); call quadratic(2)%free()
   call linear%free(); call diffusion%free()
   call neko_finalize()

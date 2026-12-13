@@ -16,23 +16,25 @@ module rom_spatial_closure
   type, public :: rom_spatial_closure_t
      logical, private :: enabled = .false.
      logical, private :: fd_check = .false.
-     real(kind=rp) :: relative_cutoff = 0.0_rp
-     real(kind=rp), allocatable :: operator(:,:), singular_values(:), eigenvalues(:)
-     real(kind=rp), allocatable :: quadrature(:), predicted(:,:), residual(:,:)
-     integer :: retained_rank = 0
-     real(kind=rp) :: absolute_cutoff = 0.0_rp, condition = 0.0_rp
-     real(kind=rp) :: residual_norm = 0.0_rp, relative_residual = 0.0_rp
-     real(kind=rp) :: antisymmetric_norm = 0.0_rp
-     real(kind=rp) :: other_velocity_diffusion_norm = 0.0_rp
-     real(kind=rp) :: other_scalar_diffusion_norm = 0.0_rp
-     real(kind=rp) :: actual_energy = 0.0_rp, predicted_energy = 0.0_rp
-     real(kind=rp) :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
+     real(kind=rp), private :: relative_cutoff = 0.0_rp
+     real(kind=rp), allocatable, private :: operator(:,:), singular_values(:), eigenvalues(:)
+     real(kind=rp), allocatable, private :: quadrature(:), predicted(:,:), residual(:,:)
+     integer, private :: retained_rank = 0
+     real(kind=rp), private :: absolute_cutoff = 0.0_rp, condition = 0.0_rp
+     real(kind=rp), private :: residual_norm = 0.0_rp, relative_residual = 0.0_rp
+     real(kind=rp), private :: antisymmetric_norm = 0.0_rp
+     real(kind=rp), private :: other_velocity_diffusion_norm = 0.0_rp
+     real(kind=rp), private :: other_scalar_diffusion_norm = 0.0_rp
+     real(kind=rp), private :: actual_energy = 0.0_rp, predicted_energy = 0.0_rp
+     real(kind=rp), private :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
    contains
      procedure, public :: configure => rom_spatial_closure_configure
      procedure, public :: configure_from_json => &
           rom_spatial_closure_configure_from_json
      procedure, public :: is_enabled => rom_spatial_closure_is_enabled
      procedure, public :: uses_fd_check => rom_spatial_closure_uses_fd_check
+     procedure, public :: relative_cutoff_value => rom_spatial_closure_relative_cutoff
+     procedure, public :: copy_fit_result => rom_spatial_closure_copy_fit_result
      procedure, public :: validate_configuration => &
           rom_spatial_closure_validate_configuration
      procedure, public :: fit => rom_spatial_closure_fit
@@ -52,6 +54,25 @@ contains
     class(rom_spatial_closure_t), intent(in) :: this
     rom_spatial_closure_uses_fd_check = this%fd_check
   end function rom_spatial_closure_uses_fd_check
+
+  real(kind=rp) function rom_spatial_closure_relative_cutoff(this)
+    class(rom_spatial_closure_t), intent(in) :: this
+    rom_spatial_closure_relative_cutoff = this%relative_cutoff
+  end function rom_spatial_closure_relative_cutoff
+
+  subroutine rom_spatial_closure_copy_fit_result(this, operator, predicted, &
+       retained_rank, other_scalar_diffusion_norm)
+    class(rom_spatial_closure_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(out) :: operator(:,:), predicted(:,:)
+    integer, intent(out) :: retained_rank
+    real(kind=rp), intent(out) :: other_scalar_diffusion_norm
+    if (.not. allocated(this%operator) .or. .not. allocated(this%predicted)) &
+         error stop 'ROM spatial closure fit result requested before fitting'
+    operator = this%operator
+    predicted = this%predicted
+    retained_rank = this%retained_rank
+    other_scalar_diffusion_norm = this%other_scalar_diffusion_norm
+  end subroutine rom_spatial_closure_copy_fit_result
 
   subroutine rom_spatial_closure_validate_configuration(this, compatibility, parameters)
     class(rom_spatial_closure_t), intent(in) :: this
