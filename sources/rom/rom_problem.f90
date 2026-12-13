@@ -1155,9 +1155,7 @@ contains
          error stop 'ROM trajectory has stale model/basis revision'
     call this%objective_config%evaluate_trajectory(this%operators, &
          this%trajectory%states, this%time_start, this%time_end, this%dt, &
-         this%n_steps, this%objective_config%viscous_domain, &
-         this%objective_config%brinkman_domain, &
-         this%objective_config%scalar_mixing_domain, this%eddy_viscosity%ratio, &
+         this%n_steps, this%eddy_viscosity%ratio, &
          this%eddy_viscosity%contributes_to_objective, &
          this%forward_constrained_enriched, this%running_gradient, &
          this%terminal_gradient, this%enriched_running_gradient, &

@@ -303,6 +303,13 @@ same-rank scalar changes. CPU app and targeted build, cache revision diagnostic,
 and adaptive smoke pass. Lift/design invalidation paths and integrated P3B
 coverage remain open; G2/G3/G6/G8 remain partial.
 
+Objective trajectory evaluation now reads its configured spatial domain measures
+from `rom_objective_config_t`, removing duplicate configuration plumbing through
+`rom_problem`. No formula changed. The CPU app and diagnostics aggregate build,
+objective algebra diagnostic, native objective-definition diagnostic, and
+adaptive smoke pass. Continue P3B dependency invalidation and remaining closure
+integration; G2/G3/G6/G8 remain partial.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

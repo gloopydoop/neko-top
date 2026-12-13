@@ -394,8 +394,7 @@ contains
   !! The problem driver owns trajectory/model lifecycle checks; this operation
   !! owns time windows, temporary reduced vectors and gradient accumulation.
   subroutine rom_objective_evaluate_trajectory(this, operators, states, &
-       time_start, time_end, dt, n_steps, viscous_domain, brinkman_domain, &
-       scalar_mixing_domain, eddy_ratio, eddy_contributes, enriched, &
+       time_start, time_end, dt, n_steps, eddy_ratio, eddy_contributes, enriched, &
        running_gradient, terminal_gradient, enriched_running_gradient, &
        enriched_terminal_gradient, cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
@@ -403,7 +402,6 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-    real(kind=rp), intent(in) :: viscous_domain, brinkman_domain, scalar_mixing_domain
     real(kind=rp), intent(in) :: eddy_ratio
     logical, intent(in) :: eddy_contributes, enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
@@ -476,11 +474,11 @@ contains
        ws = scalar_time_weight*this%scalar_mixing_weight
        if (this%has_viscous) then
           molecular_cost = rom_quadratic_value(state,operators%viscous_constant%x(1), &
-               operators%viscous_linear,operators%viscous_quadratic,viscous_domain)
+               operators%viscous_linear,operators%viscous_quadratic,this%viscous_domain)
           closure_cost = 0.0_rp
           if (eddy_ratio > 0.0_rp) closure_cost = 0.5_rp*eddy_ratio* &
                dot_product(state%x,matmul(operators%viscous_quadratic%x,state%x))/ &
-               max(viscous_domain,tiny(1.0_rp))
+               max(this%viscous_domain,tiny(1.0_rp))
           state_cost = molecular_cost
           if (eddy_contributes) state_cost = state_cost+closure_cost
           values%viscous_molecular = values%viscous_molecular+ &
@@ -490,12 +488,12 @@ contains
           values%viscous = values%viscous+dt*viscous_time_weight*state_cost
           values%objective = values%objective+dt*wv*state_cost
           call rom_quadratic_gradient(state%x,operators%viscous_linear%x, &
-               operators%viscous_quadratic%x,max(viscous_domain,tiny(1.0_rp)), &
+               operators%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
                state_gradient%x,1.0_rp+objective_ratio)
           if (enriched) then
              call rom_quadratic_gradient(state%x,operators%enriched_viscous_linear%x, &
                   operators%enriched_viscous_cross%x, &
-                  max(viscous_domain,tiny(1.0_rp)),enriched_state_gradient%x, &
+                  max(this%viscous_domain,tiny(1.0_rp)),enriched_state_gradient%x, &
                   1.0_rp+objective_ratio)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+wv*enriched_state_gradient%x
@@ -510,16 +508,16 @@ contains
        if (this%has_brinkman) then
           state_cost = rom_quadratic_value(state,operators%candidate_objective_constant, &
                operators%candidate_objective_lift,operators%candidate_objective_brinkman, &
-               brinkman_domain)
+               this%brinkman_domain)
           values%brinkman = values%brinkman+dt*brinkman_time_weight*state_cost
           values%objective = values%objective+dt*wb*state_cost
           call rom_quadratic_gradient(state%x,operators%candidate_objective_lift%x, &
-               operators%candidate_objective_brinkman%x,brinkman_domain,state_gradient%x)
+               operators%candidate_objective_brinkman%x,this%brinkman_domain,state_gradient%x)
           if (enriched) then
              call rom_quadratic_gradient(state%x, &
                   operators%candidate_objective_enriched_lift%x, &
                   operators%candidate_objective_enriched_cross%x, &
-                  brinkman_domain,enriched_state_gradient%x)
+                  this%brinkman_domain,enriched_state_gradient%x)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+wb*enriched_state_gradient%x
              if (step == n_steps) enriched_terminal_gradient%x = &
@@ -540,17 +538,17 @@ contains
        if (this%has_scalar_mixing) then
           state_cost = rom_quadratic_value(state, &
                operators%scalar_mixing_constant%x(1),operators%scalar_mixing_linear, &
-               operators%scalar_mixing_quadratic,scalar_mixing_domain)
+               operators%scalar_mixing_quadratic,this%scalar_mixing_domain)
           values%scalar_mixing = values%scalar_mixing+dt*scalar_time_weight*state_cost
           values%objective = values%objective+dt*ws*state_cost
           call rom_quadratic_gradient(state%x,operators%scalar_mixing_linear%x, &
                operators%scalar_mixing_quadratic%x, &
-               max(scalar_mixing_domain,tiny(1.0_rp)),state_gradient%x)
+               max(this%scalar_mixing_domain,tiny(1.0_rp)),state_gradient%x)
           if (enriched) then
              call rom_quadratic_gradient(state%x, &
                   operators%enriched_scalar_mixing_linear%x, &
                   operators%enriched_scalar_mixing_cross%x, &
-                  max(scalar_mixing_domain,tiny(1.0_rp)),enriched_state_gradient%x)
+                  max(this%scalar_mixing_domain,tiny(1.0_rp)),enriched_state_gradient%x)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+ws*enriched_state_gradient%x
              if (step == n_steps) enriched_terminal_gradient%x = &

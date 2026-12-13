@@ -3077,3 +3077,13 @@ The cache diagnostic checks matching ranks/revisions and rejects same-rank
 value or storage revision changes. The Release CPU app and targeted diagnostic
 build; the cache diagnostic exits 0 and adaptive smoke exits 0 with 8 modes and
 objective `1.88349396E+01`. No performance claim is made.
+
+## Objective domain configuration ownership (working tree)
+
+`rom_objective_config_t%evaluate_trajectory` now reads the three configured
+domain measures from its own state instead of receiving duplicate copies from
+`rom_problem`. No objective formulas or configuration values changed. The
+Release CPU app and diagnostics aggregate build pass. The objective algebra
+diagnostic exits 0, the mini-case objective definition diagnostic reports all
+three native objective definitions passed, and the adaptive smoke exits 0 with
+8 modes and objective `1.88349396E+01`.
