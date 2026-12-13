@@ -625,7 +625,7 @@ contains
     integer :: expected_rows
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
-    this%operators%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_scalar_transport_cache()
     this%simulation => simulation
     if (this%uses_dual_basis) call neko_error( &
          'This ROM formulation requires separate streamed forward and adjoint bases')
@@ -1575,7 +1575,7 @@ contains
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
-    this%operators%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_scalar_transport_cache()
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
          this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
          this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
@@ -1588,7 +1588,7 @@ contains
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
-    this%operators%scalar_transport_cache_valid = .false.
+    call this%operators%invalidate_scalar_transport_cache()
     call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
          this%basis,this%admissibility_tolerance,this%has_scalar)
   end subroutine rom_problem_load_local_petrov_basis
@@ -2109,7 +2109,7 @@ contains
     integer :: mass_index, trial_mass_index, linear_index, implicit_index
     integer :: constant_index, rhs_index, initial_difference_index
     integer :: field_index
-    integer :: n, r, e, i, mass_rank
+    integer :: n, r, e, i, mass_rank, adjoint_scalar_rank
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
     logical :: use_scalar_cache, use_scalar_adjoint_cache
     real(kind=rp) :: nu, timer_start, mass_condition
@@ -2127,16 +2127,14 @@ contains
     use_scalar_cache = .false.
     use_scalar_adjoint_cache = .false.
     if (this%has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
-         this%operators%scalar_transport_cache_valid) then
-       if (associated(this%basis%scalar_modes)) then
-          if (this%operators%scalar_transport_cache_forward_rank == size(this%basis%scalar_modes)) &
-               use_scalar_cache = .true.
-       end if
-    end if
-    if (use_scalar_cache .and. this%forward_constrained_enriched) then
-       if (associated(this%basis%test_scalar_modes)) then
-          if (this%operators%scalar_transport_cache_adjoint_rank == size(this%basis%test_scalar_modes)) &
-               use_scalar_adjoint_cache = .true.
+         associated(this%basis%scalar_modes)) then
+       use_scalar_cache = this%operators%can_reuse_scalar_transport( &
+            size(this%basis%scalar_modes), 0, .false.)
+       if (use_scalar_cache .and. this%forward_constrained_enriched .and. &
+            associated(this%basis%test_scalar_modes)) then
+          adjoint_scalar_rank = size(this%basis%test_scalar_modes)
+          use_scalar_adjoint_cache = this%operators%can_reuse_scalar_transport( &
+               size(this%basis%scalar_modes), adjoint_scalar_rank, .true.)
        end if
     end if
 

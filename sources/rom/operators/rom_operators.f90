@@ -74,9 +74,9 @@ module rom_operators
      logical :: scalar_mixing_cache_valid = .false.
      integer :: scalar_mixing_cache_forward_rank = 0
      integer :: scalar_mixing_cache_adjoint_rank = 0
-     logical :: scalar_transport_cache_valid = .false.
-     integer :: scalar_transport_cache_forward_rank = 0
-     integer :: scalar_transport_cache_adjoint_rank = 0
+     logical, private :: scalar_transport_cache_valid = .false.
+     integer, private :: scalar_transport_cache_forward_rank = 0
+     integer, private :: scalar_transport_cache_adjoint_rank = 0
      type(matrix_t) :: scalar_mass_cache, scalar_adjoint_mass_cache
      type(matrix_t) :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
      type(vector_t) :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
@@ -95,6 +95,8 @@ module rom_operators
           rom_operators_build_scalar_transport_cache
      procedure :: invalidate_scalar_transport_cache => &
           rom_operators_invalidate_scalar_transport_cache
+     procedure :: can_reuse_scalar_transport => &
+          rom_operators_can_reuse_scalar_transport
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
@@ -103,6 +105,20 @@ module rom_operators
   end type rom_operators_t
 
 contains
+
+  !> Decide whether the retained scalar transport blocks match these ranks.
+  !! Backend eligibility remains a caller policy; cache contents and rank
+  !! compatibility belong to this owner.
+  logical function rom_operators_can_reuse_scalar_transport(this, &
+       forward_rank, adjoint_rank, require_adjoint) result(reusable)
+    class(rom_operators_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank
+    logical, intent(in) :: require_adjoint
+    reusable = this%scalar_transport_cache_valid .and. &
+         this%scalar_transport_cache_forward_rank == forward_rank
+    if (reusable .and. require_adjoint) &
+         reusable = this%scalar_transport_cache_adjoint_rank == adjoint_rank
+  end function rom_operators_can_reuse_scalar_transport
 
   !> Assemble the design-dependent PDE Brinkman blocks for forward and, when
   !! requested, independently constrained test-space equations. Dense local

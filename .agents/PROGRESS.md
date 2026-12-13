@@ -263,3 +263,9 @@ runtime check and commit remain. Then continue fixed/adaptive assembly and
 other substantive incomplete architecture packages. See
 `docs/rom/refactor_progress.md` and `docs/rom/refactor_validation.md` for gate
 status and evidence.
+Scalar transport cache compatibility is now owned by `rom_operators_t`; its
+validity flag and rank keys are private. `rom_problem` keeps CPU eligibility
+and calls owner invalidation/reuse methods. The Release CPU app and diagnostics
+aggregate build pass; `ROM_rugby_ball_operator_cache_revision_diagnostic`
+passes real one-rank forward/test cache rank checks. Continue with the next
+substantive assembly/basis ownership gap; G2/G3/G6/G8 remain open.

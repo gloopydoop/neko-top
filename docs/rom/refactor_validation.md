@@ -3001,3 +3001,12 @@ added to `ROM_rugby_ball_objective_definition_diagnostic`: on the mini case,
 `evaluate_design` matches evaluation of the same explicitly fetched raw design
 to within `10*epsilon(rp)`, and the diagnostic exits 0. Its target builds
 successfully.
+
+## Scalar transport cache rank ownership (working tree)
+
+Adaptive operator reassembly now asks `rom_operators_t` whether the forward
+cache rank matches and, separately, whether the constrained-test cache rank
+matches. CPU eligibility remains in the problem driver, and an unavailable
+test rank still disables only constrained-test reuse. The operator cache
+revision diagnostic checks valid/invalid forward and test ranks and exits 0.
+The integrated Release CPU app and diagnostic aggregate build succeeds.

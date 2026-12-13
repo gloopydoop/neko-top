@@ -28,6 +28,10 @@ program rom_operator_cache_revision_diagnostic
   type(vector_t) :: constant_local
   type(vector_t) :: changed_constant
   type(vector_t) :: metric_weights
+  type(vector_t) :: scalar_cache_weights, scalar_cache_diffusivity
+  type(vector_t) :: scalar_cache_mode(1), scalar_cache_gradient(1,3)
+  type(vector_t) :: scalar_cache_lift_gradient(3), scalar_cache_test_mode(1)
+  type(vector_t) :: scalar_cache_test_gradient(1,3)
   real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
   real(kind=rp), allocatable :: constrained_forward(:,:), constrained_adjoint(:,:)
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
@@ -42,6 +46,27 @@ program rom_operator_cache_revision_diagnostic
   real(kind=rp) :: forward_assembly_seconds, test_assembly_seconds
 
   call neko_init()
+  call scalar_cache_weights%init(2); scalar_cache_weights%x = 1.0_rp
+  call scalar_cache_diffusivity%init(2); scalar_cache_diffusivity%x = 1.0_rp
+  do i = 1, 3
+     call scalar_cache_lift_gradient(i)%init(2)
+     scalar_cache_lift_gradient(i)%x = 0.0_rp
+     call scalar_cache_test_gradient(1,i)%init(2)
+     scalar_cache_test_gradient(1,i)%x = 0.0_rp
+     call scalar_cache_gradient(1,i)%init(2)
+     scalar_cache_gradient(1,i)%x = 0.0_rp
+  end do
+  call scalar_cache_mode(1)%init(2); scalar_cache_mode(1)%x = 1.0_rp
+  call scalar_cache_test_mode(1)%init(2); scalar_cache_test_mode(1)%x = 1.0_rp
+  call operators%build_scalar_transport_cache(scalar_cache_weights,1.0_rp, &
+       scalar_cache_diffusivity,scalar_cache_mode,scalar_cache_gradient, &
+       scalar_cache_lift_gradient,scalar_cache_test_mode,scalar_cache_test_gradient)
+  if (.not. operators%can_reuse_scalar_transport(1,0,.false.) .or. &
+       operators%can_reuse_scalar_transport(2,0,.false.) .or. &
+       .not. operators%can_reuse_scalar_transport(1,1,.true.) .or. &
+       operators%can_reuse_scalar_transport(1,2,.true.)) &
+       error stop 'ROM scalar transport cache rank ownership check failed'
+  call operators%invalidate_scalar_transport_cache()
   call mode_cotangent_workspace%init(4,2)
   mode_cotangent_workspace%values(1,1)%x = 3.0_rp
   mode_cotangent_workspace%gradients(2,2,3)%x = 4.0_rp
@@ -437,6 +462,13 @@ program rom_operator_cache_revision_diagnostic
   do i = 1, size(assembled)
      call assembled(i)%free()
      call copied(i)%free()
+  end do
+  call scalar_cache_weights%free(); call scalar_cache_diffusivity%free()
+  call scalar_cache_mode(1)%free(); call scalar_cache_test_mode(1)%free()
+  do i = 1, 3
+     call scalar_cache_gradient(1,i)%free()
+     call scalar_cache_test_gradient(1,i)%free()
+     call scalar_cache_lift_gradient(i)%free()
   end do
   call neko_finalize()
   write(*,'(A)') 'ROM basis ownership and projected-cache revision checks passed'

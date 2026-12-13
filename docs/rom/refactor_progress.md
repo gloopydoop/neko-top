@@ -243,6 +243,18 @@ results are preserved. The Release CPU app and diagnostics aggregate build;
 raw-vector evaluation on the mini case and exits 0. Continue reducing remaining
 problem-owned fixed/adaptive assembly; G2/G3/G6/G8 remain partial.
 
+At the scalar-transport cache package, adaptive reassembly no longer reads
+cache validity or cached ranks directly. `rom_operators_t` now decides forward
+and constrained-test rank compatibility independently, while the problem
+retains the CPU/backend eligibility policy. The CPU aggregate build and
+operator cache lifecycle diagnostic pass. Continue with substantive assembly
+and basis ownership gaps; G2/G3/G6/G8 remain partial.
+
+The cache-valid flag and rank keys are now private to `rom_operators_t`, and
+all problem-side invalidation goes through the owner method. The diagnostic
+builds actual one-rank forward/test cache blocks, checks matching and mismatched
+ranks, and passes. No arithmetic or cache eligibility changed.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`
