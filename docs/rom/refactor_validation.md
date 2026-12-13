@@ -3842,3 +3842,23 @@ setting, optimizer override point, and output lifecycle are unchanged.
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini -j2` — exit 0.
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_URANS_FF_reference_diagnostic -j2` — exit 0.
 - An initial build command used the target name with incorrect lowercase spelling and exited 2 with “No rule to make target”; correcting the target spelling rebuilt the intended diagnostic successfully.
+
+## Volume-constraint mask ownership (`21418bf`)
+
+`rom_volume_constraint_t` now privately owns its prepared spatial mask and
+domain measure. Production preparation retains its weighted global measure;
+synthetic fixtures install a deep-copied prepared mask and measure. Native
+inequality/sign operations and design/gradient scaling are unchanged.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_objective_definition_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+- Independent Terra review — PASS. Device-side fixture synchronization remains unverified.
+
+## Objective configuration privacy (`d4bbb59`)
+
+Objective mask names and scalar-mixing reference value are private to
+`rom_objective_config_t`; the diagnostic reads the scalar value through a
+typed query. Configuration parsing and all objective formulas are unchanged.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_objective_definition_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.

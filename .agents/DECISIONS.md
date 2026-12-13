@@ -749,3 +749,21 @@ diagnostic use the operation instead of writing problem state. CPU app,
 mini-app and `ROM_rugby_ball_URANS_FF_reference_diagnostic` compile. No output
 policy or lifecycle change; the diagnostic was compile-checked, not run in this
 package.
+
+D241 — 2026-12-13 / volume-constraint mask ownership / integrated at
+`21418bf`: Make the prepared constraint mask and domain measure private to
+`rom_volume_constraint_t`. Production preparation retains the same weighted
+global measure; prepared synthetic fixtures use a deep-copy setter. The CPU
+application, mini-app, diagnostics aggregate and native objective-definition
+diagnostic build; the focused diagnostic exits 0 and reports all 3 native
+definitions. Independent Terra review confirms the inequality, sign, and
+design/gradient paths are unchanged. Device-side fixture synchronization
+remains unverified.
+
+D242 — 2026-12-13 / objective configuration privacy / integrated at
+`d4bbb59`: Make objective mask names and the scalar-mixing reference value
+private to `rom_objective_config_t`; expose a read-only scalar-reference
+query for the focused diagnostic. CPU application, mini-app and diagnostics
+aggregate build; native objective-definition diagnostic exits 0 and reports
+all 3 definitions. No JSON, mask selection, scalar reference, or objective
+formula changed.
