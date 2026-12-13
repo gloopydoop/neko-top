@@ -4174,3 +4174,23 @@ The existing historical MPMD job completed its 3,000-step forward stream and
 entered the 3,000-step adjoint pass. It remains active; final-source canonical
 E:E/F:E comparisons are still UNVERIFIED and no overlapping production run was
 started.
+
+## Closure compatibility reference and path-complete diagnostics (working tree)
+
+The authoritative configuration reference now states the implemented
+recovery/basis/history/transformation limits for each closure and the current
+URANS-POD dependency. Closure scalar/type errors include the exact list index
+and nested configuration path (for example,
+`optimization.solver.rom.closures[0].tau`).
+
+- Python module compilation — PASS.
+- Schema diagnostic — PASS, including invalid closure-path assertions.
+- POD/URANS parser diagnostic and non-ROM flat compatibility — PASS.
+- `git diff --check` — PASS.
+
+The prepared F:E candidate is an ordinary-POD, no-closure run. The available
+frozen F:E fixture used URANS-POD with its URANS closure disabled, a pairing
+the canonical interface explicitly rejects; therefore that run cannot serve as
+an apples-to-apples frozen reference after the configuration redesign. The
+canonical F:E run remains useful as end-to-end execution coverage, with this
+method difference recorded.

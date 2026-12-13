@@ -178,6 +178,23 @@ and scalar diffusivity settings under `state_recovery` govern POD field fitting
 for the recovered reference data; they are separate from the ROM `closures`
 list.
 
+Current closure compatibility is intentionally narrow:
+
+| Closure | Recovery requirement | Basis and transformation limits |
+| --- | --- | --- |
+| `eddy_viscosity` | POD; fitted mode uses the existing reference fit | Any supported basis pair with a fixed basis (`transformation.type: "none"`) |
+| `memory` | POD | F:F or E:E, fixed basis, history depth 1 |
+| `spatial` | POD | F:F or E:E, fixed basis, history depth 1; fit in recovered POD space and retain an independently smaller ROM rank when needed |
+| `urans` | URANS-POD | F:F or E:E, fixed basis, history depth 1, `objective_statistics: "mean_only"` |
+
+Only one closure entry is currently supported per CASE. Any combination of
+distinct closures is rejected before streamed fitting; duplicate types are
+also rejected. Fixed eddy viscosity is inactive at ratio zero, but use an empty
+closure list to express no closure. A memory or spatial closure cannot be
+paired with an adaptive transformation or a non-unit history depth. These
+restrictions reflect the implemented closure contracts; the list syntax does
+not imply unsupported composition.
+
 ## Recovery stream settings
 
 Ordinary POD and URANS POD share `forward_stream` and `adjoint_stream` for
@@ -206,6 +223,9 @@ turbulent-transport fitting controls are grouped under
 `averaging.method` is `constant` or `piecewise_linear` and defaults to
 `constant`. Transport options keep existing fitting defaults and algorithms.
 Ordinary non-ROM URANS recovery continues to accept its existing flat settings.
+For ROM optimisation, `urans_pod` is currently paired with an active `urans`
+closure; use ordinary `pod` recovery for no closure, eddy viscosity, memory,
+or spatial closure.
 
 ## Acceptance, output and diagnostics
 

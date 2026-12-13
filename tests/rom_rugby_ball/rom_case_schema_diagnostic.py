@@ -134,6 +134,18 @@ def main() -> None:
     assert [next(iter(validate_rom_closures(value))) for value in closure_examples] == [
         "eddy_viscosity", "eddy_viscosity", "memory", "spatial", "urans"
     ]
+    for invalid, expected_path in (
+        ([{"type": "memory", "tau": "0.1"}],
+         "optimization.solver.rom.closures[0].tau"),
+        ([{"type": "eddy_viscosity", "mode": "fixed"}],
+         "optimization.solver.rom.closures[0].ratio"),
+    ):
+        try:
+            validate_rom_closures(invalid)
+        except ValueError as exc:
+            assert expected_path in str(exc), str(exc)
+        else:
+            raise AssertionError(f"invalid closure accepted: {invalid}")
     for invalid in (
         [{"type": "eddy_viscosity", "mode": "fit", "ratio": 2.0}],
         [{"type": "eddy_viscosity", "mode": "fixed", "ratio": "2.0"}],

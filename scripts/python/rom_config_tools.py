@@ -28,18 +28,20 @@ def validate_rom_closures(value: object) -> dict[str, dict]:
         raise ValueError("optimization.solver.rom.closures must be an array")
     resolved: dict[str, dict] = {}
 
-    def number(item: Mapping, key: str, default: float | None = None) -> float:
+    def number(
+        item: Mapping, path: str, key: str, default: float | None = None
+    ) -> float:
         raw = item.get(key, default)
         if raw is None and key not in item:
-            raise ValueError(f"closures[].{key} is required")
+            raise ValueError(f"{path}.{key} is required")
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-            raise ValueError(f"closures[].{key} must be a finite number")
+            raise ValueError(f"{path}.{key} must be a finite number")
         try:
             result = float(raw)
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"closures[].{key} must be a finite number") from exc
+            raise ValueError(f"{path}.{key} must be a finite number") from exc
         if not math.isfinite(result):
-            raise ValueError(f"closures[].{key} must be a finite number")
+            raise ValueError(f"{path}.{key} must be a finite number")
         return result
 
     for index, entry in enumerate(value):
@@ -62,26 +64,26 @@ def validate_rom_closures(value: object) -> dict[str, dict]:
             if mode == "fixed":
                 if "max_ratio" in item or "include_in_objective" in item:
                     raise ValueError(f"{path} fixed mode only accepts ratio")
-                ratio = number(item, "ratio")
+                ratio = number(item, path, "ratio")
                 if ratio < 0:
                     raise ValueError(f"{path}.ratio must be nonnegative")
             else:
                 if "ratio" in item:
                     raise ValueError(f"{path} fit mode does not accept ratio; use max_ratio")
-                maximum = number(item, "max_ratio", 20.0)
+                maximum = number(item, path, "max_ratio", 20.0)
                 if maximum <= 0:
                     raise ValueError(f"{path}.max_ratio must be positive")
             if "include_in_objective" in item and not isinstance(item["include_in_objective"], bool):
                 raise ValueError(f"{path}.include_in_objective must be a JSON boolean")
         elif kind == "memory":
-            if number(item, "tau", 0.1) <= 0:
+            if number(item, path, "tau", 0.1) <= 0:
                 raise ValueError(f"{path}.tau must be positive")
-            if number(item, "relative_ridge", 0.01) < 0:
+            if number(item, path, "relative_ridge", 0.01) < 0:
                 raise ValueError(f"{path}.relative_ridge must be nonnegative")
             if "use_history" in item and not isinstance(item["use_history"], bool):
                 raise ValueError(f"{path}.use_history must be a JSON boolean")
         elif kind == "spatial":
-            if number(item, "relative_cutoff", 0.0) < 0:
+            if number(item, path, "relative_cutoff", 0.0) < 0:
                 raise ValueError(f"{path}.relative_cutoff must be nonnegative")
         elif kind == "urans":
             statistics = item.get("objective_statistics", "mean_only")
