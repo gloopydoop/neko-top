@@ -3888,6 +3888,7 @@ unchanged.
 
 - CPU build of `neko-top`, `ROM_rugby_ball_diagnostics`, and focused diagnostics — exit 0.
 - One-rank CPU assembly equivalence — exit 0; maximum relative Frobenius error `4.23e-16` versus `5e-13` tolerance.
+- Two-rank CPU assembly equivalence — exit 0; maximum relative Frobenius error `1.79e-16` versus `5e-13` tolerance.
 - Operator cache revision diagnostic — exit 0.
 - Adaptive scalar sensitivity smoke — exit 0; 8 modes, objective `1.88349396e+01`, existing experimental warning retained.
 - Independent Terra review — PASS for the bounded extraction. Full G3 formulation, MPI and GPU coverage remains unverified.

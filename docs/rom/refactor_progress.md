@@ -175,6 +175,8 @@ large problem routines for responsibilities not yet owned by basis/operators/
 sensitivity. Fixed and adaptive forward-space contraction calls now share one
 operator-owned implementation; constrained-enriched test-space contractions
 also share an owner helper, with separate cache/metric lifecycles retained.
+One- and two-rank CPU assembly equivalence, cache revision and adaptive scalar
+smoke checks pass.
 Next continue the broader assembly and closure ownership review; the remaining
 driver routines are largely coordinators, so further movement must add a real
 mathematical owner. Keep
