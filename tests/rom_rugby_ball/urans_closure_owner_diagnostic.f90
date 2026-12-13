@@ -110,6 +110,12 @@ program rom_urans_closure_owner_diagnostic
   call closure%validate_configuration(compatibility,parameters)
   if (.not. closure%enabled) call neko_error( &
        'URANS closure JSON configuration failed to activate the owner')
+  ! Exercise the production ownership path: the configured closure state is
+  ! authoritative even when this diagnostic's original case JSON says off.
+  call spatial_lift%init(simulation%neko_case,urans_eddy_mode=closure%enabled)
+  if (.not. spatial_lift%enabled) call neko_error( &
+       'URANS owner policy did not initialize the ROM lift')
+  call spatial_lift%free()
   call closure%configure(.true.,parameters)
   if (.not. closure%enabled .or. closure%molecular_full_stress) &
        call neko_error('URANS closure configuration default changed')
