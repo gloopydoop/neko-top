@@ -4154,3 +4154,23 @@ from the template CASE and rewrote its README to describe the actual example.
 This example cleanup does not change the active MPMD status: the existing
 historical-executable run remains in progress and a final-source production
 comparison remains UNVERIFIED. GPU/HIP remains UNVERIFIED.
+
+## ROM parser error paths and non-ROM isolation (working tree)
+
+Corrected obsolete-option diagnostics to point to the canonical nested basis
+and transformation paths. ROM-specific obsolete rank/history checks now run
+only for ROM-MMA recovery, keeping ordinary POD recovery outside the stricter
+ROM contract. The schema diagnostic explicitly rejects representative removed
+fields (`basis_transform`, `memory_closure`, and
+`history_outer_iterations`).
+
+- Python module compilation — PASS.
+- `rom_case_schema_diagnostic.py` — PASS across six tracked ROM examples.
+- `rom_case_parser_diagnostic.py` — PASS, including ordinary non-ROM flat POD
+  compatibility.
+- `git diff --check` — PASS.
+
+The existing historical MPMD job completed its 3,000-step forward stream and
+entered the 3,000-step adjoint pass. It remains active; final-source canonical
+E:E/F:E comparisons are still UNVERIFIED and no overlapping production run was
+started.

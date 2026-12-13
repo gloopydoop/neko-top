@@ -71,3 +71,12 @@ full 16-case generated campaign also resolves through the shared ROM resolver.
 The existing MPMD process is still active; at last check its historical
 executable had reached step 2092 (69.73%). No final-source run is started while
 that job owns the CPU/streaming resources.
+
+Tightened the final CASE cleanup: obsolete-field messages now point to the
+canonical `basis.transformation` hierarchy, and strict obsolete rank/history
+rejection is limited to ROM-MMA so ordinary POD recovery remains outside ROM
+validation. Schema/parser diagnostics pass, including rejection of removed
+ROM fields and non-ROM flat compatibility. The long-running historical MPMD
+job has finished its 3,000-step forward pass and entered its 3,000-step
+adjoint pass. Keep the final-source canonical E:E and F:E comparisons queued
+until the stream is released.

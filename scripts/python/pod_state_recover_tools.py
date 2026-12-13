@@ -1972,29 +1972,34 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     # Public ROM selection is the basis pair, basis transformation, and
     # whether that transformation is differentiated. Total-rank overrides
     # and legacy sensitivity/formulation labels are not accepted.
-    state_rank_keys = {
-        "rank_forward", "rank_adjoint", "rank_enriched", "rank_total_max"
-    }
-    if any(key in state_recovery for key in state_rank_keys):
-        raise ValueError(
-            "state_recovery rank fields are obsolete; use "
-            "state_recovery.forward_stream.n_modes"
-        )
-    if "history_outer_iterations" in state_recovery:
-        raise ValueError(
-            "history_outer_iterations belongs under optimization.solver.rom"
-        )
+    if rom_active:
+        state_rank_keys = {
+            "rank_forward", "rank_adjoint", "rank_enriched", "rank_total_max"
+        }
+        if any(key in state_recovery for key in state_rank_keys):
+            raise ValueError(
+                "obsolete ROM state_recovery rank fields; use "
+                "state_recovery.forward_stream.n_modes and the corresponding "
+                "adjoint stream rank"
+            )
+        if "history_outer_iterations" in state_recovery:
+            raise ValueError(
+                "obsolete ROM setting state_recovery.history_outer_iterations; "
+                "use optimization.solver.rom.basis.history.depth"
+            )
 
-    obsolete = {
-        "formulation", "sensitivity_source", "rank_forward", "rank_adjoint",
-        "rank_enriched", "rank_total_max",
-    }
-    present_obsolete = sorted(obsolete.intersection(rom_cfg))
-    if present_obsolete:
-        raise ValueError(
-            "removed ROM fields " + ", ".join(present_obsolete) +
-            "; use basis.forward, basis.adjoint and state_recovery.forward_stream.n_modes"
-        )
+        obsolete = {
+            "formulation", "sensitivity_source", "rank_forward", "rank_adjoint",
+            "rank_enriched", "rank_total_max",
+        }
+        present_obsolete = sorted(obsolete.intersection(rom_cfg))
+        if present_obsolete:
+            raise ValueError(
+                "removed ROM fields " + ", ".join(present_obsolete) +
+                "; use optimization.solver.rom.basis.forward, "
+                "optimization.solver.rom.basis.adjoint, and the state-recovery "
+                "stream n_modes fields"
+            )
     basis_cfg = rom_cfg.get("basis", {})
     if not isinstance(basis_cfg, dict):
         raise ValueError("optimization.solver.rom.basis must be an object")

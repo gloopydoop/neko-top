@@ -141,7 +141,8 @@ def derive_rom_transform(
         raise ValueError(
             "removed ROM options: " + ", ".join(sorted(removed))
             + "; use basis.forward, basis.adjoint, state_recovery.n_modes, "
-            "basis_transform and differentiate_basis"
+            "optimization.solver.rom.basis.transformation.type and "
+            "optimization.solver.rom.basis.transformation.differentiate"
         )
     basis = rom_cfg.get("basis", {})
     if not isinstance(basis, dict):

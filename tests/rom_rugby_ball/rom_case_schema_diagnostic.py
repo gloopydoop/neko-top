@@ -85,6 +85,9 @@ def main() -> None:
     assert "memory" in seen_closures and "urans" in seen_closures
     invalid_rom_configs = (
         {"enabled": True},
+        {"basis_transform": "none"},
+        {"memory_closure": {"enabled": False}},
+        {"history_outer_iterations": 3},
         {"unknown_setting": 1},
         {"basis": {"forward": 1}},
         {"basis": {"forward": "Forward"}},
