@@ -459,7 +459,7 @@ eligibility, closure fit and initial-state sequencing in the problem driver.
 CPU aggregate and adaptive scalar smoke pass; independent review confirms the
 original ordering. Full-stress and constrained production comparisons remain
 open.
-D197 — 2026-12-13 / output reconstruction ownership / working tree: Route
+D197 — 2026-12-13 / output reconstruction ownership / integrated at `62b2c73`: Route
 candidate velocity/scalar field output through `rom_basis_t` reconstruction
 methods, keeping lift inclusion and output sampling order. Remove the duplicate
 manual spatial-mode expansion in `rom_problem_write_outputs`. CPU build and
