@@ -400,10 +400,12 @@ program rom_operator_cache_revision_diagnostic
   call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
   call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
   if (shared_trial_test_modes .or. size(basis%velocity_modes,2) /= 2 .or. &
-       size(basis%test_velocity_modes,2) /= 3 .or. basis%enriched_adjoint_rank /= 3) &
+       size(basis%test_velocity_modes,2) /= 3 .or. &
+       basis%get_enriched_adjoint_rank() /= 3) &
        error stop 'ROM basis did not publish the constrained enriched test rank'
   call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
-  if (size(basis%test_velocity_modes,2) /= 3 .or. basis%enriched_adjoint_rank /= 3) &
+  if (size(basis%test_velocity_modes,2) /= 3 .or. &
+       basis%get_enriched_adjoint_rank() /= 3) &
        error stop 'ROM basis repeated materialization lost the enriched test rank'
   deallocate(independent_trial,independent_test)
   call basis%free_working()

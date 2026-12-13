@@ -85,7 +85,7 @@ module rom_basis
      integer :: rank_forward = 0
      integer :: rank_adjoint = 0
      integer :: rank_enriched = 0
-     integer :: enriched_adjoint_rank = 0
+     integer, private :: enriched_adjoint_rank = 0
      ! Column maps into append-only E=[F,A].  For non-enriched paths these
      ! preserve the corresponding family positions in the conceptual E map.
      integer, allocatable :: forward_family_indices(:), adjoint_family_indices(:)
@@ -141,6 +141,8 @@ module rom_basis
      procedure, pass(this) :: active_modes_can_share => &
           rom_basis_active_modes_can_share
      procedure, pass(this) :: test_rank => rom_basis_test_rank
+     procedure, pass(this) :: get_enriched_adjoint_rank => &
+          rom_basis_get_enriched_adjoint_rank
      procedure, pass(this) :: test_row_count => rom_basis_test_row_count
      procedure, pass(this) :: test_aliases_trial => rom_basis_test_aliases_trial
      procedure, pass(this) :: owns_test_dictionary_storage => &
@@ -1017,6 +1019,12 @@ contains
     class(rom_basis_t), intent(in) :: this
     rom_basis_test_rank = this%test_basis%n_modes
   end function rom_basis_test_rank
+
+  !> Return the test rank used by the constrained-enriched adjoint.
+  integer function rom_basis_get_enriched_adjoint_rank(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_get_enriched_adjoint_rank = this%enriched_adjoint_rank
+  end function rom_basis_get_enriched_adjoint_rank
 
   integer function rom_basis_test_row_count(this)
     class(rom_basis_t), intent(in) :: this

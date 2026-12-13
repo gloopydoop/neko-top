@@ -898,7 +898,7 @@ contains
 
     r = size(basis%velocity_modes, 2)
     n = objectives%mask_size('brinkman_dissipation')
-    e = basis%enriched_adjoint_rank
+    e = basis%get_enriched_adjoint_rank()
     if (use_projected) then
        if (enriched_lambda_sum%size() /= e .or. &
             enriched_correlation%get_nrows() /= e .or. &

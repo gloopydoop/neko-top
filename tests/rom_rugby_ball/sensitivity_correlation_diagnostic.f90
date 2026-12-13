@@ -25,10 +25,12 @@ program rom_sensitivity_correlation_diagnostic
   real(kind=rp) :: expected_exact(r,r), expected_projected(e,r)
   real(kind=rp) :: expected_exact_sum(r), expected_projected_sum(e)
   real(kind=rp) :: expected_density(4), domain, cost_total, dt
+  real(kind=rp), allocatable :: trial_modes(:, :), test_modes(:, :)
   character(len=24), parameter :: sources(4) = [character(len=24) :: &
        'exact_galerkin', 'exact_algebraic', 'projected_adjoint', 'lagged_basis']
   integer :: step, i, j, c, source_index, adaptive_index, tau_index
   logical :: needs_mode_pullback, expected_mode_pullback, adaptive_case
+  logical :: shared_trial_test_modes
   real(kind=rp) :: tau_case
 
   call neko_init()
@@ -102,22 +104,25 @@ program rom_sensitivity_correlation_diagnostic
 
   ! Exercise raw physical density assembly with a masked direct derivative and
   ! both exact r-by-r and projected e-by-r state correlations.
-  allocate(basis%velocity_modes(3,r), basis%test_velocity_modes(3,e))
-  basis%enriched_adjoint_rank = e
+  allocate(trial_modes(12,r),test_modes(12,e))
+  trial_modes = 0.0_rp; test_modes = 0.0_rp
   do i = 1, r
      do c = 1, 3
-        call basis%velocity_modes(c,i)%init(4)
-        basis%velocity_modes(c,i)%x = [real(i+c,rp), real(2*i-c,rp), &
+        trial_modes((c-1)*4+1:c*4,i) = [real(i+c,rp), real(2*i-c,rp), &
              real(i+2*c,rp), real(3*i+c,rp)] / 10.0_rp
      end do
   end do
   do i = 1, e
      do c = 1, 3
-        call basis%test_velocity_modes(c,i)%init(4)
-        basis%test_velocity_modes(c,i)%x = [real(2*i+c,rp), real(i-2*c,rp), &
+        test_modes((c-1)*4+1:c*4,i) = [real(2*i+c,rp), real(i-2*c,rp), &
              real(3*i+c,rp), real(i+c,rp)] / 11.0_rp
      end do
   end do
+  call basis%set_mode_representations(trial_modes,test_modes,3,.false.)
+  call basis%materialize_active_modes(4,.false.,.false.,.true.,shared_trial_test_modes)
+  if (shared_trial_test_modes .or. basis%get_enriched_adjoint_rank() /= e) &
+       call neko_error('ROM sensitivity fixture did not publish its enriched test rank')
+  deallocate(trial_modes,test_modes)
   do c = 1, 3
      call lift%velocity_vectors(c)%init(4)
      lift%velocity_vectors(c)%x = [real(c,rp), real(c+1,rp), &
@@ -163,17 +168,7 @@ program rom_sensitivity_correlation_diagnostic
   call objectives%free_masks()
   call cost_sum_aa%free(); call lambda_sum%free(); call correlation%free()
   call enriched_lambda_sum%free(); call enriched_correlation%free()
-  do i = 1, r
-     do c = 1, 3
-        call basis%velocity_modes(c,i)%free()
-     end do
-  end do
-  do i = 1, e
-     do c = 1, 3
-        call basis%test_velocity_modes(c,i)%free()
-     end do
-  end do
-  deallocate(basis%velocity_modes, basis%test_velocity_modes)
+  call basis%free()
   do c = 1, 3; call lift%velocity_vectors(c)%free(); end do
   call exact_sum%free(); call projected_sum%free()
   call exact_correlation%free(); call projected_correlation%free()

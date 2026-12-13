@@ -819,7 +819,7 @@ contains
     call rom_problem_free_trajectories(this)
     r = this%operators%mass%get_nrows()
     e = r
-    if (this%forward_constrained_enriched) e = this%basis%enriched_adjoint_rank
+    if (this%forward_constrained_enriched) e = this%basis%get_enriched_adjoint_rank()
     call this%operators%prepare_candidate_blocks(r,e, &
          this%forward_constrained_enriched)
     if (need_constraint) then
@@ -922,7 +922,7 @@ contains
             export_context%test_basis_rank = this%basis%test_rank()
        export_context%forward_basis_rank = this%basis%n_modes
        export_context%adjoint_basis_rank = this%basis%test_rank()
-       export_context%enriched_basis_rank = this%basis%enriched_adjoint_rank
+       export_context%enriched_basis_rank = this%basis%get_enriched_adjoint_rank()
        export_context%time_start = this%time_start
        export_context%evaluation_index = this%reduced_system_export_count
        if (this%output%is_initialized() .and. this%output%get_inner_iteration() < 0) then
@@ -1055,7 +1055,7 @@ contains
     view%differentiate_basis = this%differentiate_basis
     view%petrov_galerkin = this%petrov_galerkin
     view%dealias_gl_order = this%dealias_gl_order
-    view%enriched_adjoint_rank = this%basis%enriched_adjoint_rank
+    view%enriched_adjoint_rank = this%basis%get_enriched_adjoint_rank()
     view%rank_forward = this%basis%rank_forward
     view%rank_adjoint = this%basis%rank_adjoint
     view%rank_enriched = this%basis%rank_enriched
@@ -1176,7 +1176,7 @@ contains
     logical :: can_reuse_tensor
     real(kind=rp) :: timer_start
 
-    e = this%basis%enriched_adjoint_rank
+    e = this%basis%get_enriched_adjoint_rank()
     r = this%trajectory%states%get_nrows()
     call rom_problem_closure_capabilities(this,closure_capabilities)
     if (.not. closure_capabilities%exact_discrete_adjoint .and. &
