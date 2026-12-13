@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `a7e132f`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `f08b618`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -18,6 +18,10 @@ URANS owner diagnostic reports exact equality with the explicit reference
 composition. Integrated CPU build passes. Continue with G2 basis, G3
 constrained production, G6 streamed closure, G7 accelerator and G8 integrated
 review requirements.
+Adaptive reference arrays and lifecycle flags are private to the basis owner;
+rank/state accessors and a borrowed trial-column view preserve zero-copy use.
+The operator cache lifecycle and adaptive sensitivity smoke pass. The CPU
+vector-potential fixture still stops at its Poisson convergence gate (G5 open).
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
