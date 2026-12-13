@@ -2394,3 +2394,40 @@ exits 0. The nonorthogonal F:A regression exits 0 with trajectory/objective/
 exact-sensitivity errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19` and maximum
 BDF1 sensitivity finite-difference error `3.0570e-13`. GPU execution remains
 unverified; no performance claim is made.
+
+## Shared reduced quadratic objective evaluation (`5bc54d8`)
+
+Removed the three production value wrappers for viscous, scalar-mixing and
+Brinkman objectives. All now use `rom_quadratic_value`, which owns the common
+lift-expanded value and checks state, linear-vector and quadratic-matrix
+shapes. The objective-specific FOM definitions, time-window policies and
+objective-gradient paths are unchanged. Test adapters call the same evaluator.
+
+Release CPU builds of `neko-top`, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeed. Focused diagnostics pass:
+`rom_dense_algebra_diagnostic` (nonsymmetric quadratic directional error
+`1.2016e-11`), its bad-shape invocation exits 1 with the expected shared shape
+error, `ROM_rugby_ball_objective_diagnostic`, and the native objective
+definition diagnostic (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The scalar
+objective equivalence diagnostic passes with ROM/Neko value error
+`4.857226e-16` and reduced derivative FD discrepancy `1.311363e-9`. This checks
+CPU algebra and objective compatibility only; no accelerator or performance
+claim is made.
+
+## Adaptive velocity update ownership (`9569b24`)
+
+`rom_basis_t%update_adaptive_velocity` now applies the candidate transform to
+the active velocity representations and prepares the matching velocity and
+optional scalar derivatives through the basis owner. The problem driver still
+chooses candidate projection and trial/test sharing policy, owns scratch fields
+and diagnostic checks, and accumulates the separate apply/gradient timings.
+The existing transform-factor path remains optional for vector-potential
+transforms. No transform, projection or derivative formula changed.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeeds. The basis transform contract
+diagnostic passes with JVP/VJP error `3.4694e-18`. The adaptive sensitivity
+smoke passes on a copied fixture with 8 modes and objective
+`1.88349396e+01`; it retains its pre-existing experimental algebraic warning.
+This verifies CPU algebraic adaptive execution only. Vector-potential runtime
+and GPU execution remain unverified.

@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `4ed7da1`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `9569b24`.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -83,3 +83,14 @@ snapshot. The CPU basis/operator lifecycle check and nonorthogonal F:A
 regression pass, and the complete diagnostic aggregate compiles. Resume with
 independent architecture work while G2/G4–G8 integration evidence remains
 open.
+
+Viscous, scalar-mixing and Brinkman reduced objective values now use the
+single shape-validating quadratic evaluator; redundant production wrappers
+were removed. CPU objective, native-definition and scalar ROM/Neko comparison
+diagnostics pass. Continue implementation work; substantial integration gates
+remain open.
+
+Adaptive transform application and velocity/scalar derivative preparation now
+run through a narrow basis-owned update. The problem driver retains policy,
+diagnostic fields and timing accumulation. CPU transform and adaptive smoke
+diagnostics pass; the algebraic smoke retains its experimental warning.

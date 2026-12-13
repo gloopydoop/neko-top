@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `4ed7da1` (shared immutable trial/test reference snapshots);
+implementation: `9569b24` (basis-owned adaptive update sequence);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -66,6 +66,16 @@ Identical active trial/test representations now share both working mode
 storage and one immutable reference snapshot. Independent test dictionaries
 retain separate storage and snapshots even when their ranks match. CPU
 lifecycle and nonorthogonal F:A checks pass; GPU runtime remains unverified.
+Viscous, scalar-mixing and Brinkman value evaluation now uses one
+shape-validating reduced quadratic evaluator. The redundant production value
+wrappers are removed; the native FOM objective definitions and gradient paths
+remain. CPU objective-definition and scalar ROM/Neko comparison diagnostics
+pass.
+The adaptive velocity update and matching derivative preparation are now one
+narrow basis-owned operation. `rom_problem` retains candidate projection and
+sharing policy, scratch-field scope, diagnostics and timing accumulation.
+CPU basis-transform and adaptive smoke evidence is recorded in the validation
+ledger; vector-potential execution remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
@@ -80,9 +90,10 @@ whole-routine merge was identified in the read-only review. Closure fitting,
 local configuration checks, adaptive transform/cotangent math, objective
 evaluation, constrained basis handoff and active metric checks now route
 through their owners; their driver routines remain sequencers over narrow
-interfaces. Continue with independent architecture work, beginning with
-remaining problem-driver sequencing around adaptive basis updates and closure
-setup. Also pursue the remaining G2/G3/G6/G8 integration evidence. Run established integrated
+interfaces. The next implementation target is closure-fit request selection
+still sequenced in the problem driver. Move closure-specific enabled/fitted
+policy behind the closure owner while keeping the distinct fit algorithms and
+their existing inputs. Then pursue remaining G2/G3/G6/G8 integration evidence. Run established integrated
 CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
 not evidence for the current source and a competing full run is deferred while
