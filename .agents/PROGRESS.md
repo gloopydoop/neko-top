@@ -166,3 +166,9 @@ Memory/eddy, spatial and case-backed URANS capability diagnostics and the
 integrated Release CPU build pass. Streamed fitting and constrained optimizer
 compatibility remain open. Continue with remaining G2/G3/G6/G8 integration
 evidence; the old 2+2 MPMD run still holds four CPUs.
+
+At `27069f3`, the constrained-enriched candidate's temporary implicit matrix
+uses the Neko scratch registry instead of allocate/free on every evaluation.
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+diagnostics aggregate passes. Constrained runtime and performance are not
+claimed. Continue open G2/G3/G6/G8 work; the old 2+2 MPMD job remains active.

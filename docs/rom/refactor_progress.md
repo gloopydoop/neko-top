@@ -1,7 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `0d71085` (closure capability contract);
+implementation: `27069f3` (closure capability contract and reusable enriched
+candidate matrix scratch);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -151,7 +152,10 @@ G8 integration. Continue with the remaining G2/G3/G6/G8 evidence. The active 2+2
 `ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
 CPUs; it is not evidence for the current source. Avoid a competing full MPMD
 run while it remains active; keep doing independent CPU architecture work and
-focused checks.
+focused checks. At `27069f3`, the per-candidate enriched implicit matrix now
+uses the Neko scratch registry instead of allocating and freeing a dense
+matrix each evaluation. The Release CPU app and diagnostics aggregate compile;
+the live constrained candidate runtime is not exercised by this compile.
 
 ## Resume and records
 

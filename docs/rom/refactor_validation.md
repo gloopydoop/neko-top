@@ -2699,3 +2699,22 @@ aggregate build; memory and spatial owners pass, URANS reports projection
 errors `0,0,0`, and the time-varying BDF1/adjoint check remains at FD error
 `6.9215e-11`. No fitting formula or supported configuration was changed.
 Streamed closure fitting and integrated optimizer compatibility remain open.
+
+## Candidate scratch reuse (`27069f3`)
+
+The constrained-enriched candidate path now requests its temporary implicit
+matrix from `neko_scratch_registry`, fills the same dense values, passes it to
+`init_linearized_adjoint`, then relinquishes it. This replaces a per-evaluation
+matrix allocation/free with the established shape-aware scratch lifecycle;
+the operator arithmetic and lifetime through model initialization are
+unchanged.
+
+The Release CPU build command below exits 0 for all three requested targets:
+
+```text
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
+  --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+```
+
+This verifies compilation only. The live constrained candidate runtime is not
+covered by this build, and no allocation-performance claim is made.

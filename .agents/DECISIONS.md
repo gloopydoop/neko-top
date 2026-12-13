@@ -338,3 +338,9 @@ D177 — 2026-12-13 / focused CPU integration at `73ea370`: The reduced-system e
 D178 — 2026-12-13 / integrated CPU build at `73ea370`: The Release `neko-top`, `ROM_low_Re_mini`, and full `ROM_rugby_ball_diagnostics` targets all build successfully after the P1A/P1B continuation packages. This is compilation evidence only; streamed MPMD and all scientific gate executions remain distinct.
 
 D179 — 2026-12-13 / closure contract / integrated at `0d71085`: Add `rom_closure_capabilities_t` as a declarative contract for contribution classes, frozen/reference data, auxiliary state, objective terms and adjoint/quadrature/recovery support. Eddy, memory, spatial and URANS owners report capabilities while retaining distinct residual/derivative APIs; `rom_problem` uses aggregate exact/projected-adjoint support to select or reject those paths. Owner diagnostics and the integrated CPU build pass. No closure fit mathematics or compatibility matrix changed; streamed fit integration remains open.
+D180 — 2026-12-13 / candidate storage / integrated at `27069f3`: Reuse the
+constrained-enriched candidate's temporary implicit matrix through the Neko
+scratch registry. Preserve the same matrix difference and initialize the
+linearized adjoint before relinquishing the scratch object. Release CPU app
+and diagnostics aggregate compile; constrained runtime and allocation
+performance are not claimed.
