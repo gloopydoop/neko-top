@@ -2464,12 +2464,12 @@ contains
   subroutine rom_problem_update_adaptive_modes(this, mapped)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(in) :: mapped
-    type(vector_t), pointer :: candidate_D, ratio
+    type(vector_t), pointer :: ratio
     type(vector_t), pointer :: reference_difference
     type(vector_t), pointer :: transform_factor
     type(field_t), pointer :: field, gx, gy, gz
     type(field_t), pointer :: p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero
-    integer :: candidate_D_index, ratio_index, reference_difference_index
+    integer :: ratio_index, reference_difference_index
     integer :: transform_factor_index
     integer :: field_index, gx_index, gy_index, gz_index
     integer :: diagnostic_field_indices(8)
@@ -2492,7 +2492,6 @@ contains
          .not. this%forward_constrained_enriched .and. e == r
     if (n /= this%basis%transform_reference_size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
-    call neko_scratch_registry%request_vector(candidate_D, candidate_D_index, n, .true.)
     call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)
     call neko_scratch_registry%request_vector(reference_difference, &
          reference_difference_index, n, .true.)
@@ -2502,11 +2501,11 @@ contains
     timer_start = real(MPI_WTIME(),rp)
     if (this%basis_transform == 'vector_potential') then
        call this%basis%prepare_transform_candidate(mapped, &
-            this%basis_transform_tau,candidate_D,ratio,reference_difference, &
+            this%basis_transform_tau,ratio,reference_difference, &
             project_candidate,transform_factor)
     else
        call this%basis%prepare_transform_candidate(mapped, &
-            this%basis_transform_tau,candidate_D,ratio,reference_difference, &
+            this%basis_transform_tau,ratio,reference_difference, &
             project_candidate)
     end if
 
@@ -2603,11 +2602,10 @@ contains
        nullify(p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero)
     end if
     call this%basis%mark_active_values_changed()
-    call neko_scratch_registry%relinquish_vector([candidate_D_index, ratio_index, &
-         reference_difference_index])
+    call neko_scratch_registry%relinquish_vector([ratio_index, reference_difference_index])
     if (this%basis_transform == 'vector_potential') &
          call neko_scratch_registry%relinquish_vector(transform_factor_index)
-    nullify(candidate_D, ratio, reference_difference)
+    nullify(ratio, reference_difference)
     nullify(transform_factor)
   end subroutine rom_problem_update_adaptive_modes
 

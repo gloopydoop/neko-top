@@ -1067,16 +1067,16 @@ contains
   end function rom_basis_transform_reference_size
 
   subroutine rom_basis_prepare_transform_candidate(this, mapped, tau, &
-       candidate_D, ratio, reference_difference, project_candidate, transform_factor)
+       ratio, reference_difference, project_candidate, transform_factor)
     class(rom_basis_t), intent(in) :: this
     type(vector_t), intent(in) :: mapped
     real(kind=rp), intent(in) :: tau
-    type(vector_t), intent(inout) :: candidate_D, ratio, reference_difference
+    type(vector_t), intent(inout) :: ratio, reference_difference
     logical, intent(out) :: project_candidate
     type(vector_t), intent(inout), optional :: transform_factor
     if (.not. allocated(this%transformer)) call neko_error( &
          'basis transform candidate requested before configuration')
-    call this%transformer%prepare_candidate_design(mapped,tau,candidate_D,ratio, &
+    call this%transformer%prepare_candidate_design(mapped,tau,ratio, &
          reference_difference,project_candidate,transform_factor)
   end subroutine rom_basis_prepare_transform_candidate
 

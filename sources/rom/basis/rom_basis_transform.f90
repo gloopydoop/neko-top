@@ -130,41 +130,42 @@ contains
   !! The optional factor is used by vector-potential maps, whose Poisson
   !! correction is driven by the change from unit scaling.
   subroutine rom_transform_prepare_candidate_design(this, mapped, tau, &
-       candidate_D, ratio, reference_difference, project_candidate, transform_factor)
+       ratio, reference_difference, project_candidate, transform_factor)
     class(rom_basis_transform_t), intent(in) :: this
     type(vector_t), intent(in) :: mapped
     real(kind=rp), intent(in) :: tau
-    type(vector_t), intent(inout) :: candidate_D, ratio, reference_difference
+    type(vector_t), intent(inout) :: ratio, reference_difference
     logical, intent(out) :: project_candidate
     type(vector_t), intent(inout), optional :: transform_factor
     real(kind=rp) :: candidate_min, candidate_max, difference_norm
 
     if (mapped%size() /= this%reference_D%size() .or. &
-         candidate_D%size() /= mapped%size() .or. ratio%size() /= mapped%size() .or. &
+         ratio%size() /= mapped%size() .or. &
          reference_difference%size() /= mapped%size()) &
          call neko_error('basis transform candidate design sizes are inconsistent')
-    call vector_copy(candidate_D,mapped)
-    call vector_cmult(candidate_D,tau)
-    call vector_cadd(candidate_D,1.0_rp)
-    candidate_min = vector_glmin(candidate_D)
-    candidate_max = vector_glmax(candidate_D)
+    ! Reuse reference_difference as the temporary D=1+tau*chi field. Once
+    ! ratio is formed, overwrite it with |D-D_ref| for the projection decision.
+    call vector_copy(reference_difference,mapped)
+    call vector_cmult(reference_difference,tau)
+    call vector_cadd(reference_difference,1.0_rp)
+    candidate_min = vector_glmin(reference_difference)
+    candidate_max = vector_glmax(reference_difference)
     if (.not. (candidate_min > 0.0_rp) .or. &
          .not. (candidate_max < huge(1.0_rp))) &
          call neko_error('design-dependent ROM produced an invalid D=1+tau*chi field')
     call vector_copy(ratio,this%reference_D)
-    call vector_invcol2(ratio,candidate_D)
+    call vector_invcol2(ratio,reference_difference)
     if (present(transform_factor)) then
        if (transform_factor%size() /= mapped%size()) call neko_error( &
             'basis transform candidate factor has the wrong size')
        call vector_copy(transform_factor,ratio)
        call vector_cadd(transform_factor,-1.0_rp)
     end if
-    call vector_copy(reference_difference,candidate_D)
     call vector_add2s2(reference_difference,this%reference_D,-1.0_rp)
     call vector_absval(reference_difference)
     difference_norm = vector_glmax(reference_difference)
     project_candidate = difference_norm > 100.0_rp*epsilon(1.0_rp)* &
-         max(1.0_rp,vector_glmax(candidate_D))
+         max(1.0_rp,candidate_max)
   end subroutine rom_transform_prepare_candidate_design
 
   !> Store the immutable design factor used by adaptive transforms.

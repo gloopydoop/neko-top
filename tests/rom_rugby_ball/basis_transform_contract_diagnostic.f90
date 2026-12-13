@@ -42,11 +42,12 @@ program basis_transform_contract_diagnostic
   factor%x = reference_D%x / candidate_D%x
   mapped%x = (candidate_D%x-1.0_rp)/tau
   call transform%set_reference_design_vector(reference_D)
-  call transform%prepare_candidate_design(mapped,tau,candidate_D,ratio, &
+  call transform%prepare_candidate_design(mapped,tau,ratio, &
        reference_difference,project_candidate,vector_potential_factor)
   if (.not. project_candidate .or. &
-       maxval(abs(candidate_D%x-(1.0_rp+tau*mapped%x))) > 10.0_rp*epsilon(1.0_rp) .or. &
        maxval(abs(ratio%x-reference_D%x/candidate_D%x)) > 10.0_rp*epsilon(1.0_rp) .or. &
+       maxval(abs(reference_difference%x-abs(candidate_D%x-reference_D%x))) > &
+       10.0_rp*epsilon(1.0_rp) .or. &
        maxval(abs(vector_potential_factor%x-(ratio%x-1.0_rp))) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('Basis transform candidate design factors changed')
