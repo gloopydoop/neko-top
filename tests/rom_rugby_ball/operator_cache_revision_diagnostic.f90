@@ -5,6 +5,7 @@ program rom_operator_cache_revision_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
+  use rom_assembly, only: rom_assemble_brinkman_petrov
   use rom_model, only: rom_model_t
   use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
   implicit none
@@ -19,6 +20,10 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: changed_quadratic(1)
   type(matrix_t) :: cache_rank_change(1)
   type(matrix_t) :: family_cross
+  type(matrix_t) :: brinkman_reference, enriched_brinkman_reference
+  type(vector_t) :: brinkman_weights, brinkman_chi, brinkman_lift(3)
+  type(vector_t) :: brinkman_trial_modes(3,2), brinkman_test_modes(3,2)
+  type(vector_t) :: brinkman_lift_reference, enriched_lift_reference
   type(matrix_t) :: cached_scalar_metric, selected_trial_metric, selected_test_metric
   type(vector_t) :: constant_local
   type(vector_t) :: changed_constant
@@ -34,6 +39,7 @@ program rom_operator_cache_revision_diagnostic
   integer :: retained_rank
   logical :: shared_trial_test_modes
   real(kind=rp) :: metric_condition
+  real(kind=rp) :: forward_assembly_seconds, test_assembly_seconds
 
   call neko_init()
   call mode_cotangent_workspace%init(4,2)
@@ -344,6 +350,58 @@ program rom_operator_cache_revision_diagnostic
        any(model%quadratic(1)%x /= changed_quadratic(1)%x)) &
        error stop 'ROM model rank change did not rebuild storage'
 
+  ! Exercise operator-owned Brinkman result and address-table workspaces.
+  call brinkman_weights%init(4); call brinkman_chi%init(4)
+  brinkman_weights%x = 1.0_rp; brinkman_chi%x = 0.5_rp
+  do i = 1,3
+     call brinkman_lift(i)%init(4)
+     brinkman_lift(i)%x = real(i,rp)*0.1_rp
+     do forward_rank = 1,2
+        call brinkman_trial_modes(i,forward_rank)%init(4)
+        call brinkman_test_modes(i,forward_rank)%init(4)
+        brinkman_trial_modes(i,forward_rank)%x = &
+             real(i+forward_rank,rp)*[0.1_rp,0.2_rp,0.3_rp,0.4_rp]
+        brinkman_test_modes(i,forward_rank)%x = &
+             real(i+forward_rank+1,rp)*[0.2_rp,0.1_rp,0.4_rp,0.3_rp]
+     end do
+  end do
+  call operators%prepare_candidate_blocks(2,2,.true.)
+  call brinkman_reference%init(2,2); call brinkman_lift_reference%init(2)
+  call enriched_brinkman_reference%init(2,2); call enriched_lift_reference%init(2)
+  call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       71_i8,forward_assembly_seconds,test_assembly_seconds)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_reference,brinkman_lift_reference)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_test_modes,brinkman_test_modes,brinkman_lift, &
+       enriched_brinkman_reference,enriched_lift_reference)
+  if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp .or. &
+       maxval(abs(operators%candidate_brinkman_lift%x-brinkman_lift_reference%x)) > 1.0e-12_rp .or. &
+       maxval(abs(operators%candidate_enriched_brinkman%x- &
+       enriched_brinkman_reference%x)) > 1.0e-12_rp .or. &
+       maxval(abs(operators%candidate_objective_enriched_lift%x- &
+       enriched_lift_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM operator-owned Brinkman workspace changed assembly values'
+  brinkman_test_modes(1,1)%x = 2.0_rp*brinkman_test_modes(1,1)%x
+  call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       71_i8,forward_assembly_seconds,test_assembly_seconds)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_reference,brinkman_lift_reference)
+  if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM retained Brinkman tables failed after in-place mode update'
+  call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true.,.true., &
+       72_i8,forward_assembly_seconds,test_assembly_seconds)
+  call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift, &
+       brinkman_reference,brinkman_lift_reference)
+  if (maxval(abs(operators%candidate_brinkman%x-brinkman_reference%x)) > 1.0e-12_rp) &
+       error stop 'ROM Brinkman tables were stale after storage revision change'
+
   call model%free()
   call operators%free()
   call basis%free()
@@ -352,6 +410,16 @@ program rom_operator_cache_revision_diagnostic
   call changed_mass%free(); call changed_trial%free(); call changed_linear%free()
   call changed_implicit%free(); call changed_constant%free()
   call changed_quadratic(1)%free()
+  call brinkman_reference%free(); call enriched_brinkman_reference%free()
+  call brinkman_lift_reference%free(); call enriched_lift_reference%free()
+  call brinkman_weights%free(); call brinkman_chi%free()
+  do i = 1,3
+     call brinkman_lift(i)%free()
+     do forward_rank = 1,2
+        call brinkman_trial_modes(i,forward_rank)%free()
+        call brinkman_test_modes(i,forward_rank)%free()
+     end do
+  end do
   call cache_rank_change(1)%free()
   do i = 1,2; call quadratic_local(i)%free(); end do
   do i = 1, size(assembled)
