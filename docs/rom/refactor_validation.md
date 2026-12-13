@@ -2547,3 +2547,34 @@ weight diagnostics pass. The scalar ROM/Neko check reports value error
 one-rank CPU assembly comparison exits 0 at `5e-13`, with maximum reported
 relative assembly error `4.2325e-16`; that comparison does not itself execute
 the objective-owner path. No GPU or performance claim.
+
+## Brinkman objective assembly ownership (`1f6e3e2`)
+
+Move regular and enriched cross Brinkman objective assembly into
+`rom_objective_config_t`, leaving the design-dependent PDE Brinkman operator
+and its timing in the problem driver. The CPU objective-definition diagnostic
+checks manufactured constant/lift-linear/quadratic terms `3`, `12`, `48` and
+enriched cross/lift terms `24`, `6`. The Release CPU app and complete
+diagnostic aggregate build, and the objective-definition diagnostic passes
+with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. The live constrained
+optimizer comparison remains open.
+
+## Petrov basis handoff ownership (`695c69c`)
+
+Move ordered Petrov trial/test reception, independent native admissibility
+projection, adjoint velocity BC verification, common retained-rank handling,
+and independent representation installation into
+`rom_receive_petrov_basis_spaces`. The problem driver only invalidates caches
+and supplies the basis/simulation settings. The Release CPU app and complete
+diagnostic aggregate compile. The direct streamed Petrov handoff was not
+executed because the existing MPMD job is still active; that runtime comparison
+remains open.
+
+## Coupled scalar basis restriction storage (`1c4ea3e`)
+
+Change scalar boundary restriction to operate on the coupled basis matrix's
+scalar row range in place, avoiding a separate mesh-sized scalar basis block
+and copy-back. Preserve the existing standalone scalar-basis call path. The
+native objective-definition diagnostic compares coupled in-place projection
+with standalone projection and verifies all velocity rows remain unchanged;
+it passes on the Release CPU build. Accelerator execution remains unverified.

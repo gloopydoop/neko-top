@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bcbe561` (objective operator assembly ownership);
+implementation: `1c4ea3e` (in-place coupled scalar basis restriction);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -106,6 +106,16 @@ validity. A manufactured CPU objective-owner check verifies the viscous
 constant/linear/quadratic terms and repeat-call cache hit. The existing
 objective-definition diagnostic passes; integrated streaming and GPU gates
 remain open.
+
+Regular and enriched Brinkman objective assembly now also belongs to the
+objective configuration owner; mapped PDE Brinkman assembly stays in the
+problem/operator path. The objective-definition diagnostic checks manufactured
+standard and enriched terms. Petrov basis reception, projection, adjoint BC
+verification, rank matching and installation now form one basis-reader
+operation. The coupled scalar restriction now acts in place on its row range,
+with a standalone-vs-coupled projection comparison. CPU builds and targeted
+diagnostics pass; direct Petrov streaming and accelerator paths remain
+unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
