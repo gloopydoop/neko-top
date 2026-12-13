@@ -2996,5 +2996,8 @@ pass. GPU pointer execution remains unverified.
 design and evaluates the configured constraint in one owner call. Candidate
 assembly and the public constraint path use this operation, preserving the
 unmapped design and each caller's disabled-constraint result. The integrated
-Release CPU app and diagnostics aggregate build succeeds. Runtime constraint
-evaluation has not yet been rerun for this package.
+Release CPU app and diagnostics aggregate build succeeds. Runtime coverage was
+added to `ROM_rugby_ball_objective_definition_diagnostic`: on the mini case,
+`evaluate_design` matches evaluation of the same explicitly fetched raw design
+to within `10*epsilon(rp)`, and the diagnostic exits 0. Its target builds
+successfully.

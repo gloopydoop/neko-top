@@ -33,11 +33,13 @@ program rom_objective_definition_diagnostic
   type(problem_t) :: problem
   type(rom_problem_t) :: rom_problem
   type(rom_volume_constraint_t) :: rom_volume
+  type(rom_volume_constraint_t) :: rom_volume_design
   type(rom_objective_config_t) :: objective_config
   type(rom_eddy_viscosity_closure_t) :: eddy_closure
   class(constraint_t), allocatable :: volume_constraint
   type(vector_t) :: constraint_values
   type(vector_t) :: constraint_weights, constraint_mask, constraint_design
+  type(vector_t) :: design_owner_weights, design_owner_raw
   type(matrix_t) :: constraint_sensitivities, rom_gradient
   class(design_t), allocatable :: design
   type(objective_rom_definition_t) :: definition
@@ -384,6 +386,22 @@ program rom_objective_definition_diagnostic
   if (abs(rom_volume%evaluate(constraint_weights,constraint_design)-0.1_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM minimum volume integration changed')
+  call design_owner_weights%init(design%size())
+  call design_owner_raw%init(design%size())
+  design_owner_weights%x = 1.0_rp
+  call design%get_values(design_owner_raw)
+  rom_volume_design%enabled = .true.
+  rom_volume_design%is_max = .true.
+  rom_volume_design%limit = 0.5_rp
+  rom_volume_design%domain = real(design%size(),rp)
+  call rom_volume_design%mask%init(design%size())
+  rom_volume_design%mask%x = 1.0_rp
+  if (abs(rom_volume_design%evaluate_design(design_owner_weights,design) - &
+       rom_volume_design%evaluate(design_owner_weights,design_owner_raw)) > &
+       10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('volume constraint design owner changed raw evaluation')
+  call rom_volume_design%free_mask()
+  call design_owner_weights%free(); call design_owner_raw%free()
   call constraint_weights%free(); call constraint_mask%free()
   call constraint_design%free()
   call rom_gradient%free()

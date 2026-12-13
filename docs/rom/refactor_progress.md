@@ -238,8 +238,9 @@ At the current volume-constraint ownership package, raw design retrieval and
 evaluation are consolidated in `rom_volume_constraint_t%evaluate_design`.
 Candidate assembly and the optimizer-facing constraint path now share that
 owner operation; unmapped design values and their existing disabled-constraint
-results are preserved. The Release CPU app and diagnostics aggregate build.
-Continue by exercising the constraint owner at runtime and reducing remaining
+results are preserved. The Release CPU app and diagnostics aggregate build;
+`ROM_rugby_ball_objective_definition_diagnostic` verifies equivalence with
+raw-vector evaluation on the mini case and exits 0. Continue reducing remaining
 problem-owned fixed/adaptive assembly; G2/G3/G6/G8 remain partial.
 
 ## Resume and records
