@@ -146,6 +146,8 @@ module rom_operators
           rom_operators_prepare_forward_spatial_storage
      procedure, private :: assemble_forward_blocks => &
           rom_operators_assemble_forward_blocks
+     procedure, private :: assemble_test_blocks => &
+          rom_operators_assemble_test_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
@@ -803,6 +805,44 @@ contains
     end if
   end subroutine rom_operators_assemble_forward_blocks
 
+  !> Assemble the self-space tangent for constrained enriched tests through
+  !! one scalar-aware path shared by fixed and adaptive basis assembly.
+  subroutine rom_operators_assemble_test_blocks(this,basis,weights,lift_velocity, &
+       lift_gradients,nu,dealias,has_scalar,linear,constant,implicit_linear, &
+       overintegration,scalar_diffusivity,lift_scalar,lift_scalar_gradients, &
+       reuse_scalar_cache)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights,lift_velocity(:),lift_gradients(:,:)
+    real(kind=rp), intent(in) :: nu
+    logical, intent(in) :: dealias,has_scalar
+    type(matrix_t), intent(inout) :: linear,implicit_linear
+    type(vector_t), intent(inout) :: constant
+    type(rom_overintegration_t), intent(in), optional :: overintegration
+    type(vector_t), intent(in), optional :: scalar_diffusivity,lift_scalar
+    type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
+    logical, intent(in), optional :: reuse_scalar_cache
+
+    if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
+         call neko_error('shared enriched ROM assembly has incomplete scalar inputs')
+    if (has_scalar) then
+       call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
+            linear,constant,implicit_linear, &
+            scalar_metric_weight=basis%scalar_metric_weight, &
+            test_scalar_modes=basis%test_scalar_modes, &
+            test_scalar_gradients=basis%test_scalar_gradients, &
+            lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
+            scalar_diffusivity=scalar_diffusivity, &
+            overintegration=overintegration,reuse_scalar_cache=reuse_scalar_cache)
+    else
+       call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
+            linear,constant,implicit_linear,overintegration=overintegration)
+    end if
+  end subroutine rom_operators_assemble_test_blocks
+
   !> Assemble and publish the fixed-basis Galerkin/Petrov spatial blocks.
   !! Basis metrics remain evaluated by the basis owner; this routine owns
   !! local dense scratch, shared spatial assembly, and operator publication.
@@ -844,21 +884,10 @@ contains
     if (constrained_enriched) then
        call basis%assemble_test_metric(weights,enriched_mass_local)
        call basis%check_active_metric(enriched_mass_local,'test',tolerance,.false.)
-       if (has_scalar) then
-          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
-               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
-               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
-               scalar_metric_weight=basis%scalar_metric_weight, &
-               test_scalar_modes=basis%test_scalar_modes, &
-               test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
-               lift_scalar_gradient=lift_scalar_gradients, &
-               scalar_diffusivity=scalar_diffusivity,overintegration=overintegration)
-       else
-          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
-               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
-               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
-               overintegration=overintegration)
-       end if
+       call this%assemble_test_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
+            dealias,has_scalar,enriched_linear_local,enriched_constant_local, &
+            enriched_implicit_local,overintegration,scalar_diffusivity,lift_scalar, &
+            lift_scalar_gradients)
     end if
     call rom_operators_validate_fixed_spatial_terms(this,r)
     if (constrained_enriched) call this%set_enriched_blocks(enriched_mass_local, &
@@ -947,21 +976,11 @@ contains
        started = real(MPI_WTIME(),rp)
        call this%assemble_cached_test_metric(basis,weights,e_mass_local, &
             has_scalar .and. reuse_scalar_adjoint_cache)
-       if (has_scalar) then
-          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
-               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,.false., &
-               e_linear_local,e_constant_local,e_implicit_local, &
-               scalar_metric_weight=basis%scalar_metric_weight, &
-               test_scalar_modes=basis%test_scalar_modes, &
-               test_scalar_gradients=basis%test_scalar_gradients, &
-               lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
-               scalar_diffusivity=scalar_diffusivity, &
-               reuse_scalar_cache=reuse_scalar_adjoint_cache)
-       else
-          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
-               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,.false., &
-               e_linear_local,e_constant_local,e_implicit_local)
-       end if
+       call this%assemble_test_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
+            .false.,has_scalar,e_linear_local,e_constant_local,e_implicit_local, &
+            scalar_diffusivity=scalar_diffusivity,lift_scalar=lift_scalar, &
+            lift_scalar_gradients=lift_scalar_gradients, &
+            reuse_scalar_cache=reuse_scalar_adjoint_cache)
        adjoint_seconds = real(MPI_WTIME(),rp)-started
        call this%set_enriched_blocks(e_mass_local,e_linear_local,e_implicit_local)
     end if
