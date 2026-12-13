@@ -124,20 +124,21 @@ constrained optimizer equivalence remain unverified. Continue with the first unf
 `docs/rom/refactor_progress.md`; the active 2+2 MPMD job still limits integrated
 streaming comparisons.
 
-Latest integrated sources: `634594d`. Optimizer output paths now pass through
+Latest integrated sources: `73ea370`. Optimizer output paths now pass through
 its problem facade; canonical validation/audit controls are parsed once and
 returned through optimizer policy; the physical adjoint mass-transpose solve
 is owned by `rom_adjoint`. CPU aggregate and objective-definition diagnostics
 pass; the nonsymmetric multi-RHS transpose check and reduced BDF1 adjoint FD
-pass. First unfinished package: P1B, continue output/export ownership using
-explicit inputs. The old 2+2 MPMD job still consumes four CPUs, so keep to
-focused CPU checks until it releases resources. See
+pass. P1B output/export implementation is complete; G1 passes for the
+representative CPU scope. Continue remaining G2/G3/G6/G8 evidence, beginning
+with a CPU integration comparison that does not compete with the active 2+2
+MPMD job. See
 `docs/rom/refactor_progress.md` and `docs/rom/refactor_validation.md`.
 
 P1B output/export implementation is complete: file writing and serializers are
 owned by IO modules, adjoint coordinate conversion by the adjoint owner, and
 basis reconstruction by the basis owner. The driver sequences these owners
-and supplies narrow snapshots/views; the full schema/replay and G1 comparison
-gates remain open. Read-only inspection reconfirmed local-host versus global
+and supplies narrow snapshots/views; broader schema/replay coverage remains
+under G8. Read-only inspection reconfirmed local-host versus global
 device contraction semantics and no second device MPI reduction. GPU remains
 unverified. Latest source package `73ea370`.

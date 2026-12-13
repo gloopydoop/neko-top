@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `cb78aa8` (URANS basis projection ownership);
+implementation: `73ea370` (output teardown ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -145,9 +145,9 @@ P1B output and export responsibilities now live in explicit IO modules;
 `rom_problem` retains only sequencing, basis reconstruction, metadata/value
 snapshot preparation, and export-view binding. Physical adjoint coefficient
 conversion belongs to `rom_adjoint`, and teardown calls the output owner
-directly. P1B implementation is complete; its integrated schema/replay gate
-and G1 representative comparison remain open. Continue with the remaining
-G2/G3/G6/G8 integration evidence. The active 2+2
+directly. P1B implementation is complete. G1 passes for the available
+representative CPU scope; broader schema/replay coverage remains part of final
+G8 integration. Continue with the remaining G2/G3/G6/G8 evidence. The active 2+2
 `ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
 CPUs; it is not evidence for the current source. Avoid a competing full MPMD
 run while it remains active; keep doing independent CPU architecture work and
