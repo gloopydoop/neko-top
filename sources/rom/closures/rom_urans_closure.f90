@@ -1,0 +1,417 @@
+!> Concrete ROM closure owner and its configuration, fitting, runtime, and lifecycle operations.
+module rom_urans_closure
+  use json_module, only: json_file
+  use json_utils, only: json_get, json_get_or_default
+  use num_types, only: rp
+  use field, only: field_t
+  use device, only: HOST_TO_DEVICE
+  use neko_config, only: NEKO_BCKND_DEVICE
+  use vector, only: vector_t
+  use matrix, only: matrix_t
+  use utils, only: neko_error
+  use state_recover, only: state_recover_t
+  use neko_ext, only: field_to_vector
+  use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+  use rom_closure_contract, only: rom_closure_capabilities_t, &
+       rom_closure_compatibility_t
+
+  implicit none
+  private
+  type, public :: rom_urans_closure_t
+     logical :: enabled = .false.
+     logical :: molecular_full_stress = .false.
+     character(len=16), private :: representation = 'direct'
+     character(len=16), private :: objective_statistics = 'reference'
+     real(kind=rp) :: integration_start_rel = 0.0_rp
+     real(kind=rp), allocatable :: knot_times(:)
+     type(matrix_t), allocatable :: reduced_operator(:)
+     type(vector_t), allocatable :: lift(:)
+     type(field_t), allocatable :: reference_fields(:)
+     integer :: fields_per_knot = 0
+     integer :: outer_id = -1
+     logical :: ready = .false.
+   contains
+     procedure, public :: configure => rom_urans_closure_configure
+     procedure, public :: configure_from_json => &
+          rom_urans_closure_configure_from_json
+     procedure, public :: validate_configuration => &
+          rom_urans_closure_validate_configuration
+     procedure, public :: init_reduced => rom_urans_closure_init_reduced
+     procedure, public :: init => rom_urans_closure_init_reduced
+     procedure, public :: free => rom_urans_closure_free
+     procedure, public :: validate_shape => rom_urans_closure_validate_shape
+     procedure, public :: interpolate => rom_urans_closure_interpolate
+     procedure, public :: has_reference => rom_urans_closure_has_reference
+     procedure, public :: mark_received => rom_urans_closure_mark_received
+     procedure, public :: receive => rom_urans_closure_receive
+     procedure, public :: project => rom_urans_closure_project
+     procedure, public :: project_basis => rom_urans_closure_project_basis
+     procedure, public :: capabilities => rom_urans_closure_capabilities
+  end type rom_urans_closure_t
+
+contains
+  !> Configure closure activation and its molecular stress assembly policy.
+  !! The adjoint Neko setting takes precedence; the fluid setting is the
+  !! legacy fallback, and a nut field requires the full-stress path.
+  subroutine rom_urans_closure_configure(this, enabled, parameters)
+    class(rom_urans_closure_t), intent(inout) :: this
+    logical, intent(in) :: enabled
+    type(json_file), intent(inout) :: parameters
+    this%enabled = enabled
+    call json_get_or_default(parameters, &
+         'case.adjoint_fluid.full_stress_formulation', &
+         this%molecular_full_stress, .false.)
+    if (.not. this%molecular_full_stress .and. &
+         parameters%valid_path('case.fluid.full_stress_formulation')) then
+       call json_get(parameters, 'case.fluid.full_stress_formulation', &
+            this%molecular_full_stress)
+    end if
+    if (parameters%valid_path('case.adjoint_fluid.nut_field')) &
+         this%molecular_full_stress = .true.
+  end subroutine rom_urans_closure_configure
+
+  subroutine rom_urans_closure_configure_from_json(this, parameters)
+    class(rom_urans_closure_t), intent(inout) :: this
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: mode, representation, statistics
+    logical :: enabled
+    call json_get_or_default(parameters,'optimization.solver.rom.urans_closure.mode', &
+         mode,'off')
+    mode = trim(adjustl(mode))
+    select case (mode)
+    case ('off')
+       enabled = .false.
+    case ('eddy')
+       enabled = .true.
+    case default
+       call neko_error('optimization.solver.rom.urans_closure.mode must be off or eddy')
+    end select
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.urans_closure.representation',representation,'direct')
+    representation = trim(adjustl(representation))
+    if (representation /= 'direct') call neko_error( &
+         'optimization.solver.rom.urans_closure.representation must be direct')
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.urans_closure.objective_statistics',statistics, &
+         'reference')
+    statistics = trim(adjustl(statistics))
+    if (statistics /= 'reference' .and. statistics /= 'mean_only') &
+         call neko_error('urans_closure.objective_statistics must be reference or mean_only')
+    call this%configure(enabled,parameters)
+    this%representation = representation
+    this%objective_statistics = statistics
+  end subroutine rom_urans_closure_configure_from_json
+
+  subroutine rom_urans_closure_validate_configuration(this, compatibility, &
+       parameters)
+    class(rom_urans_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    character(len=:), allocatable :: recovery_type
+    if (.not. this%enabled) return
+    call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
+    if (trim(recovery_type) /= 'urans_pod') call neko_error( &
+         'URANS ROM closure requires state_recovery.type=urans_pod')
+    if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+         trim(compatibility%basis_adjoint) == 'forward') .or. &
+         (trim(compatibility%basis_forward) == 'enriched' .and. &
+         trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+         'URANS ROM closure currently supports only equal-space F:F or E:E bases')
+    if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+         'URANS ROM closure cannot be combined with legacy eddy_viscosity.ratio')
+    if (this%objective_statistics == 'reference') call neko_error( &
+         'URANS ROM reference objective requires trace_R and scalar variance '// &
+         'payload support; select mean_only explicitly')
+    if (trim(compatibility%basis_transform) /= 'none') call neko_error( &
+         'URANS ROM closure does not support adaptive or transformed bases')
+    if (compatibility%history_outer_iterations /= 1) call neko_error( &
+         'URANS ROM currently requires history_outer_iterations=1')
+  end subroutine rom_urans_closure_validate_configuration
+
+  subroutine rom_urans_closure_capabilities(this, capabilities)
+    class(rom_urans_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities = rom_closure_capabilities_t()
+    capabilities%frozen_between_candidates = .true.
+    capabilities%implicit_step_matrix = .true.
+    capabilities%lift_or_constant = .true.
+    capabilities%time_varying_reference = .true.
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%streamed_recovery = .true.
+    capabilities%overintegrated_quadrature = .true.
+  end subroutine rom_urans_closure_capabilities
+
+  !> Project the streamed closure using the active basis/lift representation.
+  subroutine rom_urans_closure_project_basis(this, weights, basis, lift)
+    class(rom_urans_closure_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    if (associated(basis%scalar_modes)) then
+       call this%project(weights,basis%velocity_gradients,lift%gradient_vectors, &
+            basis%scalar_gradients,lift%scalar_gradient_vectors, &
+            basis%scalar_metric_weight)
+    else
+       call this%project(weights,basis%velocity_gradients,lift%gradient_vectors)
+    end if
+  end subroutine rom_urans_closure_project_basis
+
+  !> Replace the streamed reference payload through the existing recovery API.
+  !! The closure owner binds transport data to its metadata and lifecycle.
+  subroutine rom_urans_closure_receive(this, recovery, expected_outer, has_scalar)
+    class(rom_urans_closure_t), intent(inout) :: this
+    class(state_recover_t), intent(inout) :: recovery
+    integer, intent(in) :: expected_outer
+    logical, intent(in) :: has_scalar
+    call this%free()
+    call recovery%receive_urans_rom_closure(expected_outer, has_scalar, &
+         this%knot_times, this%reference_fields)
+    call this%mark_received(1 + merge(1, 0, has_scalar), expected_outer)
+  end subroutine rom_urans_closure_receive
+
+  !> Copy reduced operators and lifts into closure-owned host containers.
+  subroutine rom_urans_closure_init_reduced(this, integration_start_rel, knot_times, &
+       reduced_operator, lift)
+    class(rom_urans_closure_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: integration_start_rel, knot_times(:)
+    real(kind=rp), intent(in) :: reduced_operator(:,:,:), lift(:,:)
+    integer :: n, n_knots, knot
+
+    n = size(reduced_operator, 1)
+    n_knots = size(knot_times)
+    if (n < 1 .or. size(reduced_operator, 2) /= n .or. n_knots < 1 .or. &
+         size(reduced_operator, 3) /= n_knots .or. &
+         size(lift, 1) /= n .or. size(lift, 2) /= n_knots) &
+         error stop 'ROM URANS closure data has inconsistent dimensions'
+    if (allocated(this%reduced_operator)) then
+       do knot = 1, size(this%reduced_operator)
+          call this%reduced_operator(knot)%free()
+       end do
+       deallocate(this%reduced_operator)
+    end if
+    if (allocated(this%lift)) then
+       do knot = 1, size(this%lift)
+          call this%lift(knot)%free()
+       end do
+       deallocate(this%lift)
+    end if
+    if (allocated(this%knot_times)) deallocate(this%knot_times)
+    this%integration_start_rel = integration_start_rel
+    this%knot_times = knot_times
+    allocate(this%reduced_operator(n_knots), this%lift(n_knots))
+    do knot = 1, n_knots
+       call this%reduced_operator(knot)%init(n, n)
+       call this%lift(knot)%init(n)
+       this%reduced_operator(knot)%x = reduced_operator(:,:,knot)
+       this%lift(knot)%x = lift(:,knot)
+    end do
+    call this%validate_shape(n)
+    this%ready = .true.
+  end subroutine rom_urans_closure_init_reduced
+
+  !> Release both pending full-space data and reduced closure contributions.
+  subroutine rom_urans_closure_free(this)
+    class(rom_urans_closure_t), intent(inout) :: this
+    integer :: i
+    if (allocated(this%reduced_operator)) then
+       do i = 1, size(this%reduced_operator)
+          call this%reduced_operator(i)%free()
+       end do
+       deallocate(this%reduced_operator)
+    end if
+    if (allocated(this%lift)) then
+       do i = 1, size(this%lift)
+          call this%lift(i)%free()
+       end do
+       deallocate(this%lift)
+    end if
+    if (allocated(this%reference_fields)) then
+       do i = 1, size(this%reference_fields)
+          call this%reference_fields(i)%free()
+       end do
+       deallocate(this%reference_fields)
+    end if
+    if (allocated(this%knot_times)) deallocate(this%knot_times)
+    this%integration_start_rel = 0.0_rp
+    this%fields_per_knot = 0
+    this%outer_id = -1
+    this%ready = .false.
+  end subroutine rom_urans_closure_free
+
+  !> Validate frozen reduced knot dimensions, ordering and finite values.
+  subroutine rom_urans_closure_validate_shape(this, n_state)
+    class(rom_urans_closure_t), intent(in) :: this
+    integer, intent(in) :: n_state
+    integer :: n_knots, knot
+
+    if (.not. ieee_is_finite(this%integration_start_rel)) &
+         error stop 'non-finite ROM BDF1 closure integration start'
+    if (.not. allocated(this%knot_times) .or. &
+         .not. allocated(this%reduced_operator) .or. .not. allocated(this%lift)) &
+         error stop 'ROM BDF1 closure is not initialized'
+    n_knots = size(this%knot_times)
+    if (n_knots < 1 .or. size(this%reduced_operator) /= n_knots .or. &
+         size(this%lift) /= n_knots) error stop 'ROM BDF1 closure knot count mismatch'
+    if (any(.not. ieee_is_finite(this%knot_times))) &
+         error stop 'non-finite ROM BDF1 closure knot time'
+    do knot = 1, n_knots
+       if (knot > 1) then
+          if (this%knot_times(knot) <= this%knot_times(knot-1)) &
+               error stop 'ROM BDF1 closure knot times must be strictly increasing'
+       end if
+       if (this%reduced_operator(knot)%get_nrows() /= n_state .or. &
+            this%reduced_operator(knot)%get_ncols() /= n_state .or. &
+            this%lift(knot)%size() /= n_state) &
+            error stop 'ROM BDF1 closure operator dimensions mismatch'
+       if (any(.not. ieee_is_finite(this%reduced_operator(knot)%x)) .or. &
+            any(.not. ieee_is_finite(this%lift(knot)%x))) &
+            error stop 'non-finite ROM BDF1 closure operator or lift'
+    end do
+  end subroutine rom_urans_closure_validate_shape
+
+  !> Interpolate with endpoint holds at physical time relative to integration start.
+  subroutine rom_urans_closure_interpolate(this, time_rel, reduced_operator, lift)
+    class(rom_urans_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: time_rel
+    real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
+    integer :: n_knots, lower, upper, middle
+    real(kind=rp) :: fraction
+
+    if (.not. ieee_is_finite(time_rel)) error stop 'non-finite ROM BDF1 closure query time'
+    n_knots = size(this%knot_times)
+    if (time_rel <= this%knot_times(1)) then
+       reduced_operator = this%reduced_operator(1)%x
+       lift = this%lift(1)%x
+       return
+    else if (time_rel >= this%knot_times(n_knots)) then
+       reduced_operator = this%reduced_operator(n_knots)%x
+       lift = this%lift(n_knots)%x
+       return
+    end if
+    lower = 1
+    upper = n_knots
+    do while (upper - lower > 1)
+       middle = lower + (upper - lower) / 2
+       if (this%knot_times(middle) <= time_rel) then
+          lower = middle
+       else
+          upper = middle
+       end if
+    end do
+    fraction = (time_rel - this%knot_times(lower)) / &
+         (this%knot_times(upper) - this%knot_times(lower))
+    reduced_operator = (1.0_rp - fraction) * this%reduced_operator(lower)%x + &
+         fraction * this%reduced_operator(upper)%x
+    lift = (1.0_rp - fraction) * this%lift(lower)%x + &
+         fraction * this%lift(upper)%x
+  end subroutine rom_urans_closure_interpolate
+
+  logical function rom_urans_closure_has_reference(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_has_reference = allocated(this%reference_fields)
+  end function rom_urans_closure_has_reference
+
+  !> Bind metadata to fields received through the existing recovery adapter.
+  subroutine rom_urans_closure_mark_received(this, fields_per_knot, outer_id)
+    class(rom_urans_closure_t), intent(inout) :: this
+    integer, intent(in) :: fields_per_knot, outer_id
+    if (.not. allocated(this%reference_fields) .or. .not. allocated(this%knot_times)) &
+         error stop 'URANS closure metadata set before reference reception'
+    if (fields_per_knot < 1 .or. size(this%reference_fields) /= &
+         size(this%knot_times)*fields_per_knot .or. outer_id < 0) &
+         error stop 'URANS closure received-field metadata is inconsistent'
+    this%fields_per_knot = fields_per_knot
+    this%outer_id = outer_id
+    this%ready = .false.
+  end subroutine rom_urans_closure_mark_received
+
+  !> Project streamed coefficient fields onto the fixed basis and own the knots.
+  subroutine rom_urans_closure_project(this, weights, velocity_gradients, &
+       lift_gradients, scalar_gradients, lift_scalar_gradients, scalar_weight)
+    class(rom_urans_closure_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, velocity_gradients(:, :, :), lift_gradients(:, :)
+    type(vector_t), intent(in), optional :: scalar_gradients(:, :), lift_scalar_gradients(:)
+    real(kind=rp), intent(in), optional :: scalar_weight
+    type(vector_t), allocatable :: strain_modes(:, :), lift_strain(:)
+    type(vector_t) :: nut, kappa, closure_lift
+    type(matrix_t) :: closure_operator
+    real(kind=rp), allocatable :: reduced_operators(:, :, :), reduced_lifts(:, :)
+    real(kind=rp), allocatable :: knot_times_copy(:)
+    integer :: r, n, n_knots, knot, i, c, field_index, expected_fields
+    logical :: has_scalar
+
+    if (.not. allocated(this%reference_fields) .or. .not. allocated(this%knot_times)) &
+         error stop 'URANS closure projection has no received reference fields'
+    n = weights%size()
+    r = size(velocity_gradients, 2)
+    n_knots = size(this%knot_times)
+    expected_fields = 1 + merge(1, 0, present(scalar_gradients))
+    has_scalar = present(scalar_gradients) .or. present(lift_scalar_gradients) .or. &
+         present(scalar_weight)
+    if (n_knots < 1 .or. this%fields_per_knot /= expected_fields .or. &
+         size(this%reference_fields) /= n_knots*expected_fields .or. this%outer_id < 0) &
+         error stop 'URANS closure handoff metadata changed before projection'
+    if (r < 1 .or. n < 1) error stop 'URANS closure projection has an empty basis/layout'
+    if (has_scalar .and. (.not. present(scalar_gradients) .or. &
+         .not. present(lift_scalar_gradients) .or. .not. present(scalar_weight))) &
+         error stop 'URANS scalar closure projection arguments must be supplied together'
+
+    allocate(strain_modes(6,r), lift_strain(6))
+    do c = 1, 6
+       call lift_strain(c)%init(n)
+       do i = 1, r
+          call strain_modes(c,i)%init(n)
+       end do
+    end do
+    call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+         strain_modes, lift_strain)
+
+    allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))
+    call nut%init(n)
+    if (has_scalar) call kappa%init(n)
+    do knot = 1, n_knots
+       field_index = (knot - 1) * expected_fields + 1
+       if (NEKO_BCKND_DEVICE .eq. 1) call &
+            this%reference_fields(field_index)%copy_from(HOST_TO_DEVICE, sync=.true.)
+       call field_to_vector(nut, this%reference_fields(field_index))
+       if (has_scalar) then
+          if (NEKO_BCKND_DEVICE .eq. 1) call &
+               this%reference_fields(field_index + 1)%copy_from(HOST_TO_DEVICE, sync=.true.)
+          call field_to_vector(kappa, this%reference_fields(field_index + 1))
+          call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
+               closure_operator, closure_lift, kappa, scalar_gradients, &
+               lift_scalar_gradients, scalar_weight)
+       else
+          call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
+               closure_operator, closure_lift)
+       end if
+       reduced_operators(:,:,knot) = closure_operator%x
+       reduced_lifts(:,knot) = closure_lift%x
+       call closure_operator%free()
+       call closure_lift%free()
+    end do
+    ! init_reduced replaces this%knot_times, so never pass the owned array as
+    ! its own input. Keep the streamed time coordinates alive through the copy.
+    knot_times_copy = this%knot_times
+    call this%init_reduced(0.0_rp, knot_times_copy, reduced_operators, reduced_lifts)
+
+    ! The reduced knot operators are now the only ROM consumer of these fields.
+    do i = 1, size(this%reference_fields)
+       call this%reference_fields(i)%free()
+    end do
+    deallocate(this%reference_fields)
+    call nut%free()
+    if (has_scalar) call kappa%free()
+    do c = 1, 6
+       call lift_strain(c)%free()
+       do i = 1, r
+          call strain_modes(c,i)%free()
+       end do
+    end do
+    deallocate(strain_modes, lift_strain, reduced_operators, reduced_lifts, knot_times_copy)
+  end subroutine rom_urans_closure_project
+
+end module rom_urans_closure

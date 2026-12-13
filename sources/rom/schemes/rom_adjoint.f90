@@ -6,7 +6,7 @@ module rom_adjoint
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t, rom_bdf1_factor_t
-  use rom_closures, only: rom_urans_closure_t
+  use rom_urans_closure, only: rom_urans_closure_t
   use rom_time_scheme, only: rom_bdf1_closure_interpolate
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve_transpose
   use scratch_registry, only: neko_scratch_registry

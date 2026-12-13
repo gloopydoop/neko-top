@@ -5,7 +5,8 @@ program rom_spatial_closure_owner_diagnostic
   use json_module, only: json_file
   use json_utils_ext, only: json_read_file
   use matrix, only: matrix_t
-  use rom_closures, only: rom_spatial_closure_t, rom_closure_capabilities_t, &
+  use rom_spatial_closure, only: rom_spatial_closure_t
+  use rom_closure_contract, only: rom_closure_capabilities_t, &
        rom_closure_compatibility_t
   use utils, only: neko_error
   implicit none

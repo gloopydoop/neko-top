@@ -9,7 +9,7 @@ module rom_memory_closure_fit
   use simulation_POD_state_recover, only: POD_state_recover_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_closures, only: rom_memory_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
   use utils, only: neko_error
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: DEVICE_TO_HOST

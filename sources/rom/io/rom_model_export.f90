@@ -6,7 +6,7 @@ module rom_model_export
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
-  use rom_closures, only: rom_urans_closure_t
+  use rom_urans_closure, only: rom_urans_closure_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
   implicit none

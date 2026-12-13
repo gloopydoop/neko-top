@@ -8,7 +8,7 @@ module rom_model
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_closures, only: rom_memory_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix

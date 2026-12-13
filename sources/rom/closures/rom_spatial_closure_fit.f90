@@ -11,7 +11,7 @@ module rom_spatial_closure_fit
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_overintegration, only: rom_overintegration_t
-  use rom_closures, only: rom_spatial_closure_t
+  use rom_spatial_closure, only: rom_spatial_closure_t
   use rom_assembly, only: rom_assemble_cross_mass, rom_assemble_diffusion_petrov, &
        rom_assemble_scalar_diffusion_petrov, rom_snapshot_projector_t
   use rom_spatial_derivatives, only: rom_spatial_gll_gradient

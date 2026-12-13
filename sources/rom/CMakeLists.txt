@@ -5,7 +5,10 @@ target_sources(neko-top
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/io/rom_config.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/math/rom_dense_algebra.f90
-        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_closures.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_closure_contract.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_urans_closure.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_memory_closure.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_spatial_closure.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_memory_closure_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity_fit.f90

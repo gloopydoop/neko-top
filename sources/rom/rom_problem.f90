@@ -14,8 +14,10 @@ module rom_problem
   use field_math, only: field_add2s2, field_copy, field_sub3
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
-  use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
-       rom_spatial_closure_t, rom_closure_capabilities_t, &
+  use rom_urans_closure, only: rom_urans_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
+  use rom_spatial_closure, only: rom_spatial_closure_t
+  use rom_closure_contract, only: rom_closure_capabilities_t, &
        rom_closure_compatibility_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed

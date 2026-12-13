@@ -12,7 +12,8 @@ program rom_urans_closure_owner_diagnostic
   use fluid_pnpn, only: fluid_pnpn_t
   use user, only: user_setup
   use neko_ext, only: field_to_vector
-  use rom_closures, only: rom_urans_closure_t, rom_closure_capabilities_t, &
+  use rom_urans_closure, only: rom_urans_closure_t
+  use rom_closure_contract, only: rom_closure_capabilities_t, &
        rom_closure_compatibility_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t

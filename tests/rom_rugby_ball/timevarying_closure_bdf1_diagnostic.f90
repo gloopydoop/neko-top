@@ -6,7 +6,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
-  use rom_closures, only: rom_urans_closure_t
+  use rom_urans_closure, only: rom_urans_closure_t
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure

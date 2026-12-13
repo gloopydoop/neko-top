@@ -1,0 +1,69 @@
+!> Shared capability and compatibility contracts for ROM closures.
+module rom_closure_contract
+  use num_types, only: rp
+  implicit none
+  private
+  type, public :: rom_closure_capabilities_t
+     logical :: fits_reference_trajectory = .false.
+     logical :: frozen_between_candidates = .false.
+     logical :: explicit_residual = .false.
+     logical :: implicit_step_matrix = .false.
+     logical :: lift_or_constant = .false.
+     logical :: auxiliary_state = .false.
+     logical :: time_varying_reference = .false.
+     logical :: objective_contribution = .false.
+     logical :: exact_discrete_adjoint = .false.
+     logical :: projected_adjoint = .false.
+     logical :: adaptive_basis_transform = .false.
+     logical :: overintegrated_quadrature = .false.
+     logical :: streamed_recovery = .false.
+     logical :: diagnostic_fit_only = .false.
+   contains
+     procedure, public :: merge => rom_closure_capabilities_merge
+  end type rom_closure_capabilities_t
+
+  type, public :: rom_closure_compatibility_t
+     character(len=32) :: basis_forward = 'forward'
+     character(len=32) :: basis_adjoint = 'forward'
+     character(len=64) :: formulation = 'forward_galerkin'
+     character(len=32) :: basis_transform = 'none'
+     character(len=32) :: sensitivity_source = 'exact_galerkin'
+     character(len=32) :: time_scheme = 'bdf1'
+     logical :: differentiate_basis = .false.
+     logical :: diagnostic_audit = .false.
+     logical :: spatial_closure_enabled = .false.
+     logical :: urans_closure_enabled = .false.
+     integer :: history_outer_iterations = 1
+     integer :: inner_iterations = 1
+     integer :: basis_forward_modes = 0
+     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
+  end type rom_closure_compatibility_t
+
+contains
+  subroutine rom_closure_capabilities_merge(this, item)
+    class(rom_closure_capabilities_t), intent(inout) :: this
+    type(rom_closure_capabilities_t), intent(in) :: item
+    this%fits_reference_trajectory = this%fits_reference_trajectory .or. &
+         item%fits_reference_trajectory
+    this%frozen_between_candidates = this%frozen_between_candidates .or. &
+         item%frozen_between_candidates
+    this%explicit_residual = this%explicit_residual .or. item%explicit_residual
+    this%implicit_step_matrix = this%implicit_step_matrix .or. item%implicit_step_matrix
+    this%lift_or_constant = this%lift_or_constant .or. item%lift_or_constant
+    this%auxiliary_state = this%auxiliary_state .or. item%auxiliary_state
+    this%time_varying_reference = this%time_varying_reference .or. &
+         item%time_varying_reference
+    this%objective_contribution = this%objective_contribution .or. &
+         item%objective_contribution
+    this%exact_discrete_adjoint = this%exact_discrete_adjoint .and. &
+         item%exact_discrete_adjoint
+    this%projected_adjoint = this%projected_adjoint .and. item%projected_adjoint
+    this%adaptive_basis_transform = this%adaptive_basis_transform .or. &
+         item%adaptive_basis_transform
+    this%overintegrated_quadrature = this%overintegrated_quadrature .or. &
+         item%overintegrated_quadrature
+    this%streamed_recovery = this%streamed_recovery .or. item%streamed_recovery
+    this%diagnostic_fit_only = this%diagnostic_fit_only .or. item%diagnostic_fit_only
+  end subroutine rom_closure_capabilities_merge
+
+end module rom_closure_contract

@@ -6,7 +6,8 @@ program rom_memory_closure_owner_diagnostic
   use json_utils_ext, only: json_read_file
   use matrix, only: matrix_t
   use vector, only: vector_t
-  use rom_closures, only: rom_memory_closure_t, rom_closure_capabilities_t, &
+  use rom_memory_closure, only: rom_memory_closure_t
+  use rom_closure_contract, only: rom_closure_capabilities_t, &
        rom_closure_compatibility_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t

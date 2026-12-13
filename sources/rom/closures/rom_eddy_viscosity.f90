@@ -8,7 +8,7 @@ module rom_eddy_viscosity
   use vector, only: vector_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
-  use rom_closures, only: rom_closure_capabilities_t
+  use rom_closure_contract, only: rom_closure_capabilities_t
   use json_module, only: json_file
   use json_utils, only: json_get_or_default
   use lapack_interfaces, only: dgesv
