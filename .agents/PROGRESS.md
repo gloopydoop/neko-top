@@ -395,3 +395,10 @@ At `4814b03`, FOM and ROM volume-constraint JSON attributes now use one native
 reader while retaining separate mapping policy. CPU app and objective
 diagnostic pass; Terra review found no blocker. Remaining objective/closure
 integration and the large production comparisons are still open.
+
+At `b3a0157`, eddy-viscosity energy and derivative scaling now come from the
+closure owner; fit-window selection is in the fitting module, removing the
+objective/closure dependency cycle. The ratio 0/2 included/excluded diagnostic
+passes, as do the CPU app and full diagnostic aggregate build. Terra G6 review
+passes. Continue with the remaining problem-driver decomposition; the fixed
+assembly routine is still the largest direct orchestration block.

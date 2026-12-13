@@ -3357,6 +3357,24 @@ review reran the diagnostic and confirmed min/max signs and preserved mapping
 and mask contracts. This is a focused scalar check, not full optimizer or
 streamed-closure validation.
 
+## Eddy-viscosity objective contribution ownership (`b3a0157`)
+
+The objective evaluator now calls the closure-owned energy and quadratic
+derivative-scale methods. The fit-window selector moved from the closure core
+to the fit module, removing its dependency on objective configuration and
+allowing the objective layer to depend on the closure without a cycle. The
+closure breakdown continues reporting the fitted energy even when the flag
+excludes it from the weighted objective, matching prior behavior.
+
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_diagnostics -j2`
+passes. The objective-definition diagnostic exits 0 with
+`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; it checks ratio zero, ratio two
+included and ratio two excluded, including values and terminal gradients. The
+memory/eddy closure owner diagnostic exits 0 with fit residual `3.88345e-16`
+and fitted ratio `2.5`. Independent Terra review of the focused contract passes
+and independently reruns the objective-definition diagnostic. Full streamed
+closure fitting and optimizer equivalence remain open.
+
 ## Shared volume constraint JSON attributes (`4814b03`)
 
 The native constraint module now reads the common volume name, mask name,

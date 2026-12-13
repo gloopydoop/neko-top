@@ -527,3 +527,11 @@ owner use the same attribute defaults; the ROM still checks `type=volume` and
 rejects mapping while the FOM retains its mapping handler. CPU build and the
 objective-definition diagnostic pass. Independent Terra review confirms the
 default and rejection behavior; full optimizer equivalence remains open.
+D205 — 2026-12-13 / eddy objective contribution ownership / integrated at
+`b3a0157`: Remove the objective module dependency from the eddy-closure core,
+move objective fit-window selection into the fitting module, and have the
+objective evaluator consume the closure's energy and quadratic derivative
+scale methods. Preserve closure breakdown even when excluded from the weighted
+objective. The focused diagnostic checks ratio 0, ratio 2 included and ratio 2
+excluded values/gradients; CPU app and diagnostic aggregate build pass. Terra
+G6 review passes; streamed fitting and full optimizer integration remain open.

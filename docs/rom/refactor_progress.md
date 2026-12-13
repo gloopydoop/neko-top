@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `4814b03` (shared volume constraint JSON attributes);
+implementation: `b3a0157` (eddy objective contribution ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,9 +164,10 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue substantive closure/objective and problem-driver ownership work while
-the existing CPU MPMD case runs; do not launch a competing production job. The
-G3 constrained production comparison remains open. The fixed/adaptive local spatial
+Continue reducing direct orchestration in `rom_problem_assemble_fixed`, moving
+only basis/operator-owned work while preserving cross-mass-before-gradient
+ordering. The existing CPU MPMD case is still running; do not launch a
+competing production job. The G3 constrained production comparison remains open. The fixed/adaptive local spatial
 block builds now live in `rom_operators_t`; the problem driver retains setup,
 eligibility, lifecycle and initial-state sequencing. Do not weaken existing
 policy distinctions to force a shared path. G2/G3/G6/G8 remain partial.
@@ -453,3 +454,11 @@ At `4814b03`, both paths also read the common volume constraint name, mask,
 limit, min/max flag and mapping presence through one native JSON helper. ROM
 keeps its explicit mapping rejection and the FOM keeps its mapping handler.
 The focused CPU diagnostic and independent review pass.
+
+At `b3a0157`, the eddy-viscosity closure owns the energy and derivative scale
+used by the ROM viscous objective. Fit-window selection now sits with the fit
+implementation, removing the objective/closure module cycle. The objective
+diagnostic verifies ratio zero, ratio two included, and ratio two excluded
+value/gradient paths; the CPU app and full diagnostic aggregate build pass.
+Independent Terra review found no blocker. Streamed fitting and integrated
+optimizer comparisons remain open.
