@@ -63,6 +63,9 @@ module rom_objectives
   type :: rom_objective_pullback_moments_t
      real(kind=rp), allocatable :: viscous_first(:), viscous_second(:,:)
      real(kind=rp), allocatable :: brinkman_first(:), brinkman_second(:,:)
+   contains
+     procedure, public :: prepare => rom_objective_pullback_moments_prepare
+     procedure, public :: free => rom_objective_pullback_moments_free
   end type rom_objective_pullback_moments_t
 
   !> Supported ROM objective switches and their native-space windows.
@@ -166,6 +169,43 @@ contains
        call neko_error('unsupported ROM objective window: '//trim(kind))
     end select
   end subroutine rom_objective_configure_window
+
+  !> Ensure reduced storage for this rank and clear it for a fresh contraction.
+  subroutine rom_objective_pullback_moments_prepare(this, rank)
+    class(rom_objective_pullback_moments_t), intent(inout) :: this
+    integer, intent(in) :: rank
+    logical :: reusable
+    if (rank < 1) call neko_error('ROM objective pullback moments require positive rank')
+    reusable = allocated(this%viscous_first) .and. &
+         allocated(this%viscous_second) .and. &
+         allocated(this%brinkman_first) .and. &
+         allocated(this%brinkman_second)
+    if (reusable) then
+       reusable = size(this%viscous_first) == rank .and. &
+            size(this%viscous_second,1) == rank .and. &
+            size(this%viscous_second,2) == rank .and. &
+            size(this%brinkman_first) == rank .and. &
+            size(this%brinkman_second,1) == rank .and. &
+            size(this%brinkman_second,2) == rank
+    end if
+    if (.not. reusable) then
+       call this%free()
+       allocate(this%viscous_first(rank),this%viscous_second(rank,rank), &
+            this%brinkman_first(rank),this%brinkman_second(rank,rank))
+    end if
+    this%viscous_first = 0.0_rp
+    this%viscous_second = 0.0_rp
+    this%brinkman_first = 0.0_rp
+    this%brinkman_second = 0.0_rp
+  end subroutine rom_objective_pullback_moments_prepare
+
+  subroutine rom_objective_pullback_moments_free(this)
+    class(rom_objective_pullback_moments_t), intent(inout) :: this
+    if (allocated(this%viscous_first)) deallocate(this%viscous_first)
+    if (allocated(this%viscous_second)) deallocate(this%viscous_second)
+    if (allocated(this%brinkman_first)) deallocate(this%brinkman_first)
+    if (allocated(this%brinkman_second)) deallocate(this%brinkman_second)
+  end subroutine rom_objective_pullback_moments_free
 
   !> Return one configured optimization coefficient without exposing storage.
   real(kind=rp) function rom_objective_weight_value(this, kind)
@@ -562,7 +602,7 @@ contains
     real(kind=rp), intent(in) :: time_start, dt, viscous_domain
     real(kind=rp), intent(in) :: brinkman_domain, viscosity
     integer, intent(in) :: n_steps
-    type(rom_objective_pullback_moments_t), intent(out) :: moments
+    type(rom_objective_pullback_moments_t), intent(inout) :: moments
     real(kind=rp) :: viscous_measure, brinkman_measure, time_value
     real(kind=rp) :: viscous_weight, brinkman_weight, wv, wb
     integer :: r, step, i, j
@@ -570,12 +610,7 @@ contains
     r = states%get_nrows()
     if (dt <= 0.0_rp .or. n_steps < 1 .or. states%get_ncols() < n_steps+1) &
          call neko_error('ROM objective pullback trajectory dimensions are inconsistent')
-    allocate(moments%viscous_first(r), moments%viscous_second(r,r), &
-         moments%brinkman_first(r), moments%brinkman_second(r,r))
-    moments%viscous_first = 0.0_rp
-    moments%viscous_second = 0.0_rp
-    moments%brinkman_first = 0.0_rp
-    moments%brinkman_second = 0.0_rp
+    call moments%prepare(r)
     viscous_measure = functional_window_measure(this%viscous_start, &
          this%viscous_end,time_start,dt,n_steps)
     brinkman_measure = functional_window_measure(this%brinkman_start, &

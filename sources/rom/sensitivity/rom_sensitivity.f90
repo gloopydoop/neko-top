@@ -50,15 +50,20 @@ module rom_sensitivity
   type :: rom_adaptive_bdf1_moments_t
      real(kind=rp), allocatable :: mass(:,:), lambda(:), old_state(:,:)
      real(kind=rp), allocatable :: new_state(:,:), quadratic(:,:,:)
+   contains
+     procedure :: prepare => rom_adaptive_bdf1_moments_prepare
+     procedure :: free => rom_adaptive_bdf1_moments_free
   end type rom_adaptive_bdf1_moments_t
 
-  !> Reusable spatial storage for the exact adaptive mode pullback.
+  !> Reusable spatial and reduced storage for the exact adaptive mode pullback.
   !! Its owner is the sensitivity component; the problem driver only provides
   !! candidate dimensions and passes the active arrays to cotangent kernels.
   type :: rom_adaptive_mode_cotangent_workspace_t
      type(vector_t), pointer :: values(:, :) => null()
      type(vector_t), pointer :: gradients(:, :, :) => null()
      type(vector_t) :: transform_cotangent(3)
+     type(rom_adaptive_bdf1_moments_t), private :: temporal_moments
+     type(rom_objective_pullback_moments_t), private :: objective_moments
      integer :: local_points = 0
      integer :: rank = 0
    contains
@@ -88,6 +93,44 @@ module rom_sensitivity
   end type rom_adaptive_sensitivity_timing_t
 
 contains
+
+  !> Ensure reduced storage for this rank and clear it for a fresh contraction.
+  subroutine rom_adaptive_bdf1_moments_prepare(this, rank)
+    class(rom_adaptive_bdf1_moments_t), intent(inout) :: this
+    integer, intent(in) :: rank
+    logical :: reusable
+    if (rank < 1) call neko_error('adaptive BDF1 moments require positive rank')
+    reusable = allocated(this%mass) .and. allocated(this%lambda) .and. &
+         allocated(this%old_state) .and. allocated(this%new_state) .and. &
+         allocated(this%quadratic)
+    if (reusable) then
+       reusable = size(this%mass,1) == rank .and. size(this%mass,2) == rank .and. &
+            size(this%lambda) == rank .and. &
+            size(this%old_state,1) == rank .and. size(this%old_state,2) == rank .and. &
+            size(this%new_state,1) == rank .and. size(this%new_state,2) == rank .and. &
+            size(this%quadratic,1) == rank .and. size(this%quadratic,2) == rank .and. &
+            size(this%quadratic,3) == rank
+    end if
+    if (.not. reusable) then
+       call this%free()
+       allocate(this%mass(rank,rank),this%lambda(rank),this%old_state(rank,rank), &
+            this%new_state(rank,rank),this%quadratic(rank,rank,rank))
+    end if
+    this%mass = 0.0_rp
+    this%lambda = 0.0_rp
+    this%old_state = 0.0_rp
+    this%new_state = 0.0_rp
+    this%quadratic = 0.0_rp
+  end subroutine rom_adaptive_bdf1_moments_prepare
+
+  subroutine rom_adaptive_bdf1_moments_free(this)
+    class(rom_adaptive_bdf1_moments_t), intent(inout) :: this
+    if (allocated(this%mass)) deallocate(this%mass)
+    if (allocated(this%lambda)) deallocate(this%lambda)
+    if (allocated(this%old_state)) deallocate(this%old_state)
+    if (allocated(this%new_state)) deallocate(this%new_state)
+    if (allocated(this%quadratic)) deallocate(this%quadratic)
+  end subroutine rom_adaptive_bdf1_moments_free
 
   !> State whether the selected raw-density derivative needs mode motion.
   !! Source validity and supported-combination checks remain in
@@ -166,6 +209,8 @@ contains
     do c = 1, 3
        call this%transform_cotangent(c)%free()
     end do
+    call this%temporal_moments%free()
+    call this%objective_moments%free()
     if (associated(this%values)) then
        do i = 1,size(this%values,2)
           do c = 1,size(this%values,1)
@@ -236,7 +281,7 @@ contains
        steps, moments)
     type(matrix_t), intent(in) :: states, lambda_history
     integer, intent(in) :: steps
-    type(rom_adaptive_bdf1_moments_t), intent(out) :: moments
+    type(rom_adaptive_bdf1_moments_t), intent(inout) :: moments
     integer :: r, step, i, j, k
 
     r = states%get_nrows()
@@ -244,13 +289,7 @@ contains
          lambda_history%get_nrows() /= r .or. &
          lambda_history%get_ncols() < steps) &
          call neko_error('adaptive BDF1 sensitivity history dimensions are inconsistent')
-    allocate(moments%mass(r,r),moments%lambda(r),moments%old_state(r,r), &
-         moments%new_state(r,r),moments%quadratic(r,r,r))
-    moments%mass = 0.0_rp
-    moments%lambda = 0.0_rp
-    moments%old_state = 0.0_rp
-    moments%new_state = 0.0_rp
-    moments%quadratic = 0.0_rp
+    call moments%prepare(r)
     do step = 1,steps
        do i = 1,r
           moments%lambda(i) = moments%lambda(i)+lambda_history%x(i,step)
@@ -303,8 +342,6 @@ contains
     integer :: factor_cotangent_index
     integer :: cot_x_index, cot_y_index, cot_z_index
     real(kind=rp) :: started
-    type(rom_adaptive_bdf1_moments_t) :: bdf1_moments
-    type(rom_objective_pullback_moments_t) :: objective_moments
 
     n = weights%size()
     r = size(basis%velocity_modes,2)
@@ -362,26 +399,28 @@ contains
     call objectives%pullback_moments(states,options%time_start,options%dt, &
          options%n_steps,objectives%domain_value('viscous_dissipation'), &
          objectives%domain_value('brinkman_dissipation'),options%viscosity, &
-         objective_moments)
+         workspace%objective_moments)
     call rom_sensitivity_adaptive_bdf1_moments(states,lambda_history, &
-         options%n_steps,bdf1_moments)
+         options%n_steps,workspace%temporal_moments)
     call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(basis,lift, &
-         bdf1_moments,options%dt,options%nu,mode_value,mode_gradient,product)
+         workspace%temporal_moments,options%dt,options%nu,mode_value,mode_gradient,product)
 
     started = real(MPI_WTIME(),rp)
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
-         basis,bdf1_moments,options%dt,mode_value,mode_gradient,product)
+         basis,workspace%temporal_moments,options%dt,mode_value,mode_gradient,product)
     timing%velocity_mode_cotangent = real(MPI_WTIME(),rp)-started
     call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-         basis,lift,bdf1_moments,options%dt,options%nu,current_chi, &
+         basis,lift,workspace%temporal_moments,options%dt,options%nu,current_chi, &
          objectives, &
-         objective_moments%viscous_first,objective_moments%viscous_second, &
-         objective_moments%brinkman_first,objective_moments%brinkman_second, &
+         workspace%objective_moments%viscous_first, &
+         workspace%objective_moments%viscous_second, &
+         workspace%objective_moments%brinkman_first, &
+         workspace%objective_moments%brinkman_second, &
          mode_value,mode_gradient,product,product_two)
     if (options%has_scalar) then
        started = real(MPI_WTIME(),rp)
        call rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents( &
-            basis,lift,bdf1_moments,options%dt,basis%scalar_metric_weight, &
+            basis,lift,workspace%temporal_moments,options%dt,basis%scalar_metric_weight, &
             mode_value,product)
        timing%scalar_mode_cotangent = real(MPI_WTIME(),rp)-started
     end if

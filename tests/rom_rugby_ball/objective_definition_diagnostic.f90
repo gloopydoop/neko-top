@@ -153,6 +153,8 @@ program rom_objective_definition_diagnostic
          call neko_error('Eddy objective inclusion policy changed')
     call config_check%pullback_moments(states_check,0.0_rp,1.0_rp,1, &
          2.0_rp,1.0_rp,0.4_rp,pullback_moments_check)
+    call config_check%pullback_moments(states_check,0.0_rp,1.0_rp,1, &
+         2.0_rp,1.0_rp,0.4_rp,pullback_moments_check)
     if (abs(pullback_moments_check%viscous_first(1)-0.28_rp) > &
          10.0_rp*epsilon(1.0_rp) .or. &
          abs(pullback_moments_check%viscous_second(1,1)-0.196_rp) > &

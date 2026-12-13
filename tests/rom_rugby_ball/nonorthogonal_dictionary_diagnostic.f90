@@ -52,6 +52,8 @@ program rom_nonorthogonal_dictionary_diagnostic
     moments_lambda%x(1,:) = [0.5_rp,-1.0_rp]
     call rom_sensitivity_adaptive_bdf1_moments(moments_states, &
          moments_lambda,2,moments)
+    call rom_sensitivity_adaptive_bdf1_moments(moments_states, &
+         moments_lambda,2,moments)
     if (abs(moments%mass(1,1)+0.5_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(moments%lambda(1)+0.5_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(moments%old_state(1,1)+2.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
