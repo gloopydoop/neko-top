@@ -4079,3 +4079,19 @@ The 2+2-rank production URANS run remains active (PIDs 3587476, 3587479,
 3587481; elapsed over one day). No final-source MPMD comparison has been
 launched while it is active. The CPU integration gate therefore remains open;
 GPU/HIP execution remains unavailable and unverified.
+
+## History-rank schema tightening (`61d1b7b` plus working change)
+
+Python POD recovery now requires `basis.history.forward_rank` and
+`adjoint_rank` to be positive JSON integers no larger than their corresponding
+recovered stream ranks. The focused parser diagnostic rejects numeric strings,
+integer-valued floats, and above-stream ranks. Schema and ordinary non-ROM
+POD/URANS parser diagnostics pass.
+
+Additional non-streaming rebuilt diagnostics pass: objective algebra/weight,
+scalar transport (assembly/diffusion/cross errors `6.9389e-18`, `1.7347e-18`,
+`3.4694e-18`), sensitivity correlation/raw density, reduced BDF1 adjoint, and
+time-varying closure. The full CPU assembly regression requires a live ADIOS2
+stream; its standalone attempt waited at SST open and was interrupted, so that
+case is UNVERIFIED. The existing production stream is still active, and no new
+MPMD comparison was launched.

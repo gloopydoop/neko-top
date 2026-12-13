@@ -57,6 +57,22 @@ def main() -> None:
         assert cfg.basis_forward in ("forward", "enriched")
         assert cfg.basis_adjoint in ("forward", "adjoint", "enriched")
 
+    # History ranks must be actual JSON integers within the recovered stream
+    # rank; coercible strings and integer-valued floats are invalid.
+    history_case = load_case(pod_cases[0])
+    for bad_rank in ("4", 4.0, history_case["state_recovery"]["forward_stream"]["n_modes"] + 1):
+        invalid = copy.deepcopy(history_case)
+        invalid["optimization"]["solver"]["rom"]["basis"]["history"]["forward_rank"] = bad_rank
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "invalid_history.case"
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            try:
+                load_pod_config(str(path))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"invalid history rank was accepted: {bad_rank!r}")
+
     urans_path = examples / "ROM_low_Re_mini/ROM_low_Re_mini.case"
     _, urans = load_urans_config(str(urans_path))
     assert urans.rom_basis_enabled and urans.rom_closure_enabled

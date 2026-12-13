@@ -2030,9 +2030,14 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     forgetting_factor = rom_schema["history_forgetting_factor"]
     def history_rank(name, default):
         value = history_cfg.get(name, default)
-        if isinstance(value, bool) or int(value) != value or int(value) < 1:
-            raise ValueError(f"history.{name} must be a positive integer")
-        return int(value)
+        path = f"optimization.solver.rom.basis.history.{name}"
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{path} must be a positive integer")
+        if value > default:
+            raise ValueError(
+                f"{path} cannot exceed the recovered stream rank ({default})"
+            )
+        return value
     history_forward_rank = history_rank("forward_rank", forward_stream.n_modes)
     history_adjoint_rank = history_rank(
         "adjoint_rank",

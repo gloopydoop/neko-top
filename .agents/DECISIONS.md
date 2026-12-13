@@ -858,3 +858,12 @@ production MPMD comparison remains UNVERIFIED while the prior 2+2 process is
 active; GPU/HIP remains UNVERIFIED. Follow-up: run representative final-source
 E:E and F:E CPU MPMD comparisons when the existing process completes, then
 close remaining feasible numerical gates.
+
+D251 — 2026-12-13 / strict history rank types / accepted: Require Python POD
+CASE `basis.history.forward_rank` and `adjoint_rank` to be JSON integers in
+`[1, recovered stream rank]`. This rejects coercion of strings/floats and
+unavailable history modes before streaming; the table-driven parser diagnostic
+covers each case. Ordinary non-ROM parsing is unchanged. Current Python parser
+and schema diagnostics pass. No numerical change. The full spatial assembly
+regression needs a live ADIOS2 peer and remains unverified pending the active
+production MPMD run.
