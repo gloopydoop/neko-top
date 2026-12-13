@@ -53,6 +53,7 @@ program production_rom_gradient_diagnostic
   real(kind=rp) :: best_design_epsilon
   real(kind=rp) :: selected_weight
   integer :: argc, n, n_modes, r, mode, i, k
+  integer :: passing_chi_steps, passing_design_steps
   logical :: found
   character(len=1024) :: case_file, modes_path, objective_mode, basis_source
 
@@ -215,7 +216,8 @@ program production_rom_gradient_diagnostic
        final_state, chi_gradient)
   deallocate(final_state)
   call get_mapped_design(design, chi_plus)
-  allocate(epsilons(3), source = [1.0e-4_rp, 1.0e-5_rp, 1.0e-6_rp])
+  allocate(epsilons(5), source = [2.0e-3_rp, 1.0e-3_rp, 1.0e-4_rp, &
+       1.0e-5_rp, 1.0e-6_rp])
   if (pe_rank == 0) write(*,'(A,ES12.4,A,ES12.4)') &
        'Production ROM baseline objective/constraint = ', objective, ' / ', constraint
 
@@ -223,6 +225,8 @@ program production_rom_gradient_diagnostic
   best_epsilon = -1.0_rp
   best_design_scaled_error = huge(1.0_rp)
   best_design_epsilon = -1.0_rp
+  passing_chi_steps = 0
+  passing_design_steps = 0
   do k = 1, size(epsilons)
      xplus%x = x0%x + epsilons(k) * direction%x
      xminus%x = x0%x - epsilons(k) * direction%x
@@ -266,8 +270,11 @@ program production_rom_gradient_diagnostic
      chi_error = abs(fd - chi_pairing)
      chi_tolerance = 1.0e-12_rp + 2.0e-5_rp * &
           max(abs(fd), abs(chi_pairing))
+     if (chi_error <= chi_tolerance) passing_chi_steps = passing_chi_steps + 1
      design_tolerance = 1.0e-12_rp + 2.0e-5_rp * &
           max(abs(fd), abs(design_pairing))
+     if (design_pairing_error <= design_tolerance) &
+          passing_design_steps = passing_design_steps + 1
      if (chi_error / chi_tolerance < best_scaled_error) then
         best_scaled_error = chi_error / chi_tolerance
         best_epsilon = epsilons(k)
@@ -292,6 +299,13 @@ program production_rom_gradient_diagnostic
        best_scaled_error
   if (best_design_scaled_error > 1.0_rp) call neko_error( &
        'Production ROM map-pullback directional derivative check failed at every step size')
+  if (passing_chi_steps < 2) call neko_error( &
+       'Production ROM mapped-chi check passed at fewer than two step sizes')
+  if (passing_design_steps < 2) call neko_error( &
+       'Production ROM map-pullback check passed at fewer than two step sizes')
+  if (pe_rank == 0) write(*,'(A,I0,A,I0)') &
+       'Passing mapped-chi/map-pullback step counts = ', passing_chi_steps, ' / ', &
+       passing_design_steps
   if (pe_rank == 0) write(*,'(A,ES10.3,A,ES10.3)') &
        'Best map-pullback step/error-tolerance = ', best_design_epsilon, ' / ', &
        best_design_scaled_error

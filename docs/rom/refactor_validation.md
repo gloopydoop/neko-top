@@ -3910,3 +3910,16 @@ still-open streamed production-fit and constrained optimizer comparisons.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; algebraic transform JVP/VJP relative error `3.4694e-18`.
 
 These do not close the open production mapped-pullback, projected-adjoint, vector-potential runtime, or constrained optimizer gates.
+
+## Production mapped-design pullback step-resolution check (working tree after `92050b9`)
+
+The manufactured production-gradient diagnostic now tests steps
+`[2e-3, 1e-3, 1e-4, 1e-5, 1e-6]` and requires both mapped-chi and
+design-pullback pairings to pass their existing tolerance at two or more step
+sizes. No tolerance, production formula, or optimizer policy changed. The new
+two-point minimum guards against acceptance at one isolated step.
+
+- Build: `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_production_rom_gradient_diagnostic -j2` — exit 0.
+- Run from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213`: `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_production_rom_gradient_diagnostic ROM_low_Re_mini.case unused viscous manufactured` — exit 0; full log `/tmp/rom_gradient_pullback_current.log`.
+- At `2e-3`, mapped-chi/design errors are `1.094e-13`/`1.084e-13`; at `1e-3`, `2.197e-13`/`2.194e-13`, against unchanged `4.188e-12` tolerances. The finite-difference estimates differ by about `1.1e-13`; smaller steps show increasing cancellation error. Best scaled errors are `0.02612`/`0.02588`.
+- Independent Terra source/log review — PASS for the diagnostic change and two-point guard. The manufactured basis still emits its existing failed admissibility-projection warning, and optimizer pairing gap (`3.748e-7`) remains outside this test's acceptance; G4–G5 remain partial.

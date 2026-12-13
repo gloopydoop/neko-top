@@ -785,3 +785,14 @@ order are preserved. Terra review and the CPU build, one-rank assembly
 equivalence (`4.23e-16` maximum versus `5e-13`), cache revision diagnostic,
 and adaptive scalar smoke all pass. Full G3 formulation/MPI/GPU coverage
 remains open.
+
+D245 — 2026-12-13 / production map-pullback diagnostic resolution / checked
+on `92050b9`: Add `2e-3` and `1e-3` finite-difference points and require both
+mapped-chi and design-pullback comparisons to pass at no fewer than two steps.
+The existing per-step tolerances and production formulas are unchanged. The
+CPU diagnostic passes with scaled best errors `0.02612`/`0.02588`; errors at
+the two largest steps are below `2.2e-13` against a `4.188e-12` tolerance, and
+the finite-difference estimates agree within about `1.1e-13`. The manufactured
+basis still fails its pressure/admissibility gate; the separately reported
+optimizer-gradient gap remains outside this diagnostic's map-pullback
+acceptance. This narrows the map-pullback finding but does not close G4–G5.
