@@ -5,7 +5,7 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `a49f80b`; URANS, memory, spatial, objective, constraint and
+Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `bf665e2`; URANS, memory, spatial, objective, constraint and
 output-policy ownership boundaries are integrated. Eddy-viscosity state queries
 are validated and recorded. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user
@@ -22,6 +22,12 @@ operator, lift, closure, objective and projection work has explicit owners.
 Continue with open CPU integration and closure-fit comparisons when a safe fixture
 is available. The existing 2+2 CPU MPMD job remains in
 `/tmp/neko-top-current-mini-e2e`; do not launch a competing production case.
+
+Adaptive sensitivity's reduced BDF1 and objective pullback moments now reuse
+same-rank storage in its cotangent workspace (`bf665e2`). Repeated moment
+preparation, nonorthogonal BDF1/objective equivalence, objective definitions,
+and adaptive sensitivity smoke pass on CPU; Terra review passes. The live MPMD
+run remains historical-executable evidence only.
 
 At the same integrated source, the CPU `neko-top`, `ROM_low_Re_mini`, and full
 diagnostics aggregate rebuild. Current-source memory, spatial, URANS closure-owner

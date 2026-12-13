@@ -3992,3 +3992,17 @@ through `rom_basis_t%free`.
 These are current-source CPU owner/manufactured checks. The production 2+2
 URANS stream in `/tmp/neko-top-current-mini-e2e/` remains a separate active
 historical-executable run and is not evidence for the current-source comparison.
+
+## Adaptive sensitivity reduced-moment storage (`bf665e2`)
+
+The adaptive cotangent workspace now owns the reduced BDF1 temporal moments and
+objective pullback moments across same-rank candidate evaluations. Each prepare
+zeros all entries, reallocating only when rank/shape changes; workspace teardown
+releases both bundles. No contraction order or formula changed.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j2` — exit 0.
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_nonorthogonal_dictionary_diagnostic ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j2` — exit 0.
+- Nonorthogonal dictionary diagnostic — exit 0; trajectory/objective/sensitivity errors `1.1102e-16`, `1.7347e-18`, `1.0842e-19`; BDF1 FD error `3.0570e-13`. Repeated same-shape temporal moment preparation is checked.
+- Objective-definition diagnostic — exit 0; all 3 native definitions reported, repeated same-shape objective-moment preparation checked.
+- Adaptive sensitivity smoke — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
+- Independent Terra review reran the three diagnostics and passed. The smoke invokes one production pullback per run; GPU behavior and performance are unverified, and no performance claim is made.

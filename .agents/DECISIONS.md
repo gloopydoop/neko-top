@@ -830,3 +830,13 @@ operations. The full ROM diagnostics aggregate builds; operator-cache,
 sensitivity-correlation, and adaptive-sensitivity CPU diagnostics pass.
 Independent Terra review confirms lifecycle and output behavior. No numerical
 policy or scientific behavior changed.
+
+D249 — 2026-12-13 / adaptive sensitivity workspace allocation ownership /
+integrated at `bf665e2`: Reuse same-rank reduced BDF1 and objective pullback
+moment storage in the existing adaptive cotangent workspace. Preparation clears
+each bundle; rank changes reallocate it; workspace teardown frees it. The
+reduction and contraction order is unchanged. Current-source nonorthogonal
+BDF1/objective, objective-definition, and adaptive-sensitivity diagnostics pass;
+repeated same-shape preparation is exercised by the moment diagnostics.
+Independent Terra review passes and reruns the three diagnostics. No performance
+claim is made; GPU allocation behavior remains unverified.
