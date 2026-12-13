@@ -20,6 +20,8 @@ module rom_objectives
   use problem, only: problem_t
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
+  use volume_constraint, only: volume_constraint_inequality_value, &
+       volume_constraint_density_sign
   use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use rom_operators, only: rom_operators_t
@@ -623,10 +625,9 @@ contains
     real(kind=rp) :: value
     if (.not. this%enabled) then
        value = -1.0_rp
-    else if (this%is_max) then
-       value = volume/this%domain-this%limit
     else
-       value = this%limit-volume/this%domain
+       value = volume_constraint_inequality_value(volume,this%domain, &
+            this%limit,this%is_max)
     end if
   end function rom_volume_constraint_value
 
@@ -679,8 +680,7 @@ contains
     real(kind=rp) :: sign
     sign = 0.0_rp
     if (.not. this%enabled) return
-    sign = 1.0_rp
-    if (.not. this%is_max) sign = -1.0_rp
+    sign = volume_constraint_density_sign(this%is_max)
   end function rom_volume_constraint_gradient_sign
 
   !> Return the raw constant MMA density scale for the configured domain.

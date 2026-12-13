@@ -54,14 +54,17 @@ module volume_constraint
   use mask_ops, only: mask_exterior_const
   use math, only: glsc2, copy, cmult
   use device_math, only: device_glsc2, device_copy, device_cmult
-  use vector_math, only: vector_cmult, vector_cfill
+  use vector_math, only: vector_cfill
   use math_ext, only: glsc2_mask
-  use field_math, only: field_rone, field_copy, field_cmult, field_cfill
+  use field_math, only: field_rone, field_cfill
   use utils, only: neko_error
   use vector, only: vector_t
   use neko_ext, only: field_to_vector
   implicit none
   private
+
+  public :: volume_constraint_inequality_value
+  public :: volume_constraint_density_sign
 
   !> A constraint on the volume of the design.
   type, public, extends(constraint_t) :: volume_constraint_t
@@ -114,6 +117,27 @@ module volume_constraint
   end type volume_constraint_t
 
 contains
+
+  !> Shared scalar inequality definition for native and reduced volume paths.
+  pure function volume_constraint_inequality_value(volume, domain, limit, &
+       is_max) result(value)
+    real(kind=rp), intent(in) :: volume, domain, limit
+    logical, intent(in) :: is_max
+    real(kind=rp) :: value
+    if (is_max) then
+       value = volume/domain-limit
+    else
+       value = limit-volume/domain
+    end if
+  end function volume_constraint_inequality_value
+
+  !> Sign of the raw, unmapped design density for the volume inequality.
+  pure function volume_constraint_density_sign(is_max) result(sign)
+    logical, intent(in) :: is_max
+    real(kind=rp) :: sign
+    sign = -1.0_rp
+    if (is_max) sign = 1.0_rp
+  end function volume_constraint_density_sign
 
   !> The common constructor using a JSON object.
   !! @param this the constraint.
@@ -210,10 +234,8 @@ contains
 
     ! ------------------------------------------------------------------------ !
     ! Initialize the sensitivity value
-    call vector_cfill(this%sensitivity, -1.0_rp / this%volume_domain)
-    if (this%is_max) then
-       call vector_cmult(this%sensitivity, -1.0_rp)
-    end if
+    call vector_cfill(this%sensitivity, &
+         volume_constraint_density_sign(this%is_max)/this%volume_domain)
 
     if (this%has_mask) then
        call mask_exterior_const(this%sensitivity, this%mask, 0.0_rp)
@@ -244,10 +266,8 @@ contains
     volume = this%compute_volume(design)
 
     ! Compute the distance to the target volume
-    this%value = this%limit - volume / this%volume_domain
-
-    ! Invert the sign if it is a maximum constraint
-    if (this%is_max) this%value = -this%value
+    this%value = volume_constraint_inequality_value(volume, &
+         this%volume_domain,this%limit,this%is_max)
 
   end subroutine volume_constraint_update_value
 
@@ -265,10 +285,8 @@ contains
        ! Recompute and map backward
        call neko_scratch_registry%request(unmapped, idx(1), .false.)
        call neko_scratch_registry%request(mapped, idx(2), .false.)
-       call field_cfill(unmapped, -1.0_rp / this%volume_domain)
-       if (this%is_max) then
-          call field_cmult(unmapped, -1.0_rp)
-       end if
+       call field_cfill(unmapped, &
+            volume_constraint_density_sign(this%is_max)/this%volume_domain)
        ! mask
        if (this%has_mask) then
           call mask_exterior_const(unmapped, this%mask, 0.0_rp)

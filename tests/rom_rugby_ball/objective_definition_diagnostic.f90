@@ -74,6 +74,8 @@ program rom_objective_definition_diagnostic
     type(matrix_t) :: mass_check, cached_scalar_check
     type(vector_t) :: terminal_check, enriched_terminal_check, cost_a_check
     type(vector_t) :: weights_check
+    real(kind=rp) :: projected_cache_hit, scalar_mixing_cache_hit
+    real(kind=rp) :: scalar_transport_cache_hit
     type(vector_t), target :: velocity_mode_check(1,1), scalar_mode_check(1)
     type(vector_t), target :: assembly_velocity_modes(3,1)
     type(vector_t), target :: assembly_test_modes(3,1)
@@ -106,9 +108,10 @@ program rom_objective_definition_diagnostic
     config_check%viscous_weight = 2.0_rp
     config_check%viscous_start = 0.0_rp
     config_check%viscous_end = 1.0_rp
+    config_check%viscous_domain = 2.0_rp
     call config_check%evaluate_trajectory(operators_check,states_check, &
-         0.0_rp,1.0_rp,1.0_rp,1,2.0_rp,1.0_rp,1.0_rp,0.0_rp,.false., &
-         .false.,running_check,terminal_check,enriched_running_check, &
+         0.0_rp,1.0_rp,1.0_rp,1,0.0_rp,.false.,.false., &
+         running_check,terminal_check,enriched_running_check, &
          enriched_terminal_check,cost_a_check,cost_aa_check,values_check)
     expected_value = 0.5_rp*(0.2_rp+2.0_rp*0.4_rp*0.7_rp+1.3_rp*0.7_rp**2)/2.0_rp
     expected_gradient = 2.0_rp*(0.4_rp+1.3_rp*0.7_rp)/2.0_rp
@@ -180,7 +183,9 @@ program rom_objective_definition_diagnostic
          call neko_error('ROM objective owner changed viscous operator assembly')
     call config_check%assemble_operators(assembly_operators_check, &
          assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
-    if (assembly_operators_check%scalar_mixing_cache_hit /= 1.0_rp) &
+    call assembly_operators_check%get_cache_hit_metrics(projected_cache_hit, &
+         scalar_mixing_cache_hit,scalar_transport_cache_hit)
+    if (scalar_mixing_cache_hit /= 1.0_rp) &
          call neko_error('ROM objective owner did not reuse its CPU scalar cache')
     call assembly_chi%init(1); assembly_chi%x = 0.5_rp
     config_check%has_brinkman = .true.
