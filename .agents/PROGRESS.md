@@ -186,3 +186,7 @@ does not close streamed closure or constrained optimizer integration.
 
 At `9ef73e0`, the memory/eddy closure owner diagnostic tests capability
 composition explicitly and passes with fit residual `3.88345e-16`.
+
+At `1ca3365`, the problem-level adaptive-reference teardown pass-through is
+removed; teardown calls the basis owner directly. The full CPU build and
+basis/cache lifecycle diagnostic pass.

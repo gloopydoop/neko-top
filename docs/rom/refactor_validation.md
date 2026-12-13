@@ -2793,3 +2793,18 @@ and enriched rank 4. The system `python3` attempt failed at import because its
 
 This verifies the Python basis-pair mapping and fixture contract; it does not
 exercise Fortran closure configuration or streamed basis reception.
+
+## Adaptive reference lifecycle ownership (`1ca3365`)
+
+Remove the redundant `rom_problem_free_reference_basis` pass-through. Problem
+teardown and fixed-basis reassembly now release the saved adaptive reference
+directly through `rom_basis_t%free_adaptive_reference`, while the problem
+resets its own potential timing counters. The Release CPU app and full
+diagnostic aggregate build pass. The focused cache/basis lifecycle diagnostic
+also passes:
+
+```bash
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_operator_cache_revision_diagnostic
+```
+
+It reports that basis ownership and projected-cache revision checks passed.

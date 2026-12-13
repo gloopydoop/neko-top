@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `9ef73e0` (closure capability composition coverage and
-candidate workspace reuse);
+implementation: `1ca3365` (basis-owned adaptive reference teardown, closure
+capability coverage, and candidate workspace reuse);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -166,6 +166,9 @@ pass; no closure support flags or mathematical behavior changed.
 At `9ef73e0`, the existing memory/eddy closure owner diagnostic also checks
 capability union and fail-closed adjoint intersection; it passes with the
 recorded memory-fit residual.
+At `1ca3365`, the redundant problem reference-free wrapper is removed; basis
+teardown now goes directly through the basis owner. The CPU basis/cache
+lifecycle diagnostic passes.
 
 ## Resume and records
 

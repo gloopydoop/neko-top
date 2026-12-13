@@ -360,3 +360,9 @@ across active owners. The problem retains active-owner selection, with no
 change to closure mathematics, capability declarations, or supported
 configuration decisions. Integrated Release CPU app and diagnostic aggregate
 build pass.
+D183 — 2026-12-13 / basis lifecycle / integrated at `1ca3365`: Remove the
+problem-level pass-through for releasing adaptive reference modes. The
+problem calls the basis owner directly and retains reset of its own potential
+timing counters. The Release CPU app, diagnostics aggregate and basis/cache
+lifecycle diagnostic pass; scientific state and reference semantics are
+unchanged.
