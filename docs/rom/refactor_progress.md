@@ -1,8 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `49beeb5` (adaptive mode pullback sequence owned by
-`rom_sensitivity`);
+implementation: `03c9f84` (closure fit selection owned by closure fit modules);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -188,6 +187,16 @@ retains 8 modes and objective `1.88349396E+01`; transform JVP/VJP error is
 [refactor_validation.md](refactor_validation.md). Next continue with shared
 fixed/adaptive assembly and remaining closure fitting ownership. G2 and the
 integrated G3/G6/G8 gates remain partial.
+
+At `03c9f84`, eddy-viscosity calibration selection and memory fit eligibility
+move into their respective closure fitting modules. The problem passes narrow
+owner inputs; closure mathematics and fit criteria are unchanged. The CPU app
+and diagnostics aggregate build pass. Memory/eddy and spatial owner
+diagnostics pass, with memory residual `3.88345e-16`, eddy ratio `2.5`, and
+zero manufactured eddy/spatial residuals. Streamed production fits remain
+unverified. Continue with any remaining problem-owned closure configuration
+or the next substantive basis/operator ownership item; G2/G3/G6/G8 remain
+partial.
 
 ## Resume and records
 

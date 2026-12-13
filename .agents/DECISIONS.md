@@ -388,3 +388,10 @@ problem. Preserve adjoint selection, objective moments, transform policy,
 formula and supported configurations. Release CPU app/diagnostic aggregate,
 adaptive smoke, and transform JVP/VJP checks pass; production constrained
 integration and vector-potential coverage remain open.
+D187 — 2026-12-13 / closure fit dispatch / integrated at `03c9f84`: Move
+eddy-viscosity one-time calibration selection and memory fit eligibility into
+their closure-specific fit modules. The problem passes explicit simulation,
+basis, lift, operator, and trajectory inputs. Fit equations, calibration
+criteria, and support remain unchanged. The integrated CPU build and
+memory/eddy plus spatial owner diagnostics pass; streamed production fitting
+remains unverified.

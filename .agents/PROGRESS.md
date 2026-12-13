@@ -216,3 +216,11 @@ aggregate build pass; adaptive smoke retains 8 modes/objective
 `1.88349396E+01`, and transform JVP/VJP error is `3.4694e-18`. Continue with
 shared fixed/adaptive assembly and closure fitting ownership; see the
 canonical ledger and validation record for exact commands and remaining gates.
+
+At `03c9f84`, eddy calibration selection and memory fit eligibility now live
+in their closure fitting modules. CPU app and diagnostic aggregate build;
+memory/eddy and spatial owner diagnostics pass (memory residual
+`3.88345e-16`, fitted eddy ratio `2.5`, manufactured eddy/spatial residuals
+zero). Streamed production fits are still unverified. Next continue with the
+remaining problem-owned closure configuration and substantive basis/operator
+work; full G2/G3/G6/G8 gates remain open.

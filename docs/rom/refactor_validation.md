@@ -2893,3 +2893,25 @@ OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_bal
 These are focused CPU checks, not the integrated constrained optimizer or
 vector-potential gates. The production mapped pullback and projected-adjoint
 findings remain open.
+
+## Closure fit-selection ownership (`03c9f84`)
+
+The eddy-viscosity fit module now owns the configured one-time calibration
+decision and its streamed POD fit dispatch. The memory fit module likewise
+owns its enabled/unfitted dispatch. `rom_problem` supplies each owner only the
+specific simulation, basis, lift, operators, and trajectory controls required
+for that closure. The closure mathematics and calibration/fitting criteria are
+unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the diagnostic
+aggregate passes. The memory/eddy owner check passes with memory fit residual
+`3.88345e-16`, fitted eddy ratio `2.5`, and zero manufactured eddy fit error.
+The spatial closure owner diagnostic also passes with zero manufactured
+residual. These owner checks do not exercise streamed production fitting.
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+cd examples/ROM_low_Re_mini
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_low_Re_mini.case
+```
