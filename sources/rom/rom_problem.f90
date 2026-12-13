@@ -952,9 +952,9 @@ contains
        export_context%trial_basis_rank = r
        export_context%test_basis_rank = r
        if (this%uses_dual_basis) &
-            export_context%test_basis_rank = this%basis%test_basis%n_modes
+            export_context%test_basis_rank = this%basis%test_rank()
        export_context%forward_basis_rank = this%basis%n_modes
-       export_context%adjoint_basis_rank = this%basis%test_basis%n_modes
+       export_context%adjoint_basis_rank = this%basis%test_rank()
        export_context%enriched_basis_rank = this%basis%enriched_adjoint_rank
        export_context%time_start = this%time_start
        export_context%evaluation_index = this%reduced_system_export_count
@@ -1039,11 +1039,7 @@ contains
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
     view%basis_modes => this%basis%modes
-    if (this%basis%test_basis%aliases_trial) then
-       view%test_basis_modes => this%basis%modes
-    else
-       view%test_basis_modes => this%basis%test_basis%modes
-    end if
+    call this%basis%bind_test_dictionary(view%test_basis_modes)
     view%mass => this%operators%mass
     view%trial_mass => this%operators%trial_mass
     view%enriched_mass => this%operators%enriched_mass
@@ -1075,8 +1071,8 @@ contains
     view%basis_n_rows = this%basis%n_rows
     view%basis_n_modes = this%basis%n_modes
     view%basis_n_fields = this%basis%n_fields
-    view%test_basis_n_rows = this%basis%test_basis%n_rows
-    view%test_basis_n_modes = this%basis%test_basis%n_modes
+    view%test_basis_n_rows = this%basis%test_row_count()
+    view%test_basis_n_modes = this%basis%test_rank()
     view%uses_dual_basis = this%uses_dual_basis
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
@@ -2327,7 +2323,7 @@ contains
     r = size(coefficients)
     n = this%weights%size()
     if (use_test) then
-       if (r > this%basis%test_basis%n_modes) call neko_error( &
+       if (r > this%basis%test_rank()) call neko_error( &
             'ROM adjoint coefficient count exceeds the enriched basis')
     else if (r /= this%operators%mass%get_nrows()) then
        call neko_error('ROM trajectory coefficient count does not match the retained basis')
@@ -2361,7 +2357,7 @@ contains
     if (.not. this%has_scalar) return
     r = size(coefficients); n = this%weights%size()
     if (use_test) then
-       if (r > this%basis%test_basis%n_modes) call neko_error( &
+       if (r > this%basis%test_rank()) call neko_error( &
             'ROM adjoint scalar coefficient count exceeds the enriched basis')
     else if (r /= this%operators%mass%get_nrows()) then
        call neko_error('ROM scalar coefficient count does not match the retained basis')

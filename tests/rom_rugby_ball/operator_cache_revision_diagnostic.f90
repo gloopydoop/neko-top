@@ -133,8 +133,9 @@ program rom_operator_cache_revision_diagnostic
   if (basis%active_value_revision /= 1_i8 .or. &
        basis%active_storage_revision /= 1_i8) error stop 'ROM basis revisions did not advance'
 
-  call basis%modes%init(6, 2)
-  call basis%test_basis%modes%init(6, 2)
+  allocate(independent_trial(6,2),independent_test(6,2))
+  independent_trial = 0.0_rp; independent_test = 0.0_rp
+  call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
   value_revision = basis%active_value_revision
   storage_revision = basis%active_storage_revision
   call basis%free()
@@ -328,7 +329,7 @@ program rom_operator_cache_revision_diagnostic
        raw_forward,raw_adjoint,2,3,family_mass,1.0e-8_rp,.true.,.true.,.false., &
        forward_rank,adjoint_rank,enriched_rank)
   if (forward_rank /= 1 .or. adjoint_rank /= 1 .or. enriched_rank /= 2 .or. &
-       basis%n_modes /= 2 .or. .not. basis%test_basis%aliases_trial .or. &
+       basis%n_modes /= 2 .or. .not. basis%test_aliases_trial() .or. &
        size(basis%pod_overlap_forward,1) /= 2 .or. &
        size(basis%pod_overlap_adjoint,1) /= 2) &
        error stop 'ROM constrained family owner changed independent F/A composition'
@@ -352,7 +353,6 @@ program rom_operator_cache_revision_diagnostic
   if (.not. basis%test_reference_shares_trial() .or. &
        basis%has_independent_test_reference()) &
        error stop 'ROM equal-space reference snapshot duplicated test modes'
-  allocate(independent_trial(6,2),independent_test(6,2))
   independent_trial = 0.0_rp
   independent_trial(1,1) = 1.0_rp; independent_trial(2,2) = 1.0_rp
   independent_test = independent_trial

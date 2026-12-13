@@ -410,3 +410,10 @@ storage; materialization and adaptive updates use the same owner predicate.
 The cache/basis ownership diagnostic passes, including Galerkin sharing and
 Petrov/constrained rejection cases. G2's larger transpose/admissibility and
 constrained handoff checks remain open.
+
+Test-role dictionary metadata and independent matrix storage are now private
+to `rom_basis_t`. Reader, objective, audit and problem code use basis-owned
+rank/row queries and a borrowed matrix view for export. The CPU application,
+nonorthogonal dictionary diagnostic and operator-cache ownership diagnostic
+build and pass. The constrained production comparison remains the first
+unfinished integration package.

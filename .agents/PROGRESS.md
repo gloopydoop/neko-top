@@ -351,3 +351,10 @@ validation remains open under G8.
 At `5a1676a`, the active trial/test storage-sharing rule is queried from the
 basis owner by both materialization and adaptive updates; the basis/cache
 diagnostic passes.
+
+Latest active source package: test-role dictionary storage is private to
+`rom_basis_t`; reader/objective/audit/problem callers use basis-owned rank,
+row-count and borrowed export-view operations. The CPU application and
+nonorthogonal and operator-cache diagnostics build/pass, including the
+nonorthogonal trajectory/objective/sensitivity checks. The constrained
+production comparison remains the first unfinished integration package.

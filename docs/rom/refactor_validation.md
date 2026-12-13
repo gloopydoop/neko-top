@@ -3258,3 +3258,18 @@ metadata to recreate the rule. The operator cache revision diagnostic covers
 equal Galerkin storage sharing and the Petrov/constrained cases where sharing
 is disallowed. The CPU app and diagnostic target build; the diagnostic exits 0
 with the existing basis ownership/cache checks.
+
+## Test dictionary storage encapsulation
+
+`rom_basis_t` now keeps its test-role storage descriptor private. Production
+callers query test rank/row count, ask whether the basis owns a separate test
+matrix, or bind a short-lived borrowed matrix view for export. The basis keeps
+the alias resolution and independent-storage lifetime internally. Reader,
+objective, audit and problem paths no longer inspect the descriptor directly;
+the nonorthogonal diagnostic still checks that equal E:E has no second matrix
+and that distinct test data is retained. The integrated CPU application and
+the nonorthogonal dictionary and operator-cache diagnostics build. The
+nonorthogonal trajectory/objective/sensitivity errors remain
+`1.1102e-16`, `1.7347e-18`, and `1.0842e-19`; its coordinate finite-difference
+error is `3.0570e-13`. The operator-cache basis-ownership diagnostic passes.
+No projection, rank-selection, export, or sharing policy changed.

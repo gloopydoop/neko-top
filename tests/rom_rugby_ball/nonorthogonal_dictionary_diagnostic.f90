@@ -334,6 +334,7 @@ contains
     real(kind=rp) :: packed_enriched(3*n,4), packed_forward(3*n,2), &
          packed_adjoint(3*n,2), expected_overlap(4,2)
     real(kind=rp) :: packed_modes(3*n,2)
+    real(kind=rp) :: test_dictionary_rows(3*n)
     type(vector_t) :: reconstruction, zero_lift(3)
     real(kind=rp) :: coefficients(2)
     allocate(metric_basis%velocity_modes(3,2), &
@@ -351,8 +352,8 @@ contains
           end if
        end do
     end do
-    metric_basis%n_modes = 2
-    metric_basis%test_basis%n_modes = 2
+    packed_modes = 0.0_rp
+    call metric_basis%set_mode_representations(packed_modes,packed_modes,3,.true.)
     call basis_weights%init(n)
     basis_weights%x = metric
     call metric_basis%assemble_trial_metric(basis_weights,basis_trial_metric)
@@ -435,14 +436,15 @@ contains
   call shared_basis%set_mode_representations(selected_matrix,selected_matrix,3,.true.)
   call shared_basis%copy_test_rows(1,1,n,selected_rows)
   if (maxval(abs(selected_rows-shared_basis%modes%x(1:n,1))) > tol .or. &
-       allocated(shared_basis%test_basis%modes%x)) call neko_error( &
+       shared_basis%owns_test_dictionary_storage()) call neko_error( &
        'equal-space test matrix did not resolve through its trial storage owner')
   selected_test_matrix(:,1) = -selected_matrix(:,1)
   call shared_basis%set_mode_representations(selected_matrix,selected_test_matrix,3,.false.)
-  if (.not. allocated(shared_basis%test_basis%modes%x) .or. &
-       shared_basis%test_basis%aliases_trial) call neko_error( &
+  if (.not. shared_basis%owns_test_dictionary_storage() .or. &
+       shared_basis%test_aliases_trial()) call neko_error( &
        'independent test matrix was not retained by basis storage')
-  if (maxval(abs(shared_basis%test_basis%modes%x(:,1)-selected_test_matrix(:,1))) > tol) &
+  call shared_basis%copy_test_rows(1,1,3*n,test_dictionary_rows)
+  if (maxval(abs(test_dictionary_rows-selected_test_matrix(:,1))) > tol) &
        call neko_error('independent test matrix was not retained by basis storage')
   call shared_basis%set_family_provenance(2,2,4,.false.)
   if (any(shared_basis%forward_family_indices /= [1,2]) .or. &

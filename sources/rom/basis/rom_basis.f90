@@ -37,8 +37,9 @@ module rom_basis
   implicit none
   private
 
-  public :: rom_basis_t, rom_basis_storage_t
+  public :: rom_basis_t
 
+  private :: rom_basis_storage_t
   type :: rom_basis_storage_t
      integer :: n_rows = 0
      integer :: n_modes = 0
@@ -70,7 +71,7 @@ module rom_basis
      integer(kind=i8) :: scalar_value_revision = 0_i8
      integer(kind=i8) :: scalar_storage_revision = 0_i8
      type(matrix_t) :: modes
-     type(rom_basis_storage_t) :: test_basis
+     type(rom_basis_storage_t), private :: test_basis
 
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
@@ -136,6 +137,13 @@ module rom_basis
           rom_basis_test_reference_shares_trial
      procedure, pass(this) :: active_modes_can_share => &
           rom_basis_active_modes_can_share
+     procedure, pass(this) :: test_rank => rom_basis_test_rank
+     procedure, pass(this) :: test_row_count => rom_basis_test_row_count
+     procedure, pass(this) :: test_aliases_trial => rom_basis_test_aliases_trial
+     procedure, pass(this) :: owns_test_dictionary_storage => &
+          rom_basis_owns_test_dictionary_storage
+     procedure, pass(this) :: bind_test_dictionary => &
+          rom_basis_bind_test_dictionary
      procedure, pass(this) :: has_independent_test_reference => &
           rom_basis_has_independent_test_reference
      procedure, pass(this) :: save_reference => rom_basis_save_reference
@@ -857,6 +865,37 @@ contains
          .not. forward_constrained_enriched .and. &
          this%n_modes == this%test_basis%n_modes
   end function rom_basis_active_modes_can_share
+
+  integer function rom_basis_test_rank(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_test_rank = this%test_basis%n_modes
+  end function rom_basis_test_rank
+
+  integer function rom_basis_test_row_count(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_test_row_count = this%test_basis%n_rows
+  end function rom_basis_test_row_count
+
+  logical function rom_basis_test_aliases_trial(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_test_aliases_trial = this%test_basis%aliases_trial
+  end function rom_basis_test_aliases_trial
+
+  logical function rom_basis_owns_test_dictionary_storage(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_owns_test_dictionary_storage = .not. this%test_basis%aliases_trial &
+         .and. allocated(this%test_basis%modes%x)
+  end function rom_basis_owns_test_dictionary_storage
+
+  subroutine rom_basis_bind_test_dictionary(this, dictionary)
+    class(rom_basis_t), intent(in), target :: this
+    type(matrix_t), pointer, intent(out) :: dictionary
+    if (this%test_basis%aliases_trial) then
+       dictionary => this%modes
+    else
+       dictionary => this%test_basis%modes
+    end if
+  end subroutine rom_basis_bind_test_dictionary
 
   !> Copy a row interval from the selected test dictionary into caller storage.
   !! An aliased equal-space representation has no second spatial allocation.

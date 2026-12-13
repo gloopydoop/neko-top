@@ -471,3 +471,12 @@ materialization and adaptive update sequencing. Retain the existing condition
 that sharing is limited to equal selected spaces outside Petrov and constrained
 test roles. The cache/basis ownership diagnostic passes; broader G2 evidence
 remains open.
+D199 — 2026-12-13 / test dictionary encapsulation / integrated at pending: Make
+the test-role dictionary descriptor private to `rom_basis_t`. Expose rank,
+row-count, alias, ownership and borrowed export-view operations; migrate
+reader, objective, audit and problem callers to these basis-owned operations.
+Keep the existing test dictionary row-copy path and all alias/projection
+selection unchanged. CPU application, nonorthogonal dictionary and operator
+cache diagnostic builds pass; both focused diagnostics pass with existing
+roundoff and finite-difference errors. Constrained production comparison and
+the broader basis gate remain open.

@@ -129,7 +129,7 @@ contains
     r = operators%mass%get_nrows()
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          operators%can_reuse_scalar_mixing(r, &
-         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched), &
+         merge(basis%test_rank(), 0, forward_constrained_enriched), &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
          lift%scalar_staging_revision)
     call operators%record_scalar_mixing_cache_hit(reuse_scalar)
@@ -164,13 +164,13 @@ contains
     if (forward_constrained_enriched) then
        call operators%enriched_viscous_linear%free()
        call operators%enriched_viscous_cross%free()
-       call operators%enriched_viscous_linear%init(basis%test_basis%n_modes)
-       call operators%enriched_viscous_cross%init(basis%test_basis%n_modes,r)
+       call operators%enriched_viscous_linear%init(basis%test_rank())
+       call operators%enriched_viscous_cross%init(basis%test_rank(),r)
        if (.not. reuse_scalar) then
           call operators%enriched_scalar_mixing_linear%free()
           call operators%enriched_scalar_mixing_cross%free()
-          call operators%enriched_scalar_mixing_linear%init(basis%test_basis%n_modes)
-          call operators%enriched_scalar_mixing_cross%init(basis%test_basis%n_modes,r)
+          call operators%enriched_scalar_mixing_linear%init(basis%test_rank())
+          call operators%enriched_scalar_mixing_cross%init(basis%test_rank(),r)
        end if
        if (this%has_viscous) then
           call rom_assemble_viscous_cross_terms(weights, this%viscous_mask, &
@@ -194,7 +194,7 @@ contains
     end if
 
     call operators%retain_scalar_mixing_cache(r, &
-         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched), &
+         merge(basis%test_rank(), 0, forward_constrained_enriched), &
          NEKO_BCKND_DEVICE .eq. 0,basis%scalar_value_revision, &
          basis%scalar_storage_revision,lift%scalar_staging_revision)
   end subroutine rom_objective_assemble_operators

@@ -253,7 +253,7 @@ contains
          enriched_galerkin, forward_enriched_adjoint, &
          basis_forward == 'forward' .and. basis_adjoint == 'forward', &
          trial_modes, adjoint_modes, enriched_use)
-    if (basis%n_rows /= fields*n .or. basis%test_basis%n_rows /= fields*n) &
+    if (basis%n_rows /= fields*n .or. basis%test_row_count() /= fields*n) &
          call neko_error('forward_constrained_enriched output basis shape mismatch')
     has_scalar = fields == 4
     write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained Vf/Va/VE=",I0,"/",I0,"/",I0)') &
