@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `73ea370` (output teardown ownership);
+implementation: `0d71085` (closure capability contract);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -15,7 +15,7 @@ untracked instructions, archives and closure CSVs are preserved.
 | G2 basis | PARTIAL | Basis owns storage, role/index sharing, projection, reconstruction, metrics, transforms and references. Equal-space sharing and nonorthogonal F:A coordinate tests pass. Baseline-reproducing F:F validation failure, F:A/F:E admissibility warnings and projection-transpose/cotangent discrepancies remain unresolved. Constrained streamed handoff still lacks an integrated production comparison. |
 | G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
 | G4–G5 time, adjoint, transforms and sensitivity | PARTIAL / UNVERIFIED | Reduced BDF1 and nonorthogonal exact-adjoint/sensitivity regressions pass. The production mapped pullback diagnostic still fails its existing pairing gate; projected-adjoint runtime remains unverified. Adaptive exact-sensitivity smoke passes with the existing experimental algebraic admissibility warning. |
-| G6 closures and objectives | PARTIAL | Concrete closure fitting/configuration owners and objective/constraint definitions are implemented. Objective trajectory scratch is now objective-owned; native objective-definition diagnostic passes. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
+| G6 closures and objectives | PARTIAL | Concrete closure owners now declare residual, step-matrix, lift, auxiliary-state, time-variation, objective, adjoint, transform, quadrature and recovery capabilities without sharing incompatible mathematical signatures. Objective/constraint definitions are owned and native objective-definition checks pass. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
 | G7 native reuse | PARTIAL | CPU `dp` LAPACK and bounded `mxm` paths have focused equivalence evidence. Host contraction and allocation cleanups pass 1/2-rank CPU assembly equivalence. Persistent device table ownership is retained, but GPU/HIP kernels, allocation lifetimes and accelerator timing are unverified. Native SEM replacement remains optional absent equivalence/performance evidence. |
 | G8 integration and final review | PARTIAL | `neko-top`, `ROM_low_Re_mini` and the complete diagnostic aggregate compile on CPU. Focused diagnostics pass; the aggregate is not an executable suite. Final integrated scientific comparisons and independent final review remain open. HPC remains unverified and is not submitted without established permission. |
 

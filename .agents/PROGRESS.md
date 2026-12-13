@@ -158,3 +158,11 @@ comparisons; G2/G3/G6/G8 remain open.
 The integrated Release CPU build at `73ea370` passes for `neko-top`,
 `ROM_low_Re_mini` and the complete diagnostics aggregate. This is compile
 evidence only; the remaining G2/G3/G6/G8 runs and final review remain open.
+
+Latest source package `0d71085` adds a common declarative closure capability
+contract while preserving the distinct closure residual/derivative APIs. The
+problem derives projected-adjoint availability from owner declarations.
+Memory/eddy, spatial and case-backed URANS capability diagnostics and the
+integrated Release CPU build pass. Streamed fitting and constrained optimizer
+compatibility remain open. Continue with remaining G2/G3/G6/G8 integration
+evidence; the old 2+2 MPMD run still holds four CPUs.

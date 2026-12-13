@@ -2682,3 +2682,20 @@ cmake --build /tmp/neko-top-p8-g8-integrated-build-final \
 
 This confirms the application and full diagnostic aggregate compile on CPU;
 it is not execution of every diagnostic or the full streamed MPMD comparison.
+
+## Closure capability contract (`0d71085`)
+
+Add a shared declarative capability value for reference fitting/frozen
+calibration, explicit residual, implicit step matrix, lift/constant, auxiliary
+state, time-varying references, objective contribution, exact/projected
+adjoint, basis-transform and quadrature support, streamed recovery, and
+fit-only diagnostics. The four closure owners report their own supported
+capabilities; their residual and derivative implementations keep separate
+mathematical signatures. `rom_problem` now derives projected-adjoint
+availability from those owner declarations and rejects an explicitly
+requested unsupported path. Memory/eddy, spatial and case-backed URANS owner
+diagnostics check their declarations. The Release CPU app and full diagnostic
+aggregate build; memory and spatial owners pass, URANS reports projection
+errors `0,0,0`, and the time-varying BDF1/adjoint check remains at FD error
+`6.9215e-11`. No fitting formula or supported configuration was changed.
+Streamed closure fitting and integrated optimizer compatibility remain open.
