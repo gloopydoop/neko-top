@@ -2758,3 +2758,14 @@ At one rank, the largest relative error is `4.23e-16` (Petrov Brinkman
 lift); at two ranks it is `2.07e-16` (mass). This validates CPU local
 contractions and packed global reduction on the current build. It does not
 exercise a streamed constrained ROM evaluation, and it is not GPU coverage.
+
+## Closure capability composition (`5b75623`)
+
+Move the descriptor merge rules to `rom_closure_capabilities_t%merge`: active
+contribution support is combined by union, while exact/projected adjoint
+support is combined by intersection. The problem driver now selects active
+closure owners and delegates the contract composition; closure-specific
+residual and derivative methods remain distinct. The Release CPU app and
+diagnostic aggregate build successfully. The merge is a mechanical ownership
+move and does not change configuration compatibility decisions or closure
+math.

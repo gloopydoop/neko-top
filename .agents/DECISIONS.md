@@ -353,3 +353,10 @@ order and values of the design, ratio, and optional vector-potential factor.
 The transform contract diagnostic, one-rank adaptive smoke, and Release CPU
 aggregate build pass. No performance claim; the experimental algebraic path
 remains scientifically unverified.
+D182 — 2026-12-13 / closure contract / integrated at `5b75623`: Put capability
+composition on `rom_closure_capabilities_t`. Contribution support combines by
+union; requested exact/projected adjoint support combines by intersection
+across active owners. The problem retains active-owner selection, with no
+change to closure mathematics, capability declarations, or supported
+configuration decisions. Integrated Release CPU app and diagnostic aggregate
+build pass.

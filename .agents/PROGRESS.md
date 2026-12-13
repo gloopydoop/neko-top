@@ -178,3 +178,8 @@ reference-difference vector for the temporary design field and removes one
 design-sized scratch vector. The transform JVP/VJP diagnostic, one-rank
 adaptive smoke, and full CPU diagnostic aggregate build pass. Scientific
 admissibility of the experimental algebraic path remains open.
+
+At `5b75623`, closure capability union/intersection semantics now belong to
+the descriptor type; `rom_problem` only selects active owners and merges their
+declarations. The Release CPU app and diagnostic aggregate build pass. This
+does not close streamed closure or constrained optimizer integration.
