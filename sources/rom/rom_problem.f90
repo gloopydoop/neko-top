@@ -5,7 +5,6 @@
 !! MMA and full-order trust decisions remain in rom_optimizer.
 module rom_problem
   use problem, only: problem_t
-  use base_functional, only: functional_window_measure
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
@@ -1431,14 +1430,6 @@ contains
     nullify(chi_field)
     nullify(fluid)
   end subroutine rom_problem_add_adaptive_mode_density
-
-  !> Measure the configured objective time window on the ROM time grid.
-  real(kind=rp) function window_measure(this, start_time, end_time) result(value)
-    class(rom_problem_t), intent(in) :: this
-    real(kind=rp), intent(in) :: start_time, end_time
-    value = functional_window_measure(start_time, min(end_time, this%time_end), &
-         this%time_start, this%dt, this%n_steps)
-  end function window_measure
 
   !> Rebuild basis and fixed operators after a full-order refresh.
   subroutine rom_problem_refresh(this, simulation)
