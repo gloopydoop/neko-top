@@ -83,6 +83,9 @@ module rom_objectives
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
      procedure :: pullback_moments => rom_objective_pullback_moments
      procedure :: assemble_operators => rom_objective_assemble_operators
+     procedure :: assemble_brinkman => rom_objective_assemble_brinkman
+     procedure :: assemble_enriched_brinkman => &
+          rom_objective_assemble_enriched_brinkman
   end type rom_objective_config_t
 
   !> Supported unmapped design-volume constraint definition and algebra.
@@ -191,6 +194,35 @@ contains
     operators%scalar_mixing_cache_adjoint_rank = &
          merge(basis%test_basis%n_modes, 0, forward_constrained_enriched)
   end subroutine rom_objective_assemble_operators
+
+  !> Assemble the objective-only Brinkman form for one mapped design.
+  subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift, &
+       objective_brinkman, objective_lift, objective_constant)
+    class(rom_objective_config_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights, mapped
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(matrix_t), intent(inout) :: objective_brinkman
+    type(vector_t), intent(inout) :: objective_lift
+    real(kind=rp), intent(out) :: objective_constant
+    call rom_assemble_brinkman_objective(weights, this%brinkman_mask, mapped, &
+         basis%velocity_modes, lift%velocity_vectors, objective_brinkman, &
+         objective_lift, objective_constant)
+  end subroutine rom_objective_assemble_brinkman
+
+  !> Assemble the objective cross form for an independent enriched test space.
+  subroutine rom_objective_assemble_enriched_brinkman(this, weights, mapped, &
+       basis, lift, objective_cross, objective_lift)
+    class(rom_objective_config_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights, mapped
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(matrix_t), intent(inout) :: objective_cross
+    type(vector_t), intent(inout) :: objective_lift
+    call rom_assemble_brinkman_objective_cross(weights, this%brinkman_mask, &
+         mapped, basis%velocity_modes, basis%test_velocity_modes, &
+         lift%velocity_vectors, objective_cross, objective_lift)
+  end subroutine rom_objective_assemble_enriched_brinkman
 
   !> Build ROM objective settings from native objective definitions plus the
   !! ROM-only weights and Brinkman dealias overrides in case JSON.

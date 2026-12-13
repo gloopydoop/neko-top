@@ -69,9 +69,13 @@ program rom_objective_definition_diagnostic
     type(vector_t) :: weights_check
     type(vector_t), target :: velocity_mode_check(1,1), scalar_mode_check(1)
     type(vector_t), target :: assembly_velocity_modes(3,1)
+    type(vector_t), target :: assembly_test_modes(3,1)
     type(vector_t), target :: assembly_velocity_gradients(3,1,3)
     type(vector_t) :: assembly_mask
+    type(vector_t) :: assembly_chi, assembly_objective_lift, assembly_enriched_lift
+    type(matrix_t) :: assembly_objective_brinkman, assembly_enriched_brinkman
     integer :: j
+    real(kind=rp) :: assembly_objective_constant
     real(kind=rp) :: expected_value, expected_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
     real(kind=rp) :: family_norms(2), family_crosses(2)
@@ -133,6 +137,8 @@ program rom_objective_definition_diagnostic
     do i = 1,3
        call assembly_velocity_modes(i,1)%init(1)
        assembly_velocity_modes(i,1)%x = 0.0_rp
+       call assembly_test_modes(i,1)%init(1)
+       assembly_test_modes(i,1)%x = 0.0_rp
        do j = 1,3
           call assembly_velocity_gradients(i,1,j)%init(1)
           assembly_velocity_gradients(i,1,j)%x = 0.0_rp
@@ -142,8 +148,17 @@ program rom_objective_definition_diagnostic
     end do
     assembly_velocity_gradients(1,1,1)%x = 4.0_rp
     assembly_lift_check%gradient_vectors(1,1)%x = 1.0_rp
+    assembly_velocity_modes(1,1)%x = 4.0_rp
+    assembly_test_modes(1,1)%x = 2.0_rp
+    call assembly_lift_check%velocity_vectors(1)%init(1)
+    call assembly_lift_check%velocity_vectors(2)%init(1)
+    call assembly_lift_check%velocity_vectors(3)%init(1)
+    assembly_lift_check%velocity_vectors(1)%x = 1.0_rp
+    assembly_lift_check%velocity_vectors(2)%x = 0.0_rp
+    assembly_lift_check%velocity_vectors(3)%x = 0.0_rp
     assembly_basis_check%velocity_modes => assembly_velocity_modes
     assembly_basis_check%velocity_gradients => assembly_velocity_gradients
+    assembly_basis_check%test_velocity_modes => assembly_test_modes
     call assembly_operators_check%mass%init(1,1)
     config_check%has_viscous = .true.
     config_check%viscous_mask = assembly_mask
@@ -160,6 +175,24 @@ program rom_objective_definition_diagnostic
          assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
     if (assembly_operators_check%scalar_mixing_cache_hit /= 1.0_rp) &
          call neko_error('ROM objective owner did not reuse its CPU scalar cache')
+    call assembly_chi%init(1); assembly_chi%x = 0.5_rp
+    config_check%has_brinkman = .true.
+    config_check%brinkman_mask = assembly_mask
+    call config_check%assemble_brinkman(weights_check,assembly_chi, &
+         assembly_basis_check,assembly_lift_check,assembly_objective_brinkman, &
+         assembly_objective_lift,assembly_objective_constant)
+    if (abs(assembly_objective_constant-3.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(assembly_objective_lift%x(1)-12.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+         abs(assembly_objective_brinkman%x(1,1)-48.0_rp) > &
+         10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('ROM objective owner changed Brinkman form assembly')
+    call config_check%assemble_enriched_brinkman(weights_check,assembly_chi, &
+         assembly_basis_check,assembly_lift_check,assembly_enriched_brinkman, &
+         assembly_enriched_lift)
+    if (abs(assembly_enriched_brinkman%x(1,1)-24.0_rp) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(assembly_enriched_lift%x(1)-6.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('ROM objective owner changed enriched Brinkman assembly')
     allocate(family_modes(6,2),family_mass(2))
     family_modes = 0.0_rp; family_mass = 1.0_rp
     family_modes(1,1) = 1.0_rp
@@ -178,15 +211,23 @@ program rom_objective_definition_diagnostic
     call scalar_mode_check(1)%free(); call mass_check%free()
     call cached_scalar_check%free()
     call assembly_mask%free()
+    call assembly_chi%free(); call assembly_objective_lift%free()
+    call assembly_enriched_lift%free(); call assembly_objective_brinkman%free()
+    call assembly_enriched_brinkman%free()
     do i = 1,3
        call assembly_velocity_modes(i,1)%free()
+       call assembly_test_modes(i,1)%free()
        do j = 1,3
           call assembly_velocity_gradients(i,1,j)%free()
           call assembly_lift_check%gradient_vectors(i,j)%free()
        end do
     end do
+    do i = 1,3
+       call assembly_lift_check%velocity_vectors(i)%free()
+    end do
     nullify(assembly_basis_check%velocity_modes, &
-         assembly_basis_check%velocity_gradients)
+         assembly_basis_check%velocity_gradients, &
+         assembly_basis_check%test_velocity_modes)
     call assembly_operators_check%free()
     nullify(basis_check%velocity_modes,basis_check%scalar_modes)
     deallocate(family_modes,family_mass)

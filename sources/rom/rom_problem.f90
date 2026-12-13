@@ -53,9 +53,7 @@ module rom_problem
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
        rom_snapshot_projector_t
-  use rom_objectives, only: rom_assemble_brinkman_objective, &
-       rom_assemble_brinkman_objective_cross, &
-       rom_volume_constraint_t, rom_objective_config_t, &
+  use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
   use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases, &
@@ -2298,13 +2296,10 @@ contains
     brinkman%x = local%x
     brinkman_lift%x = local_lift%x
     timer_start = real(MPI_WTIME(),rp)
-    call rom_assemble_brinkman_objective(this%weights, &
-         this%objective_config%brinkman_mask,mapped, &
-         this%basis%velocity_modes, this%lift%velocity_vectors, local, local_lift, objective_constant)
+    call this%objective_config%assemble_brinkman(this%weights,mapped, &
+         this%basis,this%lift,objective_brinkman,objective_lift,objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    objective_brinkman%x = local%x
-    objective_lift%x = local_lift%x
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
        call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%test_velocity_modes, &
@@ -2314,10 +2309,9 @@ contains
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
        timer_start = real(MPI_WTIME(),rp)
-       call rom_assemble_brinkman_objective_cross(this%weights, &
-            this%objective_config%brinkman_mask, &
-            mapped, this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
-            enriched_objective_cross, enriched_objective_lift)
+       call this%objective_config%assemble_enriched_brinkman(this%weights, &
+            mapped,this%basis,this%lift,enriched_objective_cross, &
+            enriched_objective_lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
