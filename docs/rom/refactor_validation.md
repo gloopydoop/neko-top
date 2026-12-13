@@ -3015,3 +3015,10 @@ Scalar-mixing cache keys and invalidation are also private to the operator
 owner. `ROM_rugby_ball_operator_cache_revision_diagnostic` checks matching,
 mismatched and invalidated keys alongside the real scalar transport cache
 workspace checks; it exits 0. The integrated CPU build succeeds.
+
+After both cache ownership changes, the nonorthogonal F:A regression passes:
+trajectory, objective and exact-sensitivity relative errors are
+`1.1102e-16`, `1.7347e-18` and `1.0842e-19`; maximum coordinate BDF1 finite
+difference error is `3.0570e-13`. One-rank packed-vs-legacy CPU assembly passes
+the declared `5e-13` tolerance; the largest reported relative error is
+`4.23e-16`. The objective algebra diagnostic exits 0.
