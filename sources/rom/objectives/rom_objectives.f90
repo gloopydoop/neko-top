@@ -7,8 +7,9 @@ module rom_objectives
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
-       vector_cadd, vector_glsc2, vector_glsc3
+       vector_cadd, vector_copy, vector_glsc2, vector_glsc3
   use device, only: HOST_TO_DEVICE
+  use device_math, only: device_copy
   use neko_config, only: NEKO_BCKND_DEVICE
   use point_zone, only: point_zone_t
   use point_zone_registry, only: neko_point_zone_registry
@@ -97,6 +98,7 @@ module rom_objectives
      procedure :: evaluate => rom_volume_constraint_evaluate
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
      procedure :: gradient_scale => rom_volume_constraint_gradient_scale
+     procedure :: write_gradient => rom_volume_constraint_write_gradient
   end type rom_volume_constraint_t
 
 contains
@@ -542,6 +544,34 @@ contains
     scale = 0.0_rp
     if (this%enabled) scale = this%gradient_sign()/this%domain
   end function rom_volume_constraint_gradient_scale
+
+  !> Write the production MMA constant-average volume derivative row.
+  subroutine rom_volume_constraint_write_gradient(this, sensitivity)
+    class(rom_volume_constraint_t), intent(in) :: this
+    type(matrix_t), intent(inout) :: sensitivity
+    type(vector_t), pointer :: derivative
+    integer :: derivative_index, n
+
+    n = sensitivity%get_ncols()
+    if (sensitivity%get_nrows() /= 1) &
+         call neko_error('ROM volume constraint sensitivity must have one row')
+    if (this%enabled .and. this%mask%size() /= n) &
+         call neko_error('ROM volume constraint gradient mask has wrong size')
+    call neko_scratch_registry%request_vector(derivative,derivative_index,n,.true.)
+    if (this%enabled) then
+       if (this%domain <= 0.0_rp) &
+            call neko_error('ROM volume constraint has a nonpositive domain measure')
+       call vector_copy(derivative,this%mask)
+       call vector_cmult(derivative,this%gradient_scale())
+    end if
+    if (NEKO_BCKND_DEVICE .eq. 1) then
+       call device_copy(sensitivity%x_d,derivative%x_d,n)
+    else
+       sensitivity%x(1,:) = derivative%x
+    end if
+    call neko_scratch_registry%relinquish_vector(derivative_index)
+    nullify(derivative)
+  end subroutine rom_volume_constraint_write_gradient
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!

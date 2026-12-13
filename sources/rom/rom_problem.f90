@@ -74,7 +74,7 @@ module rom_problem
   use vector, only: vector_t
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
-       vector_add2s2, vector_cmult, vector_cmult2, vector_copy, &
+       vector_add2s2, vector_cmult2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
        vector_invcol2, vector_col2
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
@@ -788,53 +788,25 @@ contains
     class(design_t), intent(in) :: design
     real(kind=rp), intent(out) :: value
     type(matrix_t), intent(inout) :: sensitivity
-    type(vector_t), pointer :: raw_design, derivative
-    integer :: raw_index, derivative_index, n
-
-    if (.not. this%volume_constraint%enabled) then
-       value = -1.0_rp
-       ! This is a host-small dummy return.  Keep its host mirror explicit;
-       ! the unconstrained MMA path never consumes a device derivative row.
-       sensitivity%x = 0.0_rp
-       return
-    end if
+    type(vector_t), pointer :: raw_design
+    integer :: raw_index, n
 
     n = this%weights%size()
-    if (sensitivity%get_nrows() /= 1 .or. sensitivity%get_ncols() /= n) then
-       call neko_error('ROM volume constraint sensitivity has wrong shape')
-    end if
-
-    select type (design)
-    type is (brinkman_design_t)
-       call neko_scratch_registry%request_vector(raw_design, raw_index, n, .true.)
-       call design%get_values(raw_design)
-    class default
-       call neko_error('ROM volume constraint requires a Brinkman design')
-    end select
-
-    value = this%volume_constraint%evaluate(this%weights,raw_design)
-
-    call neko_scratch_registry%request_vector(derivative, derivative_index, &
-         n, .true.)
-    ! Match the production volume_constraint_t representation.  Its
-    ! sensitivity is a constant function over the optimization domain; the
-    ! standard MMA path subsequently applies brinkman_design_t%project_sensitivity
-    ! and therefore multiplies it by the constant average SEM weight avg_B.
-    ! Do not insert the local SEM diagonal here: that would make the ROM use
-    ! the mathematically exact quadrature derivative while the full-order MMA
-    ! path intentionally uses the smoothed constant-weight convention.
-    call vector_copy(derivative,this%volume_constraint%mask)
-    call vector_cmult(derivative,this%volume_constraint%gradient_scale())
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       ! The ROM currently exposes one design-only volume constraint.  The
-       ! one-row matrix is contiguous, so this is a direct device copy.
-       call device_copy(sensitivity%x_d, derivative%x_d, n)
+    if (this%volume_constraint%enabled) then
+       select type (design)
+       type is (brinkman_design_t)
+          call neko_scratch_registry%request_vector(raw_design,raw_index,n,.true.)
+          call design%get_values(raw_design)
+       class default
+          call neko_error('ROM volume constraint requires a Brinkman design')
+       end select
+       value = this%volume_constraint%evaluate(this%weights,raw_design)
+       call neko_scratch_registry%relinquish_vector(raw_index)
+       nullify(raw_design)
     else
-       sensitivity%x(1,:) = derivative%x
+       value = this%volume_constraint%value(0.0_rp)
     end if
-
-    call neko_scratch_registry%relinquish_vector([raw_index, derivative_index])
-    nullify(raw_design); nullify(derivative)
+    call this%volume_constraint%write_gradient(sensitivity)
   end subroutine rom_problem_compute_volume_constraint
 
   !> Integrate the reduced forward equations through the configured time grid.
