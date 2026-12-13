@@ -84,7 +84,8 @@ until the stream is released.
 Final CASE polish now documents the closure-specific recovery, basis, history
 and transformation limits, including that ROM `urans_pod` requires the active
 URANS closure. The closure-list validator now reports exact indexed paths for
-invalid typed parameters, covered by the schema diagnostic. The prepared
+invalid typed parameters and incompatible basis pairs, covered by the schema
+diagnostic. The prepared
 canonical F:E case uses ordinary POD with no closure: the available frozen F:E
 fixture paired URANS-POD with its URANS closure disabled, which the canonical
 interface rejects, so that comparison cannot be scientifically identical.

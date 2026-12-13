@@ -146,6 +146,15 @@ def main() -> None:
             assert expected_path in str(exc), str(exc)
         else:
             raise AssertionError(f"invalid closure accepted: {invalid}")
+    try:
+        resolve_rom_config({
+            "closures": [{"type": "memory"}],
+            "basis": {"forward": "forward", "adjoint": "enriched"},
+        })
+    except ValueError as exc:
+        assert "optimization.solver.rom.closures[0]" in str(exc), str(exc)
+    else:
+        raise AssertionError("memory closure accepted with an unsupported F:E basis")
     for invalid in (
         [{"type": "eddy_viscosity", "mode": "fit", "ratio": 2.0}],
         [{"type": "eddy_viscosity", "mode": "fixed", "ratio": "2.0"}],

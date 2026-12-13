@@ -221,6 +221,13 @@ def resolve_rom_config(rom_cfg: object) -> dict:
             "optimization.solver.rom.inner_iterations must be a nonnegative integer"
         )
     closures = validate_rom_closures(rom_cfg.get("closures", []))
+
+    def closure_path(kind: str) -> str:
+        for index, entry in enumerate(rom_cfg.get("closures", [])):
+            if isinstance(entry, dict) and entry.get("type", "").strip() == kind:
+                return f"optimization.solver.rom.closures[{index}]"
+        return "optimization.solver.rom.closures"
+
     basis = rom_cfg.get("basis", {})
     if not isinstance(basis, dict):
         raise ValueError("optimization.solver.rom.basis must be an object")
@@ -273,42 +280,47 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
         raise ValueError("basis.history.depth must be a positive integer")
     if "memory" in closures or "spatial" in closures:
+        closure = next(iter(closures))
+        path = closure_path(closure)
         if (forward, adjoint) not in (("forward", "forward"),
                                       ("enriched", "enriched")):
             raise ValueError(
-                f"optimization.solver.rom.closures.{next(iter(closures))} "
-                "supports only F:F and E:E"
+                f"{path} ({closure}) supports only F:F and E:E"
             )
         if transform != "none" or differentiate:
             raise ValueError(
-                f"optimization.solver.rom.closures.{next(iter(closures))} "
-                "requires a fixed basis with differentiate=false"
+                f"{path} ({closure}) requires a fixed basis with "
+                "basis.transformation.differentiate=false"
             )
         if depth != 1:
             raise ValueError(
-                f"optimization.solver.rom.closures.{next(iter(closures))} "
-                "requires basis.history.depth=1"
+                f"{path} ({closure}) requires "
+                "optimization.solver.rom.basis.history.depth=1"
             )
     if "eddy_viscosity" in closures:
         eddy = closures["eddy_viscosity"]
         active = eddy["mode"] == "fit" or eddy.get("ratio", 0.0) != 0.0
         if active and transform != "none":
             raise ValueError(
-                "optimization.solver.rom.closures.eddy_viscosity requires a fixed basis"
+                f"{closure_path('eddy_viscosity')} requires a fixed basis "
+                "(optimization.solver.rom.basis.transformation.type=none)"
             )
     if "urans" in closures:
+        path = closure_path("urans")
         if (forward, adjoint) not in (("forward", "forward"),
                                       ("enriched", "enriched")):
             raise ValueError(
-                "optimization.solver.rom.closures.urans supports only F:F and E:E"
+                f"{path} (urans) supports only F:F and E:E"
             )
         if transform != "none" or differentiate:
             raise ValueError(
-                "optimization.solver.rom.closures.urans requires a fixed basis"
+                f"{path} (urans) requires a fixed basis "
+                "(optimization.solver.rom.basis.transformation.type=none)"
             )
         if depth != 1:
             raise ValueError(
-                "optimization.solver.rom.closures.urans requires basis.history.depth=1"
+                f"{path} (urans) requires "
+                "optimization.solver.rom.basis.history.depth=1"
             )
     projection = basis.get("projection", {})
     if not isinstance(projection, dict):

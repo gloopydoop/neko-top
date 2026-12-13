@@ -4180,8 +4180,9 @@ started.
 The authoritative configuration reference now states the implemented
 recovery/basis/history/transformation limits for each closure and the current
 URANS-POD dependency. Closure scalar/type errors include the exact list index
-and nested configuration path (for example,
-`optimization.solver.rom.closures[0].tau`).
+and nested configuration path, and incompatible closure/basis combinations
+identify the offending list entry (for example,
+`optimization.solver.rom.closures[0]`).
 
 - Python module compilation — PASS.
 - Schema diagnostic — PASS, including invalid closure-path assertions.
