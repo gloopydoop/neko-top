@@ -123,3 +123,13 @@ standard/Petrov streaming, URANS streamed receive, GPU and integrated
 constrained optimizer equivalence remain unverified. Continue with the first unfinished item in
 `docs/rom/refactor_progress.md`; the active 2+2 MPMD job still limits integrated
 streaming comparisons.
+
+Latest integrated sources: `634594d`. Optimizer output paths now pass through
+its problem facade; canonical validation/audit controls are parsed once and
+returned through optimizer policy; the physical adjoint mass-transpose solve
+is owned by `rom_adjoint`. CPU aggregate and objective-definition diagnostics
+pass; the nonsymmetric multi-RHS transpose check and reduced BDF1 adjoint FD
+pass. First unfinished package: P1B, continue output/export ownership using
+explicit inputs. The old 2+2 MPMD job still consumes four CPUs, so keep to
+focused CPU checks until it releases resources. See
+`docs/rom/refactor_progress.md` and `docs/rom/refactor_validation.md`.

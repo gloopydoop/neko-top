@@ -2600,3 +2600,30 @@ URANS closure owner diagnostic reports zero knot/operator/lift errors. The
 time-varying BDF1/adjoint check passes with FD error `6.9215e-11` and Taylor
 remainders decreasing quadratically. Streamed receive and GPU execution remain
 unverified.
+
+## Optimizer output-path facade (`e0c02df`)
+
+Expose output-root and outer-output-directory values through the
+`rom_problem_t` facade and remove optimizer reads through
+`rom_problem%output`. The Release CPU app and diagnostic aggregate compile;
+the native objective-definition diagnostic passes. Path values and writer
+lifecycle are unchanged.
+
+## Canonical optimizer controls (`055b80f`)
+
+Move validation and audit controls through the existing optimizer-policy
+snapshot, and parse `audit_exact_algebraic` in the canonical ROM config so the
+optimizer no longer reparses ROM JSON. The Release CPU app and complete
+ROM diagnostic aggregate build; the objective-definition diagnostic passes
+with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Defaults and JSON paths are
+unchanged.
+
+## Physical adjoint coefficient conversion (`634594d`)
+
+Move the multi-right-hand-side transpose mass solve from `rom_problem` into
+`rom_adjoint_physical_coefficients`; the problem retains active trial/test
+mass selection and rank validation. Extend the reduced BDF1 adjoint diagnostic
+with a nonsymmetric manufactured mass matrix and verify
+`H^T z = p` to `2e-14`. The target CPU build passes, the transpose residual
+check passes, and the existing BDF1 finite-difference diagnostic reports
+relative error `1.0598e-12`. No scientific convention changed.

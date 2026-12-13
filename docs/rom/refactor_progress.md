@@ -134,22 +134,22 @@ passes after the change; the device globally reducing path remains separate.
 
 ## First unfinished package
 
-The fixed and adaptive assembly drivers already share basis metrics and the
-forward spatial operator kernel. Their remaining branches encode distinct
-dealiasing, full-stress, scalar-cache, and constrained-test policies; no safe
-whole-routine merge was identified in the read-only review. Closure fitting,
-local configuration checks, adaptive transform/cotangent math, objective
-evaluation, constrained basis handoff and active metric checks now route
-through their owners; their driver routines remain sequencers over narrow
-interfaces. Continue only where `rom_problem_add_adaptive_mode_density` still
-owns mathematical work rather than sequencing narrow basis/sensitivity
-interfaces; keep the driver as coordinator and avoid problem-wide context
-interfaces. Pursue
-remaining G2/G3/G6/G8 integration evidence as independent resources allow. Run established integrated
-CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
-`ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
-not evidence for the current source and a competing full run is deferred while
-it consumes the local CPUs.
+`rom_problem_add_adaptive_mode_density` now sequences basis, objective,
+sensitivity and transform owners; no additional mathematical extraction was
+identified without a problem-wide context interface. Fixed and adaptive
+assembly share basis metrics and the forward spatial operator kernel; their
+remaining branches encode distinct dealiasing, full-stress, scalar-cache and
+constrained-test policies.
+
+Continue P1B: finish moving output/export responsibilities out of
+`rom_problem` using explicit owner inputs. Physical adjoint coefficient
+conversion now belongs to `rom_adjoint`; keep basis reconstruction in the
+basis owner, and do not pass the full problem object into output routines.
+Then continue the remaining G2/G3/G6/G8 integration evidence. The active 2+2
+`ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
+CPUs; it is not evidence for the current source. Avoid a competing full MPMD
+run while it remains active; keep doing independent CPU architecture work and
+focused checks.
 
 ## Resume and records
 

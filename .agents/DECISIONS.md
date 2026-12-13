@@ -320,3 +320,9 @@ D168 — 2026-12-13 / post-P8 basis storage / integrated at `1c4ea3e`: Make scal
 D169 — 2026-12-13 / post-P8 basis ownership / integrated at `72477c3`: Move ordinary shared trial/test basis reception, native projection, retained forward provenance, rank/report setup and shared representation installation into `rom_receive_standard_basis`. The problem driver retains branch dispatch, cache invalidation and closure handoff ordering. Release CPU app and diagnostic aggregate compile; the live Python/MPMD basis stream remains unverified.
 
 D170 — 2026-12-13 / post-P8 closure ownership / integrated at `cb78aa8`: Move URANS projection dispatch over the active basis/lift representation into `rom_urans_closure_t%project_basis`, eliminating the problem-level scalar/no-scalar branch. Extend the URANS owner diagnostic to call the new contract; CPU projection/assembly errors remain zero and the time-varying BDF1/adjoint regression passes. No live streamed receive or GPU execution is claimed.
+
+D171 — 2026-12-13 / optimizer facade / integrated at `e0c02df`: Route output-root and outer-output-directory reads through `rom_problem_t` accessors, removing the optimizer's direct reach into the output owner. Preserve paths and writer timing.
+
+D172 — 2026-12-13 / canonical ROM configuration / integrated at `055b80f`: Parse `audit_exact_algebraic` in `rom_config_t` and expose audit/validation settings through the optimizer policy snapshot. Remove the optimizer's duplicate ROM configuration parse; keep solver/MMA options at the optimizer boundary.
+
+D173 — 2026-12-13 / adjoint ownership / integrated at `634594d`: Put the mass-transpose solve mapping coefficient covectors to physical output coefficients in `rom_adjoint`; the problem selects the active trial or enriched test mass and validates rank. Verify nonsymmetric multi-RHS behavior in the reduced BDF1 diagnostic.
