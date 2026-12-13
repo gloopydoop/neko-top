@@ -144,6 +144,8 @@ module rom_operators
      procedure, private :: set_forward_metrics => rom_operators_set_forward_metrics
      procedure, private :: prepare_forward_spatial_storage => &
           rom_operators_prepare_forward_spatial_storage
+     procedure, private :: assemble_forward_blocks => &
+          rom_operators_assemble_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
@@ -752,6 +754,55 @@ contains
     end do
   end subroutine rom_operators_prepare_quadratic_blocks
 
+  !> Assemble the shared forward-space physical blocks for fixed and adaptive
+  !! basis updates. The callers retain their distinct cache, metric, and
+  !! enriched-test lifecycles; this owner centralizes the common contraction
+  !! call and optional scalar coupling.
+  subroutine rom_operators_assemble_forward_blocks(this,basis,weights, &
+       lift_velocity,lift_gradients,nu,petrov,dealias,include_velocity_diffusion, &
+       molecular_full_stress,has_scalar,overintegration,scalar_diffusivity,lift_scalar, &
+       lift_scalar_gradients,reuse_scalar_cache)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights,lift_velocity(:),lift_gradients(:,:)
+    real(kind=rp), intent(in) :: nu
+    logical, intent(in) :: petrov,dealias,include_velocity_diffusion,molecular_full_stress
+    logical, intent(in) :: has_scalar
+    type(rom_overintegration_t), intent(in), optional :: overintegration
+    type(vector_t), intent(in), optional :: scalar_diffusivity,lift_scalar
+    type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
+    logical, intent(in), optional :: reuse_scalar_cache
+    if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
+         call neko_error('shared forward ROM assembly has incomplete scalar inputs')
+    if (has_scalar) then
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            petrov,dealias,include_velocity_diffusion,this%fixed_linear, &
+            this%fixed_constant,this%fixed_implicit,this%quadratic, &
+            this%scalar_diffusion_cache,this%scalar_diffusion_lift_cache, &
+            this%scalar_transport_cache_hit, &
+            scalar_metric_weight=basis%scalar_metric_weight, &
+            scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
+            test_scalar_modes=basis%test_scalar_modes, &
+            test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
+            lift_scalar_gradient=lift_scalar_gradients, &
+            scalar_diffusivity=scalar_diffusivity,overintegration=overintegration, &
+            reuse_scalar_cache=reuse_scalar_cache, &
+            molecular_full_stress=molecular_full_stress)
+    else
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            petrov,dealias,include_velocity_diffusion,this%fixed_linear, &
+            this%fixed_constant,this%fixed_implicit,this%quadratic, &
+            this%scalar_diffusion_cache,this%scalar_diffusion_lift_cache, &
+            this%scalar_transport_cache_hit,overintegration=overintegration, &
+            molecular_full_stress=molecular_full_stress)
+    end if
+  end subroutine rom_operators_assemble_forward_blocks
+
   !> Assemble and publish the fixed-basis Galerkin/Petrov spatial blocks.
   !! Basis metrics remain evaluated by the basis owner; this routine owns
   !! local dense scratch, shared spatial assembly, and operator publication.
@@ -787,30 +838,9 @@ contains
        call neko_scratch_registry%request_vector(enriched_constant_local,enriched_constant_index,e,.true.)
     end if
 
-    if (has_scalar) then
-       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
-            basis%velocity_gradients,basis%test_velocity_modes, &
-            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            petrov,dealias,.not. full_stress,this%fixed_linear,this%fixed_constant, &
-            this%fixed_implicit,this%quadratic,this%scalar_diffusion_cache, &
-            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
-            scalar_metric_weight=basis%scalar_metric_weight, &
-            scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
-            test_scalar_modes=basis%test_scalar_modes, &
-            test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
-            lift_scalar_gradient=lift_scalar_gradients, &
-            scalar_diffusivity=scalar_diffusivity,overintegration=overintegration, &
-            molecular_full_stress=full_stress)
-    else
-       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
-            basis%velocity_gradients,basis%test_velocity_modes, &
-            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            petrov,dealias,.not. full_stress,this%fixed_linear,this%fixed_constant, &
-            this%fixed_implicit,this%quadratic,this%scalar_diffusion_cache, &
-            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
-            overintegration=overintegration, &
-            molecular_full_stress=full_stress)
-    end if
+    call this%assemble_forward_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
+         petrov,dealias,.not. full_stress,full_stress,has_scalar,overintegration, &
+         scalar_diffusivity,lift_scalar,lift_scalar_gradients)
     if (constrained_enriched) then
        call basis%assemble_test_metric(weights,enriched_mass_local)
        call basis%check_active_metric(enriched_mass_local,'test',tolerance,.false.)
@@ -901,27 +931,11 @@ contains
     call basis%evaluate_active_metric(trial_mass_local,'trial',0.0_rp, &
          .not. constrained_enriched,mass_rank,mass_condition)
     if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
-    if (has_scalar) then
-       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
-            basis%velocity_gradients,basis%test_velocity_modes, &
-            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            .false.,.false.,.true.,this%fixed_linear,this%fixed_constant,this%fixed_implicit, &
-            this%quadratic,this%scalar_diffusion_cache, &
-            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
-            scalar_metric_weight=basis%scalar_metric_weight, &
-            scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
-            test_scalar_modes=basis%test_scalar_modes, &
-            test_scalar_gradients=basis%test_scalar_gradients, &
-            lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
-            scalar_diffusivity=scalar_diffusivity,reuse_scalar_cache=reuse_scalar_cache)
-    else
-       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
-            basis%velocity_gradients,basis%test_velocity_modes, &
-            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            .false.,.false.,.true.,this%fixed_linear,this%fixed_constant,this%fixed_implicit, &
-            this%quadratic,this%scalar_diffusion_cache, &
-            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit)
-    end if
+    call this%assemble_forward_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
+         .false.,.false.,.true.,.false.,has_scalar, &
+         scalar_diffusivity=scalar_diffusivity, &
+         lift_scalar=lift_scalar,lift_scalar_gradients=lift_scalar_gradients, &
+         reuse_scalar_cache=reuse_scalar_cache)
     forward_seconds = real(MPI_WTIME(),rp)-started
 
     adjoint_seconds = 0.0_rp
