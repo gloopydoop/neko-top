@@ -274,6 +274,7 @@ contains
     type(vector_t), intent(inout) :: density
     type(rom_adaptive_sensitivity_timing_t), intent(out) :: timing
     type(vector_t), pointer :: mode_value(:, :), mode_gradient(:, :, :)
+    type(vector_t), pointer :: reference_mode(:)
     type(vector_t), pointer :: adjoint_initial, initial_cotangent
     type(vector_t), pointer :: product, product_two, current_chi, candidate_D, inv_D2
     type(vector_t), pointer :: total, projected_cotangent, transform_factor
@@ -292,9 +293,9 @@ contains
 
     n = weights%size()
     r = size(basis%velocity_modes,2)
-    if (.not. basis%reference_modes_saved) call neko_error( &
+    if (.not. basis%has_reference()) call neko_error( &
          'adaptive mode pullback has no immutable reference modes')
-    if (r < 1 .or. size(basis%reference_velocity_modes,2) /= r .or. &
+    if (r < 1 .or. basis%reference_trial_rank() /= r .or. &
          (size(basis%test_velocity_modes,2) /= r .and. &
          .not. options%forward_constrained_enriched)) &
          call neko_error('adaptive mode pullback rank mismatch')
@@ -374,11 +375,13 @@ contains
     timing%derivative_transpose = real(MPI_WTIME(),rp)-started
     do i = 1,r
        started = real(MPI_WTIME(),rp)
+       reference_mode => basis%reference_trial_mode(i)
        call basis%pullback_transform_velocity_column(fluid, &
-            basis%reference_velocity_modes(:,i),transform_factor,inv_D2,weights, &
+            reference_mode,transform_factor,inv_D2,weights, &
             product,product_two,total,density,projected_cotangent,cot_x,cot_y,cot_z, &
             factor_cotangent,workspace%transform_cotangent, &
             options%admissibility_tolerance,options%experimental_algebraic,mode_index=i)
+       nullify(reference_mode)
        if (options%vector_potential) timing%potential_transpose = &
             timing%potential_transpose + real(MPI_WTIME(),rp)-started
        timing%basis_transform_pullback = timing%basis_transform_pullback + &

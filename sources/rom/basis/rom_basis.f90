@@ -115,11 +115,11 @@ module rom_basis
      type(vector_t), pointer :: test_scalar_gradients(:, :) => null()
 
      ! Outer-reference mode data used by the current adaptive transformation.
-     type(vector_t), allocatable :: reference_velocity_modes(:, :)
-     type(vector_t), allocatable :: reference_test_velocity_modes(:, :)
-     type(vector_t), allocatable :: reference_velocity_gradients(:, :, :)
-     logical :: reference_test_uses_trial = .false.
-     logical :: reference_modes_saved = .false.
+     type(vector_t), pointer, private :: reference_velocity_modes(:, :) => null()
+     type(vector_t), pointer, private :: reference_test_velocity_modes(:, :) => null()
+     type(vector_t), allocatable, private :: reference_velocity_gradients(:, :, :)
+     logical, private :: reference_test_uses_trial = .false.
+     logical, private :: reference_modes_saved = .false.
      class(rom_basis_transform_t), allocatable :: transformer
      ! Reused spatial curl output for vector-potential mode updates.
      type(vector_t), private :: transform_correction_work(3)
@@ -129,6 +129,13 @@ module rom_basis
      procedure, pass(this) :: free_working_scalar => rom_basis_free_working_scalar
      procedure, pass(this) :: free_working_metadata => rom_basis_free_working_metadata
      procedure, pass(this) :: free_reference => rom_basis_free_reference
+     procedure, pass(this) :: has_reference => rom_basis_has_reference
+     procedure, pass(this) :: reference_trial_rank => rom_basis_reference_trial_rank
+     procedure, pass(this) :: reference_trial_mode => rom_basis_reference_trial_mode
+     procedure, pass(this) :: test_reference_shares_trial => &
+          rom_basis_test_reference_shares_trial
+     procedure, pass(this) :: has_independent_test_reference => &
+          rom_basis_has_independent_test_reference
      procedure, pass(this) :: save_reference => rom_basis_save_reference
      procedure, pass(this) :: capture_adaptive_reference => &
           rom_basis_capture_adaptive_reference
@@ -446,7 +453,7 @@ contains
     if (.not. allocated(this%transformer)) call neko_error( &
          'adaptive basis transform has not been configured')
     if (.not. this%reference_modes_saved .or. &
-         .not. allocated(this%reference_velocity_modes)) &
+         .not. associated(this%reference_velocity_modes)) &
          call neko_error('adaptive basis transform has no reference trial modes')
     r = size(this%reference_velocity_modes,2)
     if (r < 1 .or. size(this%velocity_modes,2) /= r) &
@@ -463,7 +470,7 @@ contains
                admissibility_tolerance,project_trial,u,v,w,this%transform_correction_work)
        end if
     end do
-    if (allocated(this%reference_test_velocity_modes) .or. &
+    if (associated(this%reference_test_velocity_modes) .or. &
          this%reference_test_uses_trial) then
        e = r
        if (.not. this%reference_test_uses_trial) &
@@ -1052,6 +1059,46 @@ contains
     call this%free_reference()
     this%reference_modes_saved = .false.
   end subroutine rom_basis_free_adaptive_reference
+
+  !> Report whether an immutable adaptive reference snapshot is installed.
+  logical function rom_basis_has_reference(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_has_reference = this%reference_modes_saved .and. &
+         associated(this%reference_velocity_modes)
+  end function rom_basis_has_reference
+
+  !> Return the retained rank of the immutable trial reference.
+  integer function rom_basis_reference_trial_rank(this) result(rank)
+    class(rom_basis_t), intent(in) :: this
+    if (.not. this%has_reference()) call neko_error( &
+         'ROM basis reference trial rank requested before capture')
+    rank = size(this%reference_velocity_modes,2)
+  end function rom_basis_reference_trial_rank
+
+  !> Borrow one immutable trial-reference mode column for the duration of a call.
+  function rom_basis_reference_trial_mode(this, mode_index) result(mode)
+    class(rom_basis_t), intent(in) :: this
+    integer, intent(in) :: mode_index
+    type(vector_t), pointer :: mode(:)
+    if (.not. this%has_reference()) call neko_error( &
+         'ROM basis reference mode requested before capture')
+    if (mode_index < 1 .or. mode_index > size(this%reference_velocity_modes,2)) &
+         call neko_error('ROM basis reference mode index is out of range')
+    mode => this%reference_velocity_modes(:,mode_index)
+  end function rom_basis_reference_trial_mode
+
+  !> Report whether the test reference shares the trial snapshot allocation.
+  logical function rom_basis_test_reference_shares_trial(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_test_reference_shares_trial = this%reference_test_uses_trial
+  end function rom_basis_test_reference_shares_trial
+
+  !> Report whether an independent test-reference allocation is installed.
+  logical function rom_basis_has_independent_test_reference(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_has_independent_test_reference = &
+         associated(this%reference_test_velocity_modes)
+  end function rom_basis_has_independent_test_reference
 
   !> Configure the runtime-selected transform owned by this basis.
   subroutine rom_basis_configure_transform(this, name)
@@ -1896,21 +1943,23 @@ contains
     class(rom_basis_t), intent(inout) :: this
     integer :: i, c, k
 
-    if (allocated(this%reference_velocity_modes)) then
+    if (associated(this%reference_velocity_modes)) then
        do i = 1, size(this%reference_velocity_modes, 2)
           do c = 1, size(this%reference_velocity_modes, 1)
              call this%reference_velocity_modes(c, i)%free()
           end do
        end do
        deallocate(this%reference_velocity_modes)
+       nullify(this%reference_velocity_modes)
     end if
-    if (allocated(this%reference_test_velocity_modes)) then
+    if (associated(this%reference_test_velocity_modes)) then
        do i = 1, size(this%reference_test_velocity_modes, 2)
           do c = 1, size(this%reference_test_velocity_modes, 1)
              call this%reference_test_velocity_modes(c, i)%free()
           end do
        end do
        deallocate(this%reference_test_velocity_modes)
+       nullify(this%reference_test_velocity_modes)
     end if
     if (allocated(this%reference_velocity_gradients)) then
        do i = 1, size(this%reference_velocity_gradients, 2)

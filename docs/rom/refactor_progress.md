@@ -154,6 +154,14 @@ parse inside the closure owner. The shared ROM config retains the requested
 ratio needed for formulation validation. CPU aggregate build and closure-owner
 defaults/explicit-override checks pass.
 
+Adaptive reference mode arrays and alias/lifecycle flags are now private to
+`rom_basis_t`. The basis provides rank/state queries and a borrowed read-only
+trial-column accessor, so sensitivity and diagnostics do not copy spatial
+modes or inspect owner storage. The full CPU build, reference/cache lifecycle
+diagnostic and adaptive sensitivity smoke pass. The available vector-potential
+runtime fixture still exits at its existing Poisson non-convergence gate;
+G5 remains open.
+
 ## First unfinished package
 
 `rom_problem_add_adaptive_mode_density` now sequences the sensitivity owner

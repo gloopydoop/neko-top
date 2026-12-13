@@ -437,3 +437,9 @@ D193 — 2026-12-13 / eddy-viscosity configuration ownership / integrated at
 eddy-viscosity closure. Keep the requested ratio in shared ROM configuration
 because formulation validation consumes it. Default and explicit override
 diagnostics pass, as does the CPU adaptive smoke.
+D194 — 2026-12-13 / adaptive reference ownership / working tree: Keep immutable
+reference mode arrays and alias/lifecycle metadata private to `rom_basis_t`.
+Provide rank/state queries and a borrowed trial-column view for synchronous
+transform and sensitivity calls, avoiding copies of distributed spatial modes.
+Basis cache lifecycle and adaptive sensitivity CPU checks pass. The available
+vector-potential runtime fixture still fails its Poisson convergence gate.

@@ -3185,3 +3185,20 @@ disabled) with no change to the requested `-1` fit mode.
 The adaptive CPU sensitivity smoke also exits 0 with 8 modes and objective
 `1.88349396E+01`; its existing experimental algebraic admissibility warning
 remains.
+
+## Adaptive reference storage encapsulation
+
+The immutable trial/test reference arrays and saved/share flags are private to
+`rom_basis_t`. Consumers use rank/state queries and a borrowed trial-column
+view for the duration of a call; no spatial vector copy was added. The Release
+CPU app and full ROM diagnostic aggregate build pass. The operator cache
+revision diagnostic verifies shared and independent reference lifecycle,
+accessor values, and teardown. Adaptive sensitivity smoke exits 0 with 8 modes
+and objective `1.88349396E+01`.
+
+The one-rank `ROM_rugby_ball_vector_potential_rom_directional_diagnostic`
+using `ROM_low_Re_mini.case trial_basis.bin` with URANS disabled and ROM
+dealiasing disabled exits 1 during vector-potential Poisson initialization:
+`Vector-potential Poisson solve did not converge`. It does not reach the
+directional comparison; this is recorded as an open G5 runtime limitation and
+is not attributed to the reference accessor.

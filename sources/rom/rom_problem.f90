@@ -1433,7 +1433,7 @@ contains
     if (.not. this%basis_transform_adaptive) return
     if (this%petrov_galerkin) &
          call neko_error('exact adaptive pullback requires an equal-space Galerkin forward model')
-    if (.not. this%basis%reference_modes_saved) call neko_error( &
+    if (.not. this%basis%has_reference()) call neko_error( &
          'adaptive mode pullback has no immutable reference modes')
     if (.not. associated(this%simulation)) call neko_error( &
          'adaptive mode pullback has no bound simulation')
@@ -1446,7 +1446,7 @@ contains
     end select
     r = this%operators%mass%get_nrows()
     if (size(this%basis%velocity_modes, 2) /= r .or. &
-         size(this%basis%reference_velocity_modes, 2) /= r .or. &
+         this%basis%reference_trial_rank() /= r .or. &
          (size(this%basis%test_velocity_modes,2) /= r .and. &
          .not. this%forward_constrained_enriched)) &
          call neko_error('adaptive mode pullback rank mismatch')
@@ -2206,7 +2206,7 @@ contains
     logical :: shared_trial_test_modes
     logical :: project_candidate
 
-    if (.not. this%basis%reference_modes_saved) call neko_error( &
+    if (.not. this%basis%has_reference()) call neko_error( &
          'design-dependent ROM reference modes are not available')
     if (.not. associated(this%simulation)) call neko_error( &
          'design-dependent ROM has no bound simulation mesh')

@@ -45,6 +45,7 @@ program vector_potential_rom_directional_diagnostic
   type(vector_t) :: ratio_direction, mode_tangent(3), mode_fd(3)
   type(vector_t) :: dot_factor, factor_cotangent, dot_cotangent(3), dot_correction(3)
   type(vector_t) :: objective_gradient, mapped_density, directional_gradient
+  type(vector_t), pointer :: reference_mode(:)
   type(field_t) :: mode_u, mode_v, mode_w, mode_divergence
   real(kind=rp), allocatable :: basis(:,:)
   real(kind=rp), allocatable :: mode_plus(:,:), mode_minus(:,:)
@@ -82,6 +83,9 @@ program vector_potential_rom_directional_diagnostic
        'vector_potential', found)
   call parameters%update('optimization.solver.rom.basis_transform_tau', &
        1.0_rp, found)
+  call parameters%update('optimization.solver.rom.dealias', .false., found)
+  call parameters%update('optimization.solver.rom.urans_closure.mode', &
+       'off', found)
   call parameters%update('optimization.solver.rom.differentiate_basis', &
        .true., found)
   call parameters%update('optimization.solver.rom.enable_output', .false., found)
@@ -233,8 +237,9 @@ program vector_potential_rom_directional_diagnostic
   deallocate(final_state)
   if (.not. all(ieee_is_finite(objective_gradient%x))) &
        call neko_error('Nonfinite ROM objective gradient at interior design')
-  reference_divergence_ratio = mode_divergence_ratio( &
-       optimizer%rom_problem%basis%reference_velocity_modes(:,1))
+  reference_mode => optimizer%rom_problem%basis%reference_trial_mode(1)
+  reference_divergence_ratio = mode_divergence_ratio(reference_mode)
+  nullify(reference_mode)
   select type (transform => optimizer%rom_problem%basis%transformer)
   type is (rom_vector_potential_basis_transform_t)
      poisson_true_residual = maxval(transform%potential%solve_true_residual)
@@ -376,18 +381,20 @@ contains
 
   subroutine assert_reference_modes(opt)
     type(rom_optimizer_t), intent(in) :: opt
+    type(vector_t), pointer :: reference_mode(:)
     real(kind=rp) :: local_err, local_ref, global_err, global_ref
     integer :: comp, mode_index
     local_err = 0.0_rp
     local_ref = 0.0_rp
     do mode_index = 1, n_modes
+       reference_mode => opt%rom_problem%basis%reference_trial_mode(mode_index)
        do comp = 1, 3
           local_err = local_err + sum(( &
                opt%rom_problem%basis%velocity_modes(comp,mode_index)%x - &
-               opt%rom_problem%basis%reference_velocity_modes(comp,mode_index)%x)**2)
-          local_ref = local_ref + sum(opt%rom_problem%basis%reference_velocity_modes( &
-               comp,mode_index)%x**2)
+               reference_mode(comp)%x)**2)
+          local_ref = local_ref + sum(reference_mode(comp)%x**2)
        end do
+       nullify(reference_mode)
     end do
     call MPI_Allreduce(local_err, global_err, 1, MPI_REAL_PRECISION, MPI_SUM, NEKO_COMM)
     call MPI_Allreduce(local_ref, global_ref, 1, MPI_REAL_PRECISION, MPI_SUM, NEKO_COMM)
