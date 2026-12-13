@@ -45,6 +45,7 @@ program rom_objective_definition_diagnostic
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: expected_kind, expected_mask
   real(kind=rp) :: expected_start, expected_end, expected_reference
+  real(kind=rp) :: constraint_gradient_array(2)
   real(kind=rp) :: fit_start, fit_end
   real(kind=rp) :: state_check(2), linear_check(2), quadratic_check(2,2)
   real(kind=rp) :: gradient_check(2), gradient_expected(2)
@@ -371,6 +372,10 @@ program rom_objective_definition_diagnostic
   if (maxval(abs(rom_gradient%x(1,:)-[0.5_rp,0.25_rp])) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM maximum volume gradient changed')
+  call rom_volume%write_gradient_array(constraint_gradient_array)
+  if (maxval(abs(constraint_gradient_array-[0.5_rp,0.25_rp])) > &
+       10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('ROM maximum volume array gradient changed')
   if (abs(rom_volume%evaluate(constraint_weights,constraint_design)+0.1_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM maximum volume integration changed')
@@ -383,6 +388,10 @@ program rom_objective_definition_diagnostic
   if (maxval(abs(rom_gradient%x(1,:)-[-0.5_rp,-0.25_rp])) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM minimum volume gradient changed')
+  call rom_volume%write_gradient_array(constraint_gradient_array)
+  if (maxval(abs(constraint_gradient_array-[-0.5_rp,-0.25_rp])) > &
+       10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('ROM minimum volume array gradient changed')
   if (abs(rom_volume%evaluate(constraint_weights,constraint_design)-0.1_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM minimum volume integration changed')

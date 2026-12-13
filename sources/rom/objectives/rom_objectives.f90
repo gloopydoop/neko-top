@@ -8,7 +8,7 @@ module rom_objectives
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
        vector_cadd, vector_copy, vector_glsc2, vector_glsc3
-  use device, only: HOST_TO_DEVICE
+  use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST
   use device_math, only: device_copy
   use neko_config, only: NEKO_BCKND_DEVICE
   use point_zone, only: point_zone_t
@@ -108,6 +108,7 @@ module rom_objectives
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
      procedure :: gradient_scale => rom_volume_constraint_gradient_scale
      procedure :: write_gradient => rom_volume_constraint_write_gradient
+     procedure :: write_gradient_array => rom_volume_constraint_write_gradient_array
   end type rom_volume_constraint_t
 
 contains
@@ -719,6 +720,21 @@ contains
     call neko_scratch_registry%relinquish_vector(derivative_index)
     nullify(derivative)
   end subroutine rom_volume_constraint_write_gradient
+
+  !> Materialize the legacy host-array gradient using the same owner policy.
+  subroutine rom_volume_constraint_write_gradient_array(this, gradient)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    real(kind=rp), intent(out) :: gradient(:)
+    if (.not. this%enabled) then
+       gradient = 0.0_rp
+       return
+    end if
+    if (size(gradient) /= this%mask%size()) &
+         call neko_error('ROM volume gradient array has inconsistent size')
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call this%mask%copy_from(DEVICE_TO_HOST,sync=.true.)
+    gradient = this%mask%x*this%gradient_scale()
+  end subroutine rom_volume_constraint_write_gradient_array
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!

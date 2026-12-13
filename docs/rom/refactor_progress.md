@@ -268,6 +268,11 @@ CPU app and diagnostic aggregate build, adaptive smoke (8 modes, objective
 Continue with remaining fixed/adaptive operator assembly ownership and open
 G2/G3/G6/G8 gates.
 
+The legacy host-array volume-gradient adapter now delegates mask transfer and
+gradient scaling to `rom_volume_constraint_t`, matching the production matrix
+path's ownership. The objective-definition diagnostic checks both maximum and
+minimum gradient arrays on CPU and passes; integrated G2/G3/G6/G8 remain open.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

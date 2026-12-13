@@ -281,3 +281,7 @@ by the projection component. CPU app/aggregate build, adaptive smoke (8 modes,
 objective `1.88349396E+01`), F:A regression and one-rank assembly comparison
 pass. Continue the fixed/adaptive operator ownership work and outstanding
 G2/G3/G6/G8 gates.
+
+`rom_volume_constraint_t%write_gradient_array` now owns the legacy host-array
+gradient path as well as transfer/scaling policy. Its CPU diagnostic covers
+max/min signs and scales in matrix and array representations and passes.

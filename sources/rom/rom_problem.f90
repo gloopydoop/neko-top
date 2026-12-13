@@ -68,7 +68,6 @@ module rom_problem
        vector_add2s2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
        vector_invcol2, vector_col2
-  use device, only: DEVICE_TO_HOST
   use device_math, only: device_copy
   use neko_ext, only: field_to_vector, vector_to_field
   use registry, only: neko_registry
@@ -814,18 +813,9 @@ contains
     call this%compute_density(density)
     this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp) - timer_start
     if (present(constraint_density)) then
-       if (.not. this%volume_constraint%enabled) then
-          constraint_density = 0.0_rp
-       else
-          ! This legacy array output is a standalone diagnostic adapter, not
-          ! part of the production MMA path. Its host-array contract requires
-          ! one explicit readback; production callers use the device matrix
-          ! assembled by compute_volume_constraint below.
-          if (NEKO_BCKND_DEVICE .eq. 1) call this%volume_constraint%mask%copy_from( &
-               DEVICE_TO_HOST, sync = .true.)
-          constraint_density(1,:) = this%volume_constraint%mask%x * &
-               this%volume_constraint%gradient_scale()
-       end if
+       ! The legacy array output is a standalone diagnostic adapter. Keep its
+       ! host readback and raw-gradient policy with the constraint owner.
+       call this%volume_constraint%write_gradient_array(constraint_density(1,:))
     end if
   end subroutine rom_problem_compute_sensitivity
 

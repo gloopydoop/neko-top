@@ -3034,3 +3034,11 @@ The Release CPU app and diagnostics aggregate build pass. The adaptive smoke
 passes with 8 modes and objective `1.88349396E+01`; the F:A regression and
 one-rank packed-vs-legacy assembly comparison pass at the values/tolerances
 recorded above. No performance claim is made.
+
+## Volume gradient array ownership (working tree)
+
+The legacy host-array sensitivity adapter now calls
+`rom_volume_constraint_t%write_gradient_array`, which owns disabled handling,
+device-to-host mask transfer and gradient scaling. The CPU objective-definition
+diagnostic verifies maximum and minimum gradient signs/scales in both the
+matrix and array interfaces and exits 0.
