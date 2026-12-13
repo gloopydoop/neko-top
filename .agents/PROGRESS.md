@@ -5,25 +5,25 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest committed source: `4c32420` (canonical ROM
-CASE schema and closure campaign, ROM-only legacy rejection, indexed closure
-diagnostics, and compatibility documentation); URANS, memory, spatial,
-objective, constraint and output-policy ownership boundaries are integrated.
-Eddy-viscosity state queries are validated and recorded. Frozen baseline:
+Branch: `ROM_REFACTOR_LUNA`. Latest commit: `92aebde` (final streamed CPU closure
+run evidence); code revision used by the final executable: `fb360e0` (canonical
+CASE configuration and rectangular objective-gradient fix). Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user
 instructions, archives, and closure CSVs.
 
-G0–G1 are PASS for the exercised CPU scope. G2, G4–G6, G7 and G8 remain partial
-or unverified as detailed in the canonical ledger. Recent CPU evidence includes
-operator equivalence, nonorthogonal F:A coordinate sensitivity, adaptive scalar
-smoke, closure owner diagnostics and the integrated CPU build. Accelerator
-hardware is unavailable; no GPU claim is made.
+The clean CPU build and focused parser, lifecycle, operator, sensitivity,
+objective, and closure-owner checks pass. Final-source light 2+2 MPMD cases
+used 100 time steps and one outer/inner optimizer iteration: canonical E:E
+matches its frozen outputs to roundoff, and F:E passed configured validation.
+Production memory, spatial, and fitted-eddy-viscosity closure paths completed;
+their fits are weak and have no frozen closure baseline, so these runs establish
+execution coverage only. Full evidence and known limitations are in
+`docs/rom/refactor_validation.md`.
 
-Fixed assembly and adaptive sensitivity are now reviewed as coordinators; basis,
-operator, lift, closure, objective and projection work has explicit owners.
-Continue with open CPU integration and closure-fit comparisons when a safe fixture
-is available. The existing 2+2 CPU MPMD job remains in
-`/tmp/neko-top-current-mini-e2e`; do not launch a competing production case.
+G2, G4–G6, G7 and G8 remain partial or unverified as detailed in the canonical
+ledger. GPU/HIP is unavailable and remains UNVERIFIED. The pre-existing
+historical-executable MPMD job was left untouched and is not final-source
+evidence. Preserve user-owned untracked files.
 
 Adaptive sensitivity's reduced BDF1 and objective pullback moments now reuse
 same-rank storage in its cotangent workspace (`bf665e2`). Repeated moment
@@ -34,9 +34,7 @@ run remains historical-executable evidence only.
 At the same integrated source, the CPU `neko-top`, `ROM_low_Re_mini`, and full
 diagnostics aggregate rebuild. Current-source memory, spatial, URANS closure-owner
 diagnostics and the time-varying BDF1 closure oracle also pass; metrics and exact
-commands are in `docs/rom/refactor_validation.md`. The active 2+2 URANS run in
-`/tmp/neko-top-current-mini-e2e/` uses a historical executable and remains in
-progress, so a fresh integrated comparison is still required.
+commands are in `docs/rom/refactor_validation.md`.
 
 The CASE redesign now uses solver-based ROM activation, basis-owned nested
 settings, a list of active closure objects, shared ROM POD/URANS stream
