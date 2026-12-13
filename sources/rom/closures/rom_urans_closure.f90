@@ -25,7 +25,7 @@ module rom_urans_closure
      logical, private :: molecular_full_stress = .false.
      character(len=16), private :: representation = 'direct'
      character(len=16), private :: objective_statistics = 'reference'
-     real(kind=rp) :: integration_start_rel = 0.0_rp
+     real(kind=rp), private :: integration_start_rel = 0.0_rp
      real(kind=rp), allocatable :: knot_times(:)
      type(matrix_t), allocatable :: reduced_operator(:)
      type(vector_t), allocatable :: lift(:)
@@ -44,6 +44,7 @@ module rom_urans_closure
      procedure, public :: free => rom_urans_closure_free
      procedure, public :: validate_shape => rom_urans_closure_validate_shape
      procedure, public :: interpolate => rom_urans_closure_interpolate
+     procedure, public :: interpolate_step => rom_urans_closure_interpolate_step
      procedure, public :: has_reference => rom_urans_closure_has_reference
      procedure, public :: is_enabled => rom_urans_closure_is_enabled
      procedure, public :: is_ready => rom_urans_closure_is_ready
@@ -312,6 +313,19 @@ contains
     lift = (1.0_rp - fraction) * this%lift(lower)%x + &
          fraction * this%lift(upper)%x
   end subroutine rom_urans_closure_interpolate
+
+  !> Interpolate the closure at a one-based BDF1 step without exposing the
+  !! closure's restart-time origin to the integrator or adjoint driver.
+  subroutine rom_urans_closure_interpolate_step(this, step, dt, &
+       reduced_operator, lift)
+    class(rom_urans_closure_t), intent(in) :: this
+    integer, intent(in) :: step
+    real(kind=rp), intent(in) :: dt
+    real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
+    real(kind=rp) :: time_rel
+    time_rel = this%integration_start_rel + real(step, kind=rp) * dt
+    call this%interpolate(time_rel, reduced_operator, lift)
+  end subroutine rom_urans_closure_interpolate_step
 
   logical function rom_urans_closure_has_reference(this)
     class(rom_urans_closure_t), intent(in) :: this

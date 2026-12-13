@@ -15,7 +15,7 @@ module rom_time_scheme
   implicit none
   private
 
-  public :: rom_trajectory_t, rom_bdf1_integrator_t, rom_bdf1_closure_interpolate
+  public :: rom_trajectory_t, rom_bdf1_integrator_t
 
   type, public :: rom_trajectory_t
      type(matrix_t) :: states
@@ -236,7 +236,6 @@ contains
     type(matrix_t) :: closure_operator, step_lu
     integer, allocatable :: pivots(:)
     integer :: n_steps, step
-    real(kind=rp) :: time_rel
 
     if (present(success)) success = .false.
     n_steps = trajectory%states%get_ncols() - 1
@@ -264,8 +263,7 @@ contains
        error stop 'non-finite ROM time-varying BDF1 initial state'
     end if
     do step = 1, n_steps
-       time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
-       call closure%interpolate(time_rel, closure_operator%x, closure_lift%x)
+       call closure%interpolate_step(step,dt,closure_operator%x,closure_lift%x)
        step_lu%x = model%mass%x - dt * model%implicit_linear%x + dt * closure_operator%x
        if (any(.not. ieee_is_finite(step_lu%x))) error stop &
             'non-finite ROM time-varying BDF1 step matrix'
@@ -300,11 +298,5 @@ contains
     if (allocated(pivots)) deallocate(pivots)
   end subroutine rom_bdf1_integrate_timevarying
 
-  subroutine rom_bdf1_closure_interpolate(closure, time_rel, reduced_operator, lift)
-    class(rom_urans_closure_t), intent(in) :: closure
-    real(kind=rp), intent(in) :: time_rel
-    real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
-    call closure%interpolate(time_rel, reduced_operator, lift)
-  end subroutine rom_bdf1_closure_interpolate
 
 end module rom_time_scheme

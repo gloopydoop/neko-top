@@ -3744,3 +3744,17 @@ The CPU application and diagnostic aggregate build pass. The objective
 definition diagnostic exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`;
 its maximum and minimum value/gradient sign checks pass. Independent Terra
 review found no change to inequalities, mask weighting or normalization.
+
+## URANS step-time interpolation ownership (pending)
+
+`rom_urans_closure_t%integration_start_rel` is private. The closure now owns
+one-based BDF1 step-to-knot time conversion through `interpolate_step`; forward
+and adjoint drivers pass the same step and timestep, and the duplicate exported
+`rom_bdf1_closure_interpolate` wrapper is removed. CPU `neko-top`, mini-app,
+time-varying closure diagnostic and diagnostic aggregate builds pass. The
+manufactured URANS diagnostic exits 0: finite-difference error `6.9215e-11`,
+state-dot error `1.9003e-11`, Taylor remainder from `2.0732e-10` to
+`3.2394e-12`, and zero-closure max error 0. The independent NumPy oracle
+passes with state/lambda/adjoint maximum errors `2.776e-17`/`1.388e-17`/
+`1.735e-17` and Taylor ratios near 4. Independent Terra review confirms the
+exact prior time expression and unchanged forward/transpose equations.

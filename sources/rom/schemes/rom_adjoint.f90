@@ -7,7 +7,6 @@ module rom_adjoint
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t, rom_bdf1_factor_t
   use rom_urans_closure, only: rom_urans_closure_t
-  use rom_time_scheme, only: rom_bdf1_closure_interpolate
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve_transpose
   use scratch_registry, only: neko_scratch_registry
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -248,7 +247,6 @@ contains
     type(matrix_t) :: closure_operator, step_lu, residual_jacobian
     integer, allocatable :: pivots(:)
     integer :: n_steps, step
-    real(kind=rp) :: time_rel
 
     n_steps = states%get_ncols() - 1
     if (states%get_nrows() /= this%n_state .or. n_steps < 0 .or. &
@@ -275,8 +273,7 @@ contains
     if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) &
          error stop 'non-finite ROM time-varying BDF1 terminal adjoint'
     do step = n_steps, 1, -1
-       time_rel = closure%integration_start_rel + real(step, kind=rp) * dt
-       call rom_bdf1_closure_interpolate(closure, time_rel, closure_operator%x, closure_lift%x)
+       call closure%interpolate_step(step,dt,closure_operator%x,closure_lift%x)
        step_lu%x = this%mass%x - dt * this%implicit_linear%x + dt * closure_operator%x
        if (any(.not. ieee_is_finite(step_lu%x))) error stop &
             'non-finite ROM time-varying BDF1 adjoint step matrix'
