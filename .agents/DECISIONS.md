@@ -841,7 +841,7 @@ repeated same-shape preparation is exercised by the moment diagnostics.
 Independent Terra review passes and reruns the three diagnostics. No performance
 claim is made; GPU allocation behavior remains unverified.
 
-D250 — 2026-12-13 / canonical ROM CASE schema / integrated at `ff261e5`:
+D250 — 2026-12-13 / canonical ROM CASE schema / integrated at `77f4dec`:
 Select ROM through `optimization.solver.type =
 rom_mma`; make `optimization.solver.rom` the sole ROM configuration object;
 use basis-owned nested options and a list of active closure objects; use common

@@ -4007,7 +4007,7 @@ releases both bundles. No contraction order or formula changed.
 - Adaptive sensitivity smoke — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
 - Independent Terra review reran the three diagnostics and passed. The smoke invokes one production pullback per run; GPU behavior and performance are unverified, and no performance claim is made.
 
-## Canonical ROM CASE schema and recovery parity (`ff261e5`)
+## Canonical ROM CASE schema and recovery parity (`77f4dec`)
 
 Implemented the ROM-only public CASE redesign without changing ordinary
 non-ROM state recovery: ROM MMA is selected by
@@ -4033,7 +4033,7 @@ memory and spatial closures and three otherwise.
 - Incremental integrated CPU build of `neko-top`, `ROM_low_Re_mini` and the
   affected closure/objective diagnostics — exit 0. Prior clean-first build of
   the same targets passed before the final Python-only schema refinements.
-- Final executable provenance: source revision `ff261e5`; the repository's
+- Final executable provenance: source revision `77f4dec`; the repository's
   `examples/ROM_low_Re_mini/neko` executable SHA-256 is
   `3f4217293c57aa682ed7824b613f4196d2c15d1277ae3c570b379fcd4081d357`.
 - Current integrated lifecycle diagnostic — PASS for basis ownership and
