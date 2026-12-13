@@ -4080,7 +4080,7 @@ The 2+2-rank production URANS run remains active (PIDs 3587476, 3587479,
 launched while it is active. The CPU integration gate therefore remains open;
 GPU/HIP execution remains unavailable and unverified.
 
-## History-rank schema tightening (`61d1b7b` plus working change)
+## History-rank schema tightening (`a0e0881`)
 
 Python POD recovery now requires `basis.history.forward_rank` and
 `adjoint_rank` to be positive JSON integers no larger than their corresponding
