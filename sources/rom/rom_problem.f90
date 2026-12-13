@@ -2032,26 +2032,16 @@ contains
   !! tangent operators separately from the F-space forward model.
   subroutine rom_problem_reassemble_adaptive_operators(this)
     class(rom_problem_t), intent(inout) :: this
-    type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
-    type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
-    type(matrix_t) :: quad_local(this%basis%n_modes)
-    type(vector_t), pointer :: constant_local
-    type(vector_t), pointer :: e_constant_local
-    integer :: mass_index, trial_mass_index, linear_index, implicit_index
-    integer :: constant_index
-    integer :: r, e, i, mass_rank, adjoint_scalar_rank
-    integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
+    integer :: adjoint_scalar_rank
     logical :: use_scalar_cache, use_scalar_adjoint_cache
     real(kind=rp) :: nu, timer_start, mass_condition
+    real(kind=rp) :: forward_assembly_seconds, adjoint_assembly_seconds
 
     if (.not. associated(this%simulation)) call neko_error( &
          'adaptive ROM operator reassembly has no simulation')
     if (this%petrov_galerkin) call neko_error( &
          'adaptive algebraic reassembly does not support Petrov forward dynamics')
-    ! All candidate velocity modes and their gradients may have changed.
     call this%operators%invalidate_projected_tensor()
-    r = size(this%basis%velocity_modes, 2)
-    e = size(this%basis%test_velocity_modes, 2)
     nu = this%viscosity / this%density
     use_scalar_cache = .false.
     use_scalar_adjoint_cache = .false.
@@ -2071,87 +2061,28 @@ contains
        end if
     end if
 
-    call neko_scratch_registry%request_matrix(mass_local, mass_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(linear_local, linear_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(implicit_local, implicit_index, r, r, .true.)
-    call neko_scratch_registry%request_vector(constant_local, constant_index, r, .true.)
-
-    timer_start = real(MPI_WTIME(),rp)
-    call this%operators%assemble_cached_trial_metric(this%basis,this%weights, &
-         trial_mass_local,this%has_scalar .and. use_scalar_cache)
-    mass_local%x = trial_mass_local%x
-    ! Retain an explicit condition estimate for each adapted candidate.  This
-    ! is a diagnostic and rejects only a numerically singular Gram matrix.
-    call this%basis%evaluate_active_metric(trial_mass_local,'trial',0.0_rp, &
-         .not. this%forward_constrained_enriched,mass_rank,mass_condition)
-    if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
+    call this%operators%assemble_adaptive_spatial_blocks(this%basis,this%weights, &
+         this%lift%velocity_vectors,this%lift%gradient_vectors,nu,this%has_scalar, &
+         this%forward_constrained_enriched,use_scalar_cache,use_scalar_adjoint_cache, &
+         scalar_diffusivity=this%scalar_diffusivity, &
+         lift_scalar=this%lift%scalar_vector, &
+         lift_scalar_gradients=this%lift%scalar_gradient_vectors, &
+         forward_seconds=forward_assembly_seconds, &
+         adjoint_seconds=adjoint_assembly_seconds,mass_condition=mass_condition)
     this%adaptive_mass_condition = mass_condition
-    if (this%has_scalar) then
-       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
-            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
-            this%lift%gradient_vectors, nu, .false., .false., .true., linear_local, &
-            constant_local, implicit_local, quad_local, &
-            scalar_metric_weight=this%basis%scalar_metric_weight, &
-            scalar_modes=this%basis%scalar_modes, scalar_gradients=this%basis%scalar_gradients, &
-            test_scalar_modes=this%basis%test_scalar_modes, &
-            test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
-            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-            scalar_diffusivity=this%scalar_diffusivity, reuse_scalar_cache=use_scalar_cache)
-    else
-       call this%operators%assemble_forward_spatial(this%weights, this%basis%velocity_modes, &
-            this%basis%velocity_gradients, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_gradients, this%lift%velocity_vectors, &
-            this%lift%gradient_vectors, nu, .false., .false., .true., linear_local, &
-            constant_local, implicit_local, quad_local)
-    end if
+    if (this%forward_constrained_enriched) this%basis%enriched_adjoint_rank = &
+         size(this%basis%test_velocity_modes,2)
     this%forward_local_operator_assembly_seconds = &
-         this%forward_local_operator_assembly_seconds + &
-         real(MPI_WTIME(),rp) - timer_start
-
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%request_matrix(e_mass_local, e_mass_index, e, e, .true.)
-       call neko_scratch_registry%request_matrix(e_linear_local, e_linear_index, e, e, .true.)
-       call neko_scratch_registry%request_matrix(e_implicit_local, e_implicit_index, e, e, .true.)
-       call neko_scratch_registry%request_vector(e_constant_local, e_constant_index, e, .true.)
-       timer_start = real(MPI_WTIME(),rp)
-       call this%operators%assemble_cached_test_metric(this%basis,this%weights, &
-            e_mass_local,this%has_scalar .and. use_scalar_adjoint_cache)
-       if (this%has_scalar) then
-          call this%operators%assemble_test_spatial(this%weights, &
-               this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
-               this%lift%velocity_vectors, this%lift%gradient_vectors, nu, .false., &
-               e_linear_local, e_constant_local, e_implicit_local, &
-               scalar_metric_weight=this%basis%scalar_metric_weight, &
-               test_scalar_modes=this%basis%test_scalar_modes, &
-               test_scalar_gradients=this%basis%test_scalar_gradients, lift_scalar=this%lift%scalar_vector, &
-               lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-               scalar_diffusivity=this%scalar_diffusivity, &
-               reuse_scalar_cache=use_scalar_adjoint_cache)
-       else
-          call this%operators%assemble_test_spatial(this%weights, &
-               this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &
-               this%lift%velocity_vectors, this%lift%gradient_vectors, nu, .false., &
-               e_linear_local, e_constant_local, e_implicit_local)
-       end if
-       this%adjoint_local_operator_assembly_seconds = &
-            this%adjoint_local_operator_assembly_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
-       call this%operators%set_enriched_blocks(e_mass_local,e_linear_local, &
-            e_implicit_local)
-       this%basis%enriched_adjoint_rank = e
-    end if
-
-    call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
-         linear_local,implicit_local,constant_local,quad_local)
+         this%forward_local_operator_assembly_seconds + forward_assembly_seconds
+    this%adjoint_local_operator_assembly_seconds = &
+         this%adjoint_local_operator_assembly_seconds + adjoint_assembly_seconds
 
     ! Reproject the canonical Neko initial state using the candidate Gram
-    ! matrix.  The live simulation is reset by the surrounding lifecycle, so
-    ! this reads the same prescribed initial condition as the reference path.
+    ! matrix. The live simulation is reset by the surrounding lifecycle.
     timer_start = real(MPI_WTIME(),rp)
-    call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
-         this%operators%quadratic, this%operators%fixed_implicit)
+    call this%rom%init(this%operators%mass,this%operators%fixed_constant, &
+         this%operators%fixed_linear,this%operators%quadratic, &
+         this%operators%fixed_implicit)
     if (this%has_scalar) then
        call rom_project_initial_coefficients(this%basis,this%weights, &
             this%operators%trial_mass,this%lift%velocity, &
@@ -2167,20 +2098,7 @@ contains
             this%initial_state)
     end if
     this%initial_state_projection_seconds = this%initial_state_projection_seconds + &
-         real(MPI_WTIME(),rp) - timer_start
-
-    call neko_scratch_registry%relinquish_vector(constant_index)
-    call neko_scratch_registry%relinquish_matrix([mass_index, trial_mass_index, &
-         linear_index, implicit_index])
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%relinquish_matrix([e_mass_index, e_linear_index, &
-            e_implicit_index])
-       call neko_scratch_registry%relinquish_vector(e_constant_index)
-    end if
-    do i = 1, r; call quad_local(i)%free(); end do
-    nullify(mass_local, trial_mass_local, linear_local, implicit_local)
-    nullify(e_mass_local, e_linear_local, e_implicit_local, e_constant_local)
-    nullify(constant_local)
+         real(MPI_WTIME(),rp)-timer_start
   end subroutine rom_problem_reassemble_adaptive_operators
 
   !> Update physical trial modes from the immutable transformed reference.

@@ -172,6 +172,13 @@ closure fitting routines. Preserve distinct dealiasing, full-stress,
 scalar-cache and constrained-test policies while seeking shared assembly
 ownership. Do not pass the entire problem object into a relocated routine.
 
+Adaptive local spatial-block construction has now moved to
+`rom_operators_t%assemble_adaptive_spatial_blocks`; the driver retains only
+lifecycle/cache policy, timing accumulation and state reprojection. Aggregate
+CPU build, cache lifecycle diagnostic and adaptive scalar smoke pass. The
+constrained enriched production comparison remains the next G3 check; the
+available smoke does not cover that branch. G2/G3/G6/G8 remain partial.
+
 P1B output and export responsibilities now live in explicit IO modules;
 `rom_problem` retains only sequencing, basis reconstruction, metadata/value
 snapshot preparation, and export-view binding. Physical adjoint coefficient

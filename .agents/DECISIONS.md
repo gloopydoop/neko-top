@@ -443,3 +443,10 @@ Provide rank/state queries and a borrowed trial-column view for synchronous
 transform and sensitivity calls, avoiding copies of distributed spatial modes.
 Basis cache lifecycle and adaptive sensitivity CPU checks pass. The available
 vector-potential runtime fixture still fails its Poisson convergence gate.
+D195 — 2026-12-13 / adaptive operator assembly ownership / working tree: Put
+adaptive trial/test local reduced-block assembly, its scratch lifecycle and
+operator publication in `rom_operators_t`. Keep cache eligibility, timing
+accounting, problem lifecycle and initial-state reprojection in the problem
+driver. Preserve existing scalar cache keys and fixed operator ordering. CPU
+aggregate build, cache diagnostic and adaptive smoke pass; constrained enriched
+production equivalence remains open.

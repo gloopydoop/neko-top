@@ -3202,3 +3202,21 @@ dealiasing disabled exits 1 during vector-potential Poisson initialization:
 `Vector-potential Poisson solve did not converge`. It does not reach the
 directional comparison; this is recorded as an open G5 runtime limitation and
 is not attributed to the reference accessor.
+
+## Adaptive operator assembly ownership extraction
+
+Adaptive local reduced-block construction now lives in
+`rom_operators_t%assemble_adaptive_spatial_blocks`. The problem routine retains
+cache eligibility, lifecycle sequencing, counters and candidate initial-state
+projection. The moved operator owner acquires/releases its dense scratch,
+assembles the trial metric and forward blocks, and refreshes independently
+constrained test blocks using the existing scalar-cache decisions. No formula,
+collective or assembly ordering changed.
+
+The integrated CPU `neko-top`, `ROM_low_Re_mini` and ROM diagnostics aggregate
+build passes. `ROM_rugby_ball_operator_cache_revision_diagnostic` passes. The
+adaptive scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`
+after the extraction. An independent review found no blocking correctness
+issue and confirmed the exercised smoke result. That smoke uses a same-space
+forward basis; it does not exercise the constrained enriched branch or close
+the required production comparison. G3 remains PARTIAL.

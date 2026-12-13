@@ -37,6 +37,11 @@ comparisons at major boundaries.
 
 Latest bounded source change: `field_invcol3` now forms the scalar diffusivity field without copying `lambda_tot`; see the validation ledger. Continue with the first unfinished package in `docs/rom/refactor_progress.md`.
 
+Latest working-tree source package moves adaptive local reduced spatial-block
+construction and scratch lifecycle into `rom_operators_t`; the integrated CPU
+build, cache diagnostic and adaptive scalar smoke pass. Independent review
+found no blocker. Constrained enriched production equivalence remains open.
+
 Latest bounded source change: scalar transport cache reuse is keyed by scalar
 mode value/storage revisions as well as ranks. The cache diagnostic rejects
 same-rank revision changes; adaptive smoke preserves scalar-cache reuse across

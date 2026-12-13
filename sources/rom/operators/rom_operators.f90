@@ -135,6 +135,8 @@ module rom_operators
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
+     procedure :: assemble_adaptive_spatial_blocks => &
+          rom_operators_assemble_adaptive_spatial_blocks
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
@@ -549,6 +551,116 @@ contains
     this%enriched_fixed_linear%x = linear%x
     this%enriched_fixed_implicit%x = implicit_linear%x
   end subroutine rom_operators_set_enriched_blocks
+
+  !> Rebuild spatial reduced blocks after the active basis changes.
+  !! Cache eligibility is decided by the problem lifecycle; scratch ownership,
+  !! contractions, and publication of the resulting operator blocks belong here.
+  subroutine rom_operators_assemble_adaptive_spatial_blocks(this, basis, weights, &
+       lift_velocity, lift_gradients, nu, has_scalar, constrained_enriched, &
+       reuse_scalar_cache, reuse_scalar_adjoint_cache, scalar_diffusivity, &
+       lift_scalar, lift_scalar_gradients, forward_seconds, adjoint_seconds, &
+       mass_condition)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(inout) :: basis
+    type(vector_t), intent(in) :: weights, lift_velocity(:), lift_gradients(:,:)
+    real(kind=rp), intent(in) :: nu
+    logical, intent(in) :: has_scalar, constrained_enriched
+    logical, intent(in) :: reuse_scalar_cache, reuse_scalar_adjoint_cache
+    type(vector_t), intent(in), optional :: scalar_diffusivity, lift_scalar
+    type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
+    real(kind=rp), intent(out) :: forward_seconds, adjoint_seconds, mass_condition
+    type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
+    type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
+    type(matrix_t), allocatable :: quadratic_local(:)
+    type(vector_t), pointer :: constant_local, e_constant_local
+    integer :: r, e, i, mass_rank
+    integer :: mass_index, trial_mass_index, linear_index, implicit_index, constant_index
+    integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
+    real(kind=rp) :: started
+
+    r = size(basis%velocity_modes,2)
+    e = size(basis%test_velocity_modes,2)
+    if (r < 1 .or. e < 1) call neko_error('adaptive ROM assembly has empty basis roles')
+    if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
+         call neko_error('adaptive scalar ROM assembly is missing scalar inputs')
+    allocate(quadratic_local(r))
+    call neko_scratch_registry%request_matrix(mass_local,mass_index,r,r,.true.)
+    call neko_scratch_registry%request_matrix(trial_mass_local,trial_mass_index,r,r,.true.)
+    call neko_scratch_registry%request_matrix(linear_local,linear_index,r,r,.true.)
+    call neko_scratch_registry%request_matrix(implicit_local,implicit_index,r,r,.true.)
+    call neko_scratch_registry%request_vector(constant_local,constant_index,r,.true.)
+
+    started = real(MPI_WTIME(),rp)
+    call this%assemble_cached_trial_metric(basis,weights,trial_mass_local, &
+         has_scalar .and. reuse_scalar_cache)
+    mass_local%x = trial_mass_local%x
+    call basis%evaluate_active_metric(trial_mass_local,'trial',0.0_rp, &
+         .not. constrained_enriched,mass_rank,mass_condition)
+    if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
+    if (has_scalar) then
+       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            .false.,.false.,.true.,linear_local,constant_local,implicit_local, &
+            quadratic_local,scalar_metric_weight=basis%scalar_metric_weight, &
+            scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
+            test_scalar_modes=basis%test_scalar_modes, &
+            test_scalar_gradients=basis%test_scalar_gradients, &
+            lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
+            scalar_diffusivity=scalar_diffusivity,reuse_scalar_cache=reuse_scalar_cache)
+    else
+       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            .false.,.false.,.true.,linear_local,constant_local,implicit_local,quadratic_local)
+    end if
+    forward_seconds = real(MPI_WTIME(),rp)-started
+
+    adjoint_seconds = 0.0_rp
+    if (constrained_enriched) then
+       call neko_scratch_registry%request_matrix(e_mass_local,e_mass_index,e,e,.true.)
+       call neko_scratch_registry%request_matrix(e_linear_local,e_linear_index,e,e,.true.)
+       call neko_scratch_registry%request_matrix(e_implicit_local,e_implicit_index,e,e,.true.)
+       call neko_scratch_registry%request_vector(e_constant_local,e_constant_index,e,.true.)
+       started = real(MPI_WTIME(),rp)
+       call this%assemble_cached_test_metric(basis,weights,e_mass_local, &
+            has_scalar .and. reuse_scalar_adjoint_cache)
+       if (has_scalar) then
+          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,.false., &
+               e_linear_local,e_constant_local,e_implicit_local, &
+               scalar_metric_weight=basis%scalar_metric_weight, &
+               test_scalar_modes=basis%test_scalar_modes, &
+               test_scalar_gradients=basis%test_scalar_gradients, &
+               lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
+               scalar_diffusivity=scalar_diffusivity, &
+               reuse_scalar_cache=reuse_scalar_adjoint_cache)
+       else
+          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,.false., &
+               e_linear_local,e_constant_local,e_implicit_local)
+       end if
+       adjoint_seconds = real(MPI_WTIME(),rp)-started
+       call this%set_enriched_blocks(e_mass_local,e_linear_local,e_implicit_local)
+    end if
+    call this%set_forward_blocks(mass_local,trial_mass_local,linear_local, &
+         implicit_local,constant_local,quadratic_local)
+
+    call neko_scratch_registry%relinquish_vector(constant_index)
+    call neko_scratch_registry%relinquish_matrix([mass_index,trial_mass_index, &
+         linear_index,implicit_index])
+    if (constrained_enriched) then
+       call neko_scratch_registry%relinquish_matrix([e_mass_index,e_linear_index,e_implicit_index])
+       call neko_scratch_registry%relinquish_vector(e_constant_index)
+    end if
+    do i = 1,r
+       call quadratic_local(i)%free()
+    end do
+    deallocate(quadratic_local)
+    nullify(mass_local,trial_mass_local,linear_local,implicit_local,constant_local)
+    nullify(e_mass_local,e_linear_local,e_implicit_local,e_constant_local)
+  end subroutine rom_operators_assemble_adaptive_spatial_blocks
 
   !> Prepare design-dependent Brinkman/objective blocks for one candidate.
   !! Same-shape dense allocations persist across optimizer evaluations; values
