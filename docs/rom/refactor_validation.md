@@ -3055,3 +3055,13 @@ modes and objective `1.88349396E+01`; scratch-registry teardown succeeds.
 Cache-hit counters are private to the operator owner. The cache revision
 diagnostic verifies scalar cache counter record, read and reset operations;
 the full Release CPU app and diagnostic aggregate build pass.
+
+## Scalar transport metric cache ownership (working tree)
+
+Adaptive reassembly now asks `rom_operators_t` to assemble trial and test
+metrics with its retained scalar mass blocks. Cache eligibility and rank checks
+stay inside the operator owner, and the retained build-time metric is exposed
+through a read method. The CPU app and full diagnostic aggregate build pass;
+the operator cache revision diagnostic exits 0 and the adaptive sensitivity
+smoke exits 0 with 8 modes and objective `1.88349396E+01`. No numerical
+performance claim is made.

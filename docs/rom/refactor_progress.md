@@ -288,6 +288,13 @@ owner reset/read/record methods, and objective assembly records its scalar
 cache decision through the owner. The CPU aggregate build and cache lifecycle
 diagnostic pass, including metric reset/read checks.
 
+Scalar transport metric cache storage is private to the operator owner too.
+Adaptive reassembly delegates cached trial/test metric construction and build
+time reads to that owner. The Release CPU app and diagnostics aggregate build,
+the operator cache revision diagnostic, and adaptive sensitivity smoke pass.
+Continue with remaining closure/basis ownership and P3B invalidation work;
+G2/G3/G6/G8 remain partial.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

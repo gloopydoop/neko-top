@@ -772,7 +772,7 @@ contains
     metrics%scalar_mixing_cache_hit = scalar_mixing_hit
     metrics%scalar_transport_cache_hit = scalar_transport_hit
     metrics%scalar_transport_cache_build_seconds = &
-         this%operators%scalar_transport_cache_build_seconds
+         this%operators%get_scalar_transport_cache_build_seconds()
     metrics%potential_construction_seconds = this%potential_construction_seconds
     metrics%potential_poisson_solves = this%potential_poisson_solves
     metrics%potential_transform_seconds = this%potential_transform_seconds
@@ -2115,12 +2115,8 @@ contains
     call neko_scratch_registry%request_vector(constant_local, constant_index, r, .true.)
 
     timer_start = real(MPI_WTIME(),rp)
-    if (this%has_scalar .and. use_scalar_cache) then
-       call this%basis%assemble_trial_metric(this%weights,trial_mass_local, &
-            this%operators%scalar_mass_cache)
-    else
-       call this%basis%assemble_trial_metric(this%weights,trial_mass_local)
-    end if
+    call this%operators%assemble_cached_trial_metric(this%basis,this%weights, &
+         trial_mass_local,this%has_scalar .and. use_scalar_cache)
     mass_local%x = trial_mass_local%x
     ! Retain an explicit condition estimate for each adapted candidate.  This
     ! is a diagnostic and rejects only a numerically singular Gram matrix.
@@ -2157,12 +2153,8 @@ contains
        call neko_scratch_registry%request_matrix(e_implicit_local, e_implicit_index, e, e, .true.)
        call neko_scratch_registry%request_vector(e_constant_local, e_constant_index, e, .true.)
        timer_start = real(MPI_WTIME(),rp)
-       if (this%has_scalar .and. use_scalar_adjoint_cache) then
-          call this%basis%assemble_test_metric(this%weights,e_mass_local, &
-               this%operators%scalar_adjoint_mass_cache)
-       else
-          call this%basis%assemble_test_metric(this%weights,e_mass_local)
-       end if
+       call this%operators%assemble_cached_test_metric(this%basis,this%weights, &
+            e_mass_local,this%has_scalar .and. use_scalar_adjoint_cache)
        if (this%has_scalar) then
           call this%operators%assemble_test_spatial(this%weights, &
                this%basis%test_velocity_modes, this%basis%test_velocity_gradients, &

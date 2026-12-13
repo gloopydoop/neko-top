@@ -187,7 +187,7 @@ module rom_basis
           rom_basis_prepare_transform_pullback
      procedure, pass(this) :: pullback_transform_velocity_column => &
           rom_basis_pullback_transform_velocity_column
-     procedure, pass(this) :: diagnose_velocity_modes => &
+     procedure, pass(this), private :: diagnose_velocity_modes => &
           rom_basis_diagnose_velocity_modes
      procedure, pass(this) :: diagnose_active_velocity_modes => &
           rom_basis_diagnose_active_velocity_modes

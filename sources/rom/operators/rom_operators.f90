@@ -20,6 +20,7 @@ module rom_operators
        rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
        rom_build_symmetric_strains, rom_assemble_urans_closure, &
        rom_assemble_scalar_mass
+  use rom_basis, only: rom_basis_t
   use rom_overintegration, only: rom_overintegration_t
   implicit none
   private
@@ -59,7 +60,7 @@ module rom_operators
      real(kind=rp), private :: projected_tensor_cache_hit = 0.0_rp
      real(kind=rp), private :: scalar_mixing_cache_hit = 0.0_rp
      real(kind=rp), private :: scalar_transport_cache_hit = 0.0_rp
-     real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
+     real(kind=rp), private :: scalar_transport_cache_build_seconds = 0.0_rp
 
      ! Cache keys are private to the operator owner.  A cache hit is legal only
      ! for the same ordered basis values and storage, ranks, and original
@@ -77,9 +78,9 @@ module rom_operators
      logical, private :: scalar_transport_cache_valid = .false.
      integer, private :: scalar_transport_cache_forward_rank = 0
      integer, private :: scalar_transport_cache_adjoint_rank = 0
-     type(matrix_t) :: scalar_mass_cache, scalar_adjoint_mass_cache
-     type(matrix_t) :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
-     type(vector_t) :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
+     type(matrix_t), private :: scalar_mass_cache, scalar_adjoint_mass_cache
+     type(matrix_t), private :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
+     type(vector_t), private :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
    contains
      procedure :: invalidate_projected_tensor => &
           rom_operators_invalidate_projected_tensor
@@ -112,6 +113,12 @@ module rom_operators
      procedure :: record_scalar_mixing_cache_hit => &
           rom_operators_record_scalar_mixing_cache_hit
      procedure :: get_cache_hit_metrics => rom_operators_get_cache_hit_metrics
+     procedure :: assemble_cached_trial_metric => &
+          rom_operators_assemble_cached_trial_metric
+     procedure :: assemble_cached_test_metric => &
+          rom_operators_assemble_cached_test_metric
+     procedure :: get_scalar_transport_cache_build_seconds => &
+          rom_operators_get_scalar_transport_cache_build_seconds
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
@@ -134,6 +141,48 @@ contains
     if (reusable .and. require_adjoint) &
          reusable = this%scalar_transport_cache_adjoint_rank == adjoint_rank
   end function rom_operators_can_reuse_scalar_transport
+
+  !> Assemble the trial metric, reusing the owner's scalar metric when valid.
+  subroutine rom_operators_assemble_cached_trial_metric(this, basis, weights, &
+       mass, cache_eligible)
+    class(rom_operators_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(inout) :: mass
+    logical, intent(in) :: cache_eligible
+    if (cache_eligible .and. associated(basis%scalar_modes)) then
+       if (this%can_reuse_scalar_transport(size(basis%scalar_modes),0,.false.)) then
+          call basis%assemble_trial_metric(weights,mass,this%scalar_mass_cache)
+          return
+       end if
+    end if
+    call basis%assemble_trial_metric(weights,mass)
+  end subroutine rom_operators_assemble_cached_trial_metric
+
+  !> Assemble the test metric, reusing its independently ranked cache if valid.
+  subroutine rom_operators_assemble_cached_test_metric(this, basis, weights, &
+       mass, cache_eligible)
+    class(rom_operators_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(inout) :: mass
+    logical, intent(in) :: cache_eligible
+    if (cache_eligible .and. associated(basis%scalar_modes) .and. &
+         associated(basis%test_scalar_modes)) then
+       if (this%can_reuse_scalar_transport(size(basis%scalar_modes), &
+            size(basis%test_scalar_modes),.true.)) then
+          call basis%assemble_test_metric(weights,mass,this%scalar_adjoint_mass_cache)
+          return
+       end if
+    end if
+    call basis%assemble_test_metric(weights,mass)
+  end subroutine rom_operators_assemble_cached_test_metric
+
+  real(kind=rp) function rom_operators_get_scalar_transport_cache_build_seconds(this)
+    class(rom_operators_t), intent(in) :: this
+    rom_operators_get_scalar_transport_cache_build_seconds = &
+         this%scalar_transport_cache_build_seconds
+  end function rom_operators_get_scalar_transport_cache_build_seconds
 
   !> Clear the objective's retained scalar mixing blocks and their key.
   subroutine rom_operators_invalidate_scalar_mixing_cache(this)
