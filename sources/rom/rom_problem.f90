@@ -483,7 +483,8 @@ contains
     call simulation%reset()
     ! Construct the lift before the full-order run starts.  State recovery has
     ! already used the same ROM-local construction for its initial stream.
-    call this%lift%init(simulation%neko_case)
+    call this%lift%init(simulation%neko_case, &
+         urans_eddy_mode=this%urans_closure%enabled)
     if (.not. this%lift%enabled) call neko_error( &
          'ROM requires a spatial lift constructed from the case velocity BCs')
     call problem%compute(design, simulation)
@@ -580,7 +581,8 @@ contains
     ! uses the case-defined IC rather than whatever fields a previous caller
     ! left in the simulation object.
     call simulation%reset()
-    if (.not. this%lift%enabled) call this%lift%init(simulation%neko_case)
+    if (.not. this%lift%enabled) call this%lift%init(simulation%neko_case, &
+         urans_eddy_mode=this%urans_closure%enabled)
     if (.not. this%lift%enabled) call neko_error( &
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%set_mode_representations(basis,basis,n_fields,.true.)

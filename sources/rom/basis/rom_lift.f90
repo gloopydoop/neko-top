@@ -84,28 +84,38 @@ contains
   !! @param[inout] this Lift storage.
   !! @param[inout] neko_case Initialised Neko case.
   !! @param[in] clip_scalar Optional clipping of physical scalar snapshots.
-  subroutine rom_lift_init(this, neko_case, clip_scalar)
+  !! @param[in] urans_eddy_mode Optional configured owner state; standalone
+  !! callers retain the JSON-derived behavior when it is omitted.
+  subroutine rom_lift_init(this, neko_case, clip_scalar, urans_eddy_mode)
     class(rom_lift_t), intent(inout) :: this
     class(case_t), target, intent(inout) :: neko_case
     logical, intent(in), optional :: clip_scalar
+    logical, intent(in), optional :: urans_eddy_mode
     type(rom_config_t) :: rom_parameters
-    type(json_file) :: unused_parameters
+    type(json_file) :: rom_parameters_json
     logical :: found
     character(len=64) :: source
     character(len=:), allocatable :: urans_mode
+    logical :: validate_urans_bcs
     integer :: component, direction
 
     call this%free()
     if (present(clip_scalar)) this%clip_scalar_snapshots = clip_scalar
-    call rom_config_get_json(neko_case%params, unused_parameters, found)
+    call rom_config_get_json(neko_case%params, rom_parameters_json, found)
     if (.not. found) then
        if (this%clip_scalar_snapshots) call neko_error( &
             'Forward POD scalar clipping requires the ROM lift')
        return
     end if
     call rom_parameters%init(neko_case%params)
-    call json_get_or_default(unused_parameters,'urans_closure.mode',urans_mode,'off')
-    if (trim(adjustl(urans_mode)) == 'eddy') then
+    validate_urans_bcs = .false.
+    if (present(urans_eddy_mode)) then
+       validate_urans_bcs = urans_eddy_mode
+    else
+       call json_get_or_default(rom_parameters_json,'urans_closure.mode',urans_mode,'off')
+       validate_urans_bcs = trim(adjustl(urans_mode)) == 'eddy'
+    end if
+    if (validate_urans_bcs) then
        call rom_lift_check_fixed_velocity_bcs(neko_case%fluid%bcs_vel)
        if (allocated(neko_case%scalars)) then
           if (size(neko_case%scalars%scalar_fields) > 0) then
