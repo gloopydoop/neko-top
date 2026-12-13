@@ -54,7 +54,7 @@ module rom_problem
        rom_objective_values_t
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
-  use rom_initial_projection, only: rom_project_initial_coefficients
+  use rom_initial_projection, only: rom_project_simulation_initial_state
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t
@@ -1616,18 +1616,9 @@ contains
     ! to those used by the forward solver.
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
          this%operators%quadratic, this%operators%fixed_implicit)
-    if (this%has_scalar) then
-       call rom_project_initial_coefficients(this%basis,this%weights, &
-            this%operators%trial_mass,this%lift%velocity,simulation%fluid%u, &
-            simulation%fluid%v,simulation%fluid%w,this%basis%scalar_metric_weight, &
-            this%initial_state,simulation%scalars%scalar_fields(1)%scalar%s, &
-            this%lift%scalar)
-    else
-       call rom_project_initial_coefficients(this%basis,this%weights, &
-            this%operators%trial_mass,this%lift%velocity,simulation%fluid%u, &
-            simulation%fluid%v,simulation%fluid%w,this%basis%scalar_metric_weight, &
-            this%initial_state)
-    end if
+    call rom_project_simulation_initial_state(this%basis,this%weights, &
+         this%operators%trial_mass,this%lift,simulation,this%has_scalar, &
+         this%initial_state)
     if (this%urans_closure%enabled .and. &
          this%urans_closure%has_reference()) &
          call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
@@ -1894,20 +1885,9 @@ contains
     call this%rom%init(this%operators%mass,this%operators%fixed_constant, &
          this%operators%fixed_linear,this%operators%quadratic, &
          this%operators%fixed_implicit)
-    if (this%has_scalar) then
-       call rom_project_initial_coefficients(this%basis,this%weights, &
-            this%operators%trial_mass,this%lift%velocity, &
-            this%simulation%fluid%u,this%simulation%fluid%v, &
-            this%simulation%fluid%w,this%basis%scalar_metric_weight, &
-            this%initial_state,this%simulation%scalars%scalar_fields(1)%scalar%s, &
-            this%lift%scalar)
-    else
-       call rom_project_initial_coefficients(this%basis,this%weights, &
-            this%operators%trial_mass,this%lift%velocity, &
-            this%simulation%fluid%u,this%simulation%fluid%v, &
-            this%simulation%fluid%w,this%basis%scalar_metric_weight, &
-            this%initial_state)
-    end if
+    call rom_project_simulation_initial_state(this%basis,this%weights, &
+         this%operators%trial_mass,this%lift,this%simulation,this%has_scalar, &
+         this%initial_state)
     this%initial_state_projection_seconds = this%initial_state_projection_seconds + &
          real(MPI_WTIME(),rp)-timer_start
   end subroutine rom_problem_reassemble_adaptive_operators

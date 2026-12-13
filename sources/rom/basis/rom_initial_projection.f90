@@ -7,6 +7,8 @@ module rom_initial_projection
   use vector, only: vector_t
   use field, only: field_t
   use matrix, only: matrix_t
+  use simulation_m, only: simulation_t
+  use rom_lift, only: rom_lift_t
   use scratch_registry, only: neko_scratch_registry
   use rom_basis, only: rom_basis_t
   use rom_dense_algebra, only: rom_dense_solve
@@ -14,7 +16,35 @@ module rom_initial_projection
   implicit none
   private
   public :: rom_project_initial_coefficients
+  public :: rom_project_simulation_initial_state
 contains
+  !> Project the reset Neko simulation state using its active scalar policy.
+  !! Fixed and adaptive operator assembly share this dispatch, including the
+  !! same velocity/scalar lift subtraction and Gram solve.
+  subroutine rom_project_simulation_initial_state(basis, weights, trial_mass, &
+       lift, simulation, has_scalar, initial_state)
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(matrix_t), intent(in) :: trial_mass
+    type(rom_lift_t), intent(inout) :: lift
+    type(simulation_t), intent(inout) :: simulation
+    logical, intent(in) :: has_scalar
+    type(vector_t), intent(inout) :: initial_state
+
+    if (has_scalar) then
+       if (.not. associated(simulation%scalars)) call neko_error( &
+            'ROM scalar initial-state projection has no scalar simulation')
+       call rom_project_initial_coefficients(basis,weights,trial_mass, &
+            lift%velocity,simulation%fluid%u,simulation%fluid%v, &
+            simulation%fluid%w,basis%scalar_metric_weight,initial_state, &
+            simulation%scalars%scalar_fields(1)%scalar%s,lift%scalar)
+    else
+       call rom_project_initial_coefficients(basis,weights,trial_mass, &
+            lift%velocity,simulation%fluid%u,simulation%fluid%v, &
+            simulation%fluid%w,basis%scalar_metric_weight,initial_state)
+    end if
+  end subroutine rom_project_simulation_initial_state
+
   subroutine rom_project_initial_coefficients(basis, weights, trial_mass, &
        velocity_lift, u, v, w, scalar_weight, initial_state, &
        scalar_state, scalar_lift)
