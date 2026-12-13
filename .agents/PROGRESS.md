@@ -203,3 +203,8 @@ the reduced BDF1 transpose/FD diagnostic pass; GPU runtime remains unverified.
 At `2c10c82`, the reduced adjoint diagnostic also verifies workspace rebuild
 when reduced rank/RHS dimensions change; it passes with FD relative error
 `1.0598e-12`.
+
+Current one-rank CPU F:A regression also passes at `2c10c82`: trajectory,
+objective, sensitivity errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19`; FD
+error `3.0570e-13`. G2 remains partial for its distinct F:F, projection
+transpose, and streamed constrained handoff findings.

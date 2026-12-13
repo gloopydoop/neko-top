@@ -2848,3 +2848,19 @@ At `2c10c82`, the reduced BDF1 diagnostic also changes the workspace from a
 2-by-2 solve with two RHS columns to a 1-by-1 solve. It passes the changed-rank
 rebuild check as well as the same-shape reuse and transpose/FD checks. The
 diagnostic target rebuild and run both exit 0.
+
+## Current nonorthogonal F:A CPU regression (`2c10c82`)
+
+Rebuild and run the existing nonorthogonal dictionary diagnostic on the
+current CPU source. It passes with physical trajectory/objective/sensitivity
+relative errors `1.1102e-16`, `1.7347e-18`, and `1.0842e-19`; maximum
+coordinate BDF1 sensitivity FD relative error is `3.0570e-13`.
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j2
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_nonorthogonal_dictionary_diagnostic
+```
+
+This continues to verify nonorthogonal F:A coordinate behavior. It does not
+resolve the baseline-reproducing F:F/projection-transpose findings or streamed
+constrained handoff.
