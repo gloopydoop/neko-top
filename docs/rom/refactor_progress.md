@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `3c04e26` (volume constraint gradient ownership);
+implementation: `bcbe561` (objective operator assembly ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -93,6 +93,19 @@ The volume constraint now owns its masked derivative-row write as well as
 mask, domain, inequality and scaling. The problem driver delegates both value
 and gradient evaluation. CPU disabled/maximum/minimum gradient checks and
 objective diagnostics pass; the full constant-average MMA convention remains.
+
+The URANS closure now owns replacement of its streamed reference payload and
+the associated received-field metadata binding through the existing recovery
+interface. The problem driver delegates that lifecycle. CPU closure owner and
+time-varying BDF1 diagnostics pass; live streamed receive remains unverified
+while the existing MPMD job is active.
+
+Objective configuration now also owns reduced viscous, scalar-mixing and
+enriched cross-operator assembly, together with scalar objective cache
+validity. A manufactured CPU objective-owner check verifies the viscous
+constant/linear/quadratic terms and repeat-call cache hit. The existing
+objective-definition diagnostic passes; integrated streaming and GPU gates
+remain open.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence

@@ -2496,3 +2496,54 @@ fixture. Objective-weight and native objective-definition checks pass, and the
 Release CPU app and complete diagnostic aggregate compile. The existing
 constant-average convention and single raw-design global integration are
 unchanged; GPU execution is unverified.
+
+## Post-objective-owner CPU assembly comparison (`3c04e26`)
+
+Rebuilt `ROM_rugby_ball_cpu_assembly_regression_diagnostic` at the current
+Release CPU build and ran it with `OMP_NUM_THREADS=1` from
+`/tmp/rom_adaptive_scratch_regression` using the preserved
+`ROM_cpu_assembly.case` fixture. The one-rank run exits 0 at tolerance
+`5e-13`; maximum reported relative error is Petrov Brinkman-lift
+`4.2325e-16`, and scalar diffusivity field error is `0`. Output CSV:
+`/tmp/rom_cpu_assembly_post_objective_1rank.csv`. This refreshes one-rank CPU
+equivalence only; it does not replace the earlier two-rank evidence or verify
+GPU behavior.
+
+After the volume-gradient ownership package, the one-rank CPU nonorthogonal F:A
+trajectory/objective/sensitivity regression again passes (`1.1102e-16`,
+`1.7347e-18`, `1.0842e-19`; BDF1 finite-difference error `3.0570e-13`). Memory
+and spatial closure owner diagnostics pass with residuals `3.88345e-16` and
+`0`, respectively. These are focused CPU checks, not production streamed-fit
+or constrained F/A integrated comparisons.
+
+## URANS closure receive ownership (`f31d4a9`)
+
+Move the ordered URANS knot receive, replacement of prior reference storage,
+and received-field metadata binding into `rom_urans_closure_t%receive`. The
+problem driver now delegates this closure lifecycle through the existing
+`state_recover_t%receive_urans_rom_closure` API. Remove the now-unused private
+problem-level product helper and its imports. The Release CPU app and complete
+diagnostic aggregate build; one-rank URANS owner projection/assembly reports
+zero errors, memory-fit residual is `3.88345e-16`, spatial-fit residual is
+zero, and the time-varying closure BDF1/adjoint diagnostic passes with its
+existing finite-difference and Taylor checks. No live streamed receive was
+exercised because the existing 2+2 MPMD job remains active; the transport
+message path is therefore still an integration check, not newly verified
+runtime evidence.
+
+## Objective operator assembly ownership (`bcbe561`)
+
+Move viscous, scalar-mixing and enriched cross-objective assembly, including
+the existing scalar-mixing cache validity/rank rules, into
+`rom_objective_config_t%assemble_operators`. The problem driver delegates and
+continues to accumulate the existing assembly timer. Extend the native
+objective-definition diagnostic with a one-point manufactured viscous case;
+the owner produces constant/linear/quadratic values `3`, `12`, and `48`, then
+reports a CPU cache hit on the repeated call. The Release CPU app and
+diagnostic aggregate compile, and the objective-definition diagnostic exits
+0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Objective algebra and
+weight diagnostics pass. The scalar ROM/Neko check reports value error
+`4.857226e-16` and reduced derivative FD discrepancy `1.311363e-9`. The
+one-rank CPU assembly comparison exits 0 at `5e-13`, with maximum reported
+relative assembly error `4.2325e-16`; that comparison does not itself execute
+the objective-owner path. No GPU or performance claim.

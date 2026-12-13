@@ -113,3 +113,14 @@ integrated CPU build pass. Streamed spatial fitting remains unverified.
 The volume constraint owner now writes its value derivative, including the
 disabled zero row. CPU constraint, objective and aggregate checks pass. The
 constant-average MMA derivative rule is preserved; GPU remains unverified.
+
+Latest source package `bcbe561` moves reduced objective operator assembly and
+scalar cache lifecycle into the objective owner. The objective-definition
+diagnostic checks manufactured terms `[3, 12, 48]` and a repeated-call CPU
+cache hit; objective algebra/weight and scalar ROM/Neko checks pass. The
+Release CPU app and diagnostics aggregate build. The prior `f31d4a9` closure
+package also builds and passes URANS projection/assembly, memory/spatial owner
+and time-varying BDF1/adjoint checks; live streamed receive remains unverified.
+GPU remains unverified. Continue with the first unfinished item in
+`docs/rom/refactor_progress.md`; the active 2+2 MPMD job still limits integrated
+streaming comparisons.
