@@ -670,3 +670,8 @@ fixture after `87723ca`; exit 0 at `5e-13`, including rectangular Petrov
 convection error `1.07e-16`. The diagnostic launched earlier with the ordinary
 ROM mini case was stopped after identifying that it opens an SST recovery
 stream; it produced no test result and was not a regression failure.
+At `f5897bb`, the URANS owner diagnostic adds an explicit policy test with case
+JSON set to `off` and the configured closure owner enabled. The lift initializes
+through the owner-provided flag and the existing owner diagnostic still exits
+0 with zero full-stress and projection errors. This verifies the production
+ownership handoff; standalone JSON fallback remains covered by the lift checks.

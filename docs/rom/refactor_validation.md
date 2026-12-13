@@ -3652,3 +3652,8 @@ tolerance. Reported relative Frobenius errors are mass `0`, diffusion
 mass `3.47e-16`, Petrov Brinkman `2.81e-16`, Petrov Brinkman lift
 `4.23e-16`, and rectangular Petrov convection (test rank 2, trial rank 3)
 `1.07e-16`.
+
+The URANS owner diagnostic now explicitly tests the policy argument: its case
+JSON remains `urans_closure.mode=off`, its configured closure owner is enabled,
+and it passes that owner state to `rom_lift_init`. The diagnostic passes,
+covering the production ownership path distinct from standalone JSON fallback.
