@@ -3979,3 +3979,16 @@ through `rom_basis_t%free`.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_sensitivity_correlation_diagnostic` — exit 0; 16-case dispatch matrix, raw density, and exact/projected correlations pass.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
 - Independent Terra review confirms all production field reads use the getter, the exported JSON field/value are unchanged, and adaptive reassembly retains the published rank.
+
+## Current integrated CPU rebuild and closure oracles (`a49f80b`)
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_diagnostics -j2` — exit 0.
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_low_Re_mini -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case` — exit 0; fit residual `3.88345e-16`, frozen eddy-viscosity fit error `0`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_low_Re_mini.case` — exit 0; both manufactured fits retain rank `1/1` with zero residual.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_urans_closure_owner_diagnostic ROM_low_Re_mini.case` — exit 0; full-stress policy and all three projection errors are zero.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — exit 0; assembly error `2.7756e-17`, FD error `6.9215e-11`, state-dot error `1.9004e-11`, and BDF1 Taylor residual decreases by a factor of four per halved step.
+
+These are current-source CPU owner/manufactured checks. The production 2+2
+URANS stream in `/tmp/neko-top-current-mini-e2e/` remains a separate active
+historical-executable run and is not evidence for the current-source comparison.

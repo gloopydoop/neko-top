@@ -22,3 +22,10 @@ operator, lift, closure, objective and projection work has explicit owners.
 Continue with open CPU integration and closure-fit comparisons when a safe fixture
 is available. The existing 2+2 CPU MPMD job remains in
 `/tmp/neko-top-current-mini-e2e`; do not launch a competing production case.
+
+At the same integrated source, the CPU `neko-top`, `ROM_low_Re_mini`, and full
+diagnostics aggregate rebuild. Current-source memory, spatial, URANS closure-owner
+diagnostics and the time-varying BDF1 closure oracle also pass; metrics and exact
+commands are in `docs/rom/refactor_validation.md`. The active 2+2 URANS run in
+`/tmp/neko-top-current-mini-e2e/` uses a historical executable and remains in
+progress, so a fresh integrated comparison is still required.
