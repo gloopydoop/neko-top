@@ -661,3 +661,6 @@ D220 — 2026-12-13 / closure-owned URANS lift policy / integrated at `87723ca`:
 when the optional policy is omitted. CPU app and diagnostic aggregate build,
 lift weak-decomposition diagnostic, and URANS owner diagnostic pass; the latter
 reports exact zero full-stress policy and projection errors.
+The `87723ca` package's one-rank adaptive scalar smoke was rerun on the
+integrated source and exits 0 with 8 modes and objective `1.88349396E+01`;
+the pre-existing experimental algebraic warning is unchanged.

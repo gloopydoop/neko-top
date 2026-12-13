@@ -3634,3 +3634,6 @@ aggregate diagnostics build passes. From `examples/ROM_low_Re_mini`, the lift
 weak-decomposition diagnostic exits 0 and the URANS owner diagnostic reports
 full-stress policy error `0.0` and projection errors `0.0` for all three
 components.
+After `87723ca`, the adaptive scalar smoke also exits 0 from
+`/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with 8 modes and objective
+`1.88349396E+01`; the existing experimental algebraic warning is unchanged.
