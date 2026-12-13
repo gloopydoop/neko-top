@@ -3010,3 +3010,8 @@ matches. CPU eligibility remains in the problem driver, and an unavailable
 test rank still disables only constrained-test reuse. The operator cache
 revision diagnostic checks valid/invalid forward and test ranks and exits 0.
 The integrated Release CPU app and diagnostic aggregate build succeeds.
+
+Scalar-mixing cache keys and invalidation are also private to the operator
+owner. `ROM_rugby_ball_operator_cache_revision_diagnostic` checks matching,
+mismatched and invalidated keys alongside the real scalar transport cache
+workspace checks; it exits 0. The integrated CPU build succeeds.

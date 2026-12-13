@@ -67,6 +67,14 @@ program rom_operator_cache_revision_diagnostic
        operators%can_reuse_scalar_transport(1,2,.true.)) &
        error stop 'ROM scalar transport cache rank ownership check failed'
   call operators%invalidate_scalar_transport_cache()
+  call operators%retain_scalar_mixing_cache(2,3,.true.)
+  if (.not. operators%can_reuse_scalar_mixing(2,3) .or. &
+       operators%can_reuse_scalar_mixing(2,2) .or. &
+       operators%can_reuse_scalar_mixing(1,3)) &
+       error stop 'ROM scalar mixing cache rank ownership check failed'
+  call operators%invalidate_scalar_mixing_cache()
+  if (operators%can_reuse_scalar_mixing(2,3)) &
+       error stop 'ROM scalar mixing cache invalidation failed'
   call mode_cotangent_workspace%init(4,2)
   mode_cotangent_workspace%values(1,1)%x = 3.0_rp
   mode_cotangent_workspace%gradients(2,2,3)%x = 4.0_rp

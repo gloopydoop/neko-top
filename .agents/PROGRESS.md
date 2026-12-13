@@ -269,3 +269,8 @@ and calls owner invalidation/reuse methods. The Release CPU app and diagnostics
 aggregate build pass; `ROM_rugby_ball_operator_cache_revision_diagnostic`
 passes real one-rank forward/test cache rank checks. Continue with the next
 substantive assembly/basis ownership gap; G2/G3/G6/G8 remain open.
+
+Scalar-mixing objective cache state is now private to `rom_operators_t` too.
+Objective assembly uses owner methods for cache reuse/publication, and problem
+reinitialization uses owner invalidation. The same operator cache diagnostic
+passes matching, mismatched and invalidated key checks.

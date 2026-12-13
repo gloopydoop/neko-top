@@ -624,7 +624,7 @@ contains
     type(simulation_t), target, intent(inout) :: simulation
     integer :: expected_rows
     call this%operators%invalidate_projected_tensor()
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     call this%operators%invalidate_scalar_transport_cache()
     this%simulation => simulation
     if (this%uses_dual_basis) call neko_error( &
@@ -1538,7 +1538,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_projected_tensor()
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     if (this%uses_dual_basis) then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
        if (this%urans_closure%enabled) call this%urans_closure%receive( &
@@ -1574,7 +1574,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_projected_tensor()
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     call this%operators%invalidate_scalar_transport_cache()
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
          this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
@@ -1587,7 +1587,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_projected_tensor()
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     call this%operators%invalidate_scalar_transport_cache()
     call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
          this%basis,this%admissibility_tolerance,this%has_scalar)
@@ -1898,7 +1898,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     integer :: n
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     n = simulation%fluid%u%dof%size()
     call this%objective_config%prepare_masks(this%weights,n)
     call this%volume_constraint%prepare_mask(this%weights,n)
@@ -2768,7 +2768,7 @@ contains
     integer :: solve_count
 
     call this%operators%invalidate_projected_tensor()
-    this%operators%scalar_mixing_cache_valid = .false.
+    call this%operators%invalidate_scalar_mixing_cache()
     if (.not. this%basis_transform_adaptive) return
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp

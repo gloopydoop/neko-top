@@ -127,10 +127,8 @@ contains
 
     r = operators%mass%get_nrows()
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         operators%scalar_mixing_cache_valid .and. &
-         operators%scalar_mixing_cache_forward_rank == r .and. &
-         operators%scalar_mixing_cache_adjoint_rank == &
-         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched)
+         operators%can_reuse_scalar_mixing(r, &
+         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched))
     operators%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
 
     call operators%viscous_constant%init(1)
@@ -192,10 +190,9 @@ contains
        end if
     end if
 
-    operators%scalar_mixing_cache_valid = NEKO_BCKND_DEVICE .eq. 0
-    operators%scalar_mixing_cache_forward_rank = r
-    operators%scalar_mixing_cache_adjoint_rank = &
-         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched)
+    call operators%retain_scalar_mixing_cache(r, &
+         merge(basis%test_basis%n_modes, 0, forward_constrained_enriched), &
+         NEKO_BCKND_DEVICE .eq. 0)
   end subroutine rom_objective_assemble_operators
 
   !> Assemble the objective-only Brinkman form for one mapped design.

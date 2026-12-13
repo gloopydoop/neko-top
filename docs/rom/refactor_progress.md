@@ -255,6 +255,11 @@ all problem-side invalidation goes through the owner method. The diagnostic
 builds actual one-rank forward/test cache blocks, checks matching and mismatched
 ranks, and passes. No arithmetic or cache eligibility changed.
 
+The scalar-mixing objective cache is now private to the same owner. Objective
+assembly delegates rank checks and cache-key publication; the problem driver
+uses the owner invalidation method. The aggregate CPU build and operator cache
+diagnostic pass with matching, mismatched and invalidated key checks.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

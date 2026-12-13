@@ -71,9 +71,9 @@ module rom_operators
      integer(i8), private :: projected_tensor_cache_basis_storage_revision = -1_i8
      type(matrix_t), allocatable, private :: projected_convection_cache(:)
 
-     logical :: scalar_mixing_cache_valid = .false.
-     integer :: scalar_mixing_cache_forward_rank = 0
-     integer :: scalar_mixing_cache_adjoint_rank = 0
+     logical, private :: scalar_mixing_cache_valid = .false.
+     integer, private :: scalar_mixing_cache_forward_rank = 0
+     integer, private :: scalar_mixing_cache_adjoint_rank = 0
      logical, private :: scalar_transport_cache_valid = .false.
      integer, private :: scalar_transport_cache_forward_rank = 0
      integer, private :: scalar_transport_cache_adjoint_rank = 0
@@ -97,6 +97,12 @@ module rom_operators
           rom_operators_invalidate_scalar_transport_cache
      procedure :: can_reuse_scalar_transport => &
           rom_operators_can_reuse_scalar_transport
+     procedure :: invalidate_scalar_mixing_cache => &
+          rom_operators_invalidate_scalar_mixing_cache
+     procedure :: can_reuse_scalar_mixing => &
+          rom_operators_can_reuse_scalar_mixing
+     procedure :: retain_scalar_mixing_cache => &
+          rom_operators_retain_scalar_mixing_cache
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
@@ -119,6 +125,35 @@ contains
     if (reusable .and. require_adjoint) &
          reusable = this%scalar_transport_cache_adjoint_rank == adjoint_rank
   end function rom_operators_can_reuse_scalar_transport
+
+  !> Clear the objective's retained scalar mixing blocks and their key.
+  subroutine rom_operators_invalidate_scalar_mixing_cache(this)
+    class(rom_operators_t), intent(inout) :: this
+    this%scalar_mixing_cache_valid = .false.
+    this%scalar_mixing_cache_forward_rank = 0
+    this%scalar_mixing_cache_adjoint_rank = 0
+  end subroutine rom_operators_invalidate_scalar_mixing_cache
+
+  !> Check the objective cache key for forward and optional test ranks.
+  logical function rom_operators_can_reuse_scalar_mixing(this, &
+       forward_rank, adjoint_rank) result(reusable)
+    class(rom_operators_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank
+    reusable = this%scalar_mixing_cache_valid .and. &
+         this%scalar_mixing_cache_forward_rank == forward_rank .and. &
+         this%scalar_mixing_cache_adjoint_rank == adjoint_rank
+  end function rom_operators_can_reuse_scalar_mixing
+
+  !> Publish the cache key after objective blocks have been assembled.
+  subroutine rom_operators_retain_scalar_mixing_cache(this, &
+       forward_rank, adjoint_rank, eligible)
+    class(rom_operators_t), intent(inout) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank
+    logical, intent(in) :: eligible
+    this%scalar_mixing_cache_valid = eligible
+    this%scalar_mixing_cache_forward_rank = forward_rank
+    this%scalar_mixing_cache_adjoint_rank = adjoint_rank
+  end subroutine rom_operators_retain_scalar_mixing_cache
 
   !> Assemble the design-dependent PDE Brinkman blocks for forward and, when
   !! requested, independently constrained test-space equations. Dense local
