@@ -5,8 +5,8 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest committed source: `a0e0881` (canonical ROM
-CASE schema, recovery parity, and strict history-rank validation); URANS, memory, spatial, objective, constraint and
+Branch: `ROM_REFACTOR_LUNA`. Latest committed source: `315fcc6` (canonical ROM
+CASE schema, strict history-rank validation, and grouped URANS recovery settings); URANS, memory, spatial, objective, constraint and
 output-policy ownership boundaries are integrated. Eddy-viscosity state queries
 are validated and recorded. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user

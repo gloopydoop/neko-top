@@ -4096,7 +4096,7 @@ stream; its standalone attempt waited at SST open and was interrupted, so that
 case is UNVERIFIED. The existing production stream is still active, and no new
 MPMD comparison was launched.
 
-## Velocity/scalar basis teardown matrix (`a0e0881` plus working test update)
+## Velocity/scalar basis teardown matrix (`25cca21`)
 
 Expanded `ROM_rugby_ball_operator_cache_revision_diagnostic` lifecycle coverage
 to exercise velocity modes before gradients exist, shared and independent
