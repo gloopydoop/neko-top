@@ -6,7 +6,13 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `c839f1b`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `c2a68fd` (latest evidence-only commit: `d56bfa7`).
+Working tree adds a rectangular Petrov convection comparison (test rank 2,
+trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
+`1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
+evidence; constrained production integration and G2/G3/G6/G8 gates remain
+open. The older 2+2 streamed case is still active, so continue with independent
+CPU work and do not launch a competing MPMD comparison.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
@@ -28,10 +34,24 @@ same-rank revision changes; adaptive smoke preserves scalar-cache reuse across
 velocity-only updates. CPU app and diagnostics aggregate build pass at
 `7e3951c`. At `c839f1b`, objective trajectory normalization reads directly
 from the objective owner; the CPU aggregate and objective/adaptive diagnostics
-pass. URANS activation/full-stress configuration has now moved to its closure
-owner with default, explicit and disabled states covered by the owner diagnostic.
-Resume with lift/design invalidation and remaining streamed closure evidence;
-gates remain open.
+pass. At `9baabe0`, URANS activation/full-stress configuration moved to its
+closure owner; default, explicit and disabled states pass its owner diagnostic.
+At `0143427`, physical sensitivity consumes objective-owned Brinkman
+configuration; exact/projected density checks and adaptive smoke pass. At
+`46a172a`, scalar-mixing cache keys also include scalar value/storage revisions;
+its diagnostic and adaptive smoke pass. Resume with lift/design invalidation
+and remaining streamed closure evidence; gates remain open.
+
+At `c19a9c2`, scalar transport and scalar-mixing cache keys also include the
+scalar lift staging revision. Metric cache reuse stays independent of lift
+state. The operator cache diagnostic, adaptive smoke and integrated CPU
+aggregate build pass. Resume with remaining P3B candidate design invalidation
+and integrated constrained coverage; gates remain open.
+
+At `c2a68fd`, scalar diffusivity preparation and its scratch leases moved into
+the operator owner. The one-rank CPU assembly regression reports zero field
+error and stays within `5e-13`; adaptive smoke passes. P3B candidate design and
+constrained integration checks remain open.
 
 The scalar diffusivity field operation now has direct regression coverage in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`: on the one-rank CPU fixture `field_invcol3` vs copy/`field_invcol2` relative error is `0.0`; full assembly equivalence exits 0 under `5e-13`.
 

@@ -3149,3 +3149,14 @@ The scalar diffusivity preparation extraction also passes the two-rank CPU
 assembly regression (`mpirun -n 2`): diffusivity relative error is `0.0`, and
 the largest packed-vs-legacy relative error is `2.06e-16` against the
 `5e-13` tolerance.
+
+## Rectangular Petrov convection contraction
+
+The CPU assembly diagnostic now covers the production `rom_assemble_convection_petrov`
+path with test rank 2 and trial rank 3. It compares against the direct
+pointwise local oracle with the established packed global reduction. The
+diagnostic target builds in `/tmp/neko-top-p8-g8-integrated-build-final`.
+One-rank run exits 0 at relative Frobenius error `1.0707715512780278e-16`;
+two-rank run exits 0 at `5.4563332294194593e-17`. Both are within the existing
+`5e-13` tolerance. This tests the unequal-rank operator contract; it does not
+replace the still-open constrained production trajectory comparison.

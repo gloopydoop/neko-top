@@ -26,7 +26,8 @@ program rom_cpu_assembly_regression_diagnostic
        test_assemble_convection_legacy, test_assemble_scalar_transport, &
        test_assemble_scalar_transport_legacy, test_assemble_cross_mass_petrov, &
        test_assemble_cross_mass_petrov_legacy, test_assemble_brinkman_petrov, &
-       test_assemble_brinkman_petrov_legacy, test_assemble_convection_blocked_mxm
+       test_assemble_brinkman_petrov_legacy, test_assemble_convection_blocked_mxm, &
+       test_assemble_convection_petrov, test_assemble_convection_local_petrov
   implicit none
 
   integer, parameter :: rank_basis = 3
@@ -46,6 +47,7 @@ program rom_cpu_assembly_regression_diagnostic
   real(kind=rp), allocatable :: brinkman_packed(:, :), brinkman_legacy(:, :)
   real(kind=rp), allocatable :: brinkman_lift_packed(:), brinkman_lift_legacy(:)
   real(kind=rp), allocatable :: convection_packed(:, :, :), convection_legacy(:, :, :)
+  real(kind=rp), allocatable :: petrov_convection_packed(:, :, :), petrov_convection_oracle(:, :, :)
   real(kind=rp), allocatable :: convection_dgemm(:, :, :), packed_times(:), dgemm_times(:)
   real(kind=rp), allocatable :: scalar_linear_packed(:, :), scalar_linear_legacy(:, :)
   real(kind=rp), allocatable :: scalar_constant_packed(:), scalar_constant_legacy(:)
@@ -64,6 +66,7 @@ program rom_cpu_assembly_regression_diagnostic
   real(kind=rp) :: petrov_mass_error, petrov_mass_relative
   real(kind=rp) :: petrov_brinkman_error, petrov_brinkman_relative
   real(kind=rp) :: petrov_lift_error, petrov_lift_relative
+  real(kind=rp) :: petrov_convection_error, petrov_convection_relative
   real(kind=rp) :: dgemm_packed_error, dgemm_packed_relative
   real(kind=rp) :: dgemm_legacy_error, dgemm_legacy_relative
   real(kind=rp) :: timer_start, elapsed, global_elapsed, packed_mean, packed_spread
@@ -141,6 +144,8 @@ program rom_cpu_assembly_regression_diagnostic
        gradients(n,3,rank_basis,3))
   allocate(scalar_modes(n,rank_basis), scalar_gradients(n,rank_basis,3))
   allocate(test_modes(n,3,rank_basis))
+  allocate(petrov_convection_packed(2,rank_basis,rank_basis), &
+       petrov_convection_oracle(2,rank_basis,rank_basis))
   allocate(scalar_lift(n), lift_scalar_gradient(n,3), diffusivity(n))
   allocate(mass_packed(rank_basis,rank_basis), mass_legacy(rank_basis,rank_basis))
   allocate(diffusion_packed(rank_basis,rank_basis), diffusion_legacy(rank_basis,rank_basis))
@@ -259,6 +264,12 @@ program rom_cpu_assembly_regression_diagnostic
        petrov_brinkman_packed, petrov_lift_packed)
   call test_assemble_brinkman_petrov_legacy(weights, chi, test_modes, modes, lift, &
        petrov_brinkman_legacy, petrov_lift_legacy)
+  ! Exercise rectangular Petrov contraction with a rank-two test space and
+  ! rank-three trial space against the direct pointwise contraction oracle.
+  call test_assemble_convection_petrov(weights, test_modes(:,:,1:2), modes, gradients, &
+       petrov_convection_packed)
+  call test_assemble_convection_local_petrov(weights, test_modes(:,:,1:2), modes, gradients, &
+       petrov_convection_oracle)
   call test_assemble_convection(weights, modes, gradients, convection_packed)
   call test_assemble_convection_legacy(weights, modes, gradients, convection_legacy)
   if (run_gemm_benchmark) then
@@ -399,6 +410,10 @@ program rom_cpu_assembly_regression_diagnostic
   scale = max(sqrt(sum(petrov_lift_legacy**2)), tiny(1.0_rp))
   petrov_lift_relative = &
        sqrt(sum((petrov_lift_packed-petrov_lift_legacy)**2)) / scale
+  petrov_convection_error = maxval(abs(petrov_convection_packed-petrov_convection_oracle))
+  scale = max(sqrt(sum(petrov_convection_oracle**2)), tiny(1.0_rp))
+  petrov_convection_relative = &
+       sqrt(sum((petrov_convection_packed-petrov_convection_oracle)**2)) / scale
   if (.not. ieee_is_finite(mass_error) .or. &
        .not. ieee_is_finite(diffusion_error) .or. &
        .not. ieee_is_finite(brinkman_error) .or. &
@@ -422,7 +437,9 @@ program rom_cpu_assembly_regression_diagnostic
        .not. ieee_is_finite(petrov_brinkman_error) .or. &
        .not. ieee_is_finite(petrov_brinkman_relative) .or. &
        .not. ieee_is_finite(petrov_lift_error) .or. &
-       .not. ieee_is_finite(petrov_lift_relative)) &
+       .not. ieee_is_finite(petrov_lift_relative) .or. &
+       .not. ieee_is_finite(petrov_convection_error) .or. &
+       .not. ieee_is_finite(petrov_convection_relative)) &
        call neko_error('CPU assembly regression produced a nonfinite error metric')
   call MPI_Comm_size(NEKO_COMM, nranks, ierr)
   if (ierr /= 0) call neko_error('MPI_Comm_size failed in CPU assembly diagnostic')
@@ -468,6 +485,9 @@ program rom_cpu_assembly_regression_diagnostic
           ', relative_frobenius=', petrov_brinkman_relative
      write(*,'(A,ES24.16,A,ES24.16)') 'petrov_brinkman_lift max_abs=', petrov_lift_error, &
           ', relative_frobenius=', petrov_lift_relative
+     write(*,'(A,ES24.16,A,ES24.16)') &
+          'petrov_convection (test rank 2, trial rank 3) max_abs=', &
+          petrov_convection_error, ', relative_frobenius=', petrov_convection_relative
      write(*,'(A,ES12.4)') 'comparison_tolerance=', comparison_tolerance
      if (write_csv) then
         open(newunit=csv_unit, file=trim(csv_file), status='replace', &
@@ -502,7 +522,8 @@ program rom_cpu_assembly_regression_diagnostic
        scalar_implicit_relative > comparison_tolerance .or. &
        petrov_mass_relative > comparison_tolerance .or. &
        petrov_brinkman_relative > comparison_tolerance .or. &
-       petrov_lift_relative > comparison_tolerance) &
+       petrov_lift_relative > comparison_tolerance .or. &
+       petrov_convection_relative > comparison_tolerance) &
        call neko_error('CPU packed assembly regression gate failed')
 
   call u%free(); call v%free(); call w%free()

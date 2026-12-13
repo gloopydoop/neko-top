@@ -134,6 +134,14 @@ The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
 passes after the change; the device globally reducing path remains separate.
 
+The CPU assembly diagnostic now also compares the production rectangular
+Petrov convection contraction against a direct pointwise oracle for test rank
+2 and trial rank 3. It passes on one and two MPI ranks at relative Frobenius
+errors `1.0708e-16` and `5.4563e-17`, respectively, within the existing
+`5e-13` tolerance. This verifies the local contraction and its single packed
+global reduction for an unequal-rank Petrov block; the constrained production
+case comparison remains open.
+
 ## First unfinished package
 
 `rom_problem_add_adaptive_mode_density` now sequences the sensitivity owner
