@@ -2778,3 +2778,18 @@ with `MEMORY_CLOSURE_OWNER_PASSED` and memory-fit relative residual
 ```bash
 OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case
 ```
+
+## Available formulation/configuration compatibility check
+
+The Python formulation diagnostic passes using the project's `pySEMTools`
+environment: two case files, four supported basis pairs and unsupported-pair
+rejection. It reports separate-basis overlap norm `1.190321`, forward rank 2
+and enriched rank 4. The system `python3` attempt failed at import because its
+`mpi4py` package lacks the `MPI` binding; it is not counted as a test failure.
+
+```bash
+/scratch/nobis/POSTDOC/PYSEMTOOLS/miniconda3/.conda/envs/pySEMTools/bin/python3 tests/rom_rugby_ball/formulation_configuration_diagnostic.py
+```
+
+This verifies the Python basis-pair mapping and fixture contract; it does not
+exercise Fortran closure configuration or streamed basis reception.
