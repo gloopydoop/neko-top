@@ -528,3 +528,10 @@ Eddy-viscosity configuration/calibration state now also has a validated owner
 query boundary; production diagnostics and objective evaluation read through
 closure methods. Focused owner/objective diagnostics pass. Production streamed
 calibration and the remaining constrained production comparisons remain open.
+
+The volume constraint now owns its enabled/max-min/limit policy behind typed
+configuration and query methods. Objective configuration, constraint value and
+gradient paths continue to share native definitions. Focused max/min objective
+diagnostics pass. Remaining G6 work is the production streamed closure-fit and
+constrained optimizer integration evidence; the active older MPMD job still
+occupies four CPU ranks.
