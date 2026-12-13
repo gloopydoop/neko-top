@@ -3745,7 +3745,7 @@ definition diagnostic exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`;
 its maximum and minimum value/gradient sign checks pass. Independent Terra
 review found no change to inequalities, mask weighting or normalization.
 
-## URANS step-time interpolation ownership (pending)
+## URANS step-time interpolation ownership (`5b2925f`)
 
 `rom_urans_closure_t%integration_start_rel` is private. The closure now owns
 one-based BDF1 step-to-knot time conversion through `interpolate_step`; forward
