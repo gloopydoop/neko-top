@@ -75,9 +75,9 @@ module rom_objectives
      real(kind=rp), private :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
      real(kind=rp), private :: brinkman_start = 0.0_rp, brinkman_end = huge(0.0_rp)
      real(kind=rp), private :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
-     character(len=80) :: viscous_mask_name = '', brinkman_mask_name = ''
-     character(len=80) :: scalar_mixing_mask_name = ''
-     real(kind=rp) :: scalar_reference_value = 0.5_rp
+     character(len=80), private :: viscous_mask_name = '', brinkman_mask_name = ''
+     character(len=80), private :: scalar_mixing_mask_name = ''
+     real(kind=rp), private :: scalar_reference_value = 0.5_rp
      type(vector_t), private :: viscous_mask, brinkman_mask, scalar_mixing_mask
      real(kind=rp), private :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
      real(kind=rp), private :: scalar_mixing_domain = 0.0_rp
@@ -87,6 +87,7 @@ module rom_objectives
      procedure, public :: configure_weights => rom_objective_configure_weights
      procedure, public :: configure_window => rom_objective_configure_window
      procedure, public :: weight_value => rom_objective_weight_value
+     procedure, public :: scalar_reference => rom_objective_scalar_reference
      procedure, public :: window_start => rom_objective_window_start
      procedure, public :: set_prepared_mask => rom_objective_set_prepared_mask
      procedure, public :: apply_viscous_mask => rom_objective_apply_viscous_mask
@@ -182,6 +183,11 @@ contains
        rom_objective_weight_value = 0.0_rp
     end select
   end function rom_objective_weight_value
+
+  real(kind=rp) function rom_objective_scalar_reference(this)
+    class(rom_objective_config_t), intent(in) :: this
+    rom_objective_scalar_reference = this%scalar_reference_value
+  end function rom_objective_scalar_reference
 
   !> Return the start of one configured objective window for diagnostics.
   real(kind=rp) function rom_objective_window_start(this, kind)

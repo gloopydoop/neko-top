@@ -357,7 +357,7 @@ program rom_objective_definition_diagnostic
   if (.not. rom_problem%objective_config%includes_viscous() .or. &
        .not. rom_problem%objective_config%includes_brinkman() .or. &
        .not. rom_problem%objective_config%includes_scalar_mixing() .or. &
-       rom_problem%objective_config%scalar_reference_value /= expected_reference) &
+       rom_problem%objective_config%scalar_reference() /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
   call objective_config%configure_presence(.true.,.false.,.false.)
   call objective_config%configure_window('viscous_dissipation',-1.0_rp,2.0_rp)
