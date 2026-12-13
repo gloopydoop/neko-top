@@ -4238,3 +4238,64 @@ The previously launched historical-source 2+2 MPMD job remains active and is
 not final-source comparison evidence. No canonical production case was started
 while it owns the CPU/streaming resources. Final-source E:E comparison remains
 queued; GPU/HIP remains unverified.
+
+## Final-source CPU comparison and rectangular F:E objective fix (`fb360e0`)
+
+The final clean build exposed two issues through short canonical CASEs. POD
+state-recovery defaulting inserted a fixed-transform `tau` into the shared CASE
+JSON and caused the ROM parser to mistake that default for an explicitly
+supplied option. Defaults are now read from an isolated ROM sub-object. The
+shared quadratic objective-gradient evaluator also rejected legal rectangular
+test-by-trial matrices; its shape contract now matches the Petrov-Galerkin
+dimensions and has a focused 3-by-2 check.
+
+- Clean-first build of `neko-top`, `ROM_low_Re_mini`,
+  `ROM_rugby_ball_diagnostics`, and objective/memory/spatial/URANS closure owner
+  diagnostics — exit 0. Final executable SHA-256:
+  `32c35b65d2e9415f1a7cd4218fa1b35fe2adf1929eac8fff19da4c445f139dc1`.
+- Canonical ROM schema and parser diagnostics — PASS; ordinary non-ROM flat POD
+  parsing remains covered. The four-pair formulation diagnostic — PASS when run
+  with the configured pySEMTools Python environment.
+- Basis ownership/cache lifecycle diagnostic — PASS, including partial scalar
+  preparation, repeated materialization, shared and independent spaces, and
+  cache invalidation. Objective-definition diagnostic — PASS, including the
+  rectangular gradient action. Memory, spatial, and URANS closure owner
+  diagnostics — PASS; reported memory fit residual `3.88345e-16`, spatial rank
+  `1/1` with zero residual, URANS policy/projection errors zero.
+- Final executable 2+2-rank E:E MPMD run in
+  `/tmp/neko-top-final-canonical-ee-final-exe-mini/`: 100 time steps, one outer
+  and one inner optimizer iteration, using canonical URANS-POD and the URANS
+  closure. Exit 0; `validation_passed=T`, `candidate_kept=T`, objective error
+  `4.0569823780597734e-3`, objective-gradient error
+  `2.1362985821075396e-2`. The direct-POD admissibility warnings match the
+  existing frozen-run limitation.
+- Against `/tmp/neko-top-g1-rommini-100step-baseline/`, the E:E run's stable
+  optimization fields differ by at most `3.6e-15` absolute (`1.1e-15`
+  relative); objective/validation outputs differ by at most `3.9e-15` absolute;
+  POD singular values and time coefficients differ by at most `1.8e-15` and
+  `3.9e-16`; closure diagnostics differ by at most `5.3e-14`; the four rank
+  basis files have relative L2 differences at most `1.8e-13`; and all 11
+  optimizer-checkpoint datasets differ by at most `2.0e-15`. Timing columns
+  were excluded. These are refactoring-equivalence results, not an independent
+  scientific validation.
+- Final-executable 2+2-rank F:E MPMD run in
+  `/tmp/neko-top-final-canonical-fe-e2e-rerun/`: 100 time steps, one outer and
+  one inner iteration, ordinary POD and no closure. Exit 0;
+  `validation_passed=T`, `candidate_kept=T`, objective error
+  `3.9904479316399226e-3`, objective-gradient error `1.8369140215715240e-2`.
+  This is execution coverage; the available frozen F:E fixture uses a different
+  recovery/closure pairing, so it is not an apples-to-apples baseline compare.
+
+Both MPMD cases were bounded to one optimizer outer iteration. The E:E case
+also performs its requested 100-step full-order candidate validation. A short
+ordinary-POD E:E memory-closure run completed under
+`/tmp/neko-top-final-memory-mini-rank2/` using 100 time steps and one outer and
+inner iteration. Its production fit wrote 100 samples, feature rank 4, and
+relative residual `9.8974882479646786e-1`; the optimizer exited normally but
+did not converge in its single allowed iteration, and full-order validation
+was disabled. This confirms streamed fit execution only; fit quality and
+scientific behaviour are not validated. An initial eight-mode trial stopped
+at the closure's recovery-rank guard after boundary projection reduced the ROM
+forward rank to 7; the two-mode trial kept recovered and ROM ranks aligned.
+GPU/HIP remains UNVERIFIED; deployment commands and known scientific
+limitations remain in `docs/rom/configuration.md`.
