@@ -3903,3 +3903,10 @@ still-open streamed production-fit and constrained optimizer comparisons.
 
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_rugby_ball_urans_closure_owner_diagnostic -j2` — exit 0.
 - All three diagnostics from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with `OMP_NUM_THREADS=1` — exit 0.
+
+## Current supported-formulation and transform checks (`92050b9`)
+
+- `/scratch/nobis/POSTDOC/PYSEMTOOLS/miniconda3/.conda/envs/pySEMTools/bin/python3 tests/rom_rugby_ball/formulation_configuration_diagnostic.py` — exit 0; both available cases, all four supported basis pairs, and invalid-pair rejection checked.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; algebraic transform JVP/VJP relative error `3.4694e-18`.
+
+These do not close the open production mapped-pullback, projected-adjoint, vector-potential runtime, or constrained optimizer gates.
