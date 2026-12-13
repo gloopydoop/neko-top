@@ -2023,110 +2023,42 @@ contains
   subroutine rom_problem_update_adaptive_modes(this, mapped)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(in) :: mapped
-    type(vector_t), pointer :: ratio
-    type(vector_t), pointer :: reference_difference
-    type(vector_t), pointer :: transform_factor
-    type(field_t), pointer :: field, gx, gy
-    integer :: ratio_index, reference_difference_index
-    integer :: transform_factor_index
-    integer :: field_index, gx_index, gy_index
-    integer :: n
-    real(kind=rp) :: timer_start
     real(kind=rp) :: apply_seconds, gradient_seconds
-    logical :: shared_trial_test_modes
-    logical :: project_candidate
 
-    if (.not. this%basis%has_reference()) call neko_error( &
-         'design-dependent ROM reference modes are not available')
     if (.not. associated(this%simulation)) call neko_error( &
          'design-dependent ROM has no bound simulation mesh')
-    n = mapped%size()
-    shared_trial_test_modes = this%basis%active_modes_can_share( &
-         this%petrov_galerkin,this%forward_constrained_enriched)
-    if (n /= this%basis%transform_reference_size()) call neko_error( &
-         'design-dependent ROM mapped field has the wrong size')
-    call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)
-    call neko_scratch_registry%request_vector(reference_difference, &
-         reference_difference_index, n, .true.)
-    if (this%basis_transform == 'vector_potential') &
-         call neko_scratch_registry%request_vector(transform_factor, &
-         transform_factor_index, n, .true.)
-    timer_start = real(MPI_WTIME(),rp)
-    if (this%basis_transform == 'vector_potential') then
-       call this%basis%prepare_transform_candidate(mapped, &
-            this%basis_transform_tau,ratio,reference_difference, &
-            project_candidate,transform_factor)
-    else
-       call this%basis%prepare_transform_candidate(mapped, &
-            this%basis_transform_tau,ratio,reference_difference, &
-            project_candidate)
-    end if
-
-    call neko_scratch_registry%request_field(field, field_index, &
-         this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gx, gx_index, &
-         this%simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(gy, gy_index, &
-         this%simulation%fluid%u%dof, .true.)
     if (this%has_scalar) then
-       if (this%basis_transform == 'vector_potential') then
-          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
-               this%admissibility_tolerance,project_candidate,field,gx,gy, &
-               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
-               shared_trial_test_modes,apply_seconds,gradient_seconds, &
-               transform_factor,this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
-               this%simulation%scalars%scalar_fields(1)%scalar%c_Xh)
-       else
-          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
-               this%admissibility_tolerance,project_candidate,field,gx,gy, &
-               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
-               shared_trial_test_modes,apply_seconds,gradient_seconds, &
-               scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
-               scalar_coefs=this%simulation%scalars%scalar_fields(1)%scalar%c_Xh)
-       end if
+       call this%basis%update_from_design(this%simulation%fluid,mapped, &
+            this%weights,this%simulation%fluid%u,this%simulation%fluid%v, &
+            this%simulation%fluid%w,this%simulation%fluid%u%dof, &
+            this%simulation%fluid%c_Xh,this%basis_transform, &
+            this%basis_transform_tau,this%admissibility_tolerance, &
+            this%petrov_galerkin,this%forward_constrained_enriched, &
+            this%experimental_algebraic .or. &
+            this%basis_transform == 'vector_potential',apply_seconds, &
+            gradient_seconds,this%adaptive_strong_divergence, &
+            this%adaptive_weak_continuity,this%adaptive_boundary_residual, &
+            scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
+            scalar_coefs=this%simulation%scalars%scalar_fields(1)%scalar%c_Xh)
     else
-       if (this%basis_transform == 'vector_potential') then
-          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
-               this%admissibility_tolerance,project_candidate,field,gx,gy, &
-               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
-               shared_trial_test_modes,apply_seconds,gradient_seconds,transform_factor)
-       else
-          call this%basis%update_adaptive_velocity(this%simulation%fluid,ratio, &
-               this%admissibility_tolerance,project_candidate,field,gx,gy, &
-               this%simulation%fluid%u%dof,this%simulation%fluid%c_Xh, &
-               shared_trial_test_modes,apply_seconds,gradient_seconds)
-       end if
+       call this%basis%update_from_design(this%simulation%fluid,mapped, &
+            this%weights,this%simulation%fluid%u,this%simulation%fluid%v, &
+            this%simulation%fluid%w,this%simulation%fluid%u%dof, &
+            this%simulation%fluid%c_Xh,this%basis_transform, &
+            this%basis_transform_tau,this%admissibility_tolerance, &
+            this%petrov_galerkin,this%forward_constrained_enriched, &
+            this%experimental_algebraic .or. &
+            this%basis_transform == 'vector_potential',apply_seconds, &
+            gradient_seconds,this%adaptive_strong_divergence, &
+            this%adaptive_weak_continuity,this%adaptive_boundary_residual)
     end if
     if (this%basis_transform == 'vector_potential') then
        this%potential_transform_seconds = this%potential_transform_seconds + &
             apply_seconds
     end if
     this%basis_adaptation_seconds = this%basis_adaptation_seconds + apply_seconds
-    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index])
-    nullify(field,gx,gy)
     this%spatial_mode_derivatives_seconds = &
          this%spatial_mode_derivatives_seconds + gradient_seconds
-    this%adaptive_strong_divergence = 0.0_rp
-    this%adaptive_weak_continuity = 0.0_rp
-    this%adaptive_boundary_residual = 0.0_rp
-    if (this%experimental_algebraic .or. &
-         this%basis_transform == 'vector_potential') then
-       select type (fluid => this%simulation%fluid)
-       type is (fluid_pnpn_t)
-          call this%basis%diagnose_active_velocity_modes(fluid,this%weights, &
-               this%adaptive_strong_divergence,this%adaptive_weak_continuity, &
-               this%adaptive_boundary_residual)
-       class default
-          call neko_error('adaptive ROM diagnostics require a Pn/Pn fluid')
-       end select
-       nullify(field,gx,gy)
-    end if
-    call this%basis%mark_active_values_changed()
-    call neko_scratch_registry%relinquish_vector([ratio_index, reference_difference_index])
-    if (this%basis_transform == 'vector_potential') &
-         call neko_scratch_registry%relinquish_vector(transform_factor_index)
-    nullify(ratio, reference_difference)
-    nullify(transform_factor)
   end subroutine rom_problem_update_adaptive_modes
 
   !> Project a reduced density onto the physical design representation.

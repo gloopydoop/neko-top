@@ -190,6 +190,8 @@ module rom_basis
           rom_basis_apply_adaptive_velocity
      procedure, pass(this) :: update_adaptive_velocity => &
           rom_basis_update_adaptive_velocity
+     procedure, pass(this) :: update_from_design => &
+          rom_basis_update_from_design
      procedure, pass(this) :: compute_pod_overlaps => &
           rom_basis_compute_pod_overlaps
      procedure, pass(this) :: compute_family_cross_mass => &
@@ -576,6 +578,106 @@ contains
     end if
     gradient_seconds = real(MPI_WTIME(),rp)-started
   end subroutine rom_basis_update_adaptive_velocity
+
+  !> Own the full design-to-active-basis update and its temporary storage.
+  !! The problem supplies only mesh fields, native maps, metric weights and
+  !! transform policy; the basis owns candidate construction, mode updates,
+  !! derivative preparation, optional admissibility diagnostics and revisions.
+  subroutine rom_basis_update_from_design(this, fluid, mapped, weights, u, v, w, &
+       velocity_dof, velocity_coefs, transform, tau, admissibility_tolerance, &
+       petrov, constrained_test, diagnose, apply_seconds, gradient_seconds, &
+       strong_divergence, weak_continuity, boundary_residual, scalar_dof, &
+       scalar_coefs)
+    class(rom_basis_t), intent(inout) :: this
+    class(*), intent(inout) :: fluid
+    type(vector_t), intent(in) :: mapped, weights
+    type(field_t), intent(inout) :: u, v, w
+    type(dofmap_t), intent(in) :: velocity_dof
+    type(coef_t), intent(in) :: velocity_coefs
+    character(len=*), intent(in) :: transform
+    real(kind=rp), intent(in) :: tau, admissibility_tolerance
+    logical, intent(in) :: petrov, constrained_test, diagnose
+    real(kind=rp), intent(out) :: apply_seconds, gradient_seconds
+    real(kind=rp), intent(out) :: strong_divergence, weak_continuity
+    real(kind=rp), intent(out) :: boundary_residual
+    type(dofmap_t), intent(in), optional :: scalar_dof
+    type(coef_t), intent(in), optional :: scalar_coefs
+    type(vector_t), pointer :: ratio, reference_difference, transform_factor
+    type(field_t), pointer :: field, gx, gy
+    integer :: ratio_index, reference_difference_index, transform_factor_index
+    integer :: field_index, gx_index, gy_index, n
+    logical :: project_candidate, share_trial_test
+
+    if (.not. this%has_reference()) call neko_error( &
+         'design-dependent ROM reference modes are not available')
+    n = mapped%size()
+    if (n /= this%transform_reference_size()) call neko_error( &
+         'design-dependent ROM mapped field has the wrong size')
+    if (present(scalar_dof) .neqv. present(scalar_coefs)) call neko_error( &
+         'adaptive basis update requires both scalar gradient inputs')
+    share_trial_test = this%active_modes_can_share(petrov,constrained_test)
+    call neko_scratch_registry%request_vector(ratio,ratio_index,n,.true.)
+    call neko_scratch_registry%request_vector(reference_difference, &
+         reference_difference_index,n,.true.)
+    if (transform == 'vector_potential') &
+         call neko_scratch_registry%request_vector(transform_factor, &
+         transform_factor_index,n,.true.)
+    if (transform == 'vector_potential') then
+       call this%prepare_transform_candidate(mapped,tau,ratio, &
+            reference_difference,project_candidate,transform_factor)
+    else
+       call this%prepare_transform_candidate(mapped,tau,ratio, &
+            reference_difference,project_candidate)
+    end if
+
+    call neko_scratch_registry%request_field(field,field_index,velocity_dof,.true.)
+    call neko_scratch_registry%request_field(gx,gx_index,velocity_dof,.true.)
+    call neko_scratch_registry%request_field(gy,gy_index,velocity_dof,.true.)
+    if (transform == 'vector_potential') then
+       if (present(scalar_dof)) then
+          call this%update_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+               project_candidate,field,gx,gy,velocity_dof,velocity_coefs, &
+               share_trial_test,apply_seconds,gradient_seconds,transform_factor, &
+               scalar_dof,scalar_coefs)
+       else
+          call this%update_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+               project_candidate,field,gx,gy,velocity_dof,velocity_coefs, &
+               share_trial_test,apply_seconds,gradient_seconds,transform_factor)
+       end if
+    else
+       if (present(scalar_dof)) then
+          call this%update_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+               project_candidate,field,gx,gy,velocity_dof,velocity_coefs, &
+               share_trial_test,apply_seconds,gradient_seconds, &
+               scalar_dof=scalar_dof,scalar_coefs=scalar_coefs)
+       else
+          call this%update_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
+               project_candidate,field,gx,gy,velocity_dof,velocity_coefs, &
+               share_trial_test,apply_seconds,gradient_seconds)
+       end if
+    end if
+    call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index])
+    nullify(field,gx,gy)
+
+    strong_divergence = 0.0_rp
+    weak_continuity = 0.0_rp
+    boundary_residual = 0.0_rp
+    if (diagnose) then
+       select type (fluid)
+       type is (fluid_pnpn_t)
+          call this%diagnose_active_velocity_modes(fluid,weights, &
+               strong_divergence,weak_continuity,boundary_residual)
+       class default
+          call neko_error('adaptive ROM diagnostics require a Pn/Pn fluid')
+       end select
+    end if
+    call this%mark_active_values_changed()
+    call neko_scratch_registry%relinquish_vector( &
+         [ratio_index,reference_difference_index])
+    if (transform == 'vector_potential') &
+         call neko_scratch_registry%relinquish_vector(transform_factor_index)
+    nullify(ratio,reference_difference,transform_factor)
+  end subroutine rom_basis_update_from_design
 
   !> Project Neko's homogeneous initial state into the active trial dictionary.
   !! The local weighted inner products are globally reduced once after all
