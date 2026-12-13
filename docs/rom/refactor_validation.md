@@ -2732,8 +2732,8 @@ together.
 Checks on the CPU:
 
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_basis_transform_contract_diagnostic ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j2` — exit 0.
-- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; JVP/VJP relative error `3.4694e-18`.
-- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; 8 modes, objective `1.88349396e+01`. The existing experimental algebraic warning remains.
+- `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_basis_transform_contract_diagnostic` — exit 0; JVP/VJP relative error `3.4694e-18`.
+- `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin`, working directory `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; 8 modes, objective `1.88349396e+01`. The existing experimental algebraic warning remains.
 - Full CPU `neko-top`, `ROM_low_Re_mini`, and `ROM_rugby_ball_diagnostics` aggregate build — exit 0.
 
 No performance claim is made; GPU execution and the scientific admissibility
