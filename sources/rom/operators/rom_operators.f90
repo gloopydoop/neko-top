@@ -102,10 +102,7 @@ module rom_operators
           rom_operators_can_reuse_projected_tensor
      procedure :: copy_projected_tensor => rom_operators_copy_projected_tensor
      procedure :: store_projected_tensor => rom_operators_store_projected_tensor
-     procedure :: assemble_forward_spatial => rom_operators_assemble_forward_spatial
      procedure :: assemble_test_spatial => rom_operators_assemble_test_spatial
-     procedure :: assemble_molecular_full_stress => &
-          rom_operators_assemble_molecular_full_stress
      procedure :: build_scalar_transport_cache => &
           rom_operators_build_scalar_transport_cache
      procedure :: prepare_fixed_scalar_transport_cache => &
@@ -133,6 +130,8 @@ module rom_operators
      procedure :: record_scalar_mixing_cache_hit => &
           rom_operators_record_scalar_mixing_cache_hit
      procedure :: get_cache_hit_metrics => rom_operators_get_cache_hit_metrics
+     procedure :: prepare_quadratic_blocks => &
+          rom_operators_prepare_quadratic_blocks
      procedure :: assemble_cached_trial_metric => &
           rom_operators_assemble_cached_trial_metric
      procedure :: assemble_cached_test_metric => &
@@ -562,24 +561,25 @@ contains
   !! Fixed and adaptive basis paths share this publication and storage
   !! lifecycle while retaining their separate spatial assembly policies.
   subroutine rom_operators_set_forward_blocks(this, mass, trial_mass, linear, &
-       implicit_linear, constant, quadratic)
+       implicit_linear, constant)
     class(rom_operators_t), intent(inout) :: this
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
     type(vector_t), intent(in) :: constant
-    type(matrix_t), intent(in) :: quadratic(:)
-    integer :: r, i, j
+    integer :: r, i
 
     r = constant%size()
     if (r < 1 .or. mass%get_nrows() /= r .or. mass%get_ncols() /= r .or. &
          trial_mass%get_nrows() /= r .or. trial_mass%get_ncols() /= r .or. &
          linear%get_nrows() /= r .or. linear%get_ncols() /= r .or. &
-         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r .or. &
-         size(quadratic) /= r) call neko_error( &
+         implicit_linear%get_nrows() /= r .or. implicit_linear%get_ncols() /= r) &
+         call neko_error( &
          'assembled ROM forward blocks have inconsistent dimensions')
-    do i = 1,r
-       if (quadratic(i)%get_nrows() /= r .or. quadratic(i)%get_ncols() /= r) &
-            call neko_error('assembled ROM quadratic block has inconsistent dimensions')
-    end do
+    if (.not. allocated(this%quadratic)) &
+         call neko_error('assembled ROM quadratic tensor is not operator-owned')
+    if (size(this%quadratic) /= r .or. &
+         any([(this%quadratic(i)%get_nrows(),i=1,size(this%quadratic))] /= r) .or. &
+         any([(this%quadratic(i)%get_ncols(),i=1,size(this%quadratic))] /= r)) &
+         call neko_error('operator-owned ROM quadratic tensor has inconsistent dimensions')
 
     if (this%mass%get_nrows() /= r .or. this%mass%get_ncols() /= r) &
          call this%mass%init(r,r)
@@ -593,31 +593,6 @@ contains
     this%mass%x = mass%x; this%trial_mass%x = trial_mass%x
     this%fixed_linear%x = linear%x; this%fixed_implicit%x = implicit_linear%x
     this%fixed_constant%x = constant%x
-    if (allocated(this%quadratic)) then
-       if (size(this%quadratic) /= r) then
-          do i = 1,size(this%quadratic)
-             call this%quadratic(i)%free()
-          end do
-          deallocate(this%quadratic)
-       else
-          do i = 1,r
-             if (this%quadratic(i)%get_nrows() /= r .or. &
-                  this%quadratic(i)%get_ncols() /= r) then
-                do j = 1,size(this%quadratic)
-                   call this%quadratic(j)%free()
-                end do
-                deallocate(this%quadratic)
-                exit
-             end if
-          end do
-       end if
-    end if
-    if (.not. allocated(this%quadratic)) allocate(this%quadratic(r))
-    do i = 1,r
-       if (this%quadratic(i)%get_nrows() /= r .or. &
-            this%quadratic(i)%get_ncols() /= r) call this%quadratic(i)%init(r,r)
-       this%quadratic(i)%x = quadratic(i)%x
-    end do
   end subroutine rom_operators_set_forward_blocks
 
   !> Replace the independent enriched test-space mass and linear blocks.
@@ -678,53 +653,56 @@ contains
 
   !> Publish spatial terms while retaining the already prepared fixed metrics.
   subroutine rom_operators_set_fixed_spatial_terms(this, linear, implicit_linear, &
-       constant, quadratic)
+       constant)
     class(rom_operators_t), intent(inout) :: this
-    type(matrix_t), intent(in) :: linear, implicit_linear, quadratic(:)
+    type(matrix_t), intent(in) :: linear, implicit_linear
     type(vector_t), intent(in) :: constant
-    integer :: r, i, j
+    integer :: r, i
 
     r = constant%size()
     if (r < 1 .or. this%mass%get_nrows() /= r .or. &
          this%trial_mass%get_nrows() /= r .or. linear%get_nrows() /= r .or. &
          linear%get_ncols() /= r .or. implicit_linear%get_nrows() /= r .or. &
-         implicit_linear%get_ncols() /= r .or. size(quadratic) /= r) &
+         implicit_linear%get_ncols() /= r) &
          call neko_error('fixed ROM spatial blocks have inconsistent dimensions')
-    do i = 1,r
-       if (quadratic(i)%get_nrows() /= r .or. quadratic(i)%get_ncols() /= r) &
-            call neko_error('fixed ROM quadratic block has inconsistent dimensions')
-    end do
+    if (.not. allocated(this%quadratic)) &
+         call neko_error('fixed ROM quadratic tensor is not operator-owned')
+    if (size(this%quadratic) /= r .or. &
+         any([(this%quadratic(i)%get_nrows(),i=1,size(this%quadratic))] /= r) .or. &
+         any([(this%quadratic(i)%get_ncols(),i=1,size(this%quadratic))] /= r)) &
+         call neko_error('fixed ROM quadratic tensor has inconsistent dimensions')
     call rom_operators_ensure_matrix(this%fixed_linear,r,r)
     call rom_operators_ensure_matrix(this%fixed_implicit,r,r)
     this%fixed_linear%x = linear%x
     this%fixed_implicit%x = implicit_linear%x
     call this%fixed_constant%init(r)
     this%fixed_constant%x = constant%x
+  end subroutine rom_operators_set_fixed_spatial_terms
+
+  !> Ensure that the operator-owned quadratic tensor has the active square
+  !! rank. Same-rank assembly retains the matrix allocations in place.
+  subroutine rom_operators_prepare_quadratic_blocks(this, rank)
+    class(rom_operators_t), intent(inout) :: this
+    integer, intent(in) :: rank
+    integer :: i
+
+    if (rank < 1) call neko_error('ROM quadratic tensor rank must be positive')
     if (allocated(this%quadratic)) then
-       if (size(this%quadratic) /= r) then
+       if (size(this%quadratic) /= rank) then
           do i = 1,size(this%quadratic)
              call this%quadratic(i)%free()
           end do
           deallocate(this%quadratic)
-       else
-          do i = 1,r
-             if (this%quadratic(i)%get_nrows() /= r .or. &
-                  this%quadratic(i)%get_ncols() /= r) then
-                do j = 1,size(this%quadratic)
-                   call this%quadratic(j)%free()
-                end do
-                deallocate(this%quadratic)
-                exit
-             end if
-          end do
        end if
     end if
-    if (.not. allocated(this%quadratic)) allocate(this%quadratic(r))
-    do i = 1,r
-       call rom_operators_ensure_matrix(this%quadratic(i),r,r)
-       this%quadratic(i)%x = quadratic(i)%x
+    if (.not. allocated(this%quadratic)) allocate(this%quadratic(rank))
+    do i = 1,rank
+       if (this%quadratic(i)%get_nrows() /= rank .or. &
+            this%quadratic(i)%get_ncols() /= rank) &
+            call this%quadratic(i)%init(rank,rank)
+       this%quadratic(i)%x = 0.0_rp
     end do
-  end subroutine rom_operators_set_fixed_spatial_terms
+  end subroutine rom_operators_prepare_quadratic_blocks
 
   !> Assemble and publish the fixed-basis Galerkin/Petrov spatial blocks.
   !! Basis metrics remain evaluated by the basis owner; this routine owns
@@ -743,9 +721,8 @@ contains
     type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
     type(matrix_t), pointer :: linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
-    type(matrix_t), allocatable :: quadratic_local(:)
     type(vector_t), pointer :: constant_local, enriched_constant_local
-    integer :: r, e, i
+    integer :: r, e
     integer :: linear_index, implicit_index, constant_index
     integer :: enriched_mass_index, enriched_linear_index, enriched_implicit_index
     integer :: enriched_constant_index
@@ -756,7 +733,7 @@ contains
     if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
          .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
          call neko_error('fixed scalar ROM assembly is missing scalar inputs')
-    allocate(quadratic_local(r))
+    call this%prepare_quadratic_blocks(r)
     call neko_scratch_registry%request_matrix(linear_local,linear_index,r,r,.true.)
     call neko_scratch_registry%request_matrix(implicit_local,implicit_index,r,r,.true.)
     call neko_scratch_registry%request_vector(constant_local,constant_index,r,.true.)
@@ -768,11 +745,13 @@ contains
     end if
 
     if (has_scalar) then
-       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
             petrov,dealias,.not. full_stress,linear_local,constant_local, &
-            implicit_local,quadratic_local,scalar_metric_weight=basis%scalar_metric_weight, &
+            implicit_local,this%quadratic,this%scalar_diffusion_cache, &
+            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
+            scalar_metric_weight=basis%scalar_metric_weight, &
             scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
             test_scalar_modes=basis%test_scalar_modes, &
             test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
@@ -780,11 +759,13 @@ contains
             scalar_diffusivity=scalar_diffusivity,overintegration=overintegration, &
             molecular_full_stress=full_stress)
     else
-       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
             petrov,dealias,.not. full_stress,linear_local,constant_local, &
-            implicit_local,quadratic_local,overintegration=overintegration, &
+            implicit_local,this%quadratic,this%scalar_diffusion_cache, &
+            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
+            overintegration=overintegration, &
             molecular_full_stress=full_stress)
     end if
     if (constrained_enriched) then
@@ -806,8 +787,7 @@ contains
                overintegration=overintegration)
        end if
     end if
-    call this%set_fixed_spatial_terms(linear_local,implicit_local,constant_local, &
-         quadratic_local)
+    call this%set_fixed_spatial_terms(linear_local,implicit_local,constant_local)
     if (constrained_enriched) call this%set_enriched_blocks(enriched_mass_local, &
          enriched_linear_local,enriched_implicit_local)
 
@@ -818,10 +798,6 @@ contains
             enriched_linear_index,enriched_implicit_index])
        call neko_scratch_registry%relinquish_vector(enriched_constant_index)
     end if
-    do i = 1,r
-       call quadratic_local(i)%free()
-    end do
-    deallocate(quadratic_local)
     nullify(linear_local,implicit_local,constant_local)
     nullify(enriched_mass_local,enriched_linear_local,enriched_implicit_local, &
          enriched_constant_local)
@@ -845,9 +821,8 @@ contains
     real(kind=rp), intent(out) :: forward_seconds, adjoint_seconds, mass_condition
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
-    type(matrix_t), allocatable :: quadratic_local(:)
     type(vector_t), pointer :: constant_local, e_constant_local
-    integer :: r, e, i, mass_rank, adjoint_scalar_rank
+    integer :: r, e, mass_rank, adjoint_scalar_rank
     integer :: mass_index, trial_mass_index, linear_index, implicit_index, constant_index
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
     real(kind=rp) :: started
@@ -875,7 +850,7 @@ contains
                scalar_lift_revision)
        end if
     end if
-    allocate(quadratic_local(r))
+    call this%prepare_quadratic_blocks(r)
     call neko_scratch_registry%request_matrix(mass_local,mass_index,r,r,.true.)
     call neko_scratch_registry%request_matrix(trial_mass_local,trial_mass_index,r,r,.true.)
     call neko_scratch_registry%request_matrix(linear_local,linear_index,r,r,.true.)
@@ -890,21 +865,25 @@ contains
          .not. constrained_enriched,mass_rank,mass_condition)
     if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
     if (has_scalar) then
-       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
             .false.,.false.,.true.,linear_local,constant_local,implicit_local, &
-            quadratic_local,scalar_metric_weight=basis%scalar_metric_weight, &
+            this%quadratic,this%scalar_diffusion_cache, &
+            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit, &
+            scalar_metric_weight=basis%scalar_metric_weight, &
             scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
             test_scalar_modes=basis%test_scalar_modes, &
             test_scalar_gradients=basis%test_scalar_gradients, &
             lift_scalar=lift_scalar,lift_scalar_gradient=lift_scalar_gradients, &
             scalar_diffusivity=scalar_diffusivity,reuse_scalar_cache=reuse_scalar_cache)
     else
-       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+       call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            .false.,.false.,.true.,linear_local,constant_local,implicit_local,quadratic_local)
+            .false.,.false.,.true.,linear_local,constant_local,implicit_local, &
+            this%quadratic,this%scalar_diffusion_cache, &
+            this%scalar_diffusion_lift_cache,this%scalar_transport_cache_hit)
     end if
     forward_seconds = real(MPI_WTIME(),rp)-started
 
@@ -936,7 +915,7 @@ contains
        call this%set_enriched_blocks(e_mass_local,e_linear_local,e_implicit_local)
     end if
     call this%set_forward_blocks(mass_local,trial_mass_local,linear_local, &
-         implicit_local,constant_local,quadratic_local)
+         implicit_local,constant_local)
 
     call neko_scratch_registry%relinquish_vector(constant_index)
     call neko_scratch_registry%relinquish_matrix([mass_index,trial_mass_index, &
@@ -945,10 +924,6 @@ contains
        call neko_scratch_registry%relinquish_matrix([e_mass_index,e_linear_index,e_implicit_index])
        call neko_scratch_registry%relinquish_vector(e_constant_index)
     end if
-    do i = 1,r
-       call quadratic_local(i)%free()
-    end do
-    deallocate(quadratic_local)
     nullify(mass_local,trial_mass_local,linear_local,implicit_local,constant_local)
     nullify(e_mass_local,e_linear_local,e_implicit_local,e_constant_local)
   end subroutine rom_operators_assemble_adaptive_spatial_blocks
@@ -995,9 +970,8 @@ contains
   !> Add the molecular full-stress diffusion block to local reduced operators.
   !! The supplied basis gradients and lift remain owned by the basis/lift;
   !! this operation owns only temporary strain and reduced operator storage.
-  subroutine rom_operators_assemble_molecular_full_stress(this, weights, &
+  subroutine rom_operators_assemble_molecular_full_stress(weights, &
        velocity_gradients, lift_gradients, nu, implicit, constant)
-    class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights
     type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
     real(kind=rp), intent(in) :: nu
@@ -1050,20 +1024,24 @@ contains
   !! setup order while still sharing the scalar path with adaptive assembly.
   !! The optional full-stress selector composes velocity convection, molecular
   !! stress and scalar transport in the fixed-path production order.
-  subroutine rom_operators_assemble_forward_spatial(this, weights, velocity_modes, &
+  subroutine rom_operators_assemble_forward_spatial(weights, velocity_modes, &
        velocity_gradients, test_velocity_modes, test_velocity_gradients, lift_velocity, &
        lift_gradient, nu, petrov, dealias, include_velocity_diffusion, linear, constant, &
-       implicit_linear, quadratic, scalar_metric_weight, scalar_modes, scalar_gradients, &
+       implicit_linear, quadratic, scalar_diffusion_cache, &
+       scalar_diffusion_lift_cache, scalar_transport_cache_hit, &
+       scalar_metric_weight, scalar_modes, scalar_gradients, &
        test_scalar_modes, test_scalar_gradients, lift_scalar, lift_scalar_gradient, &
        scalar_diffusivity, overintegration, reuse_scalar_cache, velocity_terms, &
        molecular_full_stress)
-    class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, velocity_modes(:,:), velocity_gradients(:,:,:)
     type(vector_t), intent(in) :: test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
     type(vector_t), intent(in) :: lift_velocity(:), lift_gradient(:,:)
     real(kind=rp), intent(in) :: nu
     logical, intent(in) :: petrov, dealias, include_velocity_diffusion
     type(matrix_t), intent(inout) :: linear, implicit_linear, quadratic(:)
+    type(matrix_t), intent(in) :: scalar_diffusion_cache
+    type(vector_t), intent(in) :: scalar_diffusion_lift_cache
+    real(kind=rp), intent(inout) :: scalar_transport_cache_hit
     type(vector_t), intent(inout) :: constant
     real(kind=rp), intent(in), optional :: scalar_metric_weight
     type(vector_t), intent(in), optional :: scalar_modes(:), scalar_gradients(:,:)
@@ -1123,7 +1101,7 @@ contains
     ! replacement policy with the operator owner: velocity convection first,
     ! then the stress diffusion/constant, then optional scalar transport.
     if (assemble_velocity .and. use_full_stress) &
-         call this%assemble_molecular_full_stress(weights,velocity_gradients, &
+         call rom_operators_assemble_molecular_full_stress(weights,velocity_gradients, &
               lift_gradient,nu,implicit_linear,constant)
 
     if (.not. present(scalar_modes)) return
@@ -1153,9 +1131,9 @@ contains
             scalar_modes, velocity_gradients, scalar_gradients, scalar_modes, &
             scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, &
             scalar_diffusivity, linear, constant, quadratic, implicit_linear, include_diffusion=.false.)
-       implicit_linear%x = implicit_linear%x + this%scalar_diffusion_cache%x
-       constant%x = constant%x + this%scalar_diffusion_lift_cache%x
-       this%scalar_transport_cache_hit = 1.0_rp
+       implicit_linear%x = implicit_linear%x + scalar_diffusion_cache%x
+       constant%x = constant%x + scalar_diffusion_lift_cache%x
+       scalar_transport_cache_hit = 1.0_rp
     else if (petrov) then
        call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, velocity_modes, &
             scalar_modes, velocity_gradients, scalar_gradients, test_scalar_modes, &

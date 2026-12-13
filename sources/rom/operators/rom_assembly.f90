@@ -1011,7 +1011,8 @@ contains
          size(trial_gradients,2) /= r .or. size(trial_gradients,3) /= 3 .or. &
          size(quadratic) /= e) error stop 'ROM convection assembly shape mismatch'
     do field = 1, e
-       call quadratic(field)%init(r, r)
+       if (quadratic(field)%get_nrows() /= r .or. &
+            quadratic(field)%get_ncols() /= r) call quadratic(field)%init(r,r)
        quadratic(field)%x = 0.0_rp
     end do
     if (NEKO_BCKND_DEVICE == 0 .and. kind(0.0_rp) == kind(0.0_dp) .and. &
