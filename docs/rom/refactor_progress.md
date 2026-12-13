@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `4a3acf0` (reusable adjoint output workspace, basis-owned
+implementation: `2c10c82` (reusable adjoint output workspace, basis-owned
 adaptive reference teardown, and direct closure-owner dispatch);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
@@ -175,6 +175,8 @@ still unverified.
 At `4a3acf0`, physical-adjoint output conversion reuses its dense solve and
 RHS storage across same-shape writes. The reduced BDF1 transpose/FD diagnostic
 and full CPU aggregate build pass.
+At `2c10c82`, that diagnostic also exercises rebuilding the workspace for a
+changed reduced rank and RHS shape; the check passes.
 
 ## Resume and records
 

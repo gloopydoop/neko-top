@@ -2843,3 +2843,8 @@ OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_bal
 ```
 
 No timing claim is made; GPU runtime remains unverified.
+
+At `2c10c82`, the reduced BDF1 diagnostic also changes the workspace from a
+2-by-2 solve with two RHS columns to a 1-by-1 solve. It passes the changed-rank
+rebuild check as well as the same-shape reuse and transpose/FD checks. The
+diagnostic target rebuild and run both exit 0.

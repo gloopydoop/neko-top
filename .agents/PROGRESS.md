@@ -199,3 +199,7 @@ unverified.
 At `4a3acf0`, physical-adjoint output conversion retains same-shape dense
 workspace storage across writes. The Release CPU app/diagnostic aggregate and
 the reduced BDF1 transpose/FD diagnostic pass; GPU runtime remains unverified.
+
+At `2c10c82`, the reduced adjoint diagnostic also verifies workspace rebuild
+when reduced rank/RHS dimensions change; it passes with FD relative error
+`1.0598e-12`.
