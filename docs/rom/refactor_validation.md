@@ -2946,3 +2946,19 @@ OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_bal
 The algebraic PDE and objective formulae are unchanged. This package does not
 complete P3B: fixed/adaptive spatial assembly, selective invalidation, and
 constrained enriched integration still need coverage.
+
+## Reusable Brinkman contraction storage (`9c923e6`)
+
+The operator owner now retains the reduced result vector used by forward and
+constrained enriched Brinkman contractions. `rom_assemble_brinkman_petrov`
+accepts an optional caller-owned workspace; existing callers without one keep
+the previous local allocation lifecycle. The operator workspace grows to the
+largest observed test rank and is freed with `rom_operators_t`. This is a
+storage ownership change only; no timing or performance claim is made.
+
+The integrated Release CPU app and diagnostic aggregate build pass. The
+adaptive candidate smoke completes with objective `1.88349396E+01`; the
+one-rank packed-vs-legacy assembly check passes at tolerance `5e-13`, with
+maximum relative error `4.23e-16`. The nonorthogonal F:A test passes with the
+same trajectory/objective/sensitivity errors and `3.0570e-13` FD error
+recorded above.

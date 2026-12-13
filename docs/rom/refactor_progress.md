@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bac6ab0` (candidate Brinkman blocks assembled by
+implementation: `9c923e6` (candidate Brinkman contraction storage retained by
 `rom_operators_t`);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
@@ -207,6 +207,14 @@ diagnostic aggregate compile; adaptive candidate smoke, one-rank assembly
 equivalence and nonorthogonal F:A regression pass. P3B remains partial: unify
 fixed/adaptive spatial assembly and verify selective invalidation and
 constrained enriched integration. G2/G3/G6/G8 remain partial.
+
+At `9c923e6`, the operator owner retains a high-water result workspace for
+forward and enriched Brinkman contractions; legacy callers retain the
+allocating adapter. This keeps workspace ownership with candidate operators
+and changes no arithmetic. The Release CPU app/diagnostic aggregate build,
+adaptive smoke, one-rank assembly comparison and nonorthogonal F:A regression
+pass. No performance claim is made. Continue P3B with fixed/adaptive spatial
+assembly and invalidation; G2/G3/G6/G8 remain partial.
 
 ## Resume and records
 

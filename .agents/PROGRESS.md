@@ -231,3 +231,10 @@ one-rank assembly equivalence (max relative error `4.23e-16`) and nonorthogonal
 F:A trajectory/objective/sensitivity plus FD checks pass. Continue P3B with
 fixed/adaptive spatial assembly and cache invalidation; constrained enriched
 integration remains unverified.
+
+At `9c923e6`, the operator owner retains the Brinkman contraction result
+workspace at high-water rank while preserving the original local-allocation
+path for other callers. CPU aggregate build, adaptive smoke, one-rank assembly
+equivalence (maximum relative error `4.23e-16`) and nonorthogonal F:A
+regression pass. No performance claim; GPU unavailable. Continue fixed/adaptive
+spatial assembly and cache invalidation within P3B.

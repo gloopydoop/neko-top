@@ -404,3 +404,10 @@ Retain the existing Galerkin/Petrov kernels and assembly order. CPU app and
 diagnostic aggregate build, adaptive smoke, CPU assembly equivalence and
 nonorthogonal F:A checks pass. Fixed/adaptive spatial unification and
 constrained enriched integration remain open.
+D189 — 2026-12-13 / Brinkman scratch lifetime / integrated at `9c923e6`: Add
+an optional contraction-result workspace to the existing Brinkman assembly
+routine and retain it at the operator-owner lifetime. Grow to the largest
+observed rank; keep the local-allocation path for callers without a workspace.
+No arithmetic or collectives change. Release CPU aggregate, adaptive smoke,
+one-rank assembly comparison and nonorthogonal F:A regression pass. No timing
+claim is made; GPU remains unverified.
