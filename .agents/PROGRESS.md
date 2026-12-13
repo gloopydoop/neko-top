@@ -13,6 +13,9 @@ trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 evidence; constrained production integration and G2/G3/G6/G8 gates remain
 open. The older 2+2 streamed case is still active, so continue with independent
 CPU work and do not launch a competing MPMD comparison.
+The next source package moves fixed full-stress composition into the spatial
+operator owner; the URANS owner diagnostic reports exact equality with the
+explicit reference composition. Integrated CPU build passes.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume

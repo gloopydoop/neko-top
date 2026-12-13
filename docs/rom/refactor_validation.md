@@ -3160,3 +3160,15 @@ One-rank run exits 0 at relative Frobenius error `1.0707715512780278e-16`;
 two-rank run exits 0 at `5.4563332294194593e-17`. Both are within the existing
 `5e-13` tolerance. This tests the unequal-rank operator contract; it does not
 replace the still-open constrained production trajectory comparison.
+
+## Fixed full-stress composition ownership
+
+`rom_operators_t%assemble_forward_spatial` now owns the fixed-path composition
+of velocity convection, optional molecular full stress and optional scalar
+transport. This removes the policy branch and second spatial-kernel dispatch
+from `rom_problem_assemble_fixed`. The URANS owner diagnostic compares the
+composed result with the former explicit sequence on the mini CPU mesh; all
+reduced linear, constant, implicit and quadratic block differences are exactly
+zero. The Release CPU app and full ROM diagnostic aggregate build pass. The
+2+2 streamed case remains on an older executable and does not verify this
+source change end to end.

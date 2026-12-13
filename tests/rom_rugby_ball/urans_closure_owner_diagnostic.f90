@@ -33,6 +33,7 @@ program rom_urans_closure_owner_diagnostic
   type(rom_lift_t) :: spatial_lift
   type(vector_t) :: weights
   type(vector_t), target :: velocity_gradients(3,n_modes,3)
+  type(vector_t) :: velocity_modes(3,n_modes), velocity_lift(3)
   type(vector_t) :: strain_modes(6,n_modes), lift_strain(6), nut
   type(matrix_t) :: expected_operator(n_knots)
   type(vector_t) :: expected_lift(n_knots)
@@ -41,7 +42,11 @@ program rom_urans_closure_owner_diagnostic
   type(rom_operators_t) :: operators
   type(matrix_t) :: full_stress_implicit
   type(vector_t) :: full_stress_constant, molecular_nu
+  type(matrix_t) :: composed_linear, composed_implicit, expected_linear, expected_implicit
+  type(matrix_t) :: composed_quadratic(n_modes), expected_quadratic(n_modes)
+  type(vector_t) :: composed_constant, expected_constant
   real(kind=rp) :: full_stress_operator_error, full_stress_lift_error
+  real(kind=rp) :: full_stress_policy_error
   real(kind=rp) :: nu_value
   real(kind=rp) :: expected_times(n_knots), times_error, operator_error, lift_error
   real(kind=rp), allocatable :: point_factor(:)
@@ -94,10 +99,14 @@ program rom_urans_closure_owner_diagnostic
   call weights%init(n)
   weights%x = reshape(fluid%c_Xh%B, [n])
   do d = 1, 3
+     call velocity_lift(d)%init(n)
+     velocity_lift(d)%x = 0.0_rp
      call spatial_lift%gradient_vectors(1,d)%init(n)
      call spatial_lift%gradient_vectors(2,d)%init(n)
      call spatial_lift%gradient_vectors(3,d)%init(n)
      do i = 1, n_modes
+        call velocity_modes(d,i)%init(n)
+        velocity_modes(d,i)%x = 0.01_rp*real(d+i,rp)*point_factor
         do c = 1, 3
            call velocity_gradients(c,i,d)%init(n)
         end do
@@ -150,9 +159,60 @@ program rom_urans_closure_owner_diagnostic
        ([0.2_rp,0.3_rp]-lift%x)))
   if (full_stress_operator_error > tolerance .or. full_stress_lift_error > tolerance) &
        call neko_error('operator-owned molecular full-stress assembly changed')
+
+  ! Verify the operator owner's fixed-path composition: the full-stress
+  ! policy preserves velocity convection, substitutes molecular stress, and
+  ! accumulates its lift into the shared constant block.
+  call composed_linear%init(n_modes,n_modes)
+  call composed_implicit%init(n_modes,n_modes)
+  call composed_constant%init(n_modes)
+  call expected_linear%init(n_modes,n_modes)
+  call expected_implicit%init(n_modes,n_modes)
+  call expected_constant%init(n_modes)
+  composed_linear%x = 0.0_rp; composed_implicit%x = 0.0_rp
+  composed_constant%x = 0.0_rp
+  expected_linear%x = 0.0_rp; expected_implicit%x = 0.0_rp
+  expected_constant%x = 0.0_rp
+  do i = 1, n_modes
+     call composed_quadratic(i)%init(n_modes,n_modes)
+     call expected_quadratic(i)%init(n_modes,n_modes)
+     composed_quadratic(i)%x = 0.0_rp
+     expected_quadratic(i)%x = 0.0_rp
+  end do
+  call operators%assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
+       velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
+       nu_value,.false.,.false.,.false.,composed_linear,composed_constant, &
+       composed_implicit,composed_quadratic,molecular_full_stress=.true.)
+  call operators%assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
+       velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
+       nu_value,.false.,.false.,.false.,expected_linear,expected_constant, &
+       expected_implicit,expected_quadratic)
+  call operators%assemble_molecular_full_stress(weights,velocity_gradients, &
+       spatial_lift%gradient_vectors,nu_value,expected_implicit,expected_constant)
+  full_stress_policy_error = max(maxval(abs(composed_linear%x-expected_linear%x)), &
+       maxval(abs(composed_constant%x-expected_constant%x)), &
+       maxval(abs(composed_implicit%x-expected_implicit%x)))
+  do i = 1, n_modes
+     full_stress_policy_error = max(full_stress_policy_error, &
+          maxval(abs(composed_quadratic(i)%x-expected_quadratic(i)%x)))
+  end do
+  if (full_stress_policy_error > tolerance) &
+       call neko_error('operator-owned full-stress composition changed reduced blocks')
+  write(*,'(A,ES14.6)') 'URANS_FULL_STRESS_POLICY_ERROR ',full_stress_policy_error
+  call composed_linear%free(); call composed_implicit%free(); call composed_constant%free()
+  call expected_linear%free(); call expected_implicit%free(); call expected_constant%free()
+  do i = 1, n_modes
+     call composed_quadratic(i)%free(); call expected_quadratic(i)%free()
+  end do
   call operator%free(); call lift%free()
   call full_stress_implicit%free(); call full_stress_constant%free()
   call molecular_nu%free()
+  do d = 1, 3
+     call velocity_lift(d)%free()
+     do i = 1, n_modes
+        call velocity_modes(d,i)%free()
+     end do
+  end do
   do k = 1, n_knots
      call field_to_vector(nut, closure%reference_fields(k))
      call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &

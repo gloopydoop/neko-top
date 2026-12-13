@@ -1698,42 +1698,15 @@ contains
        end if
     end if
 
-    ! The ordinary fixed path and adaptive reassembly share one forward spatial
-    ! operator call. Preserve the full-stress replacement ordering explicitly:
-    ! its scalar-free velocity pass precedes the dedicated molecular stress,
-    ! then scalar transport is accumulated as a second operator contribution.
-    if (this%has_scalar .and. .not. this%urans_closure%molecular_full_stress) then
-       call this%operators%assemble_forward_spatial(this%weights, &
-            this%basis%velocity_modes,this%basis%velocity_gradients, &
-            this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
-            this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
-            this%petrov_galerkin,this%dealias,.true.,linear_local,constant_local, &
-            implicit_local,quad_local,scalar_metric_weight=this%basis%scalar_metric_weight, &
-            scalar_modes=this%basis%scalar_modes,scalar_gradients=this%basis%scalar_gradients, &
-            test_scalar_modes=this%basis%test_scalar_modes, &
-            test_scalar_gradients=this%basis%test_scalar_gradients, &
-            lift_scalar=this%lift%scalar_vector, &
-            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-            scalar_diffusivity=this%scalar_diffusivity,overintegration=this%convection_gl)
-    else
+    ! The operator owner composes velocity convection, the selected molecular
+    ! stress form, and optional scalar transport in the established order.
+    if (this%has_scalar) then
        call this%operators%assemble_forward_spatial(this%weights, &
             this%basis%velocity_modes,this%basis%velocity_gradients, &
             this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
             .not. this%urans_closure%molecular_full_stress,linear_local,constant_local, &
-            implicit_local,quad_local,overintegration=this%convection_gl,velocity_terms=.true.)
-    end if
-    if (this%urans_closure%molecular_full_stress) &
-         call this%operators%assemble_molecular_full_stress(this%weights, &
-              this%basis%velocity_gradients,this%lift%gradient_vectors,nu, &
-              implicit_local,constant_local)
-    if (this%has_scalar .and. this%urans_closure%molecular_full_stress) &
-         call this%operators%assemble_forward_spatial(this%weights, &
-            this%basis%velocity_modes,this%basis%velocity_gradients, &
-            this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
-            this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
-            this%petrov_galerkin,this%dealias,.false.,linear_local,constant_local, &
             implicit_local,quad_local,scalar_metric_weight=this%basis%scalar_metric_weight, &
             scalar_modes=this%basis%scalar_modes,scalar_gradients=this%basis%scalar_gradients, &
             test_scalar_modes=this%basis%test_scalar_modes, &
@@ -1741,7 +1714,17 @@ contains
             lift_scalar=this%lift%scalar_vector, &
             lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
             scalar_diffusivity=this%scalar_diffusivity,overintegration=this%convection_gl, &
-            velocity_terms=.false.)
+            molecular_full_stress=this%urans_closure%molecular_full_stress)
+    else
+       call this%operators%assemble_forward_spatial(this%weights, &
+            this%basis%velocity_modes,this%basis%velocity_gradients, &
+            this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
+            this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
+            this%petrov_galerkin,this%dealias, &
+            .not. this%urans_closure%molecular_full_stress,linear_local,constant_local, &
+            implicit_local,quad_local,overintegration=this%convection_gl, &
+            molecular_full_stress=this%urans_closure%molecular_full_stress)
+    end if
 
     if (this%forward_constrained_enriched) then
        call this%basis%assemble_test_metric(this%weights,enriched_mass_local)

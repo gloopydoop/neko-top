@@ -142,6 +142,13 @@ errors `1.0708e-16` and `5.4563e-17`, respectively, within the existing
 global reduction for an unequal-rank Petrov block; the constrained production
 case comparison remains open.
 
+Fixed full-stress composition now belongs to `rom_operators_t` alongside its
+spatial kernels. `rom_problem` submits the selected stress policy and scalar
+terms in one call; the owner preserves velocity, full-stress and scalar order.
+The URANS owner diagnostic compares composed and explicit operator blocks and
+reports zero error. Integrated CPU build and constrained production comparison
+remain separate open work.
+
 ## First unfinished package
 
 `rom_problem_add_adaptive_mode_density` now sequences the sensitivity owner

@@ -645,12 +645,15 @@ contains
   !! scalar diffusion deliberately remains on the GLL rule.  The optional
   !! velocity_terms selector keeps fixed assembly's velocity-before-scalar
   !! setup order while still sharing the scalar path with adaptive assembly.
+  !! The optional full-stress selector composes velocity convection, molecular
+  !! stress and scalar transport in the fixed-path production order.
   subroutine rom_operators_assemble_forward_spatial(this, weights, velocity_modes, &
        velocity_gradients, test_velocity_modes, test_velocity_gradients, lift_velocity, &
        lift_gradient, nu, petrov, dealias, include_velocity_diffusion, linear, constant, &
        implicit_linear, quadratic, scalar_metric_weight, scalar_modes, scalar_gradients, &
        test_scalar_modes, test_scalar_gradients, lift_scalar, lift_scalar_gradient, &
-       scalar_diffusivity, overintegration, reuse_scalar_cache, velocity_terms)
+       scalar_diffusivity, overintegration, reuse_scalar_cache, velocity_terms, &
+       molecular_full_stress)
     class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, velocity_modes(:,:), velocity_gradients(:,:,:)
     type(vector_t), intent(in) :: test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
@@ -666,14 +669,17 @@ contains
     type(rom_overintegration_t), intent(in), optional :: overintegration
     logical, intent(in), optional :: reuse_scalar_cache
     logical, intent(in), optional :: velocity_terms
+    logical, intent(in), optional :: molecular_full_stress
     type(matrix_t) :: scalar_gll_diffusion
     type(vector_t) :: scalar_gll_lift
-    logical :: use_cache, assemble_velocity
+    logical :: use_cache, assemble_velocity, use_full_stress
     integer :: r, i
 
     r = size(velocity_modes,2)
     assemble_velocity = .true.
     if (present(velocity_terms)) assemble_velocity = velocity_terms
+    use_full_stress = .false.
+    if (present(molecular_full_stress)) use_full_stress = molecular_full_stress
     if (assemble_velocity) then
        if (dealias) then
           if (.not. present(overintegration)) error stop 'ROM GL assembly data missing'
@@ -681,7 +687,8 @@ contains
                overintegration%velocity_modes, overintegration%velocity_gradients, &
                overintegration%velocity_modes, overintegration%lift_velocity, &
                overintegration%lift_gradients, linear, constant)
-          if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+          if (include_velocity_diffusion .and. .not. use_full_stress) &
+               call rom_assemble_diffusion(weights, nu, &
                velocity_gradients, implicit_linear, lift_gradient, constant)
           call rom_assemble_convection_petrov(overintegration%weights, &
                overintegration%velocity_modes, overintegration%velocity_modes, &
@@ -689,14 +696,16 @@ contains
        else if (petrov) then
           call rom_assemble_lift_convection_petrov(weights, velocity_modes, velocity_gradients, &
                test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
-          if (include_velocity_diffusion) call rom_assemble_diffusion_petrov(weights, nu, &
+          if (include_velocity_diffusion .and. .not. use_full_stress) &
+               call rom_assemble_diffusion_petrov(weights, nu, &
                test_velocity_gradients, velocity_gradients, implicit_linear, lift_gradient, constant)
           call rom_assemble_convection_petrov(weights, test_velocity_modes, velocity_modes, &
                velocity_gradients, quadratic)
        else
           call rom_assemble_lift_convection(weights, velocity_modes, velocity_gradients, &
                lift_velocity, lift_gradient, linear, constant)
-          if (include_velocity_diffusion) call rom_assemble_diffusion(weights, nu, &
+          if (include_velocity_diffusion .and. .not. use_full_stress) &
+               call rom_assemble_diffusion(weights, nu, &
                velocity_gradients, implicit_linear, lift_gradient, constant)
           call rom_assemble_convection(weights, velocity_modes, velocity_gradients, quadratic)
        end if
@@ -706,6 +715,13 @@ contains
           quadratic(i)%x = -quadratic(i)%x
        end do
     end if
+
+    ! Preserve fixed assembly order while keeping molecular full-stress
+    ! replacement policy with the operator owner: velocity convection first,
+    ! then the stress diffusion/constant, then optional scalar transport.
+    if (assemble_velocity .and. use_full_stress) &
+         call this%assemble_molecular_full_stress(weights,velocity_gradients, &
+              lift_gradient,nu,implicit_linear,constant)
 
     if (.not. present(scalar_modes)) return
     if (.not. present(scalar_metric_weight) .or. .not. present(scalar_gradients) .or. &
