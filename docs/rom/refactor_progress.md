@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `2c10c82` (reusable adjoint output workspace, basis-owned
-adaptive reference teardown, and direct closure-owner dispatch);
+implementation: `49beeb5` (adaptive mode pullback sequence owned by
+`rom_sensitivity`);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -135,12 +135,13 @@ passes after the change; the device globally reducing path remains separate.
 
 ## First unfinished package
 
-`rom_problem_add_adaptive_mode_density` now sequences basis, objective,
-sensitivity and transform owners; no additional mathematical extraction was
-identified without a problem-wide context interface. Fixed and adaptive
-assembly share basis metrics and the forward spatial operator kernel; their
-remaining branches encode distinct dealiasing, full-stress, scalar-cache and
-constrained-test policies.
+`rom_problem_add_adaptive_mode_density` now sequences the sensitivity owner
+through narrow explicit arguments; its full pullback sequence and scratch
+lifecycle no longer reside in `rom_problem`. The next architecture target is
+the remaining fixed/adaptive operator assembly orchestration and named
+closure fitting routines. Preserve distinct dealiasing, full-stress,
+scalar-cache and constrained-test policies while seeking shared assembly
+ownership. Do not pass the entire problem object into a relocated routine.
 
 P1B output and export responsibilities now live in explicit IO modules;
 `rom_problem` retains only sequencing, basis reconstruction, metadata/value
@@ -177,6 +178,16 @@ RHS storage across same-shape writes. The reduced BDF1 transpose/FD diagnostic
 and full CPU aggregate build pass.
 At `2c10c82`, that diagnostic also exercises rebuilding the workspace for a
 changed reduced rank and RHS shape; the check passes.
+
+At `49beeb5`, `rom_problem_add_adaptive_mode_density` delegates its full
+mathematical pullback and scratch lifecycle to `rom_sensitivity`, keeping only
+guards, owner lookup, scalar policy construction and timing aggregation. The
+Release CPU app and full diagnostic aggregate build pass. The adaptive smoke
+retains 8 modes and objective `1.88349396E+01`; transform JVP/VJP error is
+`3.4694e-18`. Exact commands and scope limits are in
+[refactor_validation.md](refactor_validation.md). Next continue with shared
+fixed/adaptive assembly and remaining closure fitting ownership. G2 and the
+integrated G3/G6/G8 gates remain partial.
 
 ## Resume and records
 

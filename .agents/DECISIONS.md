@@ -379,3 +379,12 @@ Rebuild on dimension change and free with the problem lifecycle. Preserve the
 mass-transpose solve and output timing. The Release CPU app/diagnostic
 aggregate and nonsymmetric reduced BDF1 transpose/FD check pass; no performance
 or GPU claim is made.
+D186 — 2026-12-13 / adaptive sensitivity ownership / integrated at `49beeb5`:
+Move the full adaptive frozen-basis mode-density pullback and its scratch
+lifecycle into `rom_sensitivity`. `rom_problem` retains guards, fluid/design
+field lookup, policy extraction and performance aggregation; sensitivity
+receives explicit mathematical owners and histories rather than the whole
+problem. Preserve adjoint selection, objective moments, transform policy,
+formula and supported configurations. Release CPU app/diagnostic aggregate,
+adaptive smoke, and transform JVP/VJP checks pass; production constrained
+integration and vector-potential coverage remain open.

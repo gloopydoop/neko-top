@@ -2864,3 +2864,32 @@ OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_bal
 This continues to verify nonorthogonal F:A coordinate behavior. It does not
 resolve the baseline-reproducing F:F/projection-transpose findings or streamed
 constrained handoff.
+
+## Adaptive mode pullback ownership (`49beeb5`)
+
+Move the complete frozen-basis adaptive mode-density pullback from
+`rom_problem_add_adaptive_mode_density` into `rom_sensitivity`. The problem
+keeps adaptive/Petrov/reference/simulation guards, selects the Pn/Pn fluid and
+Brinkman field, packages scalar policy, and adds returned timing increments.
+The sensitivity owner receives explicit basis, lift, objective, reduced
+model, state and adjoint histories, initial state, fluid, weights and design
+field; it owns the BDF1/objective moments, initial projection cotangent,
+spatial pullback, transform pullback, and scratch lifecycle. Exact versus
+constrained-enriched initial adjoint selection stays inside that owner. No
+formula or supported configuration changed.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+diagnostic aggregate passes. The one-rank adaptive smoke completes with 8 modes
+and objective `1.88349396E+01`; the existing experimental algebraic warning is
+unchanged. The algebraic transform JVP/VJP relative error is `3.4694e-18`.
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+cd /tmp/rom_adaptive_cotangent_workspace_smoke_20261213
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_basis_transform_contract_diagnostic
+```
+
+These are focused CPU checks, not the integrated constrained optimizer or
+vector-potential gates. The production mapped pullback and projected-adjoint
+findings remain open.

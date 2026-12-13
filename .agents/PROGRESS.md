@@ -208,3 +208,11 @@ Current one-rank CPU F:A regression also passes at `2c10c82`: trajectory,
 objective, sensitivity errors `1.1102e-16`/`1.7347e-18`/`1.0842e-19`; FD
 error `3.0570e-13`. G2 remains partial for its distinct F:F, projection
 transpose, and streamed constrained handoff findings.
+
+At `49beeb5`, the full adaptive mode-density pullback and scratch lifecycle
+move into `rom_sensitivity`; the problem wrapper retains guards, policy,
+owner lookup and timing aggregation. The Release CPU app and diagnostic
+aggregate build pass; adaptive smoke retains 8 modes/objective
+`1.88349396E+01`, and transform JVP/VJP error is `3.4694e-18`. Continue with
+shared fixed/adaptive assembly and closure fitting ownership; see the
+canonical ledger and validation record for exact commands and remaining gates.
