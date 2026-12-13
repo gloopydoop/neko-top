@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `0219817` (fitted memory history operator ownership);
+implementation: `11495d6` (spatial closure fit-state ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,12 +164,11 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue CPU architecture work on closure/objective ownership and the remaining
-problem decomposition. URANS payload state is now private to its owner; fitted
-memory history storage is private and runtime/export receive narrow copies. Next
-encapsulate remaining spatial closure fit state/results and then inspect the
-largest still-coordinated problem operations for responsibilities not yet owned
-by basis/operators/sensitivity. Keep production streamed closure-fit and
-constrained optimizer comparisons marked unverified until the active old MPMD
-job finishes and a fresh integrated run can use the current executable. G2/G3/
+Continue CPU architecture work on closure/objective ownership and problem
+decomposition. URANS payload, fitted memory history storage and spatial fit
+state/results are private to their closure owners. Next encapsulate memory-fit
+diagnostic state and inspect the largest coordinated problem operations for
+responsibilities not yet owned by basis/operators/sensitivity. Keep production
+streamed closure-fit and constrained optimizer comparisons unverified until the
+active old MPMD job finishes and a fresh integrated run uses the current source. G2/G3/
 G6/G8 remain partial as recorded above.

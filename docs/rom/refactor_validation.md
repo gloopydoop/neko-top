@@ -3782,3 +3782,7 @@ Knot times, streamed fields and fields-per-knot are private. `receive` now uses 
 ## Fitted memory history operator ownership (`0219817`)
 
 The fitted memory history matrix is private. The closure exposes presence/copy operations; the problem driver delegates one-copy installation into the model runtime, which increments model revision once as before. The reduced-system export view receives an allocatable snapshot only for enabled history mode with a fitted matrix, preserving export selection and lifetime. CPU app, mini-app and diagnostics aggregate builds pass; the memory owner diagnostic exits 0 with residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra review confirms no runtime/export or scientific change. Production streamed-fit integration remains unverified.
+
+## Spatial closure fit-state ownership (`11495d6`)
+
+Spatial closure configuration and fit-result storage are private. The owner exposes the cutoff query and a result snapshot used only by the focused diagnostic; production consumers have no added copy path. CPU app, mini-app, spatial owner diagnostic and diagnostics aggregate build pass. The diagnostic exits 0 with retained rank 1/1, zero residual and `SPATIAL_CLOSURE_OWNER_PASSED`. Independent Terra review confirms no formula or lifecycle change. Production streamed-fit integration remains unverified.
