@@ -21,7 +21,8 @@ program rom_reduced_bdf1_adjoint_diagnostic
   real(kind=rp), parameter :: epsilon = 1.0e-6_rp
   type(rom_model_t) :: model
   type(rom_adjoint_output_workspace_t) :: output_workspace
-  type(matrix_t) :: mass, linear, implicit_linear, state_trajectory, adjoint_trajectory
+  type(matrix_t) :: mass, mass_small, linear, implicit_linear
+  type(matrix_t) :: state_trajectory, adjoint_trajectory
   type(matrix_t) :: objective_hessian, running_gradient
   type(matrix_t), allocatable :: quadratic(:)
   type(vector_t) :: constant, initial_state, terminal_gradient
@@ -56,7 +57,15 @@ program rom_reduced_bdf1_adjoint_diagnostic
   if (any(output_workspace%system%get_dims() /= [n,n]) .or. &
        any(output_workspace%coefficients%get_dims() /= [n,size(covector_samples,2)])) &
        call neko_error('physical adjoint workspace changed same-shape storage')
+  call mass_small%init(1,1)
+  mass_small%x(1,1) = 2.0_rp
+  call output_workspace%convert(mass_small,reshape([0.6_rp],[1,1]))
+  if (any(output_workspace%system%get_dims() /= [1,1]) .or. &
+       any(output_workspace%coefficients%get_dims() /= [1,1]) .or. &
+       abs(output_workspace%coefficients%x(1,1)-0.3_rp) > 2.0e-14_rp) &
+       call neko_error('physical adjoint workspace did not rebuild after rank change')
   call output_workspace%free()
+  call mass_small%free()
   deallocate(physical_coefficients)
   linear%x = reshape([0.11_rp, -0.08_rp, 0.04_rp, 0.07_rp], [n,n])
   objective_hessian%x = reshape([1.0_rp, 0.2_rp, 0.2_rp, 0.7_rp], [n,n])
