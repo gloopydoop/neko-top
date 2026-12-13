@@ -73,8 +73,8 @@ module rom_problem
        json_get_or_lookup_or_default
   use vector, only: vector_t
   use scratch_registry, only: neko_scratch_registry
-  use vector_math, only: vector_glsc2, vector_glsc3, vector_col3, vector_add2, &
-       vector_add2s2, vector_cmult2, vector_copy, &
+  use vector_math, only: vector_glsc2, vector_glsc3, vector_add2, &
+       vector_add2s2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
        vector_invcol2, vector_col2
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
@@ -525,7 +525,7 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
-    call rom_problem_free_urans_closure(this)
+    call this%urans_closure%free()
     call rom_problem_free_reference_basis(this)
     call this%basis%free()
     call rom_problem_free_arrays(this)
@@ -537,12 +537,6 @@ contains
     this%reduced_system_exported = .false.
     this%reference_trajectory_exported = .false.
   end subroutine rom_problem_free
-
-  !> Release all data owned by the active URANS closure.
-  subroutine rom_problem_free_urans_closure(this)
-    class(rom_problem_t), intent(inout) :: this
-    call this%urans_closure%free()
-  end subroutine rom_problem_free_urans_closure
 
   !> Release only forward and adjoint trajectory storage.
   subroutine rom_problem_free_trajectories(this)
@@ -1577,17 +1571,6 @@ contains
     nullify(fluid)
   end subroutine rom_problem_add_adaptive_mode_density
 
-  !> Add a scaled pointwise product to a mesh-sized mode cotangent.
-  subroutine rom_problem_add_product(target, left, right, scale, work)
-    type(vector_t), intent(inout) :: target
-    type(vector_t), intent(in) :: left, right
-    real(kind=rp), intent(in) :: scale
-    type(vector_t), intent(inout) :: work
-    if (abs(scale) <= tiny(1.0_rp)) return
-    call vector_col3(work, left, right)
-    call vector_add2s2(target, work, scale)
-  end subroutine rom_problem_add_product
-
   !> Measure the configured objective time window on the ROM time grid.
   real(kind=rp) function window_measure(this, start_time, end_time) result(value)
     class(rom_problem_t), intent(in) :: this
@@ -1659,12 +1642,8 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     if (.not. this%urans_closure%enabled) return
-    call rom_problem_free_urans_closure(this)
-    call simulation%state_recover%receive_urans_rom_closure( &
-         simulation%current_design_iteration, this%has_scalar, &
-         this%urans_closure%knot_times, this%urans_closure%reference_fields)
-    call this%urans_closure%mark_received( &
-         1 + merge(1, 0, this%has_scalar), simulation%current_design_iteration)
+    call this%urans_closure%receive(simulation%state_recover, &
+         simulation%current_design_iteration, this%has_scalar)
   end subroutine rom_problem_receive_urans_closure
 
   !> Receive forward and adjoint POD spaces and construct

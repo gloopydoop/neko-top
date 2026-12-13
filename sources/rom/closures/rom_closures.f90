@@ -12,6 +12,7 @@ module rom_closures
   use lapack_interfaces, only: dgesvd, dsyev, dgesv
   use logger, only: neko_log
   use utils, only: neko_error
+  use state_recover, only: state_recover_t
   use neko_ext, only: field_to_vector
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -36,6 +37,7 @@ module rom_closures
      procedure, public :: interpolate => rom_urans_closure_interpolate
      procedure, public :: has_reference => rom_urans_closure_has_reference
      procedure, public :: mark_received => rom_urans_closure_mark_received
+     procedure, public :: receive => rom_urans_closure_receive
      procedure, public :: project => rom_urans_closure_project
   end type rom_urans_closure_t
 
@@ -106,6 +108,19 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Replace the streamed reference payload through the existing recovery API.
+  !! The closure owner binds transport data to its metadata and lifecycle.
+  subroutine rom_urans_closure_receive(this, recovery, expected_outer, has_scalar)
+    class(rom_urans_closure_t), intent(inout) :: this
+    class(state_recover_t), intent(inout) :: recovery
+    integer, intent(in) :: expected_outer
+    logical, intent(in) :: has_scalar
+    call this%free()
+    call recovery%receive_urans_rom_closure(expected_outer, has_scalar, &
+         this%knot_times, this%reference_fields)
+    call this%mark_received(1 + merge(1, 0, has_scalar), expected_outer)
+  end subroutine rom_urans_closure_receive
 
   subroutine rom_memory_closure_configure(this, enabled, use_history, tau, relative_ridge)
     class(rom_memory_closure_t), intent(inout) :: this
