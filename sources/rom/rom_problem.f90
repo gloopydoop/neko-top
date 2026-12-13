@@ -1901,8 +1901,6 @@ contains
   !! tangent operators separately from the F-space forward model.
   subroutine rom_problem_reassemble_adaptive_operators(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: adjoint_scalar_rank
-    logical :: use_scalar_cache, use_scalar_adjoint_cache
     real(kind=rp) :: nu, timer_start, mass_condition
     real(kind=rp) :: forward_assembly_seconds, adjoint_assembly_seconds
 
@@ -1912,27 +1910,9 @@ contains
          'adaptive algebraic reassembly does not support Petrov forward dynamics')
     call this%operators%invalidate_projected_tensor()
     nu = this%viscosity / this%density
-    use_scalar_cache = .false.
-    use_scalar_adjoint_cache = .false.
-    if (this%has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
-         associated(this%basis%scalar_modes)) then
-       use_scalar_cache = this%operators%can_reuse_scalar_transport( &
-            size(this%basis%scalar_modes), 0, .false., &
-            this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
-            this%lift%scalar_staging_revision)
-       if (use_scalar_cache .and. this%forward_constrained_enriched .and. &
-            associated(this%basis%test_scalar_modes)) then
-          adjoint_scalar_rank = size(this%basis%test_scalar_modes)
-          use_scalar_adjoint_cache = this%operators%can_reuse_scalar_transport( &
-               size(this%basis%scalar_modes), adjoint_scalar_rank, .true., &
-               this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
-               this%lift%scalar_staging_revision)
-       end if
-    end if
-
     call this%operators%assemble_adaptive_spatial_blocks(this%basis,this%weights, &
          this%lift%velocity_vectors,this%lift%gradient_vectors,nu,this%has_scalar, &
-         this%forward_constrained_enriched,use_scalar_cache,use_scalar_adjoint_cache, &
+         this%forward_constrained_enriched,this%lift%scalar_staging_revision, &
          scalar_diffusivity=this%scalar_diffusivity, &
          lift_scalar=this%lift%scalar_vector, &
          lift_scalar_gradients=this%lift%scalar_gradient_vectors, &

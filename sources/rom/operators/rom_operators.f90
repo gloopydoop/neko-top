@@ -8,6 +8,7 @@
 module rom_operators
   use num_types, only: rp, i8
   use mpi, only: MPI_WTIME
+  use neko_config, only: NEKO_BCKND_DEVICE
   use matrix, only: matrix_t
   use vector, only: vector_t
   use field, only: field_t
@@ -785,15 +786,14 @@ contains
   !! contractions, and publication of the resulting operator blocks belong here.
   subroutine rom_operators_assemble_adaptive_spatial_blocks(this, basis, weights, &
        lift_velocity, lift_gradients, nu, has_scalar, constrained_enriched, &
-       reuse_scalar_cache, reuse_scalar_adjoint_cache, scalar_diffusivity, &
-       lift_scalar, lift_scalar_gradients, forward_seconds, adjoint_seconds, &
-       mass_condition)
+       scalar_lift_revision, scalar_diffusivity, lift_scalar, &
+       lift_scalar_gradients, forward_seconds, adjoint_seconds, mass_condition)
     class(rom_operators_t), intent(inout) :: this
     type(rom_basis_t), intent(inout) :: basis
     type(vector_t), intent(in) :: weights, lift_velocity(:), lift_gradients(:,:)
     real(kind=rp), intent(in) :: nu
     logical, intent(in) :: has_scalar, constrained_enriched
-    logical, intent(in) :: reuse_scalar_cache, reuse_scalar_adjoint_cache
+    integer(i8), intent(in) :: scalar_lift_revision
     type(vector_t), intent(in), optional :: scalar_diffusivity, lift_scalar
     type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
     real(kind=rp), intent(out) :: forward_seconds, adjoint_seconds, mass_condition
@@ -801,10 +801,11 @@ contains
     type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
     type(matrix_t), allocatable :: quadratic_local(:)
     type(vector_t), pointer :: constant_local, e_constant_local
-    integer :: r, e, i, mass_rank
+    integer :: r, e, i, mass_rank, adjoint_scalar_rank
     integer :: mass_index, trial_mass_index, linear_index, implicit_index, constant_index
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
     real(kind=rp) :: started
+    logical :: reuse_scalar_cache, reuse_scalar_adjoint_cache
 
     r = size(basis%velocity_modes,2)
     e = size(basis%test_velocity_modes,2)
@@ -812,6 +813,22 @@ contains
     if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
          .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
          call neko_error('adaptive scalar ROM assembly is missing scalar inputs')
+    reuse_scalar_cache = .false.
+    reuse_scalar_adjoint_cache = .false.
+    if (has_scalar .and. NEKO_BCKND_DEVICE == 0 .and. &
+         associated(basis%scalar_modes)) then
+       reuse_scalar_cache = this%can_reuse_scalar_transport( &
+            size(basis%scalar_modes),0,.false.,basis%scalar_value_revision, &
+            basis%scalar_storage_revision,scalar_lift_revision)
+       if (reuse_scalar_cache .and. constrained_enriched .and. &
+            associated(basis%test_scalar_modes)) then
+          adjoint_scalar_rank = size(basis%test_scalar_modes)
+          reuse_scalar_adjoint_cache = this%can_reuse_scalar_transport( &
+               size(basis%scalar_modes),adjoint_scalar_rank,.true., &
+               basis%scalar_value_revision,basis%scalar_storage_revision, &
+               scalar_lift_revision)
+       end if
+    end if
     allocate(quadratic_local(r))
     call neko_scratch_registry%request_matrix(mass_local,mass_index,r,r,.true.)
     call neko_scratch_registry%request_matrix(trial_mass_local,trial_mass_index,r,r,.true.)
