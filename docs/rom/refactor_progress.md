@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `9b106fa` (separate concrete closure owners);
+implementation: `16e242a` (operator-owned quadratic storage);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -13,7 +13,7 @@ untracked instructions, archives and closure CSVs are preserved.
 |---|---|---|
 | G0–G1 | PASS, available representative CPU scope | Frozen baseline and representative comparisons are documented in [refactor_validation.md](refactor_validation.md). |
 | G2 basis | PARTIAL | Basis owns storage, role/index sharing, projection, reconstruction, metrics, transforms and references. Equal-space sharing and nonorthogonal F:A coordinate tests pass. Baseline-reproducing F:F validation failure, F:A/F:E admissibility warnings and projection-transpose/cotangent discrepancies remain unresolved. Constrained streamed handoff still lacks an integrated production comparison. |
-| G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
+| G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, operator-owned quadratic storage, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. GPU matrix-mirror coherence for the reused host-owned reduced tensor remains unverified. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
 | G4–G5 time, adjoint, transforms and sensitivity | PARTIAL / UNVERIFIED | Reduced BDF1 and nonorthogonal exact-adjoint/sensitivity regressions pass. The production mapped pullback diagnostic still fails its existing pairing gate; projected-adjoint runtime remains unverified. Adaptive exact-sensitivity smoke passes with the existing experimental algebraic admissibility warning. |
 | G6 closures and objectives | PARTIAL | URANS, memory and spatial POD have separate concrete owner modules behind the shared capability/compatibility contract; their procedures and equations are preserved. Objective/constraint definitions are owned and native objective-definition checks pass. A common interface for compatible residual/derivative contributions remains unfinished; mathematically distinct auxiliary-state and time-varying paths must retain appropriate signatures. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
 | G7 native reuse | PARTIAL | CPU `dp` LAPACK and bounded `mxm` paths have focused equivalence evidence. Host contraction and allocation cleanups pass 1/2-rank CPU assembly equivalence. Persistent device table ownership is retained, but GPU/HIP kernels, allocation lifetimes and accelerator timing are unverified. Native SEM replacement remains optional absent equivalence/performance evidence. |
@@ -164,8 +164,8 @@ G5 remains open.
 
 ## First unfinished package
 
-Define the narrow compatible residual/derivative contribution contract across
-the concrete closure owners, retaining closure-specific signatures for
+Complete the common contract for compatible residual/derivative contributions
+across the concrete closure owners, retaining closure-specific signatures for
 auxiliary memory and time-varying URANS behavior. Then continue the remaining
 `rom_problem_assemble_fixed` ownership review without moving the whole driver
 routine. The existing CPU MPMD case is still running; do not launch a
@@ -492,3 +492,13 @@ the owning modules directly; no compatibility umbrella remains. CPU aggregate
 build and focused closure diagnostics pass, and Terra review found no module
 cycle. This source-ownership package does not by itself complete the common
 residual/derivative contract or the G6 production-fit comparisons.
+
+The shared closure contract now combines active capabilities using the prior
+union/intersection rules; the problem driver only gathers active declarations.
+The closure-free exact/projected-adjoint defaults and active/inactive/unsupported
+combinations pass the memory-owner diagnostic. The reduced quadratic tensor is
+now assembled in its operator-owned storage, removing the per-assembly local
+tensor and copy. Same-rank adaptive assembly retains matrix allocations. One-
+and two-rank CPU assembly comparisons and the adaptive smoke pass. Terra
+reviews found no blocking issue. GPU tensor mirror behavior remains
+unverified; G3/G6/G8 and broader residual/derivative contract work remain open.

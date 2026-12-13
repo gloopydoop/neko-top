@@ -3491,3 +3491,41 @@ The time-varying BDF1 diagnostic reports finite-difference relative discrepancy
 missing symbols or dependency cycle. These checks do not establish the pending
 shared residual/derivative contract or streamed production closure fits; G6
 remains partial.
+
+
+## Shared closure capability aggregation (`631bfd8`)
+
+`rom_closure_contract::rom_combine_closure_capabilities` now owns the common
+active-capability combination rule. The problem driver gathers declarations
+from active closure owners and passes a fixed-size list plus its active mask.
+The contract unions contribution capabilities and intersects exact/projected
+adjoint support. With no active closure, both adjoint paths remain supported.
+The memory closure owner diagnostic now checks active, inactive, unsupported
+and empty selections. The integrated CPU application/diagnostic aggregate build
+and the focused diagnostic pass; Terra review confirms the prior semantics.
+No residual/derivative method signatures or equations changed.
+
+## Operator-owned quadratic tensor (`16e242a`)
+
+Fixed and adaptive spatial assembly now pass `rom_operators_t%quadratic`
+directly to the shared forward assembly procedure. The full local tensor and
+publication copy are removed. A shape-aware preparation operation frees and
+rebuilds on rank change, retains same-rank matrices, and zeros values before
+assembly. The convection kernel also skips `matrix_t%init` when each matrix
+already has the required shape; scalar transport continues adding to the
+preceding velocity contribution. The forward shared procedure takes sibling
+cache values explicitly and no longer receives the operator parent, avoiding
+parent/component dummy aliasing. Fixed/adaptive publication validates the
+operator-owned tensor instead of copying it.
+
+The integrated CPU command
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_operator_cache_revision_diagnostic -j2`
+passes. The cache revision diagnostic passes. One- and two-rank CPU assembly
+regressions exit 0 under `5e-13`; convection relative errors are
+`9.23e-17` and `1.62e-16`, rectangular Petrov convection remains at
+`1.07e-16` and `5.46e-17`, and scalar quadratic difference is zero. Adaptive
+sensitivity smoke exits 0 with 8 modes and objective `1.88349396e+01`, retaining
+its existing experimental algebraic warning. Terra review found no CPU lifecycle,
+ordering, or aliasing blocker. Reused `matrix_t` host/device mirror coherence
+remains unverified without accelerator runtime coverage; no GPU or performance
+claim is made.

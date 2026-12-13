@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `9b106fa`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `16e242a`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -440,3 +440,13 @@ aggregate build; URANS full-stress/projection, memory-fit, spatial-fit and
 time-varying BDF1 diagnostics pass. Terra review found no missing symbols or
 dependency cycle. A common residual/derivative contribution contract and
 streamed production closure comparisons remain open.
+
+At `631bfd8`, closure capability union/intersection moved from `rom_problem`
+into the shared closure contract. The memory-owner diagnostic checks active,
+inactive, unsupported, and closure-free cases; CPU build and diagnostic pass;
+Terra review confirms the former defaults and intersection rules. At
+`16e242a`, fixed/adaptive assembly writes the quadratic tensor directly into
+operator-owned storage, removes the temporary full tensor and copy, and keeps
+same-rank matrix allocations across adaptive updates. CPU assembly equivalence
+passes at 1 and 2 ranks; Terra review passes CPU lifecycle and equation-order
+checks. GPU mirror behavior remains unverified.

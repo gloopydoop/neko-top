@@ -581,3 +581,22 @@ owner exits 0 with zero full-stress policy and projection errors; memory and
 spatial owners pass; time-varying BDF1 retains its finite-difference and state
 dot checks. Terra review confirms the module graph is acyclic. This does not
 complete a shared residual/derivative contribution contract or close G6.
+
+D211 — 2026-12-13 / shared closure capability aggregation / integrated at
+`631bfd8`: Move active capability union and adjoint support intersection into
+`rom_closure_contract::rom_combine_closure_capabilities`. Keep concrete active
+selection and declaration collection in the problem driver. Preserve closure-
+free exact/projected-adjoint defaults. The CPU application/diagnostic aggregate
+build and memory owner diagnostic pass; the diagnostic covers active, inactive,
+unsupported and empty cases. Terra review confirms the previous semantics.
+Residual/derivative implementations and their signatures remain closure-owned.
+D212 — 2026-12-13 / operator-owned quadratic storage / integrated at
+`16e242a`: Assemble the reduced quadratic tensor directly into
+`rom_operators_t%quadratic`, remove the full temporary tensor and the later
+copy, and retain same-rank matrices during adaptive assembly. Preserve the
+convection reset/sign, scalar accumulation, full-stress ordering, and fixed/
+adaptive publication behavior. CPU aggregate build, cache lifecycle diagnostic,
+adaptive smoke and 1/2-rank packed assembly comparisons pass; scalar quadratic
+error is zero and convection relative errors are `9.23e-17` / `1.62e-16`
+under `5e-13`. Terra review passes CPU lifecycle/order. GPU matrix-mirror
+coherence remains unverified; no accelerator performance claim is made.
