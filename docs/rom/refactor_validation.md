@@ -2962,3 +2962,16 @@ one-rank packed-vs-legacy assembly check passes at tolerance `5e-13`, with
 maximum relative error `4.23e-16`. The nonorthogonal F:A test passes with the
 same trajectory/objective/sensitivity errors and `3.0570e-13` FD error
 recorded above.
+
+## Brinkman test-table lifetime (`ab62655`)
+
+The operator-owned Brinkman workspace now also retains its three non-owning
+test-vector device address tables. It keys those tables by active basis storage
+revision and test rank, so in-place mode-value changes retain valid addresses
+while storage rebuilds refresh them. Both the contraction result vector and
+the tables are released with `rom_operators_t`. Existing direct callers keep
+their call-local table lifecycle. The Release CPU aggregate, adaptive
+candidate smoke (`1.88349396E+01` objective) and one-rank assembly equivalence
+(`5e-13` tolerance, maximum relative error `4.23e-16`) pass. Device pointer
+table behavior remains unverified without GPU hardware; no performance claim
+is made.

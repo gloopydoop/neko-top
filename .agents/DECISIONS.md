@@ -411,3 +411,11 @@ observed rank; keep the local-allocation path for callers without a workspace.
 No arithmetic or collectives change. Release CPU aggregate, adaptive smoke,
 one-rank assembly comparison and nonorthogonal F:A regression pass. No timing
 claim is made; GPU remains unverified.
+D190 — 2026-12-13 / Brinkman table lifetime / integrated at `ab62655`: Retain
+non-owning test-vector device address tables inside the operator-owned
+Brinkman workspace, keyed by test rank and active basis storage revision.
+Refresh on storage replacement, retain across in-place value changes, and
+free with the operator owner. Keep the existing local-table path for callers
+without an owner workspace. CPU aggregate, adaptive smoke and assembly
+equivalence pass; GPU pointer execution remains unverified, with no speedup
+claim.

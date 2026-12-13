@@ -238,3 +238,9 @@ path for other callers. CPU aggregate build, adaptive smoke, one-rank assembly
 equivalence (maximum relative error `4.23e-16`) and nonorthogonal F:A
 regression pass. No performance claim; GPU unavailable. Continue fixed/adaptive
 spatial assembly and cache invalidation within P3B.
+
+At `ab62655`, it also retains non-owning test address tables keyed by active
+basis storage revision and rank. CPU aggregate build, adaptive smoke and
+one-rank assembly comparison pass. GPU pointer-table execution remains
+unverified; no performance claim. Continue with fixed/adaptive spatial
+assembly and invalidation under P3B.

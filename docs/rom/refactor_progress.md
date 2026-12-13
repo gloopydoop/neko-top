@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `9c923e6` (candidate Brinkman contraction storage retained by
+implementation: `ab62655` (Brinkman contraction tables retained by
 `rom_operators_t`);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
@@ -215,6 +215,13 @@ and changes no arithmetic. The Release CPU app/diagnostic aggregate build,
 adaptive smoke, one-rank assembly comparison and nonorthogonal F:A regression
 pass. No performance claim is made. Continue P3B with fixed/adaptive spatial
 assembly and invalidation; G2/G3/G6/G8 remain partial.
+
+At `ab62655`, the same owner retains Brinkman test-vector address tables and
+refreshes them by active storage revision and test rank. The CPU aggregate,
+adaptive smoke and one-rank assembly comparison pass. GPU pointer-table
+execution remains unverified and no performance claim is made. Continue P3B
+with fixed/adaptive spatial assembly and invalidation; G2/G3/G6/G8 remain
+partial.
 
 ## Resume and records
 
