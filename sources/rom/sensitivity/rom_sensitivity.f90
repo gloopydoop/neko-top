@@ -30,6 +30,7 @@ module rom_sensitivity
 
   public :: rom_sensitivity_accumulate_correlations
   public :: rom_sensitivity_compute_density
+  public :: rom_sensitivity_requires_adaptive_mode_pullback
   public :: rom_sensitivity_project_density
   public :: rom_sensitivity_project_density_row
   public :: rom_adaptive_bdf1_moments_t
@@ -87,6 +88,20 @@ module rom_sensitivity
   end type rom_adaptive_sensitivity_timing_t
 
 contains
+
+  !> State whether the selected raw-density derivative needs mode motion.
+  !! Source validity and supported-combination checks remain in
+  !! rom_sensitivity_compute_density; this query only owns dispatch policy.
+  pure logical function rom_sensitivity_requires_adaptive_mode_pullback( &
+       basis_transform_adaptive, basis_transform_tau, source_name) result(required)
+    logical, intent(in) :: basis_transform_adaptive
+    real(kind=rp), intent(in) :: basis_transform_tau
+    character(len=*), intent(in) :: source_name
+
+    required = basis_transform_adaptive .and. &
+         (source_name == 'exact_galerkin' .or. source_name == 'exact_algebraic') .and. &
+         abs(basis_transform_tau) > 10.0_rp * epsilon(1.0_rp)
+  end function rom_sensitivity_requires_adaptive_mode_pullback
 
   subroutine rom_adaptive_mode_workspace_init(this, local_points, rank, &
        use_vector_potential)
@@ -843,7 +858,8 @@ contains
        cost_total, cost_sum_a, cost_sum_aa, &
        lambda_sum, correlation, enriched_lambda_sum, enriched_correlation, &
        dt, forward_constrained_enriched, experimental_algebraic, &
-       basis_transform_adaptive, basis_transform_tau, source_name, density)
+       basis_transform_adaptive, basis_transform_tau, source_name, &
+       needs_adaptive_mode_pullback, density)
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(rom_objective_config_t), intent(in) :: objectives
@@ -854,6 +870,7 @@ contains
     type(vector_t), intent(in) :: enriched_lambda_sum
     real(kind=rp), intent(in) :: cost_total, dt, basis_transform_tau
     character(len=*), intent(in) :: source_name
+    logical, intent(out) :: needs_adaptive_mode_pullback
     type(vector_t), intent(inout) :: density
     type(vector_t), pointer :: lift_square, direct, masked_direct, product, component_sum
     type(vector_ptr_t) :: mode_sum(3)
@@ -876,6 +893,8 @@ contains
          call neko_error('lagged_basis is unavailable for independently projected adjoints')
     if (experimental_algebraic .and. source_name == 'exact_galerkin') &
          call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
+    needs_adaptive_mode_pullback = rom_sensitivity_requires_adaptive_mode_pullback( &
+         basis_transform_adaptive,basis_transform_tau,source_name)
 
     r = size(basis%velocity_modes, 2)
     n = objectives%mask_size('brinkman_dissipation')

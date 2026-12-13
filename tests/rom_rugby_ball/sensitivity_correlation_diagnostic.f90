@@ -8,7 +8,8 @@ program rom_sensitivity_correlation_diagnostic
   use rom_lift, only: rom_lift_t
   use rom_objectives, only: rom_objective_config_t
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
-       rom_sensitivity_compute_density
+       rom_sensitivity_compute_density, &
+       rom_sensitivity_requires_adaptive_mode_pullback
   use utils, only: neko_error
   implicit none
 
@@ -24,9 +25,28 @@ program rom_sensitivity_correlation_diagnostic
   real(kind=rp) :: expected_exact(r,r), expected_projected(e,r)
   real(kind=rp) :: expected_exact_sum(r), expected_projected_sum(e)
   real(kind=rp) :: expected_density(4), domain, cost_total, dt
-  integer :: step, i, j, c
+  character(len=24), parameter :: sources(4) = [character(len=24) :: &
+       'exact_galerkin', 'exact_algebraic', 'projected_adjoint', 'lagged_basis']
+  integer :: step, i, j, c, source_index, adaptive_index, tau_index
+  logical :: needs_mode_pullback, expected_mode_pullback, adaptive_case
+  real(kind=rp) :: tau_case
 
   call neko_init()
+  do source_index = 1, size(sources)
+     do adaptive_index = 0, 1
+        adaptive_case = adaptive_index == 1
+        do tau_index = 0, 1
+           tau_case = real(tau_index,rp) * 1.0e-3_rp
+           expected_mode_pullback = adaptive_case .and. tau_index == 1 .and. &
+                (trim(sources(source_index)) == 'exact_galerkin' .or. &
+                 trim(sources(source_index)) == 'exact_algebraic')
+           needs_mode_pullback = rom_sensitivity_requires_adaptive_mode_pullback( &
+                adaptive_case,tau_case,trim(sources(source_index)))
+           if (needs_mode_pullback .neqv. expected_mode_pullback) &
+                call neko_error('ROM adaptive mode pullback dispatch policy changed')
+        end do
+     end do
+  end do
   call states%init(r,steps+1)
   call exact_history%init(r,steps)
   call projected_history%init(e,steps)
@@ -122,15 +142,19 @@ program rom_sensitivity_correlation_diagnostic
   call rom_sensitivity_compute_density(basis, lift, objectives, &
        cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
        enriched_lambda_sum, enriched_correlation, dt, .false., .false., .false., &
-       0.0_rp, 'exact_galerkin', density)
+       0.0_rp, 'exact_galerkin', needs_mode_pullback, density)
+  if (needs_mode_pullback) call neko_error( &
+       'fixed-basis sensitivity requested adaptive mode pullback')
   if (maxval(abs(density%x - expected_density)) > 1.0e-13_rp) &
        call neko_error('exact ROM physical sensitivity density diagnostic failed')
 
   call expected_raw_density(.true., expected_density)
   call rom_sensitivity_compute_density(basis, lift, objectives, &
        cost_total, cost_sum_a, cost_sum_aa, lambda_sum, correlation, &
-       enriched_lambda_sum, enriched_correlation, dt, .true., .false., .false., &
-       0.0_rp, 'projected_adjoint', density)
+       enriched_lambda_sum, enriched_correlation, dt, .true., .false., .true., &
+       0.0_rp, 'projected_adjoint', needs_mode_pullback, density)
+  if (needs_mode_pullback) call neko_error( &
+       'zero-tau projected sensitivity requested adaptive mode pullback')
   if (maxval(abs(density%x - expected_density)) > 1.0e-13_rp) &
        call neko_error('projected ROM physical sensitivity density diagnostic failed')
   write(*,'(A)') 'ROM raw density passed: masked Brinkman, exact r x r, projected e x r'

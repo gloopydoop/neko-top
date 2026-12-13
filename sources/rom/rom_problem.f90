@@ -1357,6 +1357,7 @@ contains
     type(vector_t), intent(inout) :: density
     character(len=*), intent(in), optional :: source
     character(len=32) :: source_name
+    logical :: add_mode_pullback
 
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
@@ -1365,10 +1366,9 @@ contains
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
          this%forward_constrained_enriched, this%experimental_algebraic, &
-         this%basis_transform_adaptive, this%basis_transform_tau, source_name, density)
-    if (this%basis_transform_adaptive .and. &
-         (source_name == 'exact_galerkin' .or. source_name == 'exact_algebraic') .and. &
-         abs(this%basis_transform_tau) > 10.0_rp * epsilon(1.0_rp)) then
+         this%basis_transform_adaptive, this%basis_transform_tau, source_name, &
+         add_mode_pullback, density)
+    if (add_mode_pullback) then
        call rom_problem_add_adaptive_mode_density(this, density)
     end if
   end subroutine rom_problem_compute_density
