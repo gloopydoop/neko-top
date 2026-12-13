@@ -377,50 +377,6 @@ contains
     end if
   end subroutine rom_problem_closure_capabilities
 
-  !> Read a spatially uniform physical coefficient without using a stale host
-  !! mirror on an accelerator backend.
-  !!
-  !! The reduced equations currently store viscosity and density as scalars.
-  !! This helper therefore validates that the corresponding Neko field is
-  !! actually uniform, while doing the validation with the same
-  !! device-resident weighted contractions used by ROM assembly.  A
-  !! nonuniform field is rejected explicitly rather than silently sampling
-  !! its first host entry.
-  subroutine rom_uniform_coefficient(field, weights, name, value)
-    type(field_t), intent(in) :: field
-    type(vector_t), intent(in) :: weights
-    character(len=*), intent(in) :: name
-    real(kind=rp), intent(out) :: value
-    type(vector_t), pointer :: values, ones, residual
-    integer :: values_index, ones_index, residual_index, n
-    real(kind=rp) :: measure, mean_square, relative_variation
-
-    n = weights%size()
-    call neko_scratch_registry%request_vector(values, values_index, n, .true.)
-    call neko_scratch_registry%request_vector(ones, ones_index, n, .true.)
-    call neko_scratch_registry%request_vector(residual, residual_index, n, .true.)
-    call field_to_vector(values, field)
-    ones = 1.0_rp
-    measure = vector_glsc2(weights, ones)
-    if (measure <= 0.0_rp) then
-       call neko_scratch_registry%relinquish_vector([values_index, ones_index, residual_index])
-       nullify(values); nullify(ones); nullify(residual)
-       call neko_error('ROM coefficient check encountered a zero SEM measure')
-    end if
-    value = vector_glsc3(values, weights, ones) / measure
-    call vector_copy(residual, values)
-    call vector_add2s2(residual, ones, -value)
-    mean_square = vector_glsc3(residual, weights, residual)
-    relative_variation = sqrt(max(0.0_rp, mean_square)) / &
-         max(abs(value) * sqrt(measure), sqrt(tiny(1.0_rp)))
-    call neko_scratch_registry%relinquish_vector([values_index, ones_index, residual_index])
-    nullify(values); nullify(ones); nullify(residual)
-    if (relative_variation > 1.0e-12_rp) then
-       call neko_error('ROM requires spatially uniform '//trim(name)// &
-            '; use a coefficient-aware ROM formulation for nonuniform fields')
-    end if
-  end subroutine rom_uniform_coefficient
-
   !> Read ROM time-integration, rank, objective and admissibility settings.
   subroutine rom_problem_init_from_json(this, parameters, problem)
     class(rom_problem_t), intent(inout) :: this
@@ -1634,8 +1590,10 @@ contains
     call this%operators%prepare_fixed_metrics(this%basis,this%weights, &
          this%petrov_galerkin,this%forward_constrained_enriched, &
          this%admissibility_tolerance)
-    call rom_uniform_coefficient(simulation%fluid%mu,this%weights,'viscosity',this%viscosity)
-    call rom_uniform_coefficient(simulation%fluid%rho,this%weights,'density',this%density)
+    call this%operators%uniform_coefficient(simulation%fluid%mu,this%weights, &
+         'viscosity',this%viscosity)
+    call this%operators%uniform_coefficient(simulation%fluid%rho,this%weights, &
+         'density',this%density)
     nu = this%viscosity/this%density
     if (this%has_scalar) then
        call this%operators%prepare_scalar_diffusivity( &

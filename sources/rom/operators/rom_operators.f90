@@ -15,7 +15,8 @@ module rom_operators
   use neko_ext, only: field_to_vector
   use scratch_registry, only: neko_scratch_registry
   use utils, only: neko_error
-  use vector_math, only: vector_cfill
+  use vector_math, only: vector_cfill, vector_add2s2, vector_copy, &
+       vector_glsc2, vector_glsc3
   use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
        rom_assemble_brinkman_petrov, rom_brinkman_assembly_workspace_t, &
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
@@ -105,6 +106,7 @@ module rom_operators
           rom_operators_build_scalar_transport_cache
      procedure :: prepare_scalar_diffusivity => &
           rom_operators_prepare_scalar_diffusivity
+     procedure :: uniform_coefficient => rom_operators_uniform_coefficient
      procedure :: invalidate_scalar_transport_cache => &
           rom_operators_invalidate_scalar_transport_cache
      procedure :: can_reuse_scalar_transport => &
@@ -145,6 +147,46 @@ module rom_operators
   end type rom_operators_t
 
 contains
+
+  !> Read a spatially uniform physical coefficient using weighted global
+  !! contractions, without sampling a stale host mirror on an accelerator.
+  !! The reduced equations currently store viscosity and density as scalars,
+  !! so nonuniform coefficient fields are rejected explicitly.
+  subroutine rom_operators_uniform_coefficient(this, field, weights, name, value)
+    class(rom_operators_t), intent(inout) :: this
+    type(field_t), intent(in) :: field
+    type(vector_t), intent(in) :: weights
+    character(len=*), intent(in) :: name
+    real(kind=rp), intent(out) :: value
+    type(vector_t), pointer :: values, ones, residual
+    integer :: values_index, ones_index, residual_index, n
+    real(kind=rp) :: measure, mean_square, relative_variation
+
+    n = weights%size()
+    call neko_scratch_registry%request_vector(values, values_index, n, .true.)
+    call neko_scratch_registry%request_vector(ones, ones_index, n, .true.)
+    call neko_scratch_registry%request_vector(residual, residual_index, n, .true.)
+    call field_to_vector(values, field)
+    ones = 1.0_rp
+    measure = vector_glsc2(weights, ones)
+    if (measure <= 0.0_rp) then
+       call neko_scratch_registry%relinquish_vector([values_index, ones_index, residual_index])
+       nullify(values); nullify(ones); nullify(residual)
+       call neko_error('ROM coefficient check encountered a zero SEM measure')
+    end if
+    value = vector_glsc3(values, weights, ones) / measure
+    call vector_copy(residual, values)
+    call vector_add2s2(residual, ones, -value)
+    mean_square = vector_glsc3(residual, weights, residual)
+    relative_variation = sqrt(max(0.0_rp, mean_square)) / &
+         max(abs(value) * sqrt(measure), sqrt(tiny(1.0_rp)))
+    call neko_scratch_registry%relinquish_vector([values_index, ones_index, residual_index])
+    nullify(values); nullify(ones); nullify(residual)
+    if (relative_variation > 1.0e-12_rp) then
+       call neko_error('ROM requires spatially uniform '//trim(name)// &
+            '; use a coefficient-aware ROM formulation for nonuniform fields')
+    end if
+  end subroutine rom_operators_uniform_coefficient
 
   !> Form lambda/(rho*cp) in native fields and publish its GLL vector.
   !! The coefficient construction and its scratch fields belong with scalar
