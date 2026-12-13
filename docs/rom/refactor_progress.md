@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `46a172a` (basis-keyed scalar-mixing cache);
+implementation: `c19a9c2` (scalar lift cache dependency keys);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -335,6 +335,11 @@ staging revision. Metric-only cache reuse remains basis-keyed because those
 blocks contain no lift. The cache revision diagnostic and adaptive smoke pass;
 the full CPU aggregate builds. Continue P3B candidate design invalidation and
 integrated constrained coverage; G2/G3/G6/G8 remain partial.
+
+Scalar diffusivity field preparation and its scratch leases now belong to the
+operator owner, using the same Neko field kernels and vector publication path.
+The one-rank CPU assembly comparison and adaptive smoke pass after extraction;
+P3B design invalidation and constrained integration remain open.
 
 ## Resume and records
 

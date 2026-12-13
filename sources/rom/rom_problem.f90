@@ -11,8 +11,7 @@ module rom_problem
   use simulation_m, only: simulation_t
   use fluid_pnpn, only: fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
-  use field_math, only: field_add2s2, field_copy, field_col3, &
-       field_invcol3, field_sub3
+  use field_math, only: field_add2s2, field_copy, field_sub3
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
@@ -1574,12 +1573,10 @@ contains
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t) :: quad_local(this%basis%n_modes)
     type(vector_t), pointer :: constant_local, enriched_constant_local
-    type(field_t), pointer :: scalar_diff_field, scalar_rho_cp
     integer :: mass_local_index, trial_mass_local_index, linear_local_index, implicit_local_index
     integer :: enriched_mass_local_index, enriched_linear_local_index
     integer :: enriched_implicit_local_index
     integer :: constant_local_index, enriched_constant_local_index
-    integer :: scalar_diff_index, scalar_rho_cp_index
     real(kind=rp) :: nu
     logical :: shared_trial_test_modes
 
@@ -1675,16 +1672,11 @@ contains
          'density', this%density)
     nu = this%viscosity / this%density
     if (this%has_scalar) then
-       call neko_scratch_registry%request_field(scalar_diff_field, scalar_diff_index, &
-            simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
-       call neko_scratch_registry%request_field(scalar_rho_cp, scalar_rho_cp_index, &
-            simulation%scalars%scalar_fields(1)%scalar%s%dof, .true.)
-       call field_col3(scalar_rho_cp, simulation%scalars%scalar_fields(1)%scalar%rho, &
-            simulation%scalars%scalar_fields(1)%scalar%cp)
-       call field_invcol3(scalar_diff_field, &
-            simulation%scalars%scalar_fields(1)%scalar%lambda_tot, scalar_rho_cp)
-       call this%scalar_diffusivity%init(n)
-       call field_to_vector(this%scalar_diffusivity, scalar_diff_field)
+       call this%operators%prepare_scalar_diffusivity( &
+            simulation%scalars%scalar_fields(1)%scalar%rho, &
+            simulation%scalars%scalar_fields(1)%scalar%cp, &
+            simulation%scalars%scalar_fields(1)%scalar%lambda_tot, &
+            this%scalar_diffusivity)
        if (this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE == 0) then
           if (this%forward_constrained_enriched) then
              call this%operators%build_scalar_transport_cache(this%weights, &
@@ -1814,9 +1806,6 @@ contains
          this%urans_closure%has_reference()) &
          call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
     this%rom_ready = .true.
-    if (this%has_scalar) call neko_scratch_registry%relinquish_field([ &
-         scalar_diff_index, scalar_rho_cp_index])
-    nullify(scalar_diff_field); nullify(scalar_rho_cp)
     call neko_scratch_registry%relinquish_matrix([mass_local_index, trial_mass_local_index, &
          linear_local_index, implicit_local_index])
     nullify(mass_local); nullify(linear_local); nullify(implicit_local)

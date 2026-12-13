@@ -10,6 +10,9 @@ module rom_operators
   use mpi, only: MPI_WTIME
   use matrix, only: matrix_t
   use vector, only: vector_t
+  use field, only: field_t
+  use field_math, only: field_col3, field_invcol3
+  use neko_ext, only: field_to_vector
   use scratch_registry, only: neko_scratch_registry
   use utils, only: neko_error
   use vector_math, only: vector_cfill
@@ -100,6 +103,8 @@ module rom_operators
           rom_operators_assemble_molecular_full_stress
      procedure :: build_scalar_transport_cache => &
           rom_operators_build_scalar_transport_cache
+     procedure :: prepare_scalar_diffusivity => &
+          rom_operators_prepare_scalar_diffusivity
      procedure :: invalidate_scalar_transport_cache => &
           rom_operators_invalidate_scalar_transport_cache
      procedure :: can_reuse_scalar_transport => &
@@ -134,6 +139,31 @@ module rom_operators
   end type rom_operators_t
 
 contains
+
+  !> Form lambda/(rho*cp) in native fields and publish its GLL vector.
+  !! The coefficient construction and its scratch fields belong with scalar
+  !! transport operator assembly; Neko field kernels preserve the established
+  !! coefficient arithmetic and backend behavior.
+  subroutine rom_operators_prepare_scalar_diffusivity(this, rho, cp, lambda, diffusivity)
+    class(rom_operators_t), intent(inout) :: this
+    type(field_t), intent(in) :: rho, cp, lambda
+    type(vector_t), intent(inout) :: diffusivity
+    type(field_t), pointer :: rho_cp, diffusivity_field
+    integer :: rho_cp_index, diffusivity_index, n
+
+    n = rho%dof%size()
+    if (n < 1 .or. cp%dof%size() /= n .or. lambda%dof%size() /= n) &
+         call neko_error('scalar transport coefficient fields have inconsistent sizes')
+    call neko_scratch_registry%request_field(rho_cp,rho_cp_index,rho%dof,.true.)
+    call neko_scratch_registry%request_field(diffusivity_field,diffusivity_index, &
+         rho%dof,.true.)
+    call field_col3(rho_cp,rho,cp)
+    call field_invcol3(diffusivity_field,lambda,rho_cp)
+    if (diffusivity%size() /= n) call diffusivity%init(n)
+    call field_to_vector(diffusivity,diffusivity_field)
+    call neko_scratch_registry%relinquish_field([rho_cp_index,diffusivity_index])
+    nullify(rho_cp,diffusivity_field)
+  end subroutine rom_operators_prepare_scalar_diffusivity
 
   !> Decide whether the retained scalar transport blocks match these ranks.
   !! Backend eligibility remains a caller policy; cache contents and rank

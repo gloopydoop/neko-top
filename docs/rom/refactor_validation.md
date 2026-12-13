@@ -3126,3 +3126,13 @@ they contain no lift contribution. The operator cache diagnostic rejects a
 same-basis lift revision change. The integrated CPU app and diagnostics
 aggregate build pass; cache diagnostic exits 0 and adaptive smoke exits 0 with
 8 modes and objective `1.88349396E+01`.
+
+## Scalar diffusivity preparation ownership (working tree)
+
+`rom_operators_t%prepare_scalar_diffusivity` now owns the scratch fields and
+Neko-native `field_col3`, `field_invcol3` and vector publication previously
+performed inside fixed problem assembly. The integrated CPU app and diagnostics
+aggregate build pass. The one-rank CPU packed-vs-legacy regression exits 0:
+diffusivity field relative error is `0.0`, all reduced blocks are within the
+declared `5e-13` tolerance, and adaptive smoke exits 0 with 8 modes and objective
+`1.88349396E+01`.
