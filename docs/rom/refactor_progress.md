@@ -277,6 +277,12 @@ minimum gradient arrays on CPU and passes; integrated G2/G3/G6/G8 remain open.
 The optimizer-facing volume evaluation now delegates disabled-sentinel handling
 to the same owner method; the mini-case diagnostic verifies that sentinel.
 
+Adaptive velocity-basis diagnostics now lease their own Neko fields inside the
+basis owner. `rom_problem_update_adaptive_modes` retains the diagnostic policy
+and publishes the three resulting metrics; the redundant problem-side field
+leases are removed. The adaptive smoke exits 0 with 8 modes and objective
+`1.88349396E+01`, and scratch teardown is clean.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

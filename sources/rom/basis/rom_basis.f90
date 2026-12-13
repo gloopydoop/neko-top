@@ -8,7 +8,7 @@ module rom_basis
   use lapack_interfaces, only: dgesvd
   use vector, only: vector_t
   use field, only: field_t
-  use field_math, only: field_copy, field_add2s2
+  use field_math, only: field_copy, field_add2s2, field_rzero
   use dofmap, only: dofmap_t
   use coefs, only: coef_t
   use mpi_f08, only: MPI_WTIME
@@ -23,7 +23,7 @@ module rom_basis
   use utils, only: neko_error
   use logger, only: neko_log
   use num_types, only: rp, i8
-  use, intrinsic :: iso_c_binding, only: c_ptr
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_basis_transform, only: rom_basis_transform_t, &
        rom_vector_potential_basis_transform_t, rom_create_basis_transform
@@ -189,6 +189,8 @@ module rom_basis
           rom_basis_pullback_transform_velocity_column
      procedure, pass(this) :: diagnose_velocity_modes => &
           rom_basis_diagnose_velocity_modes
+     procedure, pass(this) :: diagnose_active_velocity_modes => &
+          rom_basis_diagnose_active_velocity_modes
   end type rom_basis_t
 
 contains
@@ -1159,6 +1161,42 @@ contains
        boundary_residual = max(boundary_residual,boundary_norm)
     end do
   end subroutine rom_basis_diagnose_velocity_modes
+
+  !> Diagnose the active dictionary while owning all temporary Neko fields.
+  subroutine rom_basis_diagnose_active_velocity_modes(this, fluid, weights, &
+       strong_divergence, weak_continuity, boundary_residual)
+    class(rom_basis_t), intent(in) :: this
+    type(fluid_pnpn_t), intent(inout) :: fluid
+    type(vector_t), intent(in) :: weights
+    real(kind=rp), intent(out) :: strong_divergence, weak_continuity
+    real(kind=rp), intent(out) :: boundary_residual
+    type(field_t), pointer :: u, v, w, divergence
+    type(field_t), pointer :: p_work, p_rhs, f_x, f_y, f_z
+    type(field_t), pointer :: u_zero, v_zero, w_zero
+    integer :: indices(12), n
+    type(c_ptr) :: event
+
+    n = weights%size()
+    call neko_scratch_registry%request_field(u,indices(1),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(v,indices(2),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(w,indices(3),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(divergence,indices(4),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(p_work,indices(5),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(p_rhs,indices(6),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(f_x,indices(7),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(f_y,indices(8),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(f_z,indices(9),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(u_zero,indices(10),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(v_zero,indices(11),fluid%u%dof,.true.)
+    call neko_scratch_registry%request_field(w_zero,indices(12),fluid%u%dof,.true.)
+    call field_rzero(u_zero); call field_rzero(v_zero); call field_rzero(w_zero)
+    event = c_null_ptr
+    call this%diagnose_velocity_modes(fluid,weights,n,u,v,w,divergence, &
+         p_work,p_rhs,f_x,f_y,f_z,u_zero,v_zero,w_zero,event, &
+         strong_divergence,weak_continuity,boundary_residual)
+    call neko_scratch_registry%relinquish_field(indices)
+    nullify(u,v,w,divergence,p_work,p_rhs,f_x,f_y,f_z,u_zero,v_zero,w_zero)
+  end subroutine rom_basis_diagnose_active_velocity_modes
 
   !> Expand trial or test coefficients into a physical velocity vector.
   !! The caller owns lift selection and field conversion; this operation owns

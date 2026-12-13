@@ -287,3 +287,7 @@ gradient path as well as transfer/scaling policy. Its CPU diagnostic covers
 max/min signs and scales in matrix and array representations and passes.
 The public disabled volume evaluation also routes through the owner and keeps
 the `-1` sentinel; the same mini-case diagnostic passes.
+
+Active velocity-basis diagnostics now own their Neko scratch fields in
+`rom_basis_t`. The adaptive smoke exits 0 at 8 modes/objective
+`1.88349396E+01`, with clean scratch teardown.

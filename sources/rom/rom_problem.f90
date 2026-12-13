@@ -12,7 +12,7 @@ module rom_problem
   use fluid_pnpn, only: fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
   use field_math, only: field_add2s2, field_copy, field_col3, &
-       field_invcol3, field_sub3, field_rzero
+       field_invcol3, field_sub3
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
@@ -77,7 +77,6 @@ module rom_problem
   use utils, only: neko_error, filename_path
   use logger, only: neko_log
   use lapack_interfaces, only: dsyev
-  use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   implicit none
   private
 
@@ -2241,16 +2240,13 @@ contains
     type(vector_t), pointer :: ratio
     type(vector_t), pointer :: reference_difference
     type(vector_t), pointer :: transform_factor
-    type(field_t), pointer :: field, gx, gy, gz
-    type(field_t), pointer :: p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero
+    type(field_t), pointer :: field, gx, gy
     integer :: ratio_index, reference_difference_index
     integer :: transform_factor_index
-    integer :: field_index, gx_index, gy_index, gz_index
-    integer :: diagnostic_field_indices(8)
-    integer :: n, r, e, i
+    integer :: field_index, gx_index, gy_index
+    integer :: n, r, e
     real(kind=rp) :: timer_start
     real(kind=rp) :: apply_seconds, gradient_seconds
-    type(c_ptr) :: event
     logical :: shared_trial_test_modes
     logical :: project_candidate
 
@@ -2332,48 +2328,15 @@ contains
     this%adaptive_boundary_residual = 0.0_rp
     if (this%experimental_algebraic .or. &
          this%basis_transform == 'vector_potential') then
-       call neko_scratch_registry%request_field(field,field_index, &
-            this%simulation%fluid%u%dof,.true.)
-       call neko_scratch_registry%request_field(gx,gx_index, &
-            this%simulation%fluid%u%dof,.true.)
-       call neko_scratch_registry%request_field(gy,gy_index, &
-            this%simulation%fluid%u%dof,.true.)
-       call neko_scratch_registry%request_field(gz,gz_index, &
-            this%simulation%fluid%u%dof,.true.)
-       ! Use the same backend-aware discrete diagnostics as basis handoff.
-       ! The weak residual uses Neko's pressure residual operator, but performs
-       ! no pressure solve or velocity projection.
-       call neko_scratch_registry%request_field(p_work, diagnostic_field_indices(1), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(p_rhs, diagnostic_field_indices(2), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(f_x, diagnostic_field_indices(3), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(f_y, diagnostic_field_indices(4), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(f_z, diagnostic_field_indices(5), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(u_zero, diagnostic_field_indices(6), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(v_zero, diagnostic_field_indices(7), &
-            this%simulation%fluid%u%dof, .true.)
-       call neko_scratch_registry%request_field(w_zero, diagnostic_field_indices(8), &
-            this%simulation%fluid%u%dof, .true.)
-       call field_rzero(u_zero); call field_rzero(v_zero); call field_rzero(w_zero)
-       event = C_NULL_PTR
        select type (fluid => this%simulation%fluid)
        type is (fluid_pnpn_t)
-          call this%basis%diagnose_velocity_modes(fluid,this%weights,n,field,gx,gy,gz, &
-               p_work,p_rhs,f_x,f_y,f_z,u_zero,v_zero,w_zero,event, &
+          call this%basis%diagnose_active_velocity_modes(fluid,this%weights, &
                this%adaptive_strong_divergence,this%adaptive_weak_continuity, &
                this%adaptive_boundary_residual)
        class default
           call neko_error('adaptive ROM diagnostics require a Pn/Pn fluid')
        end select
-       call neko_scratch_registry%relinquish_field(diagnostic_field_indices)
-       call neko_scratch_registry%relinquish_field([field_index,gx_index,gy_index,gz_index])
-       nullify(field,gx,gy,gz)
-       nullify(p_work, p_rhs, f_x, f_y, f_z, u_zero, v_zero, w_zero)
+       nullify(field,gx,gy)
     end if
     call this%basis%mark_active_values_changed()
     call neko_scratch_registry%relinquish_vector([ratio_index, reference_difference_index])

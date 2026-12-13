@@ -3044,3 +3044,10 @@ diagnostic verifies maximum and minimum gradient signs/scales in both the
 matrix and array interfaces and exits 0.
 The public optimizer-facing volume evaluation now delegates its disabled
 sentinel to `evaluate_design`; the same mini-case diagnostic checks that path.
+
+## Adaptive basis diagnostic scratch ownership (working tree)
+
+The basis owner now acquires and releases the fields used for active-mode
+continuity and boundary diagnostics. The problem driver keeps only its
+diagnostic gating and metric publication. The adaptive smoke exits 0 with 8
+modes and objective `1.88349396E+01`; scratch-registry teardown succeeds.
