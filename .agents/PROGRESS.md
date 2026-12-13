@@ -358,3 +358,9 @@ row-count and borrowed export-view operations. The CPU application and
 nonorthogonal and operator-cache diagnostics build/pass, including the
 nonorthogonal trajectory/objective/sensitivity checks. The constrained
 production comparison remains the first unfinished integration package.
+
+Follow-on source package makes the trial matrix private too. Export and
+streamed closure fitting bind borrowed basis-owned views; scalar boundary
+projection is now a basis operation. The CPU application and diagnostics
+aggregate build, nonorthogonal/cache/scalar transport diagnostics and adaptive
+scalar smoke pass. The constrained CPU production comparison remains open.

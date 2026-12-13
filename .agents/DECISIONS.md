@@ -480,3 +480,11 @@ selection unchanged. CPU application, nonorthogonal dictionary and operator
 cache diagnostic builds pass; both focused diagnostics pass with existing
 roundoff and finite-difference errors. Constrained production comparison and
 the broader basis gate remain open.
+D200 — 2026-12-13 / trial dictionary encapsulation / integrated at pending: Make
+the retained host trial matrix private to `rom_basis_t`. Expose borrowed views
+for export/streamed projection, row-copy access for diagnostics, and route
+scalar boundary restriction through the basis owner. The existing Neko scalar
+BC projector and row selection remain unchanged; the value revision advances
+when this preprocessing modifies the representation. CPU app and diagnostic
+aggregate builds pass; nonorthogonal, cache, scalar transport and adaptive
+scalar smoke checks pass. No spatial dictionary copy was introduced.

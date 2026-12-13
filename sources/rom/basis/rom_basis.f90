@@ -31,7 +31,7 @@ module rom_basis
   use simulation_m, only: simulation_t
   use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
        rom_orthonormalize_projected_device, &
-       rom_orthonormalize_projected_coupled_device
+       rom_orthonormalize_projected_coupled_device, rom_restrict_scalar_basis
   use rom_projection_metrics, only: rom_divergence_norm, &
        rom_weak_continuity_norm, rom_bc_residual_norm
   implicit none
@@ -47,7 +47,7 @@ module rom_basis
      ! Select the trial matrix as the test representation when construction
      ! proves the ordered spaces identical (for example enriched Galerkin).
      logical :: aliases_trial = .false.
-     type(matrix_t) :: modes
+     type(matrix_t), private :: modes
   end type rom_basis_storage_t
 
   !> Owns the spatial basis data, role-specific working arrays and provenance.
@@ -70,7 +70,7 @@ module rom_basis
      ! adaptive updates must not invalidate an unchanged scalar representation.
      integer(kind=i8) :: scalar_value_revision = 0_i8
      integer(kind=i8) :: scalar_storage_revision = 0_i8
-     type(matrix_t) :: modes
+     type(matrix_t), private :: modes
      type(rom_basis_storage_t), private :: test_basis
 
      character(len=32) :: basis_forward = 'forward'
@@ -142,8 +142,13 @@ module rom_basis
      procedure, pass(this) :: test_aliases_trial => rom_basis_test_aliases_trial
      procedure, pass(this) :: owns_test_dictionary_storage => &
           rom_basis_owns_test_dictionary_storage
+     procedure, pass(this) :: bind_trial_dictionary => &
+          rom_basis_bind_trial_dictionary
      procedure, pass(this) :: bind_test_dictionary => &
           rom_basis_bind_test_dictionary
+     procedure, pass(this) :: copy_trial_rows => rom_basis_copy_trial_rows
+     procedure, pass(this) :: restrict_scalar_representation => &
+          rom_basis_restrict_scalar_representation
      procedure, pass(this) :: has_independent_test_reference => &
           rom_basis_has_independent_test_reference
      procedure, pass(this) :: save_reference => rom_basis_save_reference
@@ -887,6 +892,12 @@ contains
          .and. allocated(this%test_basis%modes%x)
   end function rom_basis_owns_test_dictionary_storage
 
+  subroutine rom_basis_bind_trial_dictionary(this, dictionary)
+    class(rom_basis_t), intent(in), target :: this
+    type(matrix_t), pointer, intent(out) :: dictionary
+    dictionary => this%modes
+  end subroutine rom_basis_bind_trial_dictionary
+
   subroutine rom_basis_bind_test_dictionary(this, dictionary)
     class(rom_basis_t), intent(in), target :: this
     type(matrix_t), pointer, intent(out) :: dictionary
@@ -896,6 +907,32 @@ contains
        dictionary => this%test_basis%modes
     end if
   end subroutine rom_basis_bind_test_dictionary
+
+  subroutine rom_basis_copy_trial_rows(this, mode, first_row, last_row, values)
+    class(rom_basis_t), intent(in) :: this
+    integer, intent(in) :: mode, first_row, last_row
+    real(kind=rp), intent(out) :: values(:)
+    if (mode < 1 .or. mode > this%n_modes .or. first_row < 1 .or. &
+         last_row < first_row .or. last_row > this%n_rows .or. &
+         size(values) /= last_row-first_row+1) &
+         call neko_error('ROM trial-basis row selection is out of range')
+    if (.not. allocated(this%modes%x)) &
+         call neko_error('ROM trial basis has no dictionary storage')
+    values = this%modes%x(first_row:last_row,mode)
+  end subroutine rom_basis_copy_trial_rows
+
+  subroutine rom_basis_restrict_scalar_representation(this, simulation, &
+       n_modes, scalar_offset)
+    class(rom_basis_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    integer, intent(in) :: n_modes, scalar_offset
+    if (.not. allocated(this%modes%x)) call neko_error( &
+         'ROM scalar restriction requires trial dictionary storage')
+    if (n_modes /= this%n_modes) call neko_error( &
+         'ROM scalar restriction rank does not match the trial basis')
+    call rom_restrict_scalar_basis(simulation,this%modes%x,n_modes,scalar_offset)
+    call this%mark_active_values_changed()
+  end subroutine rom_basis_restrict_scalar_representation
 
   !> Copy a row interval from the selected test dictionary into caller storage.
   !! An aliased equal-space representation has no second spatial allocation.

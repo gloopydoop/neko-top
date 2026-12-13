@@ -3273,3 +3273,19 @@ nonorthogonal trajectory/objective/sensitivity errors remain
 `1.1102e-16`, `1.7347e-18`, and `1.0842e-19`; its coordinate finite-difference
 error is `3.0570e-13`. The operator-cache basis-ownership diagnostic passes.
 No projection, rank-selection, export, or sharing policy changed.
+
+## Trial dictionary storage encapsulation
+
+The host trial matrix is now private to `rom_basis_t` as well. Test and trial
+dictionary export use short-lived borrowed matrix views, streamed memory and
+eddy-viscosity fitters project directly from the borrowed trial view without
+copying it, and diagnostics use basis row-copy operations. The scalar BC
+restriction is invoked through the basis owner, which records the host
+representation value revision before active modes are materialized. It calls
+the existing `rom_restrict_scalar_basis` projection unchanged. The integrated
+CPU app and full ROM diagnostics aggregate build pass. Nonorthogonal dictionary,
+operator-cache ownership and scalar transport diagnostics pass; their measured
+errors are unchanged at roundoff scale. The adaptive scalar sensitivity smoke
+also exits 0 with 8 modes and objective `1.88349396E+01`; the established
+experimental algebraic warning remains. No dictionary copy was added and no
+projection or scalar boundary mathematics changed.

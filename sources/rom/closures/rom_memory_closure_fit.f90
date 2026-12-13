@@ -50,6 +50,7 @@ contains
     type(vector_t), intent(inout) :: weights
     type(rom_lift_t), intent(inout) :: lift
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
+    type(matrix_t), pointer :: trial_dictionary
     type(vector_t), intent(in) :: constant, initial_state
     real(kind=rp), intent(in) :: dt, time_offset
     integer, intent(in) :: n_steps, outer_id
@@ -67,13 +68,15 @@ contains
     if (.not. allocated(simulation%state_recover)) &
          call neko_error('memory closure requires ordinary POD state recovery')
     if (NEKO_BCKND_DEVICE .eq. 1) call weights%copy_from(DEVICE_TO_HOST,sync=.true.)
+    call basis%bind_trial_dictionary(trial_dictionary)
     select type (recovery => simulation%state_recover)
     type is (POD_state_recover_t)
-       call recovery%project_rom_reference(basis%modes%x,weights%x, &
+       call recovery%project_rom_reference(trial_dictionary%x,weights%x, &
             basis%scalar_metric_weight,lift,times,reference,expected_rank=rf)
     class default
        call neko_error('memory closure requires ordinary streamed POD state recovery')
     end select
+    nullify(trial_dictionary)
     nt = size(times)
     call closure%project_reference(trial_mass,reference)
     if (any(.not. ieee_is_finite(times))) &

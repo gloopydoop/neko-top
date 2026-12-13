@@ -51,7 +51,6 @@ module rom_problem
        rom_objective_values_t
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
-  use rom_basis_projection, only: rom_restrict_scalar_basis
   use rom_initial_projection, only: rom_project_initial_coefficients
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
@@ -634,8 +633,8 @@ contains
          'ROM diagnostic basis requires a spatial velocity lift')
     call this%basis%set_mode_representations(basis,basis,n_fields,.true.)
     call this%basis%set_family_provenance(n_modes,n_modes,n_modes,.true.)
-    if (n_fields == 4) call rom_restrict_scalar_basis(simulation, &
-         this%basis%modes%x, n_modes, 3*simulation%fluid%u%dof%size())
+    if (n_fields == 4) call this%basis%restrict_scalar_representation( &
+         simulation,n_modes,3*simulation%fluid%u%dof%size())
     ! This matrix remains host staging.  assemble_fixed performs the one
     ! basis-refresh upload for each retained mesh mode vector; a second device
     ! copy of the complete basis would duplicate transfer and storage.
@@ -1038,7 +1037,7 @@ contains
 
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
-    view%basis_modes => this%basis%modes
+    call this%basis%bind_trial_dictionary(view%basis_modes)
     call this%basis%bind_test_dictionary(view%test_basis_modes)
     view%mass => this%operators%mass
     view%trial_mass => this%operators%trial_mass

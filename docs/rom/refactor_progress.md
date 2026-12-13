@@ -417,3 +417,9 @@ rank/row queries and a borrowed matrix view for export. The CPU application,
 nonorthogonal dictionary diagnostic and operator-cache ownership diagnostic
 build and pass. The constrained production comparison remains the first
 unfinished integration package.
+
+The host trial matrix is now private to the same basis owner. Export and
+streamed closure fitters use borrowed views, diagnostics copy only selected
+rows, and scalar BC restriction is a basis operation. The aggregate CPU build,
+nonorthogonal/cache/scalar transport diagnostics and adaptive scalar smoke
+pass. The constrained production comparison remains open.
