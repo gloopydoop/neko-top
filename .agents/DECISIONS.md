@@ -450,3 +450,12 @@ accounting, problem lifecycle and initial-state reprojection in the problem
 driver. Preserve existing scalar cache keys and fixed operator ordering. CPU
 aggregate build, cache diagnostic and adaptive smoke pass; constrained enriched
 production equivalence remains open.
+D196 — 2026-12-13 / fixed metric and spatial assembly ownership / working tree:
+Prepare fixed trial/Petrov metrics inside `rom_operators_t` immediately after
+GL setup, before material coefficients and scalar-cache preparation. Assemble
+and publish fixed spatial terms through the same owner, preserving fixed-path
+full-stress, scalar, and constrained-test policies. Keep GL/coefficient/cache
+eligibility, closure fit and initial-state sequencing in the problem driver.
+CPU aggregate and adaptive scalar smoke pass; independent review confirms the
+original ordering. Full-stress and constrained production comparisons remain
+open.

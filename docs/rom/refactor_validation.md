@@ -3220,3 +3220,21 @@ after the extraction. An independent review found no blocking correctness
 issue and confirmed the exercised smoke result. That smoke uses a same-space
 forward basis; it does not exercise the constrained enriched branch or close
 the required production comparison. G3 remains PARTIAL.
+
+## Fixed basis metric and spatial assembly ownership
+
+Fixed trial/Petrov metric preparation and fixed spatial block construction now
+belong to `rom_operators_t`. `rom_problem_assemble_fixed` retains basis/lift
+preparation, GL setup, physical coefficient and scalar-cache policy, closure
+fitting, and initial-state projection. The split preserves metric validation
+after GL initialization and before coefficient/scalar-cache setup. The
+operator owner publishes fixed metrics first and the matching convection,
+stress, scalar, and optional constrained-test blocks afterward. The spatial
+closure continues to update the published linear operator before ROM
+initialization.
+
+The integrated CPU app and diagnostics aggregate build pass. The adaptive
+scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`; an
+independent review verified the restored setup order and ownership. The smoke
+does not cover fixed full-stress or constrained E-space production equivalence;
+those G3 comparisons remain open.

@@ -393,3 +393,10 @@ records accepted interface choices and rationale. This ledger summarizes phase
 gates; exact commands, fixture changes, outputs, tolerances and failures are in
 [refactor_validation.md](refactor_validation.md). No completion claim is made
 while required gates or substantive packages remain open.
+
+Fixed metric preparation and spatial-block construction now use the same
+operator owner and shared forward spatial kernel. The fixed path keeps its GL,
+full-stress, scalar-cache, and constrained-test policies; the problem driver
+keeps setup and lifecycle sequencing. CPU aggregate and adaptive scalar smoke
+pass, with an independent ordering/ownership review. Full-stress and
+constrained E-space production comparisons remain unverified.

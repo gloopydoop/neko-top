@@ -135,6 +135,10 @@ module rom_operators
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
+     procedure :: prepare_fixed_metrics => rom_operators_prepare_fixed_metrics
+     procedure :: set_fixed_spatial_terms => rom_operators_set_fixed_spatial_terms
+     procedure :: assemble_fixed_spatial_blocks => &
+          rom_operators_assemble_fixed_spatial_blocks
      procedure :: assemble_adaptive_spatial_blocks => &
           rom_operators_assemble_adaptive_spatial_blocks
      procedure :: free => rom_operators_free
@@ -551,6 +555,188 @@ contains
     this%enriched_fixed_linear%x = linear%x
     this%enriched_fixed_implicit%x = implicit_linear%x
   end subroutine rom_operators_set_enriched_blocks
+
+  !> Prepare fixed trial/Petrov metrics at the original pre-coefficient point.
+  subroutine rom_operators_prepare_fixed_metrics(this, basis, weights, petrov, &
+       constrained_enriched, tolerance)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(inout) :: basis
+    type(vector_t), intent(in) :: weights
+    logical, intent(in) :: petrov, constrained_enriched
+    real(kind=rp), intent(in) :: tolerance
+    type(matrix_t), pointer :: mass_local, trial_mass_local
+    integer :: r, mass_index, trial_mass_index
+
+    r = size(basis%velocity_modes,2)
+    if (r < 1) call neko_error('fixed ROM metric preparation has empty trial basis')
+    call neko_scratch_registry%request_matrix(mass_local,mass_index,r,r,.true.)
+    call neko_scratch_registry%request_matrix(trial_mass_local,trial_mass_index,r,r,.true.)
+    call basis%assemble_trial_metric(weights,trial_mass_local)
+    if (petrov) then
+       call basis%assemble_trial_test_metric(weights,mass_local)
+    else
+       mass_local%x = trial_mass_local%x
+    end if
+    call basis%check_active_metric(trial_mass_local,'trial',tolerance, &
+         .not. petrov .and. .not. constrained_enriched)
+    call rom_operators_ensure_matrix(this%mass,r,r)
+    call rom_operators_ensure_matrix(this%trial_mass,r,r)
+    this%mass%x = mass_local%x
+    this%trial_mass%x = trial_mass_local%x
+    call neko_scratch_registry%relinquish_matrix([mass_index,trial_mass_index])
+    nullify(mass_local,trial_mass_local)
+  end subroutine rom_operators_prepare_fixed_metrics
+
+  !> Publish spatial terms while retaining the already prepared fixed metrics.
+  subroutine rom_operators_set_fixed_spatial_terms(this, linear, implicit_linear, &
+       constant, quadratic)
+    class(rom_operators_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(in) :: constant
+    integer :: r, i, j
+
+    r = constant%size()
+    if (r < 1 .or. this%mass%get_nrows() /= r .or. &
+         this%trial_mass%get_nrows() /= r .or. linear%get_nrows() /= r .or. &
+         linear%get_ncols() /= r .or. implicit_linear%get_nrows() /= r .or. &
+         implicit_linear%get_ncols() /= r .or. size(quadratic) /= r) &
+         call neko_error('fixed ROM spatial blocks have inconsistent dimensions')
+    do i = 1,r
+       if (quadratic(i)%get_nrows() /= r .or. quadratic(i)%get_ncols() /= r) &
+            call neko_error('fixed ROM quadratic block has inconsistent dimensions')
+    end do
+    call rom_operators_ensure_matrix(this%fixed_linear,r,r)
+    call rom_operators_ensure_matrix(this%fixed_implicit,r,r)
+    this%fixed_linear%x = linear%x
+    this%fixed_implicit%x = implicit_linear%x
+    call this%fixed_constant%init(r)
+    this%fixed_constant%x = constant%x
+    if (allocated(this%quadratic)) then
+       if (size(this%quadratic) /= r) then
+          do i = 1,size(this%quadratic)
+             call this%quadratic(i)%free()
+          end do
+          deallocate(this%quadratic)
+       else
+          do i = 1,r
+             if (this%quadratic(i)%get_nrows() /= r .or. &
+                  this%quadratic(i)%get_ncols() /= r) then
+                do j = 1,size(this%quadratic)
+                   call this%quadratic(j)%free()
+                end do
+                deallocate(this%quadratic)
+                exit
+             end if
+          end do
+       end if
+    end if
+    if (.not. allocated(this%quadratic)) allocate(this%quadratic(r))
+    do i = 1,r
+       call rom_operators_ensure_matrix(this%quadratic(i),r,r)
+       this%quadratic(i)%x = quadratic(i)%x
+    end do
+  end subroutine rom_operators_set_fixed_spatial_terms
+
+  !> Assemble and publish the fixed-basis Galerkin/Petrov spatial blocks.
+  !! Basis metrics remain evaluated by the basis owner; this routine owns
+  !! local dense scratch, shared spatial assembly, and operator publication.
+  subroutine rom_operators_assemble_fixed_spatial_blocks(this, basis, weights, &
+       lift_velocity, lift_gradients, nu, petrov, dealias, full_stress, &
+       constrained_enriched, tolerance, has_scalar, overintegration, &
+       scalar_diffusivity, lift_scalar, lift_scalar_gradients)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(inout) :: basis
+    type(vector_t), intent(in) :: weights, lift_velocity(:), lift_gradients(:,:)
+    real(kind=rp), intent(in) :: nu, tolerance
+    logical, intent(in) :: petrov, dealias, full_stress, constrained_enriched, has_scalar
+    type(rom_overintegration_t), intent(inout) :: overintegration
+    type(vector_t), intent(in), optional :: scalar_diffusivity, lift_scalar
+    type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
+    type(matrix_t), pointer :: linear_local, implicit_local
+    type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
+    type(matrix_t), allocatable :: quadratic_local(:)
+    type(vector_t), pointer :: constant_local, enriched_constant_local
+    integer :: r, e, i
+    integer :: linear_index, implicit_index, constant_index
+    integer :: enriched_mass_index, enriched_linear_index, enriched_implicit_index
+    integer :: enriched_constant_index
+
+    r = size(basis%velocity_modes,2)
+    e = size(basis%test_velocity_modes,2)
+    if (r < 1 .or. e < 1) call neko_error('fixed ROM assembly has empty basis roles')
+    if (has_scalar .and. (.not. present(scalar_diffusivity) .or. &
+         .not. present(lift_scalar) .or. .not. present(lift_scalar_gradients))) &
+         call neko_error('fixed scalar ROM assembly is missing scalar inputs')
+    allocate(quadratic_local(r))
+    call neko_scratch_registry%request_matrix(linear_local,linear_index,r,r,.true.)
+    call neko_scratch_registry%request_matrix(implicit_local,implicit_index,r,r,.true.)
+    call neko_scratch_registry%request_vector(constant_local,constant_index,r,.true.)
+    if (constrained_enriched) then
+       call neko_scratch_registry%request_matrix(enriched_mass_local,enriched_mass_index,e,e,.true.)
+       call neko_scratch_registry%request_matrix(enriched_linear_local,enriched_linear_index,e,e,.true.)
+       call neko_scratch_registry%request_matrix(enriched_implicit_local,enriched_implicit_index,e,e,.true.)
+       call neko_scratch_registry%request_vector(enriched_constant_local,enriched_constant_index,e,.true.)
+    end if
+
+    if (has_scalar) then
+       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            petrov,dealias,.not. full_stress,linear_local,constant_local, &
+            implicit_local,quadratic_local,scalar_metric_weight=basis%scalar_metric_weight, &
+            scalar_modes=basis%scalar_modes,scalar_gradients=basis%scalar_gradients, &
+            test_scalar_modes=basis%test_scalar_modes, &
+            test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
+            lift_scalar_gradient=lift_scalar_gradients, &
+            scalar_diffusivity=scalar_diffusivity,overintegration=overintegration, &
+            molecular_full_stress=full_stress)
+    else
+       call this%assemble_forward_spatial(weights,basis%velocity_modes, &
+            basis%velocity_gradients,basis%test_velocity_modes, &
+            basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
+            petrov,dealias,.not. full_stress,linear_local,constant_local, &
+            implicit_local,quadratic_local,overintegration=overintegration, &
+            molecular_full_stress=full_stress)
+    end if
+    if (constrained_enriched) then
+       call basis%assemble_test_metric(weights,enriched_mass_local)
+       call basis%check_active_metric(enriched_mass_local,'test',tolerance,.false.)
+       if (has_scalar) then
+          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
+               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
+               scalar_metric_weight=basis%scalar_metric_weight, &
+               test_scalar_modes=basis%test_scalar_modes, &
+               test_scalar_gradients=basis%test_scalar_gradients,lift_scalar=lift_scalar, &
+               lift_scalar_gradient=lift_scalar_gradients, &
+               scalar_diffusivity=scalar_diffusivity,overintegration=overintegration)
+       else
+          call this%assemble_test_spatial(weights,basis%test_velocity_modes, &
+               basis%test_velocity_gradients,lift_velocity,lift_gradients,nu,dealias, &
+               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
+               overintegration=overintegration)
+       end if
+    end if
+    call this%set_fixed_spatial_terms(linear_local,implicit_local,constant_local, &
+         quadratic_local)
+    if (constrained_enriched) call this%set_enriched_blocks(enriched_mass_local, &
+         enriched_linear_local,enriched_implicit_local)
+
+    call neko_scratch_registry%relinquish_matrix([linear_index,implicit_index])
+    call neko_scratch_registry%relinquish_vector(constant_index)
+    if (constrained_enriched) then
+       call neko_scratch_registry%relinquish_matrix([enriched_mass_index, &
+            enriched_linear_index,enriched_implicit_index])
+       call neko_scratch_registry%relinquish_vector(enriched_constant_index)
+    end if
+    do i = 1,r
+       call quadratic_local(i)%free()
+    end do
+    deallocate(quadratic_local)
+    nullify(linear_local,implicit_local,constant_local)
+    nullify(enriched_mass_local,enriched_linear_local,enriched_implicit_local, &
+         enriched_constant_local)
+  end subroutine rom_operators_assemble_fixed_spatial_blocks
 
   !> Rebuild spatial reduced blocks after the active basis changes.
   !! Cache eligibility is decided by the problem lifecycle; scratch ownership,

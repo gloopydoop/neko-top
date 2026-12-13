@@ -1567,15 +1567,7 @@ contains
   subroutine rom_problem_assemble_fixed(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: n, r, e, i
-    type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
-    type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
-    type(matrix_t) :: quad_local(this%basis%n_modes)
-    type(vector_t), pointer :: constant_local, enriched_constant_local
-    integer :: mass_local_index, trial_mass_local_index, linear_local_index, implicit_local_index
-    integer :: enriched_mass_local_index, enriched_linear_local_index
-    integer :: enriched_implicit_local_index
-    integer :: constant_local_index, enriched_constant_local_index
+    integer :: n, r
     real(kind=rp) :: nu
     logical :: shared_trial_test_modes
 
@@ -1586,16 +1578,7 @@ contains
     end if
     call rom_problem_free_arrays(this, preserve_family_indices=.true.)
     n = simulation%fluid%u%dof%size()
-    if (this%enriched_galerkin) then
-       r = this%basis%n_modes
-    else
-       r = this%basis%n_modes
-    end if
-    e = r
-    if (this%separate_pod) e = this%basis%test_basis%n_modes
-    if (this%forward_enriched_adjoint .or. this%enriched_galerkin) then
-       e = this%basis%test_basis%n_modes
-    end if
+    r = this%basis%n_modes
     if (r < 1) call neko_error('ROM basis contains no retained trial/test modes')
     call this%weights%init(n)
     if (NEKO_BCKND_DEVICE .eq. 1) then
@@ -1625,70 +1608,42 @@ contains
             share_trial_test=shared_trial_test_modes)
     end if
 
-    ! Reacquire the problem's scratch fields for the initial-condition and
-    ! scalar-diffusivity projections below. Gradient scratch has been released
-    ! by the basis owner.
-    call neko_scratch_registry%request_matrix(mass_local, mass_local_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_local_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(linear_local, linear_local_index, r, r, .true.)
-    call neko_scratch_registry%request_matrix(implicit_local, implicit_local_index, &
-         r, r, .true.)
-    call neko_scratch_registry%request_vector(constant_local, constant_local_index, &
-         r, .true.)
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%request_matrix(enriched_mass_local, enriched_mass_local_index, &
-            e, e, .true.)
-       call neko_scratch_registry%request_matrix(enriched_linear_local, enriched_linear_local_index, &
-            e, e, .true.)
-       call neko_scratch_registry%request_matrix(enriched_implicit_local, &
-            enriched_implicit_local_index, e, e, .true.)
-       call neko_scratch_registry%request_vector(enriched_constant_local, &
-            enriched_constant_local_index, e, .true.)
-    end if
-    call this%basis%assemble_trial_metric(this%weights, trial_mass_local)
-    if (this%petrov_galerkin) then
-       call this%basis%assemble_trial_test_metric(this%weights, mass_local)
-    else
-       mass_local%x = trial_mass_local%x
-    end if
     if (this%dealias) then
        if (this%has_scalar) then
-          call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
-               scalar_modes=this%basis%scalar_modes, test_scalar_modes=this%basis%test_scalar_modes, &
+          call this%convection_gl%init(simulation%fluid%c_Xh,this%dealias_gl_order, &
+               this%basis%velocity_modes,this%basis%test_velocity_modes, &
+               this%lift%velocity_vectors,scalar_modes=this%basis%scalar_modes, &
+               test_scalar_modes=this%basis%test_scalar_modes, &
                scalar_lift=this%lift%scalar_vector)
        else
-          call this%convection_gl%init(simulation%fluid%c_Xh, this%dealias_gl_order, &
-               this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors)
+          call this%convection_gl%init(simulation%fluid%c_Xh,this%dealias_gl_order, &
+               this%basis%velocity_modes,this%basis%test_velocity_modes, &
+               this%lift%velocity_vectors)
        end if
     end if
-    call this%basis%check_active_metric(trial_mass_local, 'trial', &
-         this%admissibility_tolerance, &
-         .not. this%petrov_galerkin .and. .not. this%forward_constrained_enriched)
-    call rom_uniform_coefficient(simulation%fluid%mu, this%weights, &
-         'viscosity', this%viscosity)
-    call rom_uniform_coefficient(simulation%fluid%rho, this%weights, &
-         'density', this%density)
-    nu = this%viscosity / this%density
+    call this%operators%prepare_fixed_metrics(this%basis,this%weights, &
+         this%petrov_galerkin,this%forward_constrained_enriched, &
+         this%admissibility_tolerance)
+    call rom_uniform_coefficient(simulation%fluid%mu,this%weights,'viscosity',this%viscosity)
+    call rom_uniform_coefficient(simulation%fluid%rho,this%weights,'density',this%density)
+    nu = this%viscosity/this%density
     if (this%has_scalar) then
        call this%operators%prepare_scalar_diffusivity( &
             simulation%scalars%scalar_fields(1)%scalar%rho, &
             simulation%scalars%scalar_fields(1)%scalar%cp, &
-            simulation%scalars%scalar_fields(1)%scalar%lambda_tot, &
-            this%scalar_diffusivity)
+            simulation%scalars%scalar_fields(1)%scalar%lambda_tot,this%scalar_diffusivity)
        if (this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE == 0) then
           if (this%forward_constrained_enriched) then
              call this%operators%build_scalar_transport_cache(this%weights, &
-                  this%basis%scalar_metric_weight, this%scalar_diffusivity, &
-                  this%basis%scalar_modes, this%basis%scalar_gradients, &
-                  this%lift%scalar_gradient_vectors, &
-                  this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
-                  this%lift%scalar_staging_revision, &
+                  this%basis%scalar_metric_weight,this%scalar_diffusivity, &
+                  this%basis%scalar_modes,this%basis%scalar_gradients, &
+                  this%lift%scalar_gradient_vectors,this%basis%scalar_value_revision, &
+                  this%basis%scalar_storage_revision,this%lift%scalar_staging_revision, &
                   this%basis%test_scalar_modes,this%basis%test_scalar_gradients)
           else
              call this%operators%build_scalar_transport_cache(this%weights, &
-                  this%basis%scalar_metric_weight, this%scalar_diffusivity, &
-                  this%basis%scalar_modes, this%basis%scalar_gradients, &
+                  this%basis%scalar_metric_weight,this%scalar_diffusivity, &
+                  this%basis%scalar_modes,this%basis%scalar_gradients, &
                   this%lift%scalar_gradient_vectors,this%basis%scalar_value_revision, &
                   this%basis%scalar_storage_revision,this%lift%scalar_staging_revision)
           end if
@@ -1697,71 +1652,30 @@ contains
        end if
     end if
 
-    ! The operator owner composes velocity convection, the selected molecular
-    ! stress form, and optional scalar transport in the established order.
+    ! The operator owner constructs metrics and the shared fixed spatial blocks.
     if (this%has_scalar) then
-       call this%operators%assemble_forward_spatial(this%weights, &
-            this%basis%velocity_modes,this%basis%velocity_gradients, &
-            this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
+       call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
-            .not. this%urans_closure%molecular_full_stress,linear_local,constant_local, &
-            implicit_local,quad_local,scalar_metric_weight=this%basis%scalar_metric_weight, &
-            scalar_modes=this%basis%scalar_modes,scalar_gradients=this%basis%scalar_gradients, &
-            test_scalar_modes=this%basis%test_scalar_modes, &
-            test_scalar_gradients=this%basis%test_scalar_gradients, &
+            this%urans_closure%molecular_full_stress,this%forward_constrained_enriched, &
+            this%admissibility_tolerance,.true.,this%convection_gl, &
+            scalar_diffusivity=this%scalar_diffusivity, &
             lift_scalar=this%lift%scalar_vector, &
-            lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-            scalar_diffusivity=this%scalar_diffusivity,overintegration=this%convection_gl, &
-            molecular_full_stress=this%urans_closure%molecular_full_stress)
+            lift_scalar_gradients=this%lift%scalar_gradient_vectors)
     else
-       call this%operators%assemble_forward_spatial(this%weights, &
-            this%basis%velocity_modes,this%basis%velocity_gradients, &
-            this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
+       call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
             this%petrov_galerkin,this%dealias, &
-            .not. this%urans_closure%molecular_full_stress,linear_local,constant_local, &
-            implicit_local,quad_local,overintegration=this%convection_gl, &
-            molecular_full_stress=this%urans_closure%molecular_full_stress)
+            this%urans_closure%molecular_full_stress,this%forward_constrained_enriched, &
+            this%admissibility_tolerance,.false.,this%convection_gl)
     end if
-
-    if (this%forward_constrained_enriched) then
-       call this%basis%assemble_test_metric(this%weights,enriched_mass_local)
-       call this%basis%check_active_metric(enriched_mass_local, 'test', &
-            this%admissibility_tolerance, .false.)
-       if (this%has_scalar) then
-          call this%operators%assemble_test_spatial(this%weights, &
-               this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
-               this%lift%velocity_vectors,this%lift%gradient_vectors,nu,this%dealias, &
-               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
-               scalar_metric_weight=this%basis%scalar_metric_weight, &
-               test_scalar_modes=this%basis%test_scalar_modes, &
-               test_scalar_gradients=this%basis%test_scalar_gradients, &
-               lift_scalar=this%lift%scalar_vector, &
-               lift_scalar_gradient=this%lift%scalar_gradient_vectors, &
-               scalar_diffusivity=this%scalar_diffusivity,overintegration=this%convection_gl)
-       else
-          call this%operators%assemble_test_spatial(this%weights, &
-               this%basis%test_velocity_modes,this%basis%test_velocity_gradients, &
-               this%lift%velocity_vectors,this%lift%gradient_vectors,nu,this%dealias, &
-               enriched_linear_local,enriched_constant_local,enriched_implicit_local, &
-               overintegration=this%convection_gl)
-       end if
-    end if
+    if (this%forward_constrained_enriched) this%basis%enriched_adjoint_rank = &
+         size(this%basis%test_velocity_modes,2)
     call rom_spatial_closure_fit_from_pod(this%spatial_closure,simulation, &
          this%basis,this%weights,this%lift,this%scalar_diffusivity, &
-         this%convection_gl,this%has_scalar,this%dealias,nu,trial_mass_local, &
-         linear_local,implicit_local,quad_local, &
-         max(0,this%output%get_outer_iteration()),pe_rank==0)
-    ! Reduced operators are host-owned dense data; publish the common forward
-    ! system through its owner after local fixed/adaptive assembly completes.
-    call this%operators%set_forward_blocks(mass_local,trial_mass_local, &
-         linear_local,implicit_local,constant_local,quad_local)
-    if (this%forward_constrained_enriched) then
-       call this%operators%set_enriched_blocks(enriched_mass_local, &
-            enriched_linear_local,enriched_implicit_local)
-       this%basis%enriched_adjoint_rank = e
-    end if
+         this%convection_gl,this%has_scalar,this%dealias,nu,this%operators%trial_mass, &
+         this%operators%fixed_linear,this%operators%fixed_implicit, &
+         this%operators%quadratic,max(0,this%output%get_outer_iteration()),pe_rank==0)
     call this%operators%viscous_constant%init(r); call this%operators%viscous_linear%init(r)
     call this%operators%viscous_quadratic%init(r,r); this%operators%viscous_constant%x = 0.0_rp
     this%operators%viscous_linear%x = 0.0_rp; this%operators%viscous_quadratic%x = 0.0_rp
@@ -1788,19 +1702,6 @@ contains
          this%urans_closure%has_reference()) &
          call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
     this%rom_ready = .true.
-    call neko_scratch_registry%relinquish_matrix([mass_local_index, trial_mass_local_index, &
-         linear_local_index, implicit_local_index])
-    nullify(mass_local); nullify(linear_local); nullify(implicit_local)
-    do i = 1, r; call quad_local(i)%free(); end do
-    call neko_scratch_registry%relinquish_vector(constant_local_index)
-    if (this%forward_constrained_enriched) then
-       call neko_scratch_registry%relinquish_matrix([enriched_mass_local_index, &
-            enriched_linear_local_index, enriched_implicit_local_index])
-       call neko_scratch_registry%relinquish_vector(enriched_constant_local_index)
-       nullify(enriched_mass_local); nullify(enriched_linear_local)
-       nullify(enriched_implicit_local); nullify(enriched_constant_local)
-    end if
-    nullify(constant_local)
     if (this%basis_transform_adaptive) then
        call rom_problem_save_reference_basis(this)
        if (this%experimental_algebraic) then

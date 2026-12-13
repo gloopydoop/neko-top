@@ -339,3 +339,9 @@ Active velocity-basis diagnostics now own their Neko scratch fields in
 
 Operator cache-hit counters are now private too; problem and objective modules
 use owner methods. The CPU aggregate build and cache owner diagnostic pass.
+
+Latest working-tree source package moves fixed metric preparation and spatial
+block publication into `rom_operators_t`; adaptive assembly is also owned there.
+The CPU aggregate and adaptive scalar smoke pass. Independent review confirms
+metric validation remains before coefficient/cache setup. Fixed full-stress and
+constrained E-space production comparisons remain open.
