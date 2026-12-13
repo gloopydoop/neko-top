@@ -1107,21 +1107,6 @@ because the immediately preceding shared-storage boundary already completed
 its integrated F:F comparison. GPU/HIP and broader scalar reconstruction paths
 remain unverified.
 
-## Basis-dependent operator cache invalidation (`b5fd260`)
-
-The operator owner now exposes one basis-reception invalidation operation.
-Standard streamed reception clears the projected-tensor and scalar-mixing
-validity keys but retains scalar-transport allocations for revision-keyed
-replacement. Petrov and constrained reception also invalidate scalar
-transport. The dispatcher no longer resets the same caches before entering
-those specialized readers, so each path reaches the same invalid state once.
-
-The integrated CPU aggregate build passes. The operator cache revision
-diagnostic and adaptive scalar smoke pass; the latter completes with 8 modes
-and objective `1.88349396E+01` with its existing experimental algebraic
-warning. `git diff --check` passes. These checks cover owner/cache lifecycle;
-live streamed Petrov and constrained receive remain unverified.
-
 ## Memory closure evidence ownership (`0534a97`)
 
 The memory closure now owns fit logging, calibration CSV export and cleanup of
@@ -3457,3 +3442,18 @@ warning. Independent Terra review confirms the branch, inputs, and order match
 the former implementation and found no dependency cycle. The same-space smoke
 does not verify constrained enriched production reuse; that path and GPU
 remain unverified.
+
+## Basis-dependent operator cache invalidation (`b5fd260`)
+
+The operator owner now exposes one basis-reception invalidation operation.
+Standard streamed reception clears the projected-tensor and scalar-mixing
+validity keys but retains scalar-transport allocations for revision-keyed
+replacement. Petrov and constrained reception also invalidate scalar
+transport. The dispatcher no longer resets the same caches before entering
+those specialized readers, so each path reaches the same invalid state once.
+
+The integrated CPU aggregate build passes. The operator cache revision
+diagnostic and adaptive scalar smoke pass; the latter completes with 8 modes
+and objective `1.88349396E+01` with its existing experimental algebraic
+warning. `git diff --check` passes. These checks cover owner/cache lifecycle;
+live streamed Petrov and constrained receive remain unverified.
