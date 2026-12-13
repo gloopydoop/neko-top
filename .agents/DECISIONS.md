@@ -372,3 +372,10 @@ Basis handoff branches call `rom_urans_closure_t%receive` directly under the
 same enabled check and after the same basis payload. Release CPU app and
 diagnostic aggregate build; case-backed projection errors are zero. The live
 stream protocol remains unverified.
+D185 — 2026-12-13 / adjoint output storage / integrated at `4a3acf0`: Retain
+the physical-adjoint mass-transpose matrix, RHS coefficients and LAPACK
+pivots in an explicit adjoint output workspace across same-shape writes.
+Rebuild on dimension change and free with the problem lifecycle. Preserve the
+mass-transpose solve and output timing. The Release CPU app/diagnostic
+aggregate and nonsymmetric reduced BDF1 transpose/FD check pass; no performance
+or GPU claim is made.

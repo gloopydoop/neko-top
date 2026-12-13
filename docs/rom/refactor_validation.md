@@ -2822,3 +2822,24 @@ not exercise live streamed receive.
 ```bash
 OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_urans_closure_owner_diagnostic ROM_low_Re_mini.case
 ```
+
+## Reusable physical-adjoint output workspace (`4a3acf0`)
+
+The adjoint owner now retains the transposed mass matrix, multi-RHS coefficient
+matrix, and LAPACK pivot array in `rom_adjoint_output_workspace_t`. The problem
+keeps that workspace across output calls and frees it at teardown. Same-shape
+candidate outputs reuse storage; changed ranks or trajectory lengths rebuild
+only the incompatible containers. The existing allocating conversion entry
+point remains as an adapter for diagnostics. The solve and physical/covector
+mapping are unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the full diagnostic
+aggregate passes. The reduced BDF1 adjoint diagnostic also passes the
+nonsymmetric transpose solve, same-shape workspace check, and finite-difference
+check (relative error `1.0598e-12`):
+
+```bash
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
+```
+
+No timing claim is made; GPU runtime remains unverified.

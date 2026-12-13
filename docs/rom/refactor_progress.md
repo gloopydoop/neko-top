@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `7f61099` (basis-owned adaptive reference teardown and direct
-closure-owner dispatch);
+implementation: `4a3acf0` (reusable adjoint output workspace, basis-owned
+adaptive reference teardown, and direct closure-owner dispatch);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -172,6 +172,9 @@ lifecycle diagnostic passes.
 At `7f61099`, the URANS receive pass-through that accepted the full problem is
 removed. Case-backed owner projection errors remain zero; streamed receive is
 still unverified.
+At `4a3acf0`, physical-adjoint output conversion reuses its dense solve and
+RHS storage across same-shape writes. The reduced BDF1 transpose/FD diagnostic
+and full CPU aggregate build pass.
 
 ## Resume and records
 

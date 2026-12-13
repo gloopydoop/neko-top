@@ -195,3 +195,7 @@ At `7f61099`, the whole-problem URANS receive wrapper is removed and the
 basis handoff branches call the closure owner directly. The full CPU build
 and case-backed URANS projection diagnostic pass; streamed receive remains
 unverified.
+
+At `4a3acf0`, physical-adjoint output conversion retains same-shape dense
+workspace storage across writes. The Release CPU app/diagnostic aggregate and
+the reduced BDF1 transpose/FD diagnostic pass; GPU runtime remains unverified.
