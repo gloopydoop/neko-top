@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `0143427` (objective-owned sensitivity configuration);
+implementation: `46a172a` (basis-keyed scalar-mixing cache);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -329,6 +329,12 @@ precedence. The integrated CPU aggregate builds; its owner diagnostic exercises
 default, explicit full-stress and disabled states and passes with zero projection
 errors. Continue P3B lift/design invalidation and remaining streamed closure
 integration; G2/G3/G6/G8 remain partial.
+
+Scalar transport and scalar-mixing cache keys now also include the scalar lift
+staging revision. Metric-only cache reuse remains basis-keyed because those
+blocks contain no lift. The cache revision diagnostic and adaptive smoke pass;
+the full CPU aggregate builds. Continue P3B candidate design invalidation and
+integrated constrained coverage; G2/G3/G6/G8 remain partial.
 
 ## Resume and records
 

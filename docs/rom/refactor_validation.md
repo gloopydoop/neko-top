@@ -3116,3 +3116,13 @@ same-rank revision changes; the adaptive smoke confirms that velocity-only
 candidate updates retain the cache path. The Release CPU app and full diagnostic
 aggregate build pass; cache diagnostic exits 0 and adaptive smoke exits 0 with
 8 modes and objective `1.88349396E+01`.
+
+## Scalar-lift cache dependency invalidation (working tree)
+
+`rom_lift_t` advances a scalar staging revision whenever scalar lift vectors and
+gradients are refreshed. Scalar transport and scalar-mixing cache keys include
+that revision; cached scalar metric blocks use only basis revisions because
+they contain no lift contribution. The operator cache diagnostic rejects a
+same-basis lift revision change. The integrated CPU app and diagnostics
+aggregate build pass; cache diagnostic exits 0 and adaptive smoke exits 0 with
+8 modes and objective `1.88349396E+01`.

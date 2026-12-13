@@ -130,7 +130,8 @@ contains
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          operators%can_reuse_scalar_mixing(r, &
          merge(basis%test_basis%n_modes, 0, forward_constrained_enriched), &
-         basis%scalar_value_revision,basis%scalar_storage_revision)
+         basis%scalar_value_revision,basis%scalar_storage_revision, &
+         lift%scalar_staging_revision)
     call operators%record_scalar_mixing_cache_hit(reuse_scalar)
 
     call operators%viscous_constant%init(1)
@@ -195,7 +196,7 @@ contains
     call operators%retain_scalar_mixing_cache(r, &
          merge(basis%test_basis%n_modes, 0, forward_constrained_enriched), &
          NEKO_BCKND_DEVICE .eq. 0,basis%scalar_value_revision, &
-         basis%scalar_storage_revision)
+         basis%scalar_storage_revision,lift%scalar_staging_revision)
   end subroutine rom_objective_assemble_operators
 
   !> Assemble the objective-only Brinkman form for one mapped design.

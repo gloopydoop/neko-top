@@ -77,11 +77,13 @@ module rom_operators
      integer, private :: scalar_mixing_cache_adjoint_rank = 0
      integer(i8), private :: scalar_mixing_cache_basis_value_revision = -1_i8
      integer(i8), private :: scalar_mixing_cache_basis_storage_revision = -1_i8
+     integer(i8), private :: scalar_mixing_cache_lift_revision = -1_i8
      logical, private :: scalar_transport_cache_valid = .false.
      integer, private :: scalar_transport_cache_forward_rank = 0
      integer, private :: scalar_transport_cache_adjoint_rank = 0
      integer(i8), private :: scalar_transport_cache_basis_value_revision = -1_i8
      integer(i8), private :: scalar_transport_cache_basis_storage_revision = -1_i8
+     integer(i8), private :: scalar_transport_cache_lift_revision = -1_i8
      type(matrix_t), private :: scalar_mass_cache, scalar_adjoint_mass_cache
      type(matrix_t), private :: scalar_diffusion_cache, scalar_adjoint_diffusion_cache
      type(vector_t), private :: scalar_diffusion_lift_cache, scalar_adjoint_diffusion_lift_cache
@@ -102,6 +104,7 @@ module rom_operators
           rom_operators_invalidate_scalar_transport_cache
      procedure :: can_reuse_scalar_transport => &
           rom_operators_can_reuse_scalar_transport
+     procedure :: can_reuse_scalar_metric => rom_operators_can_reuse_scalar_metric
      procedure :: invalidate_scalar_mixing_cache => &
           rom_operators_invalidate_scalar_mixing_cache
      procedure :: can_reuse_scalar_mixing => &
@@ -137,6 +140,26 @@ contains
   !! compatibility belong to this owner.
   logical function rom_operators_can_reuse_scalar_transport(this, &
        forward_rank, adjoint_rank, require_adjoint, basis_value_revision, &
+       basis_storage_revision, lift_revision) result(reusable)
+    class(rom_operators_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, adjoint_rank
+    logical, intent(in) :: require_adjoint
+    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    integer(i8), intent(in) :: lift_revision
+    reusable = this%scalar_transport_cache_valid .and. &
+         this%scalar_transport_cache_forward_rank == forward_rank
+    if (reusable .and. require_adjoint) &
+         reusable = this%scalar_transport_cache_adjoint_rank == adjoint_rank
+    if (reusable) &
+         reusable = this%scalar_transport_cache_basis_value_revision == basis_value_revision
+    if (reusable) &
+         reusable = this%scalar_transport_cache_basis_storage_revision == basis_storage_revision
+    if (reusable) reusable = this%scalar_transport_cache_lift_revision == lift_revision
+  end function rom_operators_can_reuse_scalar_transport
+
+  !> Check only cached scalar metric blocks, which do not depend on the lift.
+  logical function rom_operators_can_reuse_scalar_metric(this, forward_rank, &
+       adjoint_rank, require_adjoint, basis_value_revision, &
        basis_storage_revision) result(reusable)
     class(rom_operators_t), intent(in) :: this
     integer, intent(in) :: forward_rank, adjoint_rank
@@ -146,11 +169,11 @@ contains
          this%scalar_transport_cache_forward_rank == forward_rank
     if (reusable .and. require_adjoint) &
          reusable = this%scalar_transport_cache_adjoint_rank == adjoint_rank
-    if (reusable) &
-         reusable = this%scalar_transport_cache_basis_value_revision == basis_value_revision
-    if (reusable) &
-         reusable = this%scalar_transport_cache_basis_storage_revision == basis_storage_revision
-  end function rom_operators_can_reuse_scalar_transport
+    if (reusable) reusable = &
+         this%scalar_transport_cache_basis_value_revision == basis_value_revision
+    if (reusable) reusable = &
+         this%scalar_transport_cache_basis_storage_revision == basis_storage_revision
+  end function rom_operators_can_reuse_scalar_metric
 
   !> Assemble the trial metric, reusing the owner's scalar metric when valid.
   subroutine rom_operators_assemble_cached_trial_metric(this, basis, weights, &
@@ -161,7 +184,7 @@ contains
     type(matrix_t), intent(inout) :: mass
     logical, intent(in) :: cache_eligible
     if (cache_eligible .and. associated(basis%scalar_modes)) then
-       if (this%can_reuse_scalar_transport(size(basis%scalar_modes),0,.false., &
+       if (this%can_reuse_scalar_metric(size(basis%scalar_modes),0,.false., &
             basis%scalar_value_revision,basis%scalar_storage_revision)) then
           call basis%assemble_trial_metric(weights,mass,this%scalar_mass_cache)
           return
@@ -180,7 +203,7 @@ contains
     logical, intent(in) :: cache_eligible
     if (cache_eligible .and. associated(basis%scalar_modes) .and. &
          associated(basis%test_scalar_modes)) then
-       if (this%can_reuse_scalar_transport(size(basis%scalar_modes), &
+       if (this%can_reuse_scalar_metric(size(basis%scalar_modes), &
             size(basis%test_scalar_modes),.true.,basis%scalar_value_revision, &
             basis%scalar_storage_revision)) then
           call basis%assemble_test_metric(weights,mass,this%scalar_adjoint_mass_cache)
@@ -204,35 +227,40 @@ contains
     this%scalar_mixing_cache_adjoint_rank = 0
     this%scalar_mixing_cache_basis_value_revision = -1_i8
     this%scalar_mixing_cache_basis_storage_revision = -1_i8
+    this%scalar_mixing_cache_lift_revision = -1_i8
   end subroutine rom_operators_invalidate_scalar_mixing_cache
 
   !> Check the objective cache key for forward and optional test ranks.
   logical function rom_operators_can_reuse_scalar_mixing(this, &
        forward_rank, adjoint_rank, basis_value_revision, &
-       basis_storage_revision) result(reusable)
+       basis_storage_revision, lift_revision) result(reusable)
     class(rom_operators_t), intent(in) :: this
     integer, intent(in) :: forward_rank, adjoint_rank
     integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    integer(i8), intent(in) :: lift_revision
     reusable = this%scalar_mixing_cache_valid .and. &
          this%scalar_mixing_cache_forward_rank == forward_rank .and. &
          this%scalar_mixing_cache_adjoint_rank == adjoint_rank .and. &
          this%scalar_mixing_cache_basis_value_revision == basis_value_revision .and. &
-         this%scalar_mixing_cache_basis_storage_revision == basis_storage_revision
+         this%scalar_mixing_cache_basis_storage_revision == basis_storage_revision .and. &
+         this%scalar_mixing_cache_lift_revision == lift_revision
   end function rom_operators_can_reuse_scalar_mixing
 
   !> Publish the cache key after objective blocks have been assembled.
   subroutine rom_operators_retain_scalar_mixing_cache(this, &
        forward_rank, adjoint_rank, eligible, basis_value_revision, &
-       basis_storage_revision)
+       basis_storage_revision, lift_revision)
     class(rom_operators_t), intent(inout) :: this
     integer, intent(in) :: forward_rank, adjoint_rank
     logical, intent(in) :: eligible
     integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    integer(i8), intent(in) :: lift_revision
     this%scalar_mixing_cache_valid = eligible
     this%scalar_mixing_cache_forward_rank = forward_rank
     this%scalar_mixing_cache_adjoint_rank = adjoint_rank
     this%scalar_mixing_cache_basis_value_revision = basis_value_revision
     this%scalar_mixing_cache_basis_storage_revision = basis_storage_revision
+    this%scalar_mixing_cache_lift_revision = lift_revision
   end subroutine rom_operators_retain_scalar_mixing_cache
 
   !> Reset all per-evaluation cache-hit indicators.
@@ -343,7 +371,7 @@ contains
   subroutine rom_operators_build_scalar_transport_cache(this, weights, &
        scalar_metric_weight, scalar_diffusivity, scalar_modes, scalar_gradients, &
        lift_scalar_gradients, basis_value_revision, basis_storage_revision, &
-       test_scalar_modes, test_scalar_gradients)
+       lift_revision, test_scalar_modes, test_scalar_gradients)
     class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, scalar_diffusivity
     real(kind=rp), intent(in) :: scalar_metric_weight
@@ -351,6 +379,7 @@ contains
     type(vector_t), intent(in) :: lift_scalar_gradients(:)
     type(vector_t), intent(in), optional :: test_scalar_modes(:), test_scalar_gradients(:, :)
     integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
+    integer(i8), intent(in) :: lift_revision
     real(kind=rp) :: timer_start
     call this%invalidate_scalar_transport_cache()
     if (size(scalar_modes) < 1 .or. size(scalar_gradients, 1) /= size(scalar_modes) .or. &
@@ -381,6 +410,7 @@ contains
     this%scalar_transport_cache_forward_rank = size(scalar_modes)
     this%scalar_transport_cache_basis_value_revision = basis_value_revision
     this%scalar_transport_cache_basis_storage_revision = basis_storage_revision
+    this%scalar_transport_cache_lift_revision = lift_revision
     this%scalar_transport_cache_valid = .true.
     this%scalar_transport_cache_build_seconds = real(MPI_WTIME(), rp) - timer_start
   end subroutine rom_operators_build_scalar_transport_cache
@@ -393,6 +423,7 @@ contains
     this%scalar_transport_cache_adjoint_rank = 0
     this%scalar_transport_cache_basis_value_revision = -1_i8
     this%scalar_transport_cache_basis_storage_revision = -1_i8
+    this%scalar_transport_cache_lift_revision = -1_i8
     this%scalar_transport_cache_build_seconds = 0.0_rp
     call this%scalar_mass_cache%free()
     call this%scalar_adjoint_mass_cache%free()

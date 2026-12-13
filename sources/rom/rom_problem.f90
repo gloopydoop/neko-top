@@ -1692,13 +1692,14 @@ contains
                   this%basis%scalar_modes, this%basis%scalar_gradients, &
                   this%lift%scalar_gradient_vectors, &
                   this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
+                  this%lift%scalar_staging_revision, &
                   this%basis%test_scalar_modes,this%basis%test_scalar_gradients)
           else
              call this%operators%build_scalar_transport_cache(this%weights, &
                   this%basis%scalar_metric_weight, this%scalar_diffusivity, &
                   this%basis%scalar_modes, this%basis%scalar_gradients, &
                   this%lift%scalar_gradient_vectors,this%basis%scalar_value_revision, &
-                  this%basis%scalar_storage_revision)
+                  this%basis%scalar_storage_revision,this%lift%scalar_staging_revision)
           end if
        else
           call this%operators%invalidate_scalar_transport_cache()
@@ -2087,13 +2088,15 @@ contains
          associated(this%basis%scalar_modes)) then
        use_scalar_cache = this%operators%can_reuse_scalar_transport( &
             size(this%basis%scalar_modes), 0, .false., &
-            this%basis%scalar_value_revision,this%basis%scalar_storage_revision)
+            this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
+            this%lift%scalar_staging_revision)
        if (use_scalar_cache .and. this%forward_constrained_enriched .and. &
             associated(this%basis%test_scalar_modes)) then
           adjoint_scalar_rank = size(this%basis%test_scalar_modes)
           use_scalar_adjoint_cache = this%operators%can_reuse_scalar_transport( &
                size(this%basis%scalar_modes), adjoint_scalar_rank, .true., &
-               this%basis%scalar_value_revision,this%basis%scalar_storage_revision)
+               this%basis%scalar_value_revision,this%basis%scalar_storage_revision, &
+               this%lift%scalar_staging_revision)
        end if
     end if
 

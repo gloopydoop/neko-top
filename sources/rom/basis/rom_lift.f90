@@ -22,7 +22,7 @@ module rom_lift
   use field_math, only: field_add2s2, field_copy
   use operators, only: grad
   use scratch_registry, only: neko_scratch_registry
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use vector, only: vector_t
   use neko_ext, only: field_to_vector
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -38,6 +38,7 @@ module rom_lift
   type :: rom_lift_t
      logical :: enabled = .false.
      logical :: scalar_enabled = .false.
+     integer(kind=i8) :: scalar_staging_revision = 0_i8
      logical :: clip_scalar_snapshots = .false.
      type(field_t) :: reference(3)
      type(field_t) :: velocity(3)
@@ -373,6 +374,7 @@ contains
        call field_to_vector(this%scalar_gradient_vectors(direction), &
             this%scalar_gradient(direction))
     end do
+    this%scalar_staging_revision = this%scalar_staging_revision + 1_i8
   end subroutine rom_lift_refresh_scalar_staging
 
   !> Release velocity and gradient vector staging while retaining field lifts.
