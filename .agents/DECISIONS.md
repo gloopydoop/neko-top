@@ -553,3 +553,12 @@ CPU aggregate build, cache revision diagnostic and adaptive scalar smoke pass;
 the smoke retains its existing experimental algebraic warning. Independent
 Terra review found no blocker and confirmed no new collective or assembly
 path. Constrained enriched production reuse and GPU runtime remain unverified.
+D208 — 2026-12-13 / fixed scalar cache setup ownership / integrated at
+`13449ff`: Move fixed scalar transport cache eligibility, invalidation and
+forward/optional enriched-test cache preparation into
+`rom_operators_t%prepare_fixed_scalar_transport_cache`. Preserve adaptive-CPU
+eligibility, exact basis/lift inputs and revisions, and the cache-before-fixed
+spatial-assembly order. CPU aggregate build, cache-revision diagnostic and
+adaptive scalar smoke pass. Independent Terra review found no blocker and no
+dependency cycle. Constrained enriched production reuse and GPU runtime remain
+unverified.

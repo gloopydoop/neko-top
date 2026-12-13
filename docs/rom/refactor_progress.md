@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `76ed50c` (adaptive scalar cache policy ownership);
+implementation: `13449ff` (fixed scalar cache setup ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -475,3 +475,8 @@ At `76ed50c`, adaptive scalar cache eligibility now resides with the operator
 owner and retains the CPU/backend and revision-key checks. The CPU aggregate,
 cache revision diagnostic and adaptive scalar smoke pass; Terra review found
 no blocker. Constrained enriched production reuse and GPU remain unverified.
+
+At `13449ff`, fixed scalar cache setup and invalidation also moved to the
+operator owner. CPU aggregate, cache revision diagnostic and adaptive smoke
+pass; Terra review found no blocker or dependency cycle. Constrained enriched
+production reuse and GPU remain unverified.

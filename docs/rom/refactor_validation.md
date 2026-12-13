@@ -3424,3 +3424,21 @@ scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`; its existing
 experimental algebraic warning remains. Independent Terra review confirms
 eligibility and ordering preservation. The smoke does not exercise constrained
 enriched cache reuse; that production path and GPU runtime remain unverified.
+
+## Fixed scalar cache setup ownership (`13449ff`)
+
+The operator owner now handles fixed scalar transport cache invalidation or
+preparation, including the adaptive CPU eligibility branch and optional
+constrained enriched-test blocks. It receives the basis, lift, weights and
+diffusivity explicitly; cache revisions and storage remain owned by
+`rom_operators_t`. The fixed problem driver calls this after scalar
+diffusivity preparation and before fixed spatial assembly. Basis/lift data,
+cache ordering, and the CPU/device policy are unchanged.
+
+The integrated CPU aggregate build passes. The operator cache revision
+diagnostic exits 0; the adaptive scalar smoke exits 0 with 8 modes and
+objective `1.88349396E+01`, retaining its established experimental algebraic
+warning. Independent Terra review confirms the branch, inputs, and order match
+the former implementation and found no dependency cycle. The same-space smoke
+does not verify constrained enriched production reuse; that path and GPU
+remain unverified.
