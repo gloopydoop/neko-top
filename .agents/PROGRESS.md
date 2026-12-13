@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `432c961`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `87723ca`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -473,10 +473,10 @@ into the operator owner. CPU aggregate build, cache revision diagnostic and
 adaptive smoke pass. Continue CPU architecture work on production closure-fit
 integration and basis role storage; G2/G3/G6/G8 remain open.
 
-Latest source package `a4701ec` moved ordinary streamed reference projection into the basis owner and removed duplicate recovery/weight-staging code from eddy-viscosity and memory fitters. CPU aggregate build, memory owner, cache lifecycle and adaptive smoke pass. No production streamed closure fit was run; continue with independent CPU architecture work and retain G6/G8 as open.
+Latest source package `a4701ec` moved ordinary streamed reference projection into the basis owner and removed duplicate recovery/weight-staging code from eddy-viscosity and memory fitters. Terra review found a borrowed-pointer lifetime ambiguity, repaired at `89390de` by passing the owned matrix directly. CPU app build passes; no production streamed closure fit was run, so G6 stays open.
 
 At `c5531fa`, fixed and adaptive assembly share the simulation initial-state projection adapter; CPU aggregate build, cache lifecycle diagnostic and adaptive smoke pass. The latest source is `c5531fa`; G2/G3/G6/G8 remain open.
 
-Terra review of `a4701ec`/`c5531fa` found a borrowed-pointer lifetime ambiguity; `89390de` now passes the owned dictionary directly and the CPU app builds. The unused driver objective-window wrapper was removed at `18711df`; CPU app/example builds pass. Streamed production closure fit remains unverified.
+Terra review of `a4701ec`/`c5531fa` found a borrowed-pointer lifetime ambiguity; `89390de` now passes the owned dictionary directly and the CPU app builds. The unused driver objective-window wrapper was removed at `18711df`; CPU app/example builds pass. At `87723ca`, production lift validation consumes the configured URANS owner policy; CPU aggregate build, lift decomposition and URANS owner diagnostics pass. Streamed production closure fit remains unverified.
 
 At `87723ca`, production lift validation consumes the already configured URANS owner state instead of reparsing its JSON mode; standalone lift behavior remains. CPU aggregate build, lift decomposition and URANS owner diagnostics pass. Latest source: `87723ca`.

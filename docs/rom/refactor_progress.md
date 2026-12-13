@@ -168,8 +168,10 @@ Continue CPU architecture work on remaining basis role semantics, objective/cons
 metrics, spatial assembly, objective-block lifecycle, projection and closure
 fitting to owners; it is a coordinator, so do not relocate it wholesale. The
 compatible fixed-linear closure contract is integrated at `432c961`; auxiliary
-memory and time-varying URANS remain closure-specific. The new shared reference projection has only compile and adjacent diagnostic coverage; streamed production fitting remains unverified. G2/G3/G6/G8 remain
-partial.
+memory and time-varying URANS remain closure-specific. Terra review of the
+shared reference projection found and verified a direct-owned-matrix lifetime
+repair at `89390de`; its streamed production fit remains unverified. G2/G3/G6/G8
+remain partial.
 
 At `2630dd8`, closure JSON configuration and compatibility checks moved into
 the concrete memory, spatial POD, URANS and eddy-viscosity owners. The closure
