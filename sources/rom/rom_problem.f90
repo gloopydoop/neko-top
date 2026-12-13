@@ -1905,7 +1905,7 @@ contains
     this%rom%mass%x = this%operators%mass%x
     if (this%urans_closure%enabled .and. &
          this%urans_closure%has_reference()) &
-         call rom_problem_assemble_urans_closure(this)
+         call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
     this%rom_ready = .true.
     call neko_scratch_registry%relinquish_field(field_index)
     if (this%has_scalar) call neko_scratch_registry%relinquish_field([ &
@@ -1950,23 +1950,6 @@ contains
        end if
     end if
   end subroutine rom_problem_assemble_fixed
-
-  !> Assemble the explicitly selected full-stress molecular diffusion used
-  !! alongside Neko's full-stress turbulent closure operator.
-  !> Delegate streamed-knot projection and reduced contribution ownership.
-  subroutine rom_problem_assemble_urans_closure(this)
-    class(rom_problem_t), intent(inout) :: this
-    if (.not. this%urans_closure%has_reference()) return
-    if (this%has_scalar) then
-       call this%urans_closure%project(this%weights, &
-            this%basis%velocity_gradients, this%lift%gradient_vectors, &
-            this%basis%scalar_gradients, this%lift%scalar_gradient_vectors, &
-            this%basis%scalar_metric_weight)
-    else
-       call this%urans_closure%project(this%weights, &
-            this%basis%velocity_gradients, this%lift%gradient_vectors)
-    end if
-  end subroutine rom_problem_assemble_urans_closure
 
   !> Resolve objective and constraint point-zone masks on the SEM mesh.
   subroutine rom_problem_setup_masks(this, simulation)

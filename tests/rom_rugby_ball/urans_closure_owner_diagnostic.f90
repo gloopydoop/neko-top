@@ -13,6 +13,8 @@ program rom_urans_closure_owner_diagnostic
   use user, only: user_setup
   use neko_ext, only: field_to_vector
   use rom_closures, only: rom_urans_closure_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use rom_operators, only: rom_operators_t
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
   use utils, only: neko_error
@@ -26,7 +28,10 @@ program rom_urans_closure_owner_diagnostic
   type(simulation_t) :: simulation
   type(fluid_pnpn_t), pointer :: fluid
   type(rom_urans_closure_t) :: closure
-  type(vector_t) :: weights, velocity_gradients(3,n_modes,3), lift_gradients(3,3)
+  type(rom_basis_t) :: basis
+  type(rom_lift_t) :: spatial_lift
+  type(vector_t) :: weights
+  type(vector_t), target :: velocity_gradients(3,n_modes,3)
   type(vector_t) :: strain_modes(6,n_modes), lift_strain(6), nut
   type(matrix_t) :: expected_operator(n_knots)
   type(vector_t) :: expected_lift(n_knots)
@@ -70,9 +75,9 @@ program rom_urans_closure_owner_diagnostic
   call weights%init(n)
   weights%x = reshape(fluid%c_Xh%B, [n])
   do d = 1, 3
-     call lift_gradients(1,d)%init(n)
-     call lift_gradients(2,d)%init(n)
-     call lift_gradients(3,d)%init(n)
+     call spatial_lift%gradient_vectors(1,d)%init(n)
+     call spatial_lift%gradient_vectors(2,d)%init(n)
+     call spatial_lift%gradient_vectors(3,d)%init(n)
      do i = 1, n_modes
         do c = 1, 3
            call velocity_gradients(c,i,d)%init(n)
@@ -89,7 +94,8 @@ program rom_urans_closure_owner_diagnostic
 
   do d = 1, 3
      do c = 1, 3
-        lift_gradients(c,d)%x = 0.002_rp * real(c+2*d, rp) * point_factor
+        spatial_lift%gradient_vectors(c,d)%x = &
+             0.002_rp * real(c+2*d, rp) * point_factor
         do i = 1, n_modes
            velocity_gradients(c,i,d)%x = 0.003_rp * real(c+2*i+d, rp) * &
                 point_factor
@@ -108,7 +114,7 @@ program rom_urans_closure_owner_diagnostic
   end do
   call closure%mark_received(1, 7)
 
-  call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+  call rom_build_symmetric_strains(velocity_gradients, spatial_lift%gradient_vectors, &
        strain_modes, lift_strain)
   nu_value = 0.17_rp
   call molecular_nu%init(n)
@@ -119,7 +125,7 @@ program rom_urans_closure_owner_diagnostic
   call full_stress_constant%init(n_modes)
   full_stress_constant%x = [0.2_rp,0.3_rp]
   call operators%assemble_molecular_full_stress(weights,velocity_gradients, &
-       lift_gradients,nu_value,full_stress_implicit,full_stress_constant)
+       spatial_lift%gradient_vectors,nu_value,full_stress_implicit,full_stress_constant)
   full_stress_operator_error = maxval(abs(full_stress_implicit%x+operator%x))
   full_stress_lift_error = maxval(abs(full_stress_constant%x- &
        ([0.2_rp,0.3_rp]-lift%x)))
@@ -141,7 +147,8 @@ program rom_urans_closure_owner_diagnostic
   end do
 
   ! This is the owner path used after state recovery has populated reference_fields.
-  call closure%project(weights, velocity_gradients, lift_gradients)
+  basis%velocity_gradients => velocity_gradients
+  call closure%project_basis(weights,basis,spatial_lift)
   times_error = maxval(abs(closure%knot_times - expected_times))
   operator_error = 0.0_rp
   lift_error = 0.0_rp
@@ -157,6 +164,7 @@ program rom_urans_closure_owner_diagnostic
        call neko_error('URANS streamed closure projection did not preserve knot data')
 
   call closure%free()
+  nullify(basis%velocity_gradients)
   do k = 1, n_knots
      call expected_operator(k)%free()
      call expected_lift(k)%free()
@@ -169,7 +177,7 @@ program rom_urans_closure_owner_diagnostic
   end do
   do d = 1, 3
      do c = 1, 3
-        call lift_gradients(c,d)%free()
+        call spatial_lift%gradient_vectors(c,d)%free()
         do i = 1, n_modes
            call velocity_gradients(c,i,d)%free()
         end do

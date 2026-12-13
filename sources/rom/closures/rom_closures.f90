@@ -15,6 +15,8 @@ module rom_closures
   use state_recover, only: state_recover_t
   use neko_ext, only: field_to_vector
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
@@ -39,6 +41,7 @@ module rom_closures
      procedure, public :: mark_received => rom_urans_closure_mark_received
      procedure, public :: receive => rom_urans_closure_receive
      procedure, public :: project => rom_urans_closure_project
+     procedure, public :: project_basis => rom_urans_closure_project_basis
   end type rom_urans_closure_t
 
   !> Calibrated temporal defect contribution and its fitting evidence.
@@ -108,6 +111,21 @@ module rom_closures
   end type rom_spatial_closure_t
 
 contains
+
+  !> Project the streamed closure using the active basis/lift representation.
+  subroutine rom_urans_closure_project_basis(this, weights, basis, lift)
+    class(rom_urans_closure_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    if (associated(basis%scalar_modes)) then
+       call this%project(weights,basis%velocity_gradients,lift%gradient_vectors, &
+            basis%scalar_gradients,lift%scalar_gradient_vectors, &
+            basis%scalar_metric_weight)
+    else
+       call this%project(weights,basis%velocity_gradients,lift%gradient_vectors)
+    end if
+  end subroutine rom_urans_closure_project_basis
 
   !> Replace the streamed reference payload through the existing recovery API.
   !! The closure owner binds transport data to its metadata and lifecycle.
