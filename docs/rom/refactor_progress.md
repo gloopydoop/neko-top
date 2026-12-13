@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `13449ff` (fixed scalar cache setup ownership);
+implementation: `b5fd260` (basis-dependent operator cache invalidation);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -480,3 +480,8 @@ At `13449ff`, fixed scalar cache setup and invalidation also moved to the
 operator owner. CPU aggregate, cache revision diagnostic and adaptive smoke
 pass; Terra review found no blocker or dependency cycle. Constrained enriched
 production reuse and GPU remain unverified.
+
+At `b5fd260`, basis-reception cache invalidation now has one operator-owned
+lifecycle entry point, preserving standard-path scalar storage reuse and the
+Petrov/constrained invalidation distinction. CPU aggregate, cache diagnostic
+and adaptive scalar smoke pass. Streamed receive coverage remains open.

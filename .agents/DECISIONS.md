@@ -562,3 +562,11 @@ spatial-assembly order. CPU aggregate build, cache-revision diagnostic and
 adaptive scalar smoke pass. Independent Terra review found no blocker and no
 dependency cycle. Constrained enriched production reuse and GPU runtime remain
 unverified.
+D209 — 2026-12-13 / basis cache invalidation lifecycle / integrated at
+`b5fd260`: Consolidate projected-tensor, scalar-mixing and optional scalar
+transport invalidation in `rom_operators_t`. Standard basis reception keeps
+revision-keyed scalar transport storage; Petrov/constrained transitions clear
+it. Remove duplicate resets in the shared dispatcher while preserving the
+same invalidation state before each receive path. CPU aggregate build, cache
+revision diagnostic and adaptive scalar smoke pass. This does not close
+streamed constrained/Petrov integration coverage.
