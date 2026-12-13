@@ -162,11 +162,13 @@ diagnostic and adaptive sensitivity smoke pass. The available vector-potential
 runtime fixture still exits at its existing Poisson non-convergence gate;
 G5 remains open.
 
+Objective weights and time windows, masks and normalization measures are now private to the objective owner. Adaptive sensitivity asks the owner to apply the local objective masks into its existing work vectors and retains the same normalization and reduction boundaries. CPU builds and focused objective/sensitivity diagnostics pass; accelerator paths remain unverified.
+
 ## First unfinished package
 
 Continue CPU architecture work on problem decomposition and closure ownership.
 URANS payload, fitted memory history/fit state, spatial fit state/results, and
-objective weights/windows are private to their owners. Next inspect the remaining
+objective weights/windows and objective masks/measures are private to their owners. Next inspect the remaining
 large problem routines for responsibilities not yet owned by basis/operators/
 sensitivity, starting with adaptive assembly/update ownership. Keep
 production streamed closure-fit and constrained optimizer comparisons

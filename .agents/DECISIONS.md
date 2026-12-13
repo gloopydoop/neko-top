@@ -729,3 +729,15 @@ objective definitions. Independent Terra review passes, including review of
 the test's retained-weight update. No JSON registration, weighting, interval,
 formula, or audit schema change. G6 production streamed closure-fit and
 constrained optimizer comparisons remain open.
+
+D239 — 2026-12-13 / objective spatial-mask ownership / integrated at
+`e372e07`: Make objective masks and their mesh measures private to
+`rom_objective_config_t`. Adaptive sensitivity now requests objective-owned
+mask application and measure queries; it retains the same local `vector_col3`
+products, subsequent normalization, and replicated/no-extra-reduction data
+flow. Synthetic diagnostics install prepared mask/measure pairs through the
+owner. CPU app, mini-app and diagnostics aggregate builds pass; sensitivity
+correlation, objective-weight, and native-definition diagnostics exit 0. Terra
+review passes after correcting an uninitialized synthetic mask fixture. No
+objective, sensitivity, MPI, or normalization equation changed. GPU-side
+fixture synchronization remains unverified.

@@ -3812,3 +3812,22 @@ Checks on the CPU build at `82205e0`:
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_weight_diagnostic` — exit 0; reports raw values `3.678750e-1`, `2.528750e-1`, `1.528500e-1` and signed total `4.264462e+1`.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
 - Independent Terra review — PASS. No G6 claim follows from these focused ownership checks; streamed closure fits, constrained optimizer comparison, and the non-ROM regression remain open.
+
+## Objective spatial-mask ownership (`e372e07`)
+
+`rom_objective_config_t` now privately owns all objective masks and their
+measures. Adaptive sensitivity applies viscous and Brinkman masks through
+owner methods into its existing work vectors; measure queries use the same
+values prepared by the existing weighted global contractions. Mask placement,
+operand order, normalization, local/global reduction boundaries and formulas
+are unchanged. Synthetic diagnostics install already-prepared masks and
+measures through an owner method. Repository search finds no direct external
+mask/domain field access.
+
+Checks on the CPU build at `e372e07`:
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_sensitivity_correlation_diagnostic ROM_rugby_ball_objective_weight_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_sensitivity_correlation_diagnostic` — exit 0; `r=2`, `e=3`, 3 steps; raw density verifies masked Brinkman with exact `r x r` and projected `e x r` correlations.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_weight_diagnostic` — exit 0; prior raw values and signed weighted total unchanged.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; reports `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+- Independent Terra review — PASS after fixing the synthetic fixture to initialize `assembly_mask` before installation. Device-side fixture synchronization remains unverified.
