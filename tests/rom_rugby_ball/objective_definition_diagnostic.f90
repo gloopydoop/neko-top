@@ -23,7 +23,6 @@ program rom_objective_definition_diagnostic
   use rom_lift, only: rom_lift_t
   use rom_basis_projection, only: rom_restrict_scalar_basis
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
-  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_objective_fit_window
   use user, only: user_setup
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -367,13 +366,11 @@ program rom_objective_definition_diagnostic
   call objective_config%configure_presence(.true.,.true.,.false.)
   objective_config%brinkman_start = 1.0_rp
   objective_config%brinkman_end = 5.0_rp
-  call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
-       fit_start,fit_end)
+  call objective_config%fit_window(0.0_rp,4.0_rp,fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity objective window changed')
   call objective_config%configure_presence(.false.,.false.,.false.)
-  call rom_eddy_viscosity_objective_fit_window(objective_config,0.0_rp,4.0_rp, &
-       fit_start,fit_end)
+  call objective_config%fit_window(0.0_rp,4.0_rp,fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity empty objective window fallback changed')
   if (rom_volume%value(0.7_rp) /= -1.0_rp .or. &

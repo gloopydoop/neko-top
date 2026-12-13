@@ -84,6 +84,7 @@ module rom_objectives
    contains
      procedure :: configure => rom_objective_configure
      procedure, public :: configure_presence => rom_objective_configure_presence
+     procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: includes_viscous => rom_objective_includes_viscous
      procedure, public :: includes_brinkman => rom_objective_includes_brinkman
      procedure, public :: includes_scalar_mixing => rom_objective_includes_scalar_mixing
@@ -146,6 +147,34 @@ contains
     this%has_brinkman = brinkman
     this%has_scalar_mixing = scalar_mixing
   end subroutine rom_objective_configure_presence
+
+  !> Select the objective-covered reference fit interval within a trajectory.
+  !! An empty selection retains the historical full-trajectory fallback.
+  subroutine rom_objective_fit_window(this, time_start, time_end, fit_start, fit_end)
+    class(rom_objective_config_t), intent(in) :: this
+    real(kind=rp), intent(in) :: time_start, time_end
+    real(kind=rp), intent(out) :: fit_start, fit_end
+    fit_start = time_end
+    fit_end = time_start
+    if (this%has_scalar_mixing) then
+       fit_start = min(fit_start,this%scalar_mixing_start)
+       fit_end = max(fit_end,this%scalar_mixing_end)
+    end if
+    if (this%has_viscous) then
+       fit_start = min(fit_start,this%viscous_start)
+       fit_end = max(fit_end,this%viscous_end)
+    end if
+    if (this%has_brinkman) then
+       fit_start = min(fit_start,this%brinkman_start)
+       fit_end = max(fit_end,this%brinkman_end)
+    end if
+    if (fit_end <= fit_start) then
+       fit_start = time_start
+       fit_end = time_end
+    end if
+    fit_start = max(fit_start,time_start)
+    fit_end = min(fit_end,time_end)
+  end subroutine rom_objective_fit_window
 
   !> Assemble objective-owned reduced forms and refresh their scalar cache.
   subroutine rom_objective_assemble_operators(this, operators, basis, weights, &
