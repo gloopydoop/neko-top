@@ -478,3 +478,5 @@ Latest source package `a4701ec` moved ordinary streamed reference projection int
 At `c5531fa`, fixed and adaptive assembly share the simulation initial-state projection adapter; CPU aggregate build, cache lifecycle diagnostic and adaptive smoke pass. The latest source is `c5531fa`; G2/G3/G6/G8 remain open.
 
 Terra review of `a4701ec`/`c5531fa` found a borrowed-pointer lifetime ambiguity; `89390de` now passes the owned dictionary directly and the CPU app builds. The unused driver objective-window wrapper was removed at `18711df`; CPU app/example builds pass. Streamed production closure fit remains unverified.
+
+At `87723ca`, production lift validation consumes the already configured URANS owner state instead of reparsing its JSON mode; standalone lift behavior remains. CPU aggregate build, lift decomposition and URANS owner diagnostics pass. Latest source: `87723ca`.

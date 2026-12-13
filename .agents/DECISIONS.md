@@ -654,3 +654,10 @@ D219 — 2026-12-13 / remove unused objective window wrapper / integrated at
 `18711df`: Remove the unreferenced `rom_problem` window-measure wrapper and its
 sole import. The shared objective window implementation remains the only
 production path. CPU application and example builds pass.
+D220 — 2026-12-13 / closure-owned URANS lift policy / integrated at `87723ca`:
+`rom_problem` now passes the already configured URANS owner's enabled state to
+`rom_lift_init`; production lift construction no longer reparses
+`urans_closure.mode`. Standalone lift callers retain JSON-derived behavior
+when the optional policy is omitted. CPU app and diagnostic aggregate build,
+lift weak-decomposition diagnostic, and URANS owner diagnostic pass; the latter
+reports exact zero full-stress policy and projection errors.

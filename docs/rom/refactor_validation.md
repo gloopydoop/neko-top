@@ -3623,3 +3623,14 @@ streamed production fit execution remains unverified.
 The unreferenced `rom_problem` objective window wrapper and its unused import
 were removed, leaving the objective owner as the sole production implementation.
 The CPU `neko-top` and `ROM_low_Re_mini` targets build successfully.
+
+## Closure-owned URANS lift policy (`87723ca`)
+
+Production `rom_problem` lift construction now supplies the configured URANS
+closure state to `rom_lift_init`, removing the second production read of
+`urans_closure.mode`. Standalone lift callers preserve their former JSON-derived
+behavior when the optional argument is absent. The CPU application and
+aggregate diagnostics build passes. From `examples/ROM_low_Re_mini`, the lift
+weak-decomposition diagnostic exits 0 and the URANS owner diagnostic reports
+full-stress policy error `0.0` and projection errors `0.0` for all three
+components.
