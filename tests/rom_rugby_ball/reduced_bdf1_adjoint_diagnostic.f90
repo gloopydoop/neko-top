@@ -10,7 +10,8 @@ program rom_reduced_bdf1_adjoint_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
-  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_physical_coefficients
+  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_physical_coefficients, &
+       rom_adjoint_output_workspace_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use utils, only: neko_error
   implicit none
@@ -19,6 +20,7 @@ program rom_reduced_bdf1_adjoint_diagnostic
   real(kind=rp), parameter :: dt = 0.05_rp, parameter_value = 0.4_rp
   real(kind=rp), parameter :: epsilon = 1.0e-6_rp
   type(rom_model_t) :: model
+  type(rom_adjoint_output_workspace_t) :: output_workspace
   type(matrix_t) :: mass, linear, implicit_linear, state_trajectory, adjoint_trajectory
   type(matrix_t) :: objective_hessian, running_gradient
   type(matrix_t), allocatable :: quadratic(:)
@@ -47,6 +49,14 @@ program rom_reduced_bdf1_adjoint_diagnostic
        covector_samples))
   if (conversion_error > 2.0e-14_rp) call neko_error( &
        'physical adjoint coefficient conversion failed its transpose solve')
+  call output_workspace%convert(mass,covector_samples)
+  if (maxval(abs(output_workspace%coefficients%x-physical_coefficients)) > 2.0e-14_rp) &
+       call neko_error('reusable physical adjoint workspace disagrees with adapter')
+  call output_workspace%convert(mass,covector_samples)
+  if (any(output_workspace%system%get_dims() /= [n,n]) .or. &
+       any(output_workspace%coefficients%get_dims() /= [n,size(covector_samples,2)])) &
+       call neko_error('physical adjoint workspace changed same-shape storage')
+  call output_workspace%free()
   deallocate(physical_coefficients)
   linear%x = reshape([0.11_rp, -0.08_rp, 0.04_rp, 0.07_rp], [n,n])
   objective_hessian%x = reshape([1.0_rp, 0.2_rp, 0.2_rp, 0.7_rp], [n,n])

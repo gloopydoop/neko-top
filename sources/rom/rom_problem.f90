@@ -23,7 +23,7 @@ module rom_problem
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor, &
-       rom_adjoint_physical_coefficients
+       rom_adjoint_output_workspace_t
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
@@ -158,6 +158,7 @@ module rom_problem
 
   type :: rom_problem_t
      type(rom_model_t) :: rom
+     type(rom_adjoint_output_workspace_t) :: adjoint_output_workspace
      type(rom_bdf1_integrator_t) :: time_scheme, enriched_time_scheme
      type(rom_trajectory_t) :: trajectory
      type(rom_basis_t) :: basis
@@ -588,6 +589,7 @@ contains
   subroutine rom_problem_free(this)
     class(rom_problem_t), intent(inout) :: this
     call this%rom%free()
+    call this%adjoint_output_workspace%free()
     call this%urans_closure%free()
     call this%basis%free_adaptive_reference()
     this%potential_construction_seconds = 0.0_rp
@@ -2713,7 +2715,6 @@ contains
   subroutine rom_problem_write_coefficients(this, inner)
     class(rom_problem_t), intent(inout) :: this
     integer, intent(in) :: inner
-    real(kind=rp), allocatable :: physical_adjoint(:, :)
 
     if (pe_rank /= 0 .or. len_trim(this%output%get_inner_directory()) == 0) return
     call this%output%write_forward_coefficients(inner, this%n_steps, &
@@ -2723,25 +2724,22 @@ contains
     end if
     if (this%urans_closure%enabled .and. allocated(this%exact_adjoint%x)) then
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &
-            physical_adjoint, .false.)
+            .false.)
     else
        call rom_problem_physical_adjoint_trajectory(this, this%adjoint%x, &
-            physical_adjoint, this%forward_constrained_enriched)
+            this%forward_constrained_enriched)
     end if
     call this%output%write_adjoint_coefficients(inner, this%n_steps, &
-         this%time_start, this%dt, physical_adjoint)
-    deallocate(physical_adjoint)
+         this%time_start, this%dt, this%adjoint_output_workspace%coefficients%x)
   end subroutine rom_problem_write_coefficients
 
   !> Convert a trajectory of discrete coefficient covectors p to physical
   !! basis expansion coordinates z=H^{-T}p for output/reconstruction only.
   !! A single DGESV call factors the mass matrix once for all time samples.
   !! Sensitivity recursions continue to use their original covector p.
-  subroutine rom_problem_physical_adjoint_trajectory(this, covectors, coefficients, &
-       test_space)
-    class(rom_problem_t), intent(in) :: this
+  subroutine rom_problem_physical_adjoint_trajectory(this, covectors, test_space)
+    class(rom_problem_t), intent(inout) :: this
     real(kind=rp), intent(in) :: covectors(:, :)
-    real(kind=rp), allocatable, intent(out) :: coefficients(:, :)
     logical, intent(in) :: test_space
     integer :: n
 
@@ -2751,13 +2749,11 @@ contains
     if (test_space .and. this%forward_constrained_enriched) then
        if (this%operators%enriched_mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active test mass')
-       call rom_adjoint_physical_coefficients(this%operators%enriched_mass, &
-            covectors,coefficients)
+       call this%adjoint_output_workspace%convert(this%operators%enriched_mass,covectors)
     else
        if (this%operators%mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active trial mass')
-       call rom_adjoint_physical_coefficients(this%operators%mass, &
-            covectors,coefficients)
+       call this%adjoint_output_workspace%convert(this%operators%mass,covectors)
     end if
   end subroutine rom_problem_physical_adjoint_trajectory
 
@@ -2896,7 +2892,6 @@ contains
     class(rom_problem_t), intent(inout) :: this
     integer :: stride, step
     real(kind=rp) :: sample_time, tolerance
-    real(kind=rp), allocatable :: physical_adjoint(:, :)
     logical :: use_test
 
     stride = nint(this%trajectory_output_interval / this%dt)
@@ -2908,22 +2903,23 @@ contains
     if (this%urans_closure%enabled .and. allocated(this%exact_adjoint%x)) then
        use_test = .false.
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &
-            physical_adjoint, use_test)
+            use_test)
     else
        call rom_problem_physical_adjoint_trajectory(this, this%adjoint%x, &
-            physical_adjoint, use_test)
+            use_test)
     end if
     do step = 0, this%n_steps
        if (mod(step, stride) == 0 .or. step == this%n_steps) then
           call rom_problem_reconstruct_velocity(this, &
-               physical_adjoint(:,step+1), this%output%adjoint_velocity, .false., use_test)
+               this%adjoint_output_workspace%coefficients%x(:,step+1), &
+               this%output%adjoint_velocity, .false., use_test)
           if (this%has_scalar) call rom_problem_reconstruct_scalar(this, &
-               physical_adjoint(:,step+1), this%output%adjoint_scalar, .false., use_test)
+               this%adjoint_output_workspace%coefficients%x(:,step+1), &
+               this%output%adjoint_scalar, .false., use_test)
           sample_time = this%time_start + real(step, rp) * this%dt
           call this%output%sample_adjoint_trajectory(real(sample_time, kind=dp))
        end if
     end do
-    deallocate(physical_adjoint)
   end subroutine rom_problem_write_adjoint_trajectory
 
   !> Preserve the accepted physical reference velocity basis for adaptation.

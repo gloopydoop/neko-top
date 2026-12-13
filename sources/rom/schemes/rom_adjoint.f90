@@ -16,7 +16,18 @@ module rom_adjoint
   implicit none
   private
   public :: rom_adjoint_euler, rom_adjoint_bdf1, rom_adjoint_bdf1_projected, &
-       rom_adjoint_bdf1_tensor, rom_adjoint_physical_coefficients
+       rom_adjoint_bdf1_tensor, rom_adjoint_physical_coefficients, &
+       rom_adjoint_output_workspace_t
+
+  !> Reusable dense storage for output-only covector-to-coefficient solves.
+  type, public :: rom_adjoint_output_workspace_t
+     type(matrix_t) :: system, coefficients
+     integer, allocatable :: pivots(:)
+   contains
+     procedure, public :: convert => rom_adjoint_output_convert
+     procedure, public :: free => rom_adjoint_output_free
+  end type rom_adjoint_output_workspace_t
+
 contains
   !> Convert discrete covectors p to physical expansion coefficients z by
   !! solving H^T z = p for all trajectory samples.
@@ -24,22 +35,44 @@ contains
     type(matrix_t), intent(in) :: mass
     real(kind=rp), intent(in) :: covectors(:, :)
     real(kind=rp), allocatable, intent(out) :: coefficients(:, :)
-    real(kind=rp), allocatable :: system(:, :), rhs(:, :)
-    integer, allocatable :: pivots(:)
+    type(rom_adjoint_output_workspace_t) :: workspace
+
+    call workspace%convert(mass,covectors)
+    allocate(coefficients(size(covectors,1),size(covectors,2)))
+    coefficients = workspace%coefficients%x
+    call workspace%free()
+  end subroutine rom_adjoint_physical_coefficients
+
+  subroutine rom_adjoint_output_convert(this, mass, covectors)
+    class(rom_adjoint_output_workspace_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: mass
+    real(kind=rp), intent(in) :: covectors(:, :)
     integer :: n, nrhs, info
 
     n = size(covectors,1)
     nrhs = size(covectors,2)
     if (n < 1 .or. nrhs < 1 .or. any(mass%get_dims() /= [n,n])) &
          call neko_error('physical adjoint conversion received incompatible dimensions')
-    allocate(system(n,n),rhs(n,nrhs),pivots(n),coefficients(n,nrhs))
-    system = transpose(mass%x)
-    rhs = covectors
-    call dgesv(n,nrhs,system,n,pivots,rhs,n,info)
-    coefficients = rhs
-    if (info /= 0 .or. any(.not. ieee_is_finite(coefficients))) &
+    if (any(this%system%get_dims() /= [n,n])) call this%system%init(n,n)
+    if (any(this%coefficients%get_dims() /= [n,nrhs])) &
+         call this%coefficients%init(n,nrhs)
+    if (allocated(this%pivots)) then
+       if (size(this%pivots) /= n) deallocate(this%pivots)
+    end if
+    if (.not. allocated(this%pivots)) allocate(this%pivots(n))
+    this%system%x = transpose(mass%x)
+    this%coefficients%x = covectors
+    call dgesv(n,nrhs,this%system%x,n,this%pivots,this%coefficients%x,n,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(this%coefficients%x))) &
          call neko_error('failed to convert ROM adjoint covector to physical expansion coefficients')
-  end subroutine rom_adjoint_physical_coefficients
+  end subroutine rom_adjoint_output_convert
+
+  subroutine rom_adjoint_output_free(this)
+    class(rom_adjoint_output_workspace_t), intent(inout) :: this
+    call this%system%free()
+    call this%coefficients%free()
+    if (allocated(this%pivots)) deallocate(this%pivots)
+  end subroutine rom_adjoint_output_free
 
   subroutine rom_adjoint_euler(this, states, dt, &
        running_state_gradient, terminal_state_gradient, adjoint)
