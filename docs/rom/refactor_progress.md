@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bd5d1c2` (shared assembly, pullback diagnostic, nonorthogonal test API,
-and sensitivity-owned adaptive pullback dispatch);
+implementation: `70e7235` (shared assembly, pullback diagnostic, nonorthogonal test API,
+sensitivity-owned adaptive pullback dispatch, and basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -167,24 +167,28 @@ Objective weights and time windows, masks and normalization measures are now pri
 
 ## First unfinished package
 
-Continue CPU architecture work on problem decomposition and closure ownership.
 URANS payload, fitted memory history/fit state, spatial fit state/results,
 objective weights/windows, objective masks/measures/names and scalar reference,
 and volume constraint mask/measure are private to their owners. ROM output policy is private to the
-problem driver and exposed through its optimizer facade. Next inspect the remaining
-large problem routines for responsibilities not yet owned by basis/operators/
-sensitivity. Fixed and adaptive forward-space contraction calls now share one
-operator-owned implementation; constrained-enriched test-space contractions
-also share an owner helper, with separate cache/metric lifecycles retained.
-One- and two-rank CPU assembly equivalence, cache revision and adaptive scalar
-smoke checks pass.
-Next continue the broader assembly and closure ownership review; the remaining
-driver routines are largely coordinators, so further movement must add a real
-mathematical owner. Keep
-production streamed closure-fit and constrained optimizer comparisons
-unverified until the active old MPMD job finishes and a fresh integrated run
-uses the current source. G2/G3/
-G6/G8 remain partial as recorded above.
+problem driver and exposed through its optimizer facade. Fixed and adaptive
+forward-space contractions and constrained-enriched test contractions share
+operator-owned implementations. One- and two-rank CPU assembly equivalence,
+cache revision and adaptive scalar smoke checks pass.
+
+Terra's targeted review finds `rom_problem_add_adaptive_mode_density` and
+`rom_problem_assemble_fixed` are appropriate coordinators: BDF1 cotangents,
+transforms, basis preparation, operators, closure fitting and initial
+projection already have mathematical owners. The one identified metadata leak
+is fixed at `70e7235`: active enriched test rank is published by basis mode
+materialization, and duplicate problem-level writes are removed. Do not move
+the whole fixed assembler into another context object.
+
+First continue the open CPU integration work: the existing 2+2 CPU MPMD job is
+still active in `/tmp/neko-top-current-mini-e2e`; after it finishes, compare its
+outputs, then run a fresh integrated-source comparison and streamed closure
+fits when the fixture supports them. Do not launch a competing production case.
+G2, G4–G6, G7 and G8 remain partial or unverified as recorded above; GPU/HIP
+remains unverified.
 
 The adaptive pullback dispatch decision is now returned by `rom_sensitivity`
 and consumed by the problem coordinator (integrated at `bd5d1c2`). The
@@ -197,3 +201,11 @@ step smoke remains unavailable with the current mini fixture: the original
 user-initial-condition case hits Neko's dummy callback, and a disposable
 uniform-condition copy reaches the existing `ROM scalar objective shape
 mismatch`. Neither run is counted as regression evidence.
+
+Enriched adjoint rank is now published during basis active-mode materialization
+and the fixed/adaptive problem-level writes are removed (`70e7235`). The CPU
+operator-cache/lifecycle diagnostic checks trial rank 2 against test rank 3
+and repeats same-shape constrained-enriched materialization. The targeted app
+and diagnostic build and run pass, and independent Terra review reran the
+diagnostic successfully. Fixed/adaptive problem assembly remain coordinators;
+no equations or supported combinations changed.

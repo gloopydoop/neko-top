@@ -809,3 +809,14 @@ not usable: the original mini fixture hits Neko's dummy user-initial-condition
 callback; a `/tmp` uniform-condition copy reaches the existing scalar
 objective shape mismatch. Neither attempt is regression evidence. No
 equations, configuration combinations, or optimizer policy changed.
+
+D247 — 2026-12-13 / enriched test-rank metadata ownership / integrated at
+`70e7235`: `rom_basis_materialize_active_modes` now publishes
+`enriched_adjoint_rank` from its active test rank when constrained-enriched
+roles are materialized. Remove the duplicate writes from fixed assembly and
+adaptive operator reassembly; adaptive transforms preserve that rank. The
+CPU operator-cache/lifecycle diagnostic checks trial rank 2/test rank 3 and
+repeated same-shape materialization. Target build and run pass; independent
+Terra review also reruns the diagnostic successfully. Terra's fixed-assembly
+review found it is a coordinator, with no remaining substantial mathematics
+to relocate. No equation, role policy or supported configuration changed.

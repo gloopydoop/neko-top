@@ -3947,3 +3947,21 @@ is removed. The predicate is unchanged: adaptive transform enabled, source
 - Rebuilt and ran `ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` on the integrated source — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
 - Terra review — PASS; source policy and prior validation ordering are equivalent, callers are updated, and G4–G5 remain open.
 - A separate production-step probe did not provide regression evidence. The source mini case requests user initial conditions and stops at Neko's dummy callback. A disposable `/tmp` copy with uniform initial conditions progresses through initialization/projection, then exits at the existing `ROM scalar objective shape mismatch`. No source fixture or production code was changed by these probes.
+
+## Basis-owned enriched test rank (`70e7235`)
+
+`rom_basis_materialize_active_modes` now publishes the active enriched adjoint
+test rank when the constrained-enriched representation is materialized. The
+problem's fixed-assembly and adaptive-reassembly rank assignments are removed.
+Adaptive transformations retain the same rank, so this preserves the previous
+value while making basis metadata lifecycle basis-owned.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_operator_cache_revision_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_operator_cache_revision_diagnostic` from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; `ROM basis ownership and projected-cache revision checks passed`. The lifecycle check materializes trial rank 2/test rank 3 twice.
+- Independent Terra review reran the same diagnostic in the integrated build — exit 0; no ownership, rank-lifecycle, or adaptive-reassembly blocker.
+- Terra's targeted review of `rom_problem_assemble_fixed` found it coordinates existing basis, lift, operator, closure-fit and initial-projection owners. Moving the whole sequence would only relocate orchestration and create an overly broad context, so no such extraction was made.
+
+After the preceding sensitivity package, the integrated CPU aggregate targets
+`ROM_rugby_ball_diagnostics` and `ROM_low_Re_mini` also build successfully. The
+aggregate was built before `70e7235`; only the affected operator-cache target
+was rebuilt after this metadata change.
