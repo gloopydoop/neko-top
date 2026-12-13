@@ -78,17 +78,17 @@ program rom_urans_closure_owner_diagnostic
   parameters = json_read_file(trim(case_file))
   call parameters%update('unsteady', .false., found)
   call eddy_closure%configure(0.0_rp,'none',parameters)
-  if (eddy_closure%max_ratio /= 20.0_rp .or. &
-       .not. eddy_closure%contributes_to_objective) &
+  if (eddy_closure%maximum_scale() /= 20.0_rp .or. &
+       .not. eddy_closure%includes_objective()) &
        call neko_error('eddy-viscosity closure default configuration changed')
   call parameters%update('optimization.solver.rom.eddy_viscosity.max_ratio', &
        4.5_rp,found)
   call parameters%update('optimization.solver.rom.eddy_viscosity.include_in_objective', &
        .false.,found)
   call eddy_closure%configure(-1.0_rp,'none',parameters)
-  if (eddy_closure%max_ratio /= 4.5_rp .or. &
-       eddy_closure%contributes_to_objective .or. &
-       eddy_closure%requested_ratio /= -1.0_rp) &
+  if (eddy_closure%maximum_scale() /= 4.5_rp .or. &
+       eddy_closure%includes_objective() .or. &
+       eddy_closure%requested_scale() /= -1.0_rp) &
        call neko_error('eddy-viscosity closure explicit configuration changed')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)

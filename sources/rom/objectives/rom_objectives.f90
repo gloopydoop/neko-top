@@ -483,7 +483,7 @@ contains
           closure_cost = eddy_viscosity%energy(state%x, &
                operators%viscous_quadratic%x,this%viscous_domain)
           state_cost = molecular_cost
-          if (eddy_viscosity%contributes_to_objective) &
+          if (eddy_viscosity%includes_objective()) &
                state_cost = state_cost+closure_cost
           values%viscous_molecular = values%viscous_molecular+ &
                dt*viscous_time_weight*molecular_cost

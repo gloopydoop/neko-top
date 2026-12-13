@@ -54,7 +54,7 @@ program rom_objective_definition_diagnostic
   integer :: scalar_rows, scalar_point
   real(kind=rp), allocatable :: coupled_basis_check(:, :), scalar_basis_check(:, :)
   real(kind=rp) :: scalar_projection_error
-  logical :: found
+  logical :: found, fit_required
   character(len=1024) :: case_file
 
   argc = command_argument_count()
@@ -122,8 +122,9 @@ program rom_objective_definition_diagnostic
          abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM objective trajectory evaluator changed value or gradient')
-    eddy_closure%ratio = 2.0_rp
-    closure_energy = 0.5_rp*eddy_closure%ratio*1.3_rp*0.7_rp**2/2.0_rp
+    call eddy_closure%configure(2.0_rp,'none',parameters)
+    call eddy_closure%prepare_calibration(fit_required)
+    closure_energy = 0.5_rp*eddy_closure%effective_scale()*1.3_rp*0.7_rp**2/2.0_rp
     closure_gradient = 2.0_rp*(0.4_rp+3.0_rp*1.3_rp*0.7_rp)/2.0_rp
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
@@ -137,7 +138,9 @@ program rom_objective_definition_diagnostic
          10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-closure_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('Eddy closure energy or derivative contribution changed')
-    eddy_closure%contributes_to_objective = .false.
+    call parameters%update( &
+         'optimization.solver.rom.eddy_viscosity.include_in_objective',.false.,found)
+    call eddy_closure%configure(2.0_rp,'none',parameters)
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
          terminal_check,enriched_running_check,enriched_terminal_check, &

@@ -347,7 +347,7 @@ contains
     type(rom_closure_capabilities_t) :: items(4)
     logical :: active(4)
 
-    active = [this%eddy_viscosity%requested_ratio /= 0.0_rp, &
+    active = [this%eddy_viscosity%requested_scale() /= 0.0_rp, &
          this%memory_closure%is_enabled(), this%spatial_closure%is_enabled(), &
          this%urans_closure%is_enabled()]
     if (active(1)) call this%eddy_viscosity%capabilities(items(1))
@@ -395,7 +395,7 @@ contains
     closure_compatibility%history_outer_iterations = config%history_outer_iterations
     closure_compatibility%inner_iterations = config%inner_iterations
     closure_compatibility%basis_forward_modes = config%basis_forward_modes
-    closure_compatibility%eddy_viscosity_ratio = this%eddy_viscosity%requested_ratio
+    closure_compatibility%eddy_viscosity_ratio = this%eddy_viscosity%requested_scale()
     call this%memory_closure%validate_configuration(closure_compatibility,parameters)
     call this%spatial_closure%validate_configuration(closure_compatibility,parameters)
     call this%urans_closure%validate_configuration(closure_compatibility,parameters)
@@ -1068,7 +1068,7 @@ contains
     view%viscosity = this%viscosity
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
-    view%eddy_viscosity_ratio = this%eddy_viscosity%ratio
+    view%eddy_viscosity_ratio = this%eddy_viscosity%effective_scale()
     view%memory_closure_tau = this%memory_closure%history_timescale()
     view%admissibility_tolerance = this%admissibility_tolerance
     view%basis_forward = this%basis%basis_forward
@@ -2110,9 +2110,9 @@ contains
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
     diagnostics%adaptive_mass_condition = this%adaptive_mass_condition
     diagnostics%sensitivity_source = this%sensitivity_source
-    diagnostics%eddy_viscosity_requested = this%eddy_viscosity%requested_ratio
-    diagnostics%eddy_viscosity_ratio = this%eddy_viscosity%ratio
-    diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity%fit_error
+    diagnostics%eddy_viscosity_requested = this%eddy_viscosity%requested_scale()
+    diagnostics%eddy_viscosity_ratio = this%eddy_viscosity%effective_scale()
+    diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity%calibration_error()
     diagnostics%viscous_molecular_value = this%objective_values%viscous_molecular
     diagnostics%viscous_closure_value = this%objective_values%viscous_closure
     call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &

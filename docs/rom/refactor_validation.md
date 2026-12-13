@@ -3708,3 +3708,18 @@ rank 1/1, zero relative residual, and `SPATIAL_CLOSURE_OWNER_PASSED`.
 Independent Terra review found no change to activation, compatibility, fit,
 residual or finite-difference policy. The production streamed fit remains
 unverified.
+
+## Eddy-viscosity policy and calibration query boundary (pending)
+
+The requested/effective/max ratios, fit error, objective inclusion and
+calibration status in `rom_eddy_viscosity_closure_t` are private. `rom_problem`
+uses owner queries for compatibility, export and diagnostic values, and the
+objective evaluator queries objective inclusion from the closure. The memory
+closure diagnostic now configures fixed/fit policy and uses owner methods for
+calibration and reset checks; the objective diagnostic also configures the
+owner instead of writing closure state directly. The integrated CPU application
+and diagnostic aggregate build pass. The memory closure owner diagnostic exits
+0 with fit residual `3.88345e-16`; the objective-definition diagnostic exits 0
+with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; the URANS owner diagnostic
+reports zero stress-policy and projection errors. Independent Terra review
+passes. Streamed eddy-viscosity calibration remains unverified.

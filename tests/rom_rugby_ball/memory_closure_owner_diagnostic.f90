@@ -114,8 +114,10 @@ program rom_memory_closure_owner_diagnostic
 
   call eddy%configure(0.25_rp,'none',eddy_parameters)
   call eddy%prepare_calibration(fit_required)
-  if (fit_required .or. .not. eddy%calibrated .or. eddy%ratio /= 0.25_rp) &
+  if (fit_required .or. .not. eddy%is_calibrated() .or. &
+       eddy%effective_scale() /= 0.25_rp) &
        call neko_error('eddy-viscosity owner did not select its fixed ratio')
+  call eddy%reset_calibration()
   call eddy_parameters%update( &
        'optimization.solver.rom.eddy_viscosity.include_in_objective',.true.,found)
   call eddy%configure(-1.0_rp,'none',eddy_parameters)
@@ -124,14 +126,9 @@ program rom_memory_closure_owner_diagnostic
        .not. capabilities%projected_adjoint .or. &
        .not. capabilities%objective_contribution) &
        call neko_error('eddy-viscosity closure capability contract is incorrect')
-  eddy%fit_error = 0.125_rp
-  call eddy%reset_calibration()
-  if (eddy%calibrated .or. eddy%ratio /= 0.0_rp .or. &
-       eddy%fit_error /= -1.0_rp .or. eddy%requested_ratio /= -1.0_rp .or. &
-       eddy%max_ratio /= 20.0_rp .or. .not. eddy%contributes_to_objective) &
-       call neko_error('eddy-viscosity calibration reset changed closure policy')
   call eddy%prepare_calibration(fit_required)
-  if (.not. fit_required .or. eddy%calibrated .or. eddy%ratio /= -1.0_rp) &
+  if (.not. fit_required .or. eddy%is_calibrated() .or. &
+       eddy%effective_scale() /= -1.0_rp) &
        call neko_error('eddy-viscosity owner did not request its configured fit')
   call quadratic(1)%init(1,1)
   call projection_mass%init(1,1); projection_mass%x = 2.0_rp
@@ -243,7 +240,8 @@ program rom_memory_closure_owner_diagnostic
   molecular%x = reshape([2.0_rp,-1.0_rp,-1.0_rp,3.0_rp],[2,2])
   candidate%x = 0.0_rp
   projection_mass%x = 5.0_rp
-  eddy%ratio = 0.25_rp
+  call eddy%configure(0.25_rp,'none',eddy_parameters)
+  call eddy%prepare_calibration(fit_required)
   operator_closure => eddy
   call operator_closure%add_operator_contribution(molecular,projection_mass,candidate)
   nullify(operator_closure)
@@ -252,7 +250,9 @@ program rom_memory_closure_owner_diagnostic
        abs(eddy%energy([1.0_rp,2.0_rp],reshape([2.0_rp,0.0_rp,0.0_rp,2.0_rp], &
        [2,2]),2.0_rp)-0.625_rp) > tolerance) &
        call neko_error('eddy-viscosity owner changed its operator or energy contribution')
-  eddy%ratio = 0.0_rp
+  call eddy%reset_calibration()
+  call eddy%configure(0.0_rp,'none',eddy_parameters)
+  call eddy%prepare_calibration(fit_required)
   if (eddy%energy([1.0_rp,2.0_rp],reshape([2.0_rp,0.0_rp,0.0_rp,2.0_rp], &
        [2,2]),2.0_rp) /= 0.0_rp) &
        call neko_error('disabled eddy-viscosity owner contributes nonzero energy')
@@ -272,15 +272,25 @@ program rom_memory_closure_owner_diagnostic
   do i = 2, size(fit_times)
      fit_reference(1,i) = fit_reference(1,i-1)/(1.0_rp-2.5_rp*1.0e-3_rp)
   end do
-  eddy%requested_ratio = -1.0_rp
-  eddy%max_ratio = 20.0_rp
+  call eddy%reset_calibration()
+  call eddy%configure(-1.0_rp,'none',eddy_parameters)
   call eddy%calibrate(fit_mass,fit_metric,fit_constant,fit_linear,fit_implicit, &
        fit_molecular,fit_quadratic,fit_initial,1.0e-3_rp,4,0.0_rp,fit_times, &
        fit_reference,0.0_rp,4.0e-3_rp,'',.false.)
-  fit_value = abs(eddy%ratio-2.5_rp)
-  if (.not. eddy%calibrated .or. fit_value > tolerance .or. &
-       eddy%fit_error > tolerance) &
+  fit_value = abs(eddy%effective_scale()-2.5_rp)
+  if (.not. eddy%is_calibrated() .or. fit_value > tolerance .or. &
+       eddy%calibration_error() > tolerance) &
        call neko_error('eddy-viscosity closure did not recover its manufactured ratio')
+  call eddy%reset_calibration()
+  if (eddy%is_calibrated() .or. eddy%effective_scale() /= 0.0_rp .or. &
+       eddy%calibration_error() /= -1.0_rp .or. &
+       eddy%requested_scale() /= -1.0_rp .or. &
+       eddy%maximum_scale() /= 20.0_rp .or. .not. eddy%includes_objective()) &
+       call neko_error('eddy-viscosity calibration reset changed closure policy')
+  call eddy%prepare_calibration(fit_required)
+  if (.not. fit_required .or. eddy%is_calibrated() .or. &
+       eddy%effective_scale() /= -1.0_rp) &
+       call neko_error('eddy-viscosity reset lost its fit request')
   call fit_quadratic(1)%free(); call fit_molecular%free()
   call fit_implicit%free(); call fit_linear%free(); call fit_metric%free(); call fit_mass%free()
   call fit_initial%free(); call fit_constant%free()

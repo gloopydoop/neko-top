@@ -23,16 +23,22 @@ module rom_eddy_viscosity
   public :: rom_eddy_viscosity_closure_t
 
   type, extends(rom_linear_operator_closure_t), public :: rom_eddy_viscosity_closure_t
-     real(kind=rp) :: requested_ratio = 0.0_rp
-     real(kind=rp) :: max_ratio = 20.0_rp
-     real(kind=rp) :: ratio = 0.0_rp
-     real(kind=rp) :: fit_error = -1.0_rp
-     logical :: contributes_to_objective = .true.
-     logical :: calibrated = .false.
+     real(kind=rp), private :: requested_ratio = 0.0_rp
+     real(kind=rp), private :: max_ratio = 20.0_rp
+     real(kind=rp), private :: ratio = 0.0_rp
+     real(kind=rp), private :: fit_error = -1.0_rp
+     logical, private :: contributes_to_objective = .true.
+     logical, private :: calibrated = .false.
    contains
      procedure, public :: configure => rom_eddy_viscosity_configure
      procedure, public :: configure_from_json => &
           rom_eddy_viscosity_configure_from_json
+     procedure, public :: requested_scale => rom_eddy_viscosity_requested_scale
+     procedure, public :: effective_scale => rom_eddy_viscosity_effective_scale
+     procedure, public :: maximum_scale => rom_eddy_viscosity_maximum_scale
+     procedure, public :: calibration_error => rom_eddy_viscosity_calibration_error
+     procedure, public :: includes_objective => rom_eddy_viscosity_includes_objective
+     procedure, public :: is_calibrated => rom_eddy_viscosity_is_calibrated
      procedure, public :: reset_calibration => &
           rom_eddy_viscosity_reset_calibration
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
@@ -46,6 +52,36 @@ module rom_eddy_viscosity
   end type rom_eddy_viscosity_closure_t
 
 contains
+  real(kind=rp) function rom_eddy_viscosity_requested_scale(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_requested_scale = this%requested_ratio
+  end function rom_eddy_viscosity_requested_scale
+
+  real(kind=rp) function rom_eddy_viscosity_effective_scale(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_effective_scale = this%ratio
+  end function rom_eddy_viscosity_effective_scale
+
+  real(kind=rp) function rom_eddy_viscosity_maximum_scale(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_maximum_scale = this%max_ratio
+  end function rom_eddy_viscosity_maximum_scale
+
+  real(kind=rp) function rom_eddy_viscosity_calibration_error(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_calibration_error = this%fit_error
+  end function rom_eddy_viscosity_calibration_error
+
+  logical function rom_eddy_viscosity_includes_objective(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_includes_objective = this%contributes_to_objective
+  end function rom_eddy_viscosity_includes_objective
+
+  logical function rom_eddy_viscosity_is_calibrated(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_viscosity_is_calibrated = this%calibrated
+  end function rom_eddy_viscosity_is_calibrated
+
 
   !> Clear only candidate/reference calibration state; keep user policy.
   subroutine rom_eddy_viscosity_reset_calibration(this)

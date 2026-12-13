@@ -520,3 +520,8 @@ integration. The focused closure owner diagnostics pass; streamed production
 fitting and constrained optimizer equivalence remain unverified. Continue with
 remaining closure fitting/operator ownership and shared objective/constraint
 simplification rather than moving the problem coordinator wholesale.
+
+Eddy-viscosity configuration/calibration state now also has a validated owner
+query boundary; production diagnostics and objective evaluation read through
+closure methods. Focused owner/objective diagnostics pass. Production streamed
+calibration and the remaining constrained production comparisons remain open.
