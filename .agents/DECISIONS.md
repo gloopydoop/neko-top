@@ -767,3 +767,12 @@ query for the focused diagnostic. CPU application, mini-app and diagnostics
 aggregate build; native objective-definition diagnostic exits 0 and reports
 all 3 definitions. No JSON, mask selection, scalar reference, or objective
 formula changed.
+
+D243 — 2026-12-13 / shared fixed/adaptive forward spatial assembly / integrated
+at `4a2203c`: Centralize the common forward-space contraction call inside
+`rom_operators_t`. Fixed and adaptive callers retain distinct metric, cache,
+and enriched-test lifecycles and pass their prior stress, dealiasing,
+Petrov, scalar-enable, overintegration, and cache-reuse policy explicitly.
+Independent Terra review identified and verified the explicit scalar-enable
+repair. CPU build, assembly equivalence, cache-revision diagnostic, and
+adaptive scalar smoke pass. No operator equation or assembly order changed.

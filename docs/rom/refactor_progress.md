@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `3e99f8b` (memory closure fit-state privacy);
+implementation: `4a2203c` (shared fixed/adaptive forward spatial assembly);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -172,7 +172,11 @@ objective weights/windows, objective masks/measures/names and scalar reference,
 and volume constraint mask/measure are private to their owners. ROM output policy is private to the
 problem driver and exposed through its optimizer facade. Next inspect the remaining
 large problem routines for responsibilities not yet owned by basis/operators/
-sensitivity, starting with adaptive assembly/update ownership. Keep
+sensitivity. Fixed and adaptive forward-space contraction calls now share one
+operator-owned implementation while retaining separate cache/metric lifecycles.
+Next continue the broader assembly and closure ownership review; the remaining
+driver routines are largely coordinators, so further movement must add a real
+mathematical owner. Keep
 production streamed closure-fit and constrained optimizer comparisons
 unverified until the active old MPMD job finishes and a fresh integrated run
 uses the current source. G2/G3/

@@ -3862,3 +3862,18 @@ typed query. Configuration parsing and all objective formulas are unchanged.
 
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_objective_definition_diagnostic -j2` — exit 0.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+
+## Shared fixed/adaptive forward spatial assembly (`4a2203c`)
+
+The operator owner now routes fixed and adaptive forward-space physical
+assembly through one helper. Their separate metric, cache and enriched-test
+lifecycle remains in the respective entry points. The helper receives the
+explicit scalar-enable flag and preserves the existing optional scalar,
+overintegration and scalar-cache behavior, including the fixed full-stress and
+dealiasing flags.
+
+- CPU build of `neko-top`, `ROM_rugby_ball_diagnostics`, and the two focused diagnostics — exit 0.
+- One-rank CPU assembly regression — exit 0; largest relative Frobenius error `4.23e-16`, predeclared tolerance `5e-13`.
+- Operator cache revision diagnostic — exit 0.
+- Adaptive sensitivity smoke — exit 0; 8 modes, objective `1.88349396e+01`, existing experimental algebraic warning retained.
+- Independent Terra review — PASS after adding explicit `has_scalar` forwarding, including the false-with-scalar-inputs edge case. GPU verification remains unavailable.
