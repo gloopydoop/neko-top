@@ -130,7 +130,7 @@ cases = [
     ('12', primary, 'none',   3, 0.0, 0.0),
     ('13', primary, 'none',   3, 0.5, 0.0),
     ('14', primary, 'none',   3, 1.0, 0.7),
-    ('15', primary, 'linear', 3, 1.0, 0.7),
+    ('15', primary, 'eddy_viscosity', 3, 1.0, 0.7),
     ('16', primary, 'memory', 3, 1.0, 0.7),
 ]
 byid = {row[0]: row for row in cases}
@@ -395,13 +395,13 @@ if complete!=expected:
 for o in sorted(complete):
     try:
         fit=case/f'rom_memory_fit_outer_{o:04d}.csv'
-        if closure=='none':
+        if closure!='memory':
             if fit.exists(): raise ValueError('unexpected closure fit')
         else:
             with fit.open() as f:
                 info={r['record'].strip():r['value'].strip() for r in csv.DictReader(f) if int(r['index'])==0}
-            if int(float(info['use_history']))!=int(closure=='memory'):
-                raise ValueError('wrong use_history flag')
+            if int(float(info['use_history']))!=1:
+                raise ValueError('memory fit did not use history')
             if not math.isfinite(float(info['relative_residual'])):
                 raise ValueError('nonfinite fit residual')
         with (case/f'rom_output/outer_{o:03d}/basis_metadata.json').open() as f:

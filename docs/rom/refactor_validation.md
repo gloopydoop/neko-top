@@ -4143,7 +4143,10 @@ from the template CASE and rewrote its README to describe the actual example.
   generated none, fixed eddy-viscosity, and memory cases.
 - Full 16-case dry-run campaign — PASS; every generated CASE resolved through
   `resolve_rom_config` with the expected none, eddy-viscosity, or memory list.
-- `rom_case_schema_diagnostic.py` — PASS across 10 ROM examples.
+  The former `linear` entries (including case 15) are fixed eddy-viscosity
+  cases, and post-run checks expect a memory-fit diagnostic only for memory
+  closures.
+- `rom_case_schema_diagnostic.py` — PASS across six tracked ROM examples.
 - `rom_case_parser_diagnostic.py` — PASS, including ordinary non-ROM POD
   compatibility.
 - Generated campaign CASEs were discarded after validation.
