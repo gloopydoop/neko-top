@@ -18,14 +18,14 @@ module rom_memory_closure
      logical, private :: enabled = .false.
      logical, private :: use_history = .true.
      real(kind=rp), private :: tau = 0.1_rp
-     real(kind=rp) :: relative_ridge = 0.01_rp
-     real(kind=rp) :: relative_error = 0.0_rp
-     integer :: retained_rank = 0
-     real(kind=rp), allocatable :: explicit_operator(:,:)
+     real(kind=rp), private :: relative_ridge = 0.01_rp
+     real(kind=rp), private :: relative_error = 0.0_rp
+     integer, private :: retained_rank = 0
+     real(kind=rp), allocatable, private :: explicit_operator(:,:)
      real(kind=rp), allocatable, private :: history_operator(:,:)
-     integer, allocatable :: fit_indices(:)
-     real(kind=rp), allocatable :: singular_values(:), fit_times(:)
-     real(kind=rp), allocatable :: fit_reference(:,:), target(:,:), predicted(:,:)
+     integer, allocatable, private :: fit_indices(:)
+     real(kind=rp), allocatable, private :: singular_values(:), fit_times(:)
+     real(kind=rp), allocatable, private :: fit_reference(:,:), target(:,:), predicted(:,:)
      logical, private :: runtime_enabled = .false.
      integer, allocatable, private :: runtime_indices(:)
      real(kind=rp), allocatable, private :: runtime_operator(:,:)
@@ -49,6 +49,8 @@ module rom_memory_closure
      procedure, public :: is_fitted => rom_memory_closure_is_fitted
      procedure, public :: has_history_operator => rom_memory_closure_has_history_operator
      procedure, public :: copy_history_operator => rom_memory_closure_copy_history_operator
+     procedure, public :: copy_fit_result => rom_memory_closure_copy_fit_result
+     procedure, public :: has_fit_samples => rom_memory_closure_has_fit_samples
      procedure, public :: install_runtime => rom_memory_closure_install_runtime
      procedure, public :: needs_fit => rom_memory_closure_needs_fit
      procedure, public :: add_operator_contribution => &
@@ -209,6 +211,29 @@ contains
     rom_memory_closure_is_fitted = allocated(this%explicit_operator) .and. &
          allocated(this%history_operator)
   end function rom_memory_closure_is_fitted
+
+  logical function rom_memory_closure_has_fit_samples(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_has_fit_samples = allocated(this%target)
+  end function rom_memory_closure_has_fit_samples
+
+  subroutine rom_memory_closure_copy_fit_result(this, explicit_operator, &
+       history_operator, target, predicted, retained_rank, relative_error)
+    class(rom_memory_closure_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(out) :: explicit_operator(:,:), history_operator(:,:)
+    real(kind=rp), allocatable, intent(out) :: target(:,:), predicted(:,:)
+    integer, intent(out) :: retained_rank
+    real(kind=rp), intent(out) :: relative_error
+    if (.not. this%is_fitted() .or. .not. allocated(this%target) .or. &
+         .not. allocated(this%predicted)) &
+         error stop 'ROM memory fit result requested before fitting'
+    explicit_operator = this%explicit_operator
+    history_operator = this%history_operator
+    target = this%target
+    predicted = this%predicted
+    retained_rank = this%retained_rank
+    relative_error = this%relative_error
+  end subroutine rom_memory_closure_copy_fit_result
 
   logical function rom_memory_closure_has_history_operator(this)
     class(rom_memory_closure_t), intent(in) :: this

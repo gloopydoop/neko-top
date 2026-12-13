@@ -33,7 +33,10 @@ program rom_memory_closure_owner_diagnostic
   type(matrix_t) :: projection_mass
   type(vector_t) :: fit_constant, fit_initial
   real(kind=rp) :: fit_times(5), fit_reference(1,5), fit_value
-  real(kind=rp), allocatable :: history_operator_check(:,:)
+  real(kind=rp) :: relative_error_check
+  integer :: retained_rank_check
+  real(kind=rp), allocatable :: history_operator_check(:,:), explicit_operator_check(:,:)
+  real(kind=rp), allocatable :: target_check(:,:), predicted_check(:,:)
   real(kind=rp) :: projection_reference(1,5)
   real(kind=rp) :: mass(1,1), constant(1), linear(1,1), implicit_linear(1,1)
   real(kind=rp) :: initial(1), times(5), reference(1,5)
@@ -171,33 +174,33 @@ program rom_memory_closure_owner_diagnostic
   if (maxval(abs(candidate%x-7.0_rp)) > tolerance) &
        call neko_error('memory closure modified the implicit derivative block')
 
-  call closure%copy_history_operator(history_operator_check)
-  if (.not. closure%is_fitted() .or. &
-       .not. allocated(closure%explicit_operator) .or. &
+  call closure%copy_fit_result(explicit_operator_check,history_operator_check, &
+       target_check,predicted_check,retained_rank_check,relative_error_check)
+  if (.not. closure%is_fitted() .or. .not. closure%has_fit_samples() .or. &
        .not. closure%has_history_operator() .or. &
-       .not. allocated(closure%target) .or. &
-       maxval(abs(closure%explicit_operator-1.0_rp)) > tolerance .or. &
+       maxval(abs(explicit_operator_check-1.0_rp)) > tolerance .or. &
        maxval(abs(history_operator_check)) > tolerance .or. &
-       maxval(abs(closure%predicted-closure%target)) > tolerance .or. &
-       closure%relative_error > tolerance) &
+       maxval(abs(predicted_check-target_check)) > tolerance .or. &
+       retained_rank_check /= 2 .or. relative_error_check > tolerance) &
        call neko_error('owned temporal closure did not reproduce its defect map')
 
   call closure%write_fit_diagnostics(reference_count=size(times), time_offset=0.0_rp, &
        outer_id=0, export_reference=.false., is_root=.false., setup_seconds=0.0_rp)
-  if (allocated(closure%target) .or. .not. closure%is_fitted()) &
+  if (closure%has_fit_samples() .or. .not. closure%is_fitted()) &
        call neko_error('memory closure diagnostic storage lifecycle is inconsistent')
   call closure%free()
-  deallocate(history_operator_check)
+  deallocate(history_operator_check,explicit_operator_check,target_check,predicted_check)
   if (closure%is_fitted()) call neko_error('freed memory closure still reports fitted')
   call linear_closure%configure(.false.,.false.,0.1_rp,0.0_rp)
   call linear_closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
-  call linear_closure%copy_history_operator(history_operator_check)
-  if (maxval(abs(linear_closure%explicit_operator-1.0_rp)) > tolerance .or. &
+  call linear_closure%copy_fit_result(explicit_operator_check,history_operator_check, &
+       target_check,predicted_check,retained_rank_check,relative_error_check)
+  if (maxval(abs(explicit_operator_check-1.0_rp)) > tolerance .or. &
        maxval(abs(history_operator_check)) > tolerance .or. &
-       maxval(abs(linear_closure%predicted-linear_closure%target)) > tolerance) &
+       maxval(abs(predicted_check-target_check)) > tolerance) &
        call neko_error('owned temporal-only closure changed the fitted defect map')
-  deallocate(history_operator_check)
+  deallocate(history_operator_check,explicit_operator_check,target_check,predicted_check)
   projection_mass%x = 2.0_rp
   candidate%x = 7.0_rp
   call linear_closure%add_operator_contribution(molecular,projection_mass,candidate)
