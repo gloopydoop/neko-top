@@ -241,27 +241,25 @@ contains
     type(rom_lift_t), intent(inout) :: lift
     real(kind=rp), allocatable, intent(out) :: times(:), reference(:,:)
     integer, intent(in), optional :: expected_rank
-    type(matrix_t), pointer :: dictionary
-
     if (.not. allocated(simulation%state_recover)) &
          call neko_error('ROM reference projection requires POD state recovery')
+    if (.not. allocated(this%modes%x)) &
+         call neko_error('ROM reference projection has no active trial dictionary')
     if (NEKO_BCKND_DEVICE .eq. 1) &
          call weights%copy_from(DEVICE_TO_HOST,sync=.true.)
-    call this%bind_trial_dictionary(dictionary)
     select type (recovery => simulation%state_recover)
     type is (POD_state_recover_t)
        if (present(expected_rank)) then
-          call recovery%project_rom_reference(dictionary%x,weights%x, &
+          call recovery%project_rom_reference(this%modes%x,weights%x, &
                this%scalar_metric_weight,lift,times,reference, &
                expected_rank=expected_rank)
        else
-          call recovery%project_rom_reference(dictionary%x,weights%x, &
+          call recovery%project_rom_reference(this%modes%x,weights%x, &
                this%scalar_metric_weight,lift,times,reference)
        end if
     class default
        call neko_error('ROM reference projection requires streamed POD state recovery')
     end select
-    nullify(dictionary)
   end subroutine rom_basis_project_reference_trajectory
 
   !> Own the append-only forward/adjoint family maps and their retained ranks.
