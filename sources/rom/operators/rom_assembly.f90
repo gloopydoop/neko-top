@@ -7,7 +7,7 @@
 module rom_assembly
   use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_int, c_associated
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use num_types, only: rp, dp, xp
+  use num_types, only: rp, dp, xp, i8
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_alloc, device_free, device_memcpy, HOST_TO_DEVICE
   use device_math, only: device_glsc3_many
@@ -76,6 +76,22 @@ module rom_assembly
      procedure :: free => rom_device_mode_table_free
   end type rom_device_mode_table_t
 
+  !> Reusable non-owning test-vector address tables for Brinkman contraction.
+  !! The caller supplies the basis storage revision because table entries are
+  !! device addresses, not mode values. The vectors remain basis-owned.
+  type :: rom_brinkman_assembly_workspace_t
+     private
+     type(rom_device_mode_table_t) :: test_tables(3)
+     integer :: test_rank = 0
+     integer(kind=i8) :: storage_revision = -1_i8
+   contains
+     procedure :: prepare => rom_brinkman_workspace_prepare
+     procedure :: evaluate => rom_brinkman_workspace_evaluate
+     procedure :: free => rom_brinkman_workspace_free
+  end type rom_brinkman_assembly_workspace_t
+
+  public :: rom_brinkman_assembly_workspace_t
+
   ! Device test-vector address tables live for one spatial closure fit.
   ! They never own the basis vectors and are freed before the ROM basis.
   type :: rom_snapshot_projector_t
@@ -89,6 +105,49 @@ module rom_assembly
   end type rom_snapshot_projector_t
 
 contains
+
+  subroutine rom_brinkman_workspace_prepare(this, test_modes, storage_revision)
+    class(rom_brinkman_assembly_workspace_t), intent(inout) :: this
+    type(vector_t), intent(in) :: test_modes(:,:)
+    integer(kind=i8), intent(in), optional :: storage_revision
+    integer :: component
+    logical :: reuse
+
+    reuse = .false.
+    if (present(storage_revision)) reuse = this%test_rank == size(test_modes,2) .and. &
+         this%storage_revision == storage_revision
+    if (reuse) return
+    call this%free()
+    if (size(test_modes,1) /= 3 .or. size(test_modes,2) < 1) &
+         error stop 'ROM Brinkman workspace test-basis shape mismatch'
+    do component = 1, 3
+       call this%test_tables(component)%init(test_modes(component,:))
+    end do
+    this%test_rank = size(test_modes,2)
+    if (present(storage_revision)) this%storage_revision = storage_revision
+  end subroutine rom_brinkman_workspace_prepare
+
+  subroutine rom_brinkman_workspace_evaluate(this, component, trial, test_modes, &
+       effective, values)
+    class(rom_brinkman_assembly_workspace_t), intent(inout) :: this
+    integer, intent(in) :: component
+    type(vector_t), intent(in) :: trial, test_modes(:), effective
+    real(kind=rp), intent(out) :: values(:)
+    if (component < 1 .or. component > 3 .or. this%test_rank /= size(test_modes) .or. &
+         size(values) /= size(test_modes)) &
+         error stop 'ROM Brinkman workspace evaluation shape mismatch'
+    call this%test_tables(component)%evaluate(trial,test_modes,effective,values)
+  end subroutine rom_brinkman_workspace_evaluate
+
+  subroutine rom_brinkman_workspace_free(this)
+    class(rom_brinkman_assembly_workspace_t), intent(inout) :: this
+    integer :: component
+    do component = 1, 3
+       call this%test_tables(component)%free()
+    end do
+    this%test_rank = 0
+    this%storage_revision = -1_i8
+  end subroutine rom_brinkman_workspace_free
 
   !> Cache the device test-vector address lists for repeated snapshot projection.
   subroutine rom_snapshot_projector_init(this, test_velocity, test_scalar)
@@ -654,19 +713,23 @@ contains
   !> Assemble the Petrov--Galerkin Brinkman operator and lift contribution.
   !! Test modes are used only on the left; trial modes are used on the right.
   subroutine rom_assemble_brinkman_petrov(weights, chi, trial_velocity_modes, &
-       test_velocity_modes, lift_velocity, brinkman, lift_vector, values_workspace)
+       test_velocity_modes, lift_velocity, brinkman, lift_vector, values_workspace, &
+       table_workspace, basis_storage_revision)
     type(vector_t), intent(in) :: weights, chi
     type(vector_t), intent(in) :: trial_velocity_modes(:, :), test_velocity_modes(:, :)
     type(vector_t), intent(in) :: lift_velocity(:)
     type(matrix_t), intent(inout) :: brinkman
     type(vector_t), intent(inout) :: lift_vector
     real(kind=rp), target, intent(inout), optional :: values_workspace(:)
+    type(rom_brinkman_assembly_workspace_t), intent(inout), optional :: table_workspace
+    integer(kind=i8), intent(in), optional :: basis_storage_revision
     type(vector_t), pointer :: effective
     integer :: effective_index
     integer :: n, n_trial, n_test, i, j, component
     real(kind=rp), allocatable, target :: local_values(:)
     real(kind=rp), pointer :: values(:)
     type(rom_device_mode_table_t) :: test_tables(3)
+    logical :: use_table_workspace
 
     n = weights%size(); n_trial = size(trial_velocity_modes, 2); n_test = size(test_velocity_modes, 2)
     if (chi%size() /= n .or. size(trial_velocity_modes, 1) /= 3 .or. &
@@ -683,9 +746,18 @@ contains
     ! deliberately host-owned.
     brinkman%x = 0.0_rp
     lift_vector%x = 0.0_rp
-    do component = 1, 3
-       call test_tables(component)%init(test_velocity_modes(component,:))
-    end do
+    use_table_workspace = present(table_workspace)
+    if (use_table_workspace) then
+       if (present(basis_storage_revision)) then
+          call table_workspace%prepare(test_velocity_modes,basis_storage_revision)
+       else
+          call table_workspace%prepare(test_velocity_modes)
+       end if
+    else
+       do component = 1, 3
+          call test_tables(component)%init(test_velocity_modes(component,:))
+       end do
+    end if
     if (present(values_workspace)) then
        if (size(values_workspace) < n_test) &
             error stop 'ROM Brinkman assembly workspace is too small'
@@ -696,22 +768,34 @@ contains
     end if
     do j = 1, n_trial
        do component = 1, 3
-          call test_tables(component)%evaluate(trial_velocity_modes(component,j), &
-               test_velocity_modes(component,:), effective, values)
+          if (use_table_workspace) then
+             call table_workspace%evaluate(component,trial_velocity_modes(component,j), &
+                  test_velocity_modes(component,:),effective,values)
+          else
+             call test_tables(component)%evaluate(trial_velocity_modes(component,j), &
+                  test_velocity_modes(component,:), effective, values)
+          end if
           brinkman%x(:,j) = brinkman%x(:,j) + values
        end do
     end do
     do component = 1, 3
-       call test_tables(component)%evaluate(lift_velocity(component), &
-            test_velocity_modes(component,:), effective, values)
+       if (use_table_workspace) then
+          call table_workspace%evaluate(component,lift_velocity(component), &
+               test_velocity_modes(component,:),effective,values)
+       else
+          call test_tables(component)%evaluate(lift_velocity(component), &
+               test_velocity_modes(component,:), effective, values)
+       end if
        lift_vector%x = lift_vector%x + values
     end do
     call rom_reduce_matrix_vector(brinkman, lift_vector)
     if (allocated(local_values)) deallocate(local_values)
     nullify(values)
-    do component = 1, 3
-       call test_tables(component)%free()
-    end do
+    if (.not. use_table_workspace) then
+       do component = 1, 3
+          call test_tables(component)%free()
+       end do
+    end if
     call neko_scratch_registry%relinquish_vector(effective_index); nullify(effective)
   end subroutine rom_assemble_brinkman_petrov
 

@@ -2070,7 +2070,8 @@ contains
     call this%operators%assemble_candidate_brinkman(this%weights,mapped, &
          this%basis%velocity_modes,this%basis%test_velocity_modes, &
          this%lift%velocity_vectors,this%petrov_galerkin, &
-         this%forward_constrained_enriched,forward_seconds,test_seconds)
+         this%forward_constrained_enriched,this%basis%active_storage_revision, &
+         forward_seconds,test_seconds)
     this%forward_local_operator_assembly_seconds = &
          this%forward_local_operator_assembly_seconds + forward_seconds
     if (this%forward_constrained_enriched) &

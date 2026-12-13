@@ -14,7 +14,7 @@ module rom_operators
   use utils, only: neko_error
   use vector_math, only: vector_cfill
   use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
-       rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
+       rom_assemble_brinkman_petrov, rom_brinkman_assembly_workspace_t, &
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
        rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
        rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
@@ -42,6 +42,7 @@ module rom_operators
      type(vector_t) :: candidate_objective_enriched_lift
      type(matrix_t) :: candidate_objective_enriched_cross
      real(kind=rp), allocatable, private :: candidate_brinkman_values(:)
+     type(rom_brinkman_assembly_workspace_t), private :: candidate_brinkman_tables
 
      ! Reduced objective blocks retain their physical contributions separately.
      type(vector_t) :: viscous_constant, viscous_linear
@@ -107,11 +108,12 @@ contains
   !! work storage is reused through Neko's scratch registry.
   subroutine rom_operators_assemble_candidate_brinkman(this, weights, mapped, &
        trial_modes, test_modes, lift_velocity, petrov, constrained_test, &
-       forward_seconds, test_seconds)
+       basis_storage_revision, forward_seconds, test_seconds)
     class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(vector_t), intent(in) :: trial_modes(:,:), test_modes(:,:), lift_velocity(:)
     logical, intent(in) :: petrov, constrained_test
+    integer(kind=i8), intent(in) :: basis_storage_revision
     real(kind=rp), intent(out) :: forward_seconds, test_seconds
     type(matrix_t), pointer :: local
     type(vector_t), pointer :: local_lift
@@ -138,10 +140,13 @@ contains
     if (petrov) then
        call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,test_modes, &
             lift_velocity,local,local_lift, &
-            this%candidate_brinkman_values(1:forward_test_rank))
+            this%candidate_brinkman_values(1:forward_test_rank), &
+            this%candidate_brinkman_tables,basis_storage_revision)
     else
-       call rom_assemble_brinkman(weights,mapped,trial_modes,lift_velocity, &
-            local,local_lift,this%candidate_brinkman_values(1:forward_test_rank))
+       call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,trial_modes, &
+            lift_velocity,local,local_lift, &
+            this%candidate_brinkman_values(1:forward_test_rank), &
+            this%candidate_brinkman_tables,basis_storage_revision)
     end if
     forward_seconds = real(MPI_WTIME(),rp)-started
     if (this%candidate_brinkman%get_nrows() /= local%get_nrows() .or. &
@@ -157,7 +162,8 @@ contains
        call rom_assemble_brinkman_petrov(weights,mapped,test_modes,test_modes, &
             lift_velocity,this%candidate_enriched_brinkman, &
             this%candidate_objective_enriched_lift, &
-            this%candidate_brinkman_values(1:size(test_modes,2)))
+            this%candidate_brinkman_values(1:size(test_modes,2)), &
+            this%candidate_brinkman_tables,basis_storage_revision)
        test_seconds = real(MPI_WTIME(),rp)-started
     end if
     call neko_scratch_registry%relinquish_matrix(local_index)
@@ -739,6 +745,7 @@ contains
     call this%candidate_objective_enriched_cross%free()
     if (allocated(this%candidate_brinkman_values)) &
          deallocate(this%candidate_brinkman_values)
+    call this%candidate_brinkman_tables%free()
     call this%viscous_constant%free()
     call this%viscous_linear%free()
     call this%viscous_quadratic%free()
