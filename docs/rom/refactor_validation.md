@@ -4104,3 +4104,27 @@ trial/test ownership with and without gradients, repeated scalar materialization
 before gradient preparation, scalar-disabled materialization, reference capture,
 and idempotent teardown. The rebuilt diagnostic passes after the additions.
 CPU ownership is verified; GPU device-pointer lifetime remains unverified.
+
+## URANS recovery hierarchy (`315fcc6`)
+
+ROM URANS recovery now groups the averaging window/method under
+`state_recovery.averaging` and POD transport fitting settings under
+`state_recovery.turbulent_transport`. Python and Fortran read those groups;
+unknown fields and invalid types are rejected by the Python ROM preflight.
+Ordinary non-ROM Python and Fortran paths retain flat recovery settings.
+The two URANS ROM CASEs and the authoritative examples were updated without
+changing sample cadence, averaging algorithm, transport fit values, or ROM
+closure policy.
+
+- Python module compilation, six-example schema validation, POD/URANS parser
+  parity and non-ROM flat compatibility — PASS.
+- Clean-first CPU build of `neko-top`, `ROM_low_Re_mini`, the full diagnostic
+  aggregate and closure/objective owner targets — exit 0.
+- Current-source URANS closure owner diagnostic on the nested CASE — exit 0;
+  policy and projection errors are zero.
+- `ROM_low_Re_mini/neko` SHA-256 after this clean build:
+  `de2417254c12039bd59b3af367fab31b019e0f5ce3603ad496911fe1d6fce817`.
+
+The existing historical-source MPMD process remains active, now at Neko step
+1348 in its log. It is not final-source equivalence evidence; the canonical
+CASE end-to-end comparison remains UNVERIFIED. GPU/HIP remains unverified.

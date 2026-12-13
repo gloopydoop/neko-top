@@ -875,3 +875,15 @@ scalar lifecycle checks already cover partial/full storage, repeated
 materialization, scalar-disabled operation, reference snapshots and teardown.
 The rebuilt diagnostic passes. No ownership design or numerical behavior
 changed. Device-pointer lifetime remains unverified pending GPU/HIP hardware.
+
+D253 — 2026-12-13 / URANS recovery hierarchy / integrated at `315fcc6`: Group
+URANS averaging under `state_recovery.averaging` (`window_duration`, `method`)
+and recovered turbulent-transport fit settings under
+`state_recovery.turbulent_transport`. ROM Python preflight validates these
+objects; Python and Fortran URANS readers consume them. Flat settings remain
+supported for non-ROM cases. Update ROM mini/production examples and the
+configuration reference. Cadence, averaging algorithm, transport fit controls,
+stream semantics and scientific methods are unchanged. Six-case schema/parser
+checks, ordinary non-ROM compatibility, the clean integrated CPU build and the
+nested-case URANS owner diagnostic pass. Production final-source MPMD and GPU
+execution remain unverified.

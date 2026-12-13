@@ -54,3 +54,9 @@ time-varying closure, objective definition, and memory/spatial/URANS owner
 checks pass. Exact commands and errors are recorded in
 `docs/rom/refactor_validation.md`. The active production MPMD comparison remains
 open.
+
+URANS recovery controls are now organized into `averaging` and
+`turbulent_transport` objects for ROM CASEs (`315fcc6`). The ordinary flat
+non-ROM interface remains covered. The clean CPU build and focused parser and
+URANS owner checks pass. The existing historical-source production MPMD run
+continues and is not final-source comparison evidence.
