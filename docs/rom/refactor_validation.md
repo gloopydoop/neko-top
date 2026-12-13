@@ -3766,3 +3766,7 @@ Reduced knot operators/lifts and received outer-iteration metadata are private t
 ## Objective-kind flag ownership (`9470206`)
 
 The viscous, Brinkman and scalar-mixing presence flags are private to `rom_objective_config_t`; problem/sensitivity/eddy-fit consumers use read-only queries. Synthetic diagnostics use a typed presence setter. Configuration parsing still rejects an empty objective list. CPU app, mini-app and full diagnostics aggregate builds pass. Objective weight, sensitivity-correlation, objective algebra and native objective-definition diagnostics pass; the native adapter still recognizes all three definitions. Independent Terra review passes and confirms no objective formula, time window or weight change.
+
+## Objective-owned eddy-fit interval (`77d46c5`)
+
+The objective configuration now selects the reference eddy-viscosity fit window, owning the existing objective interval union, trajectory clipping and full-trajectory fallback. `rom_eddy_viscosity_fit` calls that method and the duplicate free helper is removed. CPU app, mini-app and full diagnostics aggregate builds pass; native objective-definition diagnostic exits 0 with all 3 definitions. Independent Terra review confirms the old interval logic is preserved. No calibration policy changed.
