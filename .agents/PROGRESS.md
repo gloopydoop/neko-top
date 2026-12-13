@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `f08b618`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `5f120d3`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -340,8 +340,8 @@ Active velocity-basis diagnostics now own their Neko scratch fields in
 Operator cache-hit counters are now private too; problem and objective modules
 use owner methods. The CPU aggregate build and cache owner diagnostic pass.
 
-Latest working-tree source package moves fixed metric preparation and spatial
-block publication into `rom_operators_t`; adaptive assembly is also owned there.
-The CPU aggregate and adaptive scalar smoke pass. Independent review confirms
-metric validation remains before coefficient/cache setup. Fixed full-stress and
-constrained E-space production comparisons remain open.
+At `5f120d3`, fixed metric preparation and spatial-block publication joined
+adaptive spatial assembly in `rom_operators_t`. The CPU aggregate and adaptive
+scalar smoke pass. Independent review confirms metric validation remains
+before coefficient/cache setup. Fixed full-stress and constrained E-space
+production comparisons remain open.

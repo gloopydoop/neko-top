@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `f08b618` (adaptive basis reference encapsulation);
+implementation: `5f120d3` (fixed spatial assembly ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,13 +164,12 @@ G5 remains open.
 
 ## First unfinished package
 
-`rom_problem_add_adaptive_mode_density` now sequences the sensitivity owner
-through narrow explicit arguments; its full pullback sequence and scratch
-lifecycle no longer reside in `rom_problem`. The next architecture target is
-the remaining fixed/adaptive operator assembly orchestration and named
-closure fitting routines. Preserve distinct dealiasing, full-stress,
-scalar-cache and constrained-test policies while seeking shared assembly
-ownership. Do not pass the entire problem object into a relocated routine.
+Continue the G3 constrained production comparison for fixed and adaptive
+operator publication, then close remaining closure/objective ownership gaps and
+the streamed-closure production comparison. The fixed/adaptive local spatial
+block builds now live in `rom_operators_t`; the problem driver retains setup,
+eligibility, lifecycle and initial-state sequencing. Do not weaken existing
+policy distinctions to force a shared path. G2/G3/G6/G8 remain partial.
 
 Adaptive local spatial-block construction has now moved to
 `rom_operators_t%assemble_adaptive_spatial_blocks`; the driver retains only

@@ -437,20 +437,20 @@ D193 — 2026-12-13 / eddy-viscosity configuration ownership / integrated at
 eddy-viscosity closure. Keep the requested ratio in shared ROM configuration
 because formulation validation consumes it. Default and explicit override
 diagnostics pass, as does the CPU adaptive smoke.
-D194 — 2026-12-13 / adaptive reference ownership / working tree: Keep immutable
+D194 — 2026-12-13 / adaptive reference ownership / integrated at `f08b618`: Keep immutable
 reference mode arrays and alias/lifecycle metadata private to `rom_basis_t`.
 Provide rank/state queries and a borrowed trial-column view for synchronous
 transform and sensitivity calls, avoiding copies of distributed spatial modes.
 Basis cache lifecycle and adaptive sensitivity CPU checks pass. The available
 vector-potential runtime fixture still fails its Poisson convergence gate.
-D195 — 2026-12-13 / adaptive operator assembly ownership / working tree: Put
+D195 — 2026-12-13 / adaptive operator assembly ownership / integrated at `19b81f1`: Put
 adaptive trial/test local reduced-block assembly, its scratch lifecycle and
 operator publication in `rom_operators_t`. Keep cache eligibility, timing
 accounting, problem lifecycle and initial-state reprojection in the problem
 driver. Preserve existing scalar cache keys and fixed operator ordering. CPU
 aggregate build, cache diagnostic and adaptive smoke pass; constrained enriched
 production equivalence remains open.
-D196 — 2026-12-13 / fixed metric and spatial assembly ownership / working tree:
+D196 — 2026-12-13 / fixed metric and spatial assembly ownership / integrated at `5f120d3`:
 Prepare fixed trial/Petrov metrics inside `rom_operators_t` immediately after
 GL setup, before material coefficients and scalar-cache preparation. Assemble
 and publish fixed spatial terms through the same owner, preserving fixed-path
