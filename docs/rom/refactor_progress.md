@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `5d6e92e` (operator-owned fixed objective block lifecycle);
+implementation: `a4701ec` (basis-owned streamed reference projection);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,12 +164,11 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue CPU architecture work on production closure-fit ownership/integration
-and basis role storage. `rom_problem_assemble_fixed` delegates basis preparation,
+Continue CPU architecture work on remaining basis role semantics and production closure-fit integration. `rom_problem_assemble_fixed` delegates basis preparation,
 metrics, spatial assembly, objective-block lifecycle, projection and closure
 fitting to owners; it is a coordinator, so do not relocate it wholesale. The
 compatible fixed-linear closure contract is integrated at `432c961`; auxiliary
-memory and time-varying URANS remain closure-specific. G2/G3/G6/G8 remain
+memory and time-varying URANS remain closure-specific. The new shared reference projection has only compile and adjacent diagnostic coverage; streamed production fitting remains unverified. G2/G3/G6/G8 remain
 partial.
 
 At `2630dd8`, closure JSON configuration and compatibility checks moved into
@@ -251,7 +250,7 @@ and diagnostics aggregate build pass. Memory/eddy and spatial owner
 diagnostics pass, with memory residual `3.88345e-16`, eddy ratio `2.5`, and
 zero manufactured eddy/spatial residuals. Streamed production fits remain
 unverified. Continue with any remaining problem-owned closure configuration
-or the next substantive basis/operator ownership item; G2/G3/G6/G8 remain
+or the next substantive basis/operator ownership item; The new shared reference projection has only compile and adjacent diagnostic coverage; streamed production fitting remains unverified. G2/G3/G6/G8 remain
 partial.
 
 At `bac6ab0`, forward and constrained enriched candidate PDE Brinkman
@@ -275,7 +274,7 @@ At `ab62655`, the same owner retains Brinkman test-vector address tables and
 refreshes them by active storage revision and test rank. The CPU aggregate,
 adaptive smoke and one-rank assembly comparison pass. GPU pointer-table
 execution remains unverified and no performance claim is made. Continue P3B
-with fixed/adaptive spatial assembly and invalidation; G2/G3/G6/G8 remain
+with fixed/adaptive spatial assembly and invalidation; The new shared reference projection has only compile and adjacent diagnostic coverage; streamed production fitting remains unverified. G2/G3/G6/G8 remain
 partial.
 
 At `f093d54`, the operator cache revision diagnostic compares workspace

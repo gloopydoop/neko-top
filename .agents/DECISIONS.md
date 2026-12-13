@@ -629,3 +629,12 @@ reset; rank changes rebuild all three blocks. `rom_problem_assemble_fixed`
 continues to coordinate assembly while the operator owner controls storage.
 The integrated CPU aggregate build, operator cache revision diagnostic and
 adaptive scalar smoke pass. Accelerator mirror coverage remains unverified.
+D216 — 2026-12-13 / basis-owned streamed reference projection / integrated at
+`a4701ec`: Move trial dictionary selection, host weight staging and ordinary
+POD reference projection into `rom_basis_t%project_reference_trajectory`.
+Eddy-viscosity and memory fitters retain their own fit windows, forward-family
+rank check, calibration/fitting, and closure math. The CPU application and
+aggregate diagnostics build passes; memory owner and cache diagnostics pass,
+and the adaptive scalar smoke retains 8 modes and objective
+`1.88349396E+01`. No live streamed closure fit ran in these checks, so that
+integration remains open.

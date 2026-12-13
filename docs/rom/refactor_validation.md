@@ -3583,3 +3583,17 @@ The operator cache revision diagnostic exercises same-rank reset and rank
 change. The integrated CPU application/diagnostic aggregate build and the
 adaptive scalar smoke pass (8 modes, objective `1.88349396E+01`). GPU mirror
 coherence remains unverified.
+
+## Basis-owned streamed reference projection (`a4701ec`)
+
+The basis now provides `project_reference_trajectory`, which selects its trial
+matrix, stages the native SEM weights to host for POD recovery, and projects
+ordinary streamed states with the basis scalar metric and lift. Eddy-viscosity
+and memory fitters call this shared operation; their calibration window,
+forward-family rank validation, memory projection, fitting and diagnostics stay
+closure-owned. The integrated CPU application plus diagnostic aggregate build
+passes. The memory closure owner diagnostic exits 0 (relative fit residual
+`3.88345e-16`), and the operator cache revision diagnostic exits 0. The
+adaptive scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`.
+That smoke uses the algebraic adaptive fixture and does not invoke a streamed
+closure fit; production streamed fitting remains an open G6 check.
