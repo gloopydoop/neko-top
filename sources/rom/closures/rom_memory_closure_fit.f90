@@ -18,7 +18,29 @@ module rom_memory_closure_fit
   implicit none
   private
   public :: rom_memory_closure_fit_from_pod
+  public :: rom_memory_closure_fit_reference_if_needed
 contains
+  !> Own the closure-specific decision to fit its reference trajectory once.
+  subroutine rom_memory_closure_fit_reference_if_needed(closure, simulation, basis, weights, &
+       lift, mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
+       dt, n_steps, time_offset, outer_id, export_reference, is_root)
+    type(rom_memory_closure_t), intent(inout) :: closure
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_offset
+    integer, intent(in) :: n_steps, outer_id
+    logical, intent(in) :: export_reference, is_root
+
+    if (.not. closure%needs_fit()) return
+    call rom_memory_closure_fit_from_pod(closure, simulation, basis, weights, lift, &
+         mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
+         dt, n_steps, time_offset, outer_id, export_reference, is_root)
+  end subroutine rom_memory_closure_fit_reference_if_needed
+
   subroutine rom_memory_closure_fit_from_pod(closure, simulation, basis, weights, lift, &
        mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
        dt, n_steps, time_offset, outer_id, export_reference, is_root)

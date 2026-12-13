@@ -15,7 +15,35 @@ module rom_eddy_viscosity_fit
   implicit none
   private
   public :: rom_eddy_viscosity_fit_from_pod
+  public :: rom_eddy_viscosity_calibrate_reference
 contains
+  !> Apply the configured one-time fit policy and calibrate from the streamed
+  !! reference only when this closure requested fitting and is not calibrated.
+  subroutine rom_eddy_viscosity_calibrate_reference(closure, simulation, basis, weights, lift, &
+       objectives, mass, trial_mass, constant, linear, implicit_linear, molecular, &
+       quadratic, initial, dt, n_steps, time_start, time_end, output_directory, is_root)
+    type(rom_eddy_viscosity_closure_t), intent(inout) :: closure
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(rom_objective_config_t), intent(in) :: objectives
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, molecular
+    type(vector_t), intent(in) :: constant, initial
+    type(matrix_t), intent(in) :: quadratic(:)
+    real(kind=rp), intent(in) :: dt, time_start, time_end
+    integer, intent(in) :: n_steps
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+    logical :: fit_required
+
+    call closure%prepare_calibration(fit_required)
+    if (.not. fit_required) return
+    call rom_eddy_viscosity_fit_from_pod(closure, simulation, basis, weights, lift, &
+         objectives, mass, trial_mass, constant, linear, implicit_linear, molecular, &
+         quadratic, initial, dt, n_steps, time_start, time_end, output_directory, is_root)
+  end subroutine rom_eddy_viscosity_calibrate_reference
+
   subroutine rom_eddy_viscosity_fit_from_pod(closure, simulation, basis, weights, lift, &
        objectives, mass, trial_mass, constant, linear, implicit_linear, molecular, &
        quadratic, initial, dt, n_steps, time_start, time_end, output_directory, is_root)

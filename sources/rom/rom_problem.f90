@@ -18,8 +18,8 @@ module rom_problem
   use rom_closures, only: rom_urans_closure_t, rom_memory_closure_t, &
        rom_spatial_closure_t, rom_closure_capabilities_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
-  use rom_memory_closure_fit, only: rom_memory_closure_fit_from_pod
-  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_fit_from_pod
+  use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
+  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor, &
@@ -890,7 +890,7 @@ contains
     integer :: r, e
     real(kind=rp) :: timer_start
     real(kind=rp) :: export_cross_mass_condition
-    logical :: need_constraint, fit_eddy_viscosity
+    logical :: need_constraint
     need_constraint = .false.
     if (present(compute_constraint)) need_constraint = compute_constraint
     call rom_problem_free_trajectories(this)
@@ -932,8 +932,7 @@ contains
     ! fixed_implicit contains only homogeneous molecular momentum/scalar
     ! diffusion.  The lift forcing and design-dependent Brinkman damping
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
-    call this%eddy_viscosity%prepare_calibration(fit_eddy_viscosity)
-    if (fit_eddy_viscosity) call rom_eddy_viscosity_fit_from_pod( &
+    call rom_eddy_viscosity_calibrate_reference( &
          this%eddy_viscosity,this%simulation,this%basis,this%weights,this%lift, &
          this%objective_config,this%operators%mass,this%operators%trial_mass, &
          candidate_constant,candidate_linear,candidate_implicit, &
@@ -941,8 +940,7 @@ contains
          this%dt,this%n_steps,this%time_start,this%time_end, &
          this%output%get_outer_directory(),pe_rank == 0)
     call this%eddy_viscosity%add_operator(this%operators%fixed_implicit, candidate_implicit)
-    if (this%memory_closure%needs_fit()) &
-         call rom_memory_closure_fit_from_pod(this%memory_closure,this%simulation, &
+    call rom_memory_closure_fit_reference_if_needed(this%memory_closure,this%simulation, &
          this%basis,this%weights,this%lift,this%operators%mass,this%operators%trial_mass, &
          candidate_constant,candidate_linear,candidate_implicit,this%operators%quadratic, &
          this%initial_state,this%dt,this%n_steps,this%time_start, &
