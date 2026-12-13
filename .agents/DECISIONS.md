@@ -717,3 +717,15 @@ D235 — 2026-12-13 / spatial closure fit-state ownership / integrated at `11495
 D236 — 2026-12-13 / memory closure fit-state ownership / integrated at `3e99f8b`: Make fit configuration/results (ridge/error/rank, explicit operator, indices, SVD values, fit samples/reference/target/prediction) private. Add fit-result snapshot and fit-sample lifecycle query; update the owner diagnostic. CPU app, mini-app and diagnostics aggregate build pass. Memory owner diagnostic exits 0 with fit residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra review confirms no external direct field use or fit/report change. Streamed production-fit integration remains unverified.
 
 D237 — 2026-12-13 / memory closure fit-state privacy / integrated at `3e99f8b`: The full retained fit configuration/results/work buffers are now private. Closure diagnostics use `copy_fit_result` and `has_fit_samples`; production fitting, residual/derivative contribution and reporting remain owner-internal. CPU app, mini-app and diagnostics aggregate builds pass; memory diagnostic residual is `3.88345e-16`. Terra review confirms no external direct field use or behavior change. Streamed production-fit integration remains unverified.
+
+D238 — 2026-12-13 / objective scalar-policy ownership / integrated at
+`82205e0`: Make objective weights and window endpoints private to
+`rom_objective_config_t`. The owner provides typed configuration and
+read-only query methods; problem evaluation results, audit output, and
+synthetic diagnostics use those methods. The CPU application/mini-app and
+full diagnostics aggregate build pass. Focused weighted-objective and native
+objective-definition diagnostics exit 0; the latter reports all 3 native
+objective definitions. Independent Terra review passes, including review of
+the test's retained-weight update. No JSON registration, weighting, interval,
+formula, or audit schema change. G6 production streamed closure-fit and
+constrained optimizer comparisons remain open.

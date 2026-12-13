@@ -3794,3 +3794,21 @@ Fit configuration/results and work buffers are private: ridge/error/rank, explic
 ## Memory closure fit-state privacy (`3e99f8b`)
 
 All retained fit configuration/results/work buffers are private to the memory closure. The owner diagnostic now checks through `copy_fit_result` and `has_fit_samples`; production fit, contribution and report routines remain unchanged. CPU app, mini-app and full diagnostics aggregate builds pass; memory diagnostic exits 0 at residual `3.88345e-16`. Independent Terra review confirms no external direct field references or behavior change. Streamed production-fit integration remains unverified.
+
+## Objective scalar-policy ownership (`82205e0`)
+
+Objective weights and window endpoints are private to `rom_objective_config_t`.
+The objective owner provides typed weight/window configuration methods and
+read-only scalar queries; `rom_problem`, audit serialization and diagnostic
+drivers no longer access these fields directly. The formula, objective
+registration order, configured values, interval endpoints, and audit keys/order
+are unchanged. Repository-wide Fortran search found no external direct field
+references.
+
+Checks on the CPU build at `82205e0`:
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2` — exit 0.
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_production_rom_gradient_diagnostic ROM_rugby_ball_objective_weight_diagnostic ROM_rugby_ball_objective_definition_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_weight_diagnostic` — exit 0; reports raw values `3.678750e-1`, `2.528750e-1`, `1.528500e-1` and signed total `4.264462e+1`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — exit 0; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+- Independent Terra review — PASS. No G6 claim follows from these focused ownership checks; streamed closure fits, constrained optimizer comparison, and the non-ROM regression remain open.

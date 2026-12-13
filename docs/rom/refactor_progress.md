@@ -164,11 +164,11 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue CPU architecture work on closure/objective ownership and problem
-decomposition. URANS payload, fitted memory history/fit state, and spatial fit
-state/results are private to their closure owners. Next inspect the remaining
+Continue CPU architecture work on problem decomposition and closure ownership.
+URANS payload, fitted memory history/fit state, spatial fit state/results, and
+objective weights/windows are private to their owners. Next inspect the remaining
 large problem routines for responsibilities not yet owned by basis/operators/
-sensitivity, then reduce remaining objective configuration exposure. Keep
+sensitivity, starting with adaptive assembly/update ownership. Keep
 production streamed closure-fit and constrained optimizer comparisons
 unverified until the active old MPMD job finishes and a fresh integrated run
 uses the current source. G2/G3/
