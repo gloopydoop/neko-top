@@ -904,11 +904,12 @@ contains
     type(vector_t), pointer :: candidate_constant
     type(matrix_t), pointer :: candidate_linear
     type(matrix_t), pointer :: candidate_implicit
-    type(matrix_t) :: enriched_implicit
+    type(matrix_t), pointer :: enriched_implicit
     type(rom_bdf1_export_context_t) :: export_context
     type(rom_problem_export_view_t) :: export_view
     integer :: candidate_constant_index, candidate_linear_index
     integer :: candidate_implicit_index
+    integer :: enriched_implicit_index
     integer :: export_inner
     character(len=32) :: export_inner_name
     character(len=32) :: export_eval_name
@@ -989,14 +990,16 @@ contains
          this%basis%forward_family_indices, this%memory_closure%history_operator, &
          this%memory_closure%tau)
     if (this%forward_constrained_enriched) then
-       call enriched_implicit%init(e,e)
+       call neko_scratch_registry%request_matrix(enriched_implicit, &
+            enriched_implicit_index, e, e, .true.)
        enriched_implicit%x = this%operators%enriched_fixed_implicit%x - &
             this%operators%candidate_enriched_brinkman%x
        call this%eddy_viscosity%add_operator(this%operators%enriched_fixed_implicit, &
             enriched_implicit)
        call this%enriched_adjoint_model%init_linearized_adjoint( &
             this%operators%enriched_mass, enriched_implicit)
-       call enriched_implicit%free()
+       call neko_scratch_registry%relinquish_matrix(enriched_implicit_index)
+       nullify(enriched_implicit)
        call this%enriched_time_scheme%prepare(this%enriched_adjoint_model, this%dt)
     end if
     if (this%rom%memory_closure%has_runtime()) then
