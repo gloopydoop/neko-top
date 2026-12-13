@@ -190,3 +190,8 @@ composition explicitly and passes with fit residual `3.88345e-16`.
 At `1ca3365`, the problem-level adaptive-reference teardown pass-through is
 removed; teardown calls the basis owner directly. The full CPU build and
 basis/cache lifecycle diagnostic pass.
+
+At `7f61099`, the whole-problem URANS receive wrapper is removed and the
+basis handoff branches call the closure owner directly. The full CPU build
+and case-backed URANS projection diagnostic pass; streamed receive remains
+unverified.

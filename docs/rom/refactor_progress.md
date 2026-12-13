@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `1ca3365` (basis-owned adaptive reference teardown, closure
-capability coverage, and candidate workspace reuse);
+implementation: `7f61099` (basis-owned adaptive reference teardown and direct
+closure-owner dispatch);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -169,6 +169,9 @@ recorded memory-fit residual.
 At `1ca3365`, the redundant problem reference-free wrapper is removed; basis
 teardown now goes directly through the basis owner. The CPU basis/cache
 lifecycle diagnostic passes.
+At `7f61099`, the URANS receive pass-through that accepted the full problem is
+removed. Case-backed owner projection errors remain zero; streamed receive is
+still unverified.
 
 ## Resume and records
 

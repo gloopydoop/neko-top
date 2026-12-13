@@ -366,3 +366,9 @@ problem calls the basis owner directly and retains reset of its own potential
 timing counters. The Release CPU app, diagnostics aggregate and basis/cache
 lifecycle diagnostic pass; scientific state and reference semantics are
 unchanged.
+D184 — 2026-12-13 / closure dispatch / integrated at `7f61099`: Remove the
+problem-level URANS receive pass-through that accepted the whole problem.
+Basis handoff branches call `rom_urans_closure_t%receive` directly under the
+same enabled check and after the same basis payload. Release CPU app and
+diagnostic aggregate build; case-backed projection errors are zero. The live
+stream protocol remains unverified.

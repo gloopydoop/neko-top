@@ -2808,3 +2808,17 @@ OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_bal
 ```
 
 It reports that basis ownership and projected-cache revision checks passed.
+
+## Direct URANS closure receive dispatch (`7f61099`)
+
+Remove the problem-level `rom_problem_receive_urans_closure` wrapper, which
+accepted the full problem object only to forward three stream fields. The
+three basis-handoff branches now call the URANS closure owner directly when
+enabled, preserving post-basis receive order and the recovery protocol. The
+Release CPU app and full diagnostic aggregate build pass. The case-backed
+URANS closure owner diagnostic reports projection errors `0,0,0`; this does
+not exercise live streamed receive.
+
+```bash
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_urans_closure_owner_diagnostic ROM_low_Re_mini.case
+```
