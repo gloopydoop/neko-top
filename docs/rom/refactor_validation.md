@@ -2738,3 +2738,23 @@ Checks on the CPU:
 
 No performance claim is made; GPU execution and the scientific admissibility
 of the experimental algebraic path remain unverified.
+
+## Current one/two-rank CPU operator comparison (`34a8ac2`)
+
+The current integrated CPU executable passes the packed-versus-legacy
+assembly regression on the temporary checkpoint-recovery case at one and two
+MPI ranks. Both runs include mass, diffusion, Brinkman, convection, scalar,
+and Petrov cross-mass/Brinkman terms, and both use the established `5e-13`
+relative Frobenius tolerance.
+
+Commands (run from `/tmp/rom_adaptive_scratch_regression`):
+
+```bash
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_cpu_assembly_regression_diagnostic ROM_cpu_assembly.case /tmp/rom_cpu_assembly_post_workspace_1rank.csv
+mpirun -n 2 env OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_cpu_assembly_regression_diagnostic ROM_cpu_assembly.case /tmp/rom_cpu_assembly_post_workspace_2rank.csv
+```
+
+At one rank, the largest relative error is `4.23e-16` (Petrov Brinkman
+lift); at two ranks it is `2.07e-16` (mass). This validates CPU local
+contractions and packed global reduction on the current build. It does not
+exercise a streamed constrained ROM evaluation, and it is not GPU coverage.
