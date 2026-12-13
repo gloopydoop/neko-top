@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `16e242a` (operator-owned quadratic storage);
+implementation: `b45ad54` (operator-owned fixed/adaptive forward spatial blocks);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -13,7 +13,7 @@ untracked instructions, archives and closure CSVs are preserved.
 |---|---|---|
 | G0–G1 | PASS, available representative CPU scope | Frozen baseline and representative comparisons are documented in [refactor_validation.md](refactor_validation.md). |
 | G2 basis | PARTIAL | Basis owns storage, role/index sharing, projection, reconstruction, metrics, transforms and references. Equal-space sharing and nonorthogonal F:A coordinate tests pass. Baseline-reproducing F:F validation failure, F:A/F:E admissibility warnings and projection-transpose/cotangent discrepancies remain unresolved. Constrained streamed handoff still lacks an integrated production comparison. |
-| G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, operator-owned quadratic storage, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. GPU matrix-mirror coherence for the reused host-owned reduced tensor remains unverified. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
+| G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, operator-owned reduced blocks, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Forward linear, implicit and constant blocks now reuse same-rank operator storage. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. GPU matrix-mirror coherence for reused host-owned reduced blocks remains unverified. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
 | G4–G5 time, adjoint, transforms and sensitivity | PARTIAL / UNVERIFIED | Reduced BDF1 and nonorthogonal exact-adjoint/sensitivity regressions pass. The production mapped pullback diagnostic still fails its existing pairing gate; projected-adjoint runtime remains unverified. Adaptive exact-sensitivity smoke passes with the existing experimental algebraic admissibility warning. |
 | G6 closures and objectives | PARTIAL | URANS, memory and spatial POD have separate concrete owner modules behind the shared capability/compatibility contract; their procedures and equations are preserved. Objective/constraint definitions are owned and native objective-definition checks pass. A common interface for compatible residual/derivative contributions remains unfinished; mathematically distinct auxiliary-state and time-varying paths must retain appropriate signatures. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
 | G7 native reuse | PARTIAL | CPU `dp` LAPACK and bounded `mxm` paths have focused equivalence evidence. Host contraction and allocation cleanups pass 1/2-rank CPU assembly equivalence. Persistent device table ownership is retained, but GPU/HIP kernels, allocation lifetimes and accelerator timing are unverified. Native SEM replacement remains optional absent equivalence/performance evidence. |
@@ -502,3 +502,11 @@ tensor and copy. Same-rank adaptive assembly retains matrix allocations. One-
 and two-rank CPU assembly comparisons and the adaptive smoke pass. Terra
 reviews found no blocking issue. GPU tensor mirror behavior remains
 unverified; G3/G6/G8 and broader residual/derivative contract work remain open.
+
+At `b45ad54`, fixed and adaptive forward linear, implicit and constant blocks
+join the quadratic tensor in operator-owned storage. Same-rank storage is
+retained and reset; fixed/adaptive local scratch and fixed publication copies
+are removed. The CPU aggregate build, cache lifecycle diagnostic, 1/2-rank
+assembly checks and adaptive smoke pass. Independent Terra review finds no
+alias or lifecycle blocker. GPU matrix-mirror behavior and constrained
+enriched production assembly remain unverified.

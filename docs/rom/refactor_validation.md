@@ -2414,6 +2414,27 @@ objective equivalence diagnostic passes with ROM/Neko value error
 CPU algebra and objective compatibility only; no accelerator or performance
 claim is made.
 
+## Operator-owned forward spatial blocks (`b45ad54`)
+
+Fixed and adaptive forward assembly now writes linear, implicit and constant
+blocks directly into the persistent `rom_operators_t` fields, alongside the
+quadratic tensor. This removes the three forward scratch containers and the
+fixed-path copy. Same-shape matrix/vector storage is retained and cleared
+before each assembly; lift convection, molecular diffusion and scalar
+diffusion now initialize only when dimensions change. Enriched test-space
+blocks remain separate because they use an independent test rank.
+
+The integrated CPU aggregate build passes:
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_operator_cache_revision_diagnostic -j2`.
+The operator cache revision diagnostic passes. One- and two-rank CPU assembly
+comparisons exit 0 under `5e-13`; convection relative errors are
+`9.23e-17` / `1.62e-16`, scalar quadratic error is zero, and rectangular
+Petrov errors are `1.07e-16` / `5.46e-17`. The final adaptive sensitivity smoke
+exits 0 with 8 modes and objective `1.88349396e+01`, retaining its pre-existing
+experimental algebraic warning. Independent Terra review finds no alias,
+reset-order or lifecycle blocker. GPU matrix-mirror behavior and constrained
+enriched production assembly remain unverified; no performance claim is made.
+
 ## Adaptive velocity update ownership (`9569b24`)
 
 `rom_basis_t%update_adaptive_velocity` now applies the candidate transform to

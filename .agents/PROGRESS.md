@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `16e242a`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `b45ad54`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -450,3 +450,12 @@ operator-owned storage, removes the temporary full tensor and copy, and keeps
 same-rank matrix allocations across adaptive updates. CPU assembly equivalence
 passes at 1 and 2 ranks; Terra review passes CPU lifecycle and equation-order
 checks. GPU mirror behavior remains unverified.
+
+Latest source package `b45ad54` extends operator-owned reuse to fixed/adaptive
+forward linear, implicit and constant blocks, removes their scratch containers
+and fixed publication copy, and makes same-shape lift/diffusion kernels
+allocation-aware. The aggregate CPU build, cache diagnostic, 1/2-rank assembly
+comparisons, and adaptive smoke pass; Terra review found no alias/lifecycle
+blocker. The common closure residual/derivative contract, constrained enriched
+production comparison, GPU path, and integrated G8 remain open. Continue with
+the first unfinished package in the canonical ledger.

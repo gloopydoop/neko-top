@@ -600,3 +600,13 @@ adaptive smoke and 1/2-rank packed assembly comparisons pass; scalar quadratic
 error is zero and convection relative errors are `9.23e-17` / `1.62e-16`
 under `5e-13`. Terra review passes CPU lifecycle/order. GPU matrix-mirror
 coherence remains unverified; no accelerator performance claim is made.
+D213 — 2026-12-13 / operator-owned forward spatial storage / integrated at
+`b45ad54`: Assemble fixed and adaptive forward linear, implicit and constant
+blocks directly into `rom_operators_t` storage, eliminating three local
+scratch containers and the fixed-path publication copy. Keep same-shape
+storage, zero outputs before assembly, and make lift/diffusion reset paths
+shape-aware; remove the now-unused fixed-block copy setter. Preserve enriched
+test blocks separately. CPU aggregate build, cache diagnostic, adaptive smoke
+and 1/2-rank packed assembly comparison pass; independent Terra review finds
+no alias or lifecycle blocker. Constrained enriched production and GPU mirror
+behavior remain unverified.
