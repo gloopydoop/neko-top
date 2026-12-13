@@ -55,7 +55,7 @@ module rom_problem
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
-  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_basis_spaces, &
+  use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
   use rom_basis_projection, only: rom_restrict_scalar_basis
   use operators, only: cdtp
@@ -1592,9 +1592,6 @@ contains
   subroutine rom_problem_load_local_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: n_modes, n_fields, i
-    real(kind=rp), allocatable :: local_basis(:, :)
-    character(len=256) :: log_message
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
     if (this%uses_dual_basis) then
@@ -1607,29 +1604,11 @@ contains
        call rom_problem_receive_urans_closure(this, simulation)
        return
     end if
-    call rom_receive_basis(simulation%state_recover, simulation%fluid%u%x, &
-         local_basis, n_modes, n_fields)
+    call rom_receive_standard_basis(simulation%state_recover,simulation, &
+         this%basis,this%has_scalar)
     call rom_problem_receive_urans_closure(this, simulation)
-    if ((n_fields /= 3 .and. n_fields /= 4) .or. &
-         (n_fields == 4 .and. .not. associated(simulation%scalars))) then
-       call neko_error('ROM basis fields do not match the configured simulation')
-    end if
-    call this%basis%project_trial_modes(simulation, local_basis, n_modes, n_fields)
-    call this%basis%retain_forward_modes(local_basis,n_modes)
-    if (n_modes < 1) call neko_error('Python ROM peer returned an empty basis')
-    this%basis%rank_forward = n_modes
-    this%basis%rank_adjoint = n_modes
-    this%basis%rank_enriched = n_modes
-    write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained forward rank=",I0)') &
-         trim(this%basis%basis_forward), trim(this%basis%basis_adjoint), this%basis%rank_forward
-    call neko_log%message(trim(log_message))
-    if (this%basis%n_rows /= n_fields * simulation%fluid%u%dof%size()) then
-       call neko_error('ROM basis rows do not match local velocity fields')
-    end if
-    call this%basis%set_mode_representations(local_basis,local_basis,n_fields,.true.)
     ! The received matrix is host staging.  Retained mode vectors are uploaded
     ! once by assemble_fixed at the basis-refresh boundary.
-    deallocate(local_basis)
   end subroutine rom_problem_load_local_basis
 
   !> Receive direct closure data after the selected physical basis payload.

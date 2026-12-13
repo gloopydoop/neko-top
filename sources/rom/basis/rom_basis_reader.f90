@@ -19,6 +19,7 @@ module rom_basis_reader
   public :: rom_receive_basis, rom_receive_petrov_bases
   public :: rom_receive_constrained_bases
   public :: rom_receive_petrov_basis_spaces
+  public :: rom_receive_standard_basis
 
 contains
 
@@ -51,6 +52,35 @@ contains
     end do
     deallocate(field)
   end subroutine rom_receive_basis
+
+  !> Receive and install the ordinary shared trial/test ROM basis.
+  subroutine rom_receive_standard_basis(recover, simulation, basis, has_scalar)
+    class(state_recover_t), intent(inout) :: recover
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(inout) :: basis
+    logical, intent(out) :: has_scalar
+    integer :: n_modes, n_fields
+    real(kind=rp), allocatable :: local_basis(:, :)
+    character(len=256) :: log_message
+    call rom_receive_basis(recover,simulation%fluid%u%x,local_basis,n_modes,n_fields)
+    if ((n_fields /= 3 .and. n_fields /= 4) .or. &
+         (n_fields == 4 .and. .not. associated(simulation%scalars))) &
+         call neko_error('ROM basis fields do not match the configured simulation')
+    call basis%project_trial_modes(simulation,local_basis,n_modes,n_fields)
+    call basis%retain_forward_modes(local_basis,n_modes)
+    if (n_modes < 1) call neko_error('Python ROM peer returned an empty basis')
+    basis%rank_forward = n_modes
+    basis%rank_adjoint = n_modes
+    basis%rank_enriched = n_modes
+    write(log_message, '("ROM basis selection: forward=",A,", adjoint=",A,", retained forward rank=",I0)') &
+         trim(basis%basis_forward),trim(basis%basis_adjoint),basis%rank_forward
+    call neko_log%message(trim(log_message))
+    if (basis%n_rows /= n_fields*simulation%fluid%u%dof%size()) &
+         call neko_error('ROM basis rows do not match local velocity fields')
+    call basis%set_mode_representations(local_basis,local_basis,n_fields,.true.)
+    has_scalar = n_fields == 4
+    deallocate(local_basis)
+  end subroutine rom_receive_standard_basis
 
   !> Receive independent forward-trial and adjoint-test bases.
   !! The second header is received only after the first payload has been
