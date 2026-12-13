@@ -8,7 +8,7 @@ program rom_memory_closure_owner_diagnostic
   use vector, only: vector_t
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t
+       rom_closure_compatibility_t, rom_combine_closure_capabilities
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -23,6 +23,7 @@ program rom_memory_closure_owner_diagnostic
   type(rom_closure_compatibility_t) :: compatibility
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_closure_capabilities_t) :: combined_capabilities
+  type(rom_closure_capabilities_t) :: capability_items(3)
   type(matrix_t) :: quadratic(1)
   type(matrix_t) :: molecular, candidate
   type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
@@ -37,6 +38,7 @@ program rom_memory_closure_owner_diagnostic
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
   logical :: fit_required
   logical :: found
+  logical :: capability_active(3)
   character(len=1024) :: case_file
 
   if (command_argument_count() /= 1) &
@@ -77,6 +79,36 @@ program rom_memory_closure_owner_diagnostic
   if (combined_capabilities%exact_discrete_adjoint .or. &
        combined_capabilities%projected_adjoint) &
        call neko_error('closure capability composition accepted an unsupported adjoint path')
+
+  capability_items = rom_closure_capabilities_t()
+  capability_items(1)%explicit_residual = .true.
+  capability_items(1)%exact_discrete_adjoint = .true.
+  capability_items(1)%projected_adjoint = .true.
+  capability_items(2)%implicit_step_matrix = .true.
+  capability_items(2)%exact_discrete_adjoint = .true.
+  capability_items(2)%projected_adjoint = .true.
+  capability_items(3)%projected_adjoint = .false.
+  capability_active = [.true.,.true.,.false.]
+  combined_capabilities = rom_combine_closure_capabilities( &
+       capability_items,capability_active)
+  if (.not. combined_capabilities%explicit_residual .or. &
+       .not. combined_capabilities%implicit_step_matrix .or. &
+       .not. combined_capabilities%exact_discrete_adjoint .or. &
+       .not. combined_capabilities%projected_adjoint) &
+       call neko_error('shared closure contract changed active capability aggregation')
+  capability_active = .false.
+  combined_capabilities = rom_combine_closure_capabilities( &
+       capability_items,capability_active)
+  if (.not. combined_capabilities%exact_discrete_adjoint .or. &
+       .not. combined_capabilities%projected_adjoint .or. &
+       combined_capabilities%explicit_residual) &
+       call neko_error('closure-free capability defaults changed')
+  capability_active(3) = .true.
+  combined_capabilities = rom_combine_closure_capabilities( &
+       capability_items,capability_active)
+  if (combined_capabilities%exact_discrete_adjoint .or. &
+       combined_capabilities%projected_adjoint) &
+       call neko_error('shared closure contract accepted unsupported adjoints')
 
   call eddy%configure(0.25_rp,'none',eddy_parameters)
   call eddy%prepare_calibration(fit_required)

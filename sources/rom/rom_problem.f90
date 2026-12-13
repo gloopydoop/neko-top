@@ -18,7 +18,7 @@ module rom_problem
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t
+       rom_closure_compatibility_t, rom_combine_closure_capabilities
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
@@ -341,42 +341,21 @@ contains
     path = this%output%get_outer_directory()
   end function rom_problem_get_outer_output_directory
 
-  !> Aggregate declarative closure capabilities while retaining each closure's
-  !! distinct residual and derivative implementation.
+  !> Gather active closure declarations for shared compatibility decisions.
   subroutine rom_problem_closure_capabilities(this, combined)
     class(rom_problem_t), intent(in) :: this
     type(rom_closure_capabilities_t), intent(out) :: combined
-    type(rom_closure_capabilities_t) :: item
-    logical :: has_active_closure
+    type(rom_closure_capabilities_t) :: items(4)
+    logical :: active(4)
 
-    combined = rom_closure_capabilities_t()
-    combined%exact_discrete_adjoint = .true.
-    combined%projected_adjoint = .true.
-    has_active_closure = .false.
-    if (this%eddy_viscosity%requested_ratio /= 0.0_rp) then
-       has_active_closure = .true.
-       call this%eddy_viscosity%capabilities(item)
-       call combined%merge(item)
-    end if
-    if (this%memory_closure%enabled) then
-       has_active_closure = .true.
-       call this%memory_closure%capabilities(item)
-       call combined%merge(item)
-    end if
-    if (this%spatial_closure%enabled) then
-       has_active_closure = .true.
-       call this%spatial_closure%capabilities(item)
-       call combined%merge(item)
-    end if
-    if (this%urans_closure%enabled) then
-       has_active_closure = .true.
-       call this%urans_closure%capabilities(item)
-       call combined%merge(item)
-    end if
-    if (.not. has_active_closure) then
-       combined%exact_discrete_adjoint = .true.
-       combined%projected_adjoint = .true.
-    end if
+    active = [this%eddy_viscosity%requested_ratio /= 0.0_rp, &
+         this%memory_closure%enabled, this%spatial_closure%enabled, &
+         this%urans_closure%enabled]
+    if (active(1)) call this%eddy_viscosity%capabilities(items(1))
+    if (active(2)) call this%memory_closure%capabilities(items(2))
+    if (active(3)) call this%spatial_closure%capabilities(items(3))
+    if (active(4)) call this%urans_closure%capabilities(items(4))
+    combined = rom_combine_closure_capabilities(items, active)
   end subroutine rom_problem_closure_capabilities
 
   !> Read ROM time-integration, rank, objective and admissibility settings.
