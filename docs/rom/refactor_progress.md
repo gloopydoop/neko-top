@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `c2a68fd` (scalar diffusivity operator ownership);
+implementation: `77690bc` (fixed full-stress composition ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -148,6 +148,11 @@ terms in one call; the owner preserves velocity, full-stress and scalar order.
 The URANS owner diagnostic compares composed and explicit operator blocks and
 reports zero error. Integrated CPU build and constrained production comparison
 remain separate open work.
+
+Eddy-viscosity maximum calibration ratio and objective-inclusion settings now
+parse inside the closure owner. The shared ROM config retains the requested
+ratio needed for formulation validation. CPU aggregate build and closure-owner
+defaults/explicit-override checks pass.
 
 ## First unfinished package
 

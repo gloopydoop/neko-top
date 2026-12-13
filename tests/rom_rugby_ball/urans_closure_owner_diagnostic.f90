@@ -16,6 +16,7 @@ program rom_urans_closure_owner_diagnostic
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_operators, only: rom_operators_t
+  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
   use utils, only: neko_error
   use comm, only: NEKO_COMM
@@ -28,6 +29,7 @@ program rom_urans_closure_owner_diagnostic
   type(simulation_t) :: simulation
   type(fluid_pnpn_t), pointer :: fluid
   type(rom_urans_closure_t) :: closure
+  type(rom_eddy_viscosity_closure_t) :: eddy_closure
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_basis_t) :: basis
   type(rom_lift_t) :: spatial_lift
@@ -69,6 +71,19 @@ program rom_urans_closure_owner_diagnostic
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   call parameters%update('unsteady', .false., found)
+  call eddy_closure%configure(0.0_rp,parameters)
+  if (eddy_closure%max_ratio /= 20.0_rp .or. &
+       .not. eddy_closure%contributes_to_objective) &
+       call neko_error('eddy-viscosity closure default configuration changed')
+  call parameters%update('optimization.solver.rom.eddy_viscosity.max_ratio', &
+       4.5_rp,found)
+  call parameters%update('optimization.solver.rom.eddy_viscosity.include_in_objective', &
+       .false.,found)
+  call eddy_closure%configure(-1.0_rp,parameters)
+  if (eddy_closure%max_ratio /= 4.5_rp .or. &
+       eddy_closure%contributes_to_objective .or. &
+       eddy_closure%requested_ratio /= -1.0_rp) &
+       call neko_error('eddy-viscosity closure explicit configuration changed')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
   call closure%configure(.true.,parameters)

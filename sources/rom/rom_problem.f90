@@ -471,8 +471,7 @@ contains
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call this%basis%configure_transform(this%basis_transform)
     this%dealias = config%dealias
-    call this%eddy_viscosity%configure(config%eddy_viscosity_ratio, &
-         config%eddy_viscosity_max_ratio,config%eddy_viscosity_objective)
+    call this%eddy_viscosity%configure(config%eddy_viscosity_ratio,parameters)
     if (this%dealias .and. this%basis_transform_adaptive) call neko_error( &
          'ROM dealiasing currently requires a fixed basis (basis_transform=none)')
     this%dealias_gl_order = 0

@@ -10,6 +10,8 @@ module rom_eddy_viscosity
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_objectives, only: rom_objective_config_t
   use rom_closures, only: rom_closure_capabilities_t
+  use json_module, only: json_file
+  use json_utils, only: json_get_or_default
   use lapack_interfaces, only: dgesv
   use logger, only: neko_log
   use utils, only: neko_error
@@ -53,10 +55,17 @@ contains
     capabilities%overintegrated_quadrature = .true.
   end subroutine rom_eddy_viscosity_capabilities
 
-  subroutine rom_eddy_viscosity_configure(this, requested_ratio, max_ratio, contributes_to_objective)
+  subroutine rom_eddy_viscosity_configure(this, requested_ratio, parameters)
     class(rom_eddy_viscosity_closure_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: requested_ratio, max_ratio
-    logical, intent(in) :: contributes_to_objective
+    real(kind=rp), intent(in) :: requested_ratio
+    type(json_file), intent(inout) :: parameters
+    real(kind=rp) :: max_ratio
+    logical :: contributes_to_objective
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.eddy_viscosity.max_ratio',max_ratio,20.0_rp)
+    call json_get_or_default(parameters, &
+         'optimization.solver.rom.eddy_viscosity.include_in_objective', &
+         contributes_to_objective,.true.)
     if (requested_ratio < 0.0_rp .and. requested_ratio /= -1.0_rp) &
          call neko_error('ROM eddy_viscosity.ratio must be -1 (fit) or nonnegative (fixed)')
     if (max_ratio <= 0.0_rp) &

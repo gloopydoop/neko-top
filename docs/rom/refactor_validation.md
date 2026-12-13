@@ -3172,3 +3172,13 @@ reduced linear, constant, implicit and quadratic block differences are exactly
 zero. The Release CPU app and full ROM diagnostic aggregate build pass. The
 2+2 streamed case remains on an older executable and does not verify this
 source change end to end.
+
+## Eddy-viscosity configuration ownership
+
+`rom_eddy_viscosity_closure_t%configure` now reads `max_ratio` and
+`include_in_objective` from the closure's JSON subtree. `rom_config_t` no
+longer duplicates these closure-only values; it retains the requested ratio
+because other existing formulation checks depend on that setting. The CPU
+aggregate build passes. The closure-owner diagnostic verifies defaults
+(`max_ratio=20`, objective enabled) and explicit overrides (`4.5`, objective
+disabled) with no change to the requested `-1` fit mode.

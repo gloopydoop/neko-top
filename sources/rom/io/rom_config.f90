@@ -18,8 +18,6 @@ module rom_config
      ! solver.  When omitted, initialization inherits case.numerics.dealias.
      logical :: dealias = .false.
      real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
-     real(kind=rp) :: eddy_viscosity_max_ratio = 20.0_rp
-     logical :: eddy_viscosity_objective = .true.
      logical :: urans_closure_enabled = .false.
      character(len=16) :: urans_closure_representation = 'direct'
      character(len=16) :: urans_objective_statistics = 'reference'
@@ -129,10 +127,6 @@ contains
          dealias_fallback)
     call json_get_or_default(rom_parameters, 'eddy_viscosity.ratio', &
          this%eddy_viscosity_ratio, 0.0_rp)
-    call json_get_or_default(rom_parameters, 'eddy_viscosity.max_ratio', &
-         this%eddy_viscosity_max_ratio, 20.0_rp)
-    call json_get_or_default(rom_parameters, 'eddy_viscosity.include_in_objective', &
-         this%eddy_viscosity_objective, .true.)
     call json_get_or_default(rom_parameters, 'urans_closure.mode', &
          urans_closure_mode, 'off')
     call json_get_or_default(rom_parameters, 'urans_closure.representation', &
