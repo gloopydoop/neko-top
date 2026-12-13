@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `62b2c73`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `5a1676a`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -348,3 +348,6 @@ production comparisons remain open.
 At `62b2c73`, candidate field output uses basis-owned velocity/scalar
 reconstruction. The CPU app and adaptive scalar smoke pass; full schema/replay
 validation remains open under G8.
+At `5a1676a`, the active trial/test storage-sharing rule is queried from the
+basis owner by both materialization and adaptive updates; the basis/cache
+diagnostic passes.

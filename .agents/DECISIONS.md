@@ -465,7 +465,7 @@ methods, keeping lift inclusion and output sampling order. Remove the duplicate
 manual spatial-mode expansion in `rom_problem_write_outputs`. CPU build and
 adaptive scalar smoke pass; full serialization schema/replay coverage remains
 open under G8.
-D198 — 2026-12-13 / active trial/test sharing policy / working tree: Centralize
+D198 — 2026-12-13 / active trial/test sharing policy / integrated at `5a1676a`: Centralize
 the active vector-storage alias predicate in `rom_basis_t` and use it in both
 materialization and adaptive update sequencing. Retain the existing condition
 that sharing is limited to equal selected spaces outside Petrov and constrained
