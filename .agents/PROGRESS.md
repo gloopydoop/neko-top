@@ -96,3 +96,53 @@ transformation objects in the remaining ROM examples. The resolver rejects
 these irrelevant settings for `type: none`, while preserving adaptive defaults.
 Updated both prepared canonical E:E/F:E cases to omit fixed transformation
 settings. Schema and ordinary non-ROM parser diagnostics pass.
+
+Fortran now mirrors the strict fixed-transform schema by checking field
+presence before inserting defaults (`e184431`). A clean-first CPU build of
+the executable and diagnostics passes. Basis lifecycle/cache, reduced BDF1,
+time-varying closure, all three closure owners, and objective-definition
+diagnostics pass on the rebuilt source; executable SHA-256 is
+`5bbc59491c1e9567ac2462b33314e5e714042eb37965f8b2de11e187dc19afe5`.
+The historical-source 2+2 MPMD job remains active at adjoint step 2,215 at the
+last observation, so final-source E:E then F:E CPU integration runs remain
+queued. No GPU/HIP verification is available; launch instructions are in
+`docs/rom/configuration.md`.
+
+Correction to the MPMD status: after adjoint step 3,000, the pre-existing job
+continued through MMA outer iterations. It is now at outer iteration 13 of a
+CASE-configured maximum of 100; checkpoints show roughly 2h24m per outer
+iteration. This is historical-executable work and does not provide final-source
+evidence. The requested short canonical comparisons are prepared, but launching
+them concurrently would conflict with the prior no-overlap instruction; user
+guidance on whether to allow that is pending.
+
+User clarified that comparisons should be short but runtime-indicative. The
+unmodified historical job remains untouched; the mistaken 100-outer CASE launch
+was stopped during initialization before stepping. The clean-built executable
+`32c35b65d2e9415f1a7cd4218fa1b35fe2adf1929eac8fff19da4c445f139dc1` completed
+the canonical 2+2 E:E comparison (100 steps, one outer/inner iteration) and the
+canonical F:E run with `validation_passed=T`. E:E stable outputs match the
+frozen baseline to roundoff, as detailed in `docs/rom/refactor_validation.md`.
+The E:E ordinary-POD production memory-closure case was launched with 100
+steps, one outer/inner iteration and full-order validation disabled. GPU/HIP
+remains unverified. Latest source commit: `fb360e0`.
+
+Correction: the rank-2 E:E ordinary-POD memory-closure MPMD case completed with
+exit 0 and wrote its production fit artifacts (`sample_count=100`, feature
+rank 4, relative residual `0.9897488`). It exercised fitting and one optimizer
+iteration only; validation was disabled and the optimizer did not converge in
+one iteration. The first rank-8 trial correctly stopped at the explicit
+recovery-rank check after direct-POD boundary projection reduced the ROM
+forward rank. Details are in the validation record. `git diff --check` passes;
+GPU/HIP remains UNVERIFIED. The pre-existing historical MPMD job remains
+untouched.
+
+Final-source spatial-closure MPMD execution also completed (exit 0) on the
+100-step, one-outer E:E mini CASE with recovered rank 8 and retained ROM
+forward rank 2. It wrote the production 101-sample fit: coefficient rank 2,
+ROM rank 3, retained SVD rank 2, relative residual `0.9964552`; this is path
+coverage, not a fit-quality or scientific pass. The final-source fitted
+eddy-viscosity mini CASE also completed (exit 0) with ratio `0.0` and relative
+fit error `0.0180526`; it likewise verifies execution only and has no frozen
+baseline. The final executable was built from `fb360e0`; all integration cases
+used light 100-step, one-outer/one-inner settings. GPU/HIP remains UNVERIFIED.

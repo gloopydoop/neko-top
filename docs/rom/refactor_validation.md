@@ -4299,3 +4299,29 @@ at the closure's recovery-rank guard after boundary projection reduced the ROM
 forward rank to 7; the two-mode trial kept recovered and ROM ranks aligned.
 GPU/HIP remains UNVERIFIED; deployment commands and known scientific
 limitations remain in `docs/rom/configuration.md`.
+
+## Production streamed spatial-closure path
+
+The final-executable ordinary-POD E:E mini CASE in
+`/tmp/neko-top-final-spatial-mini/` completed with exit 0 using 100 time steps,
+one optimizer outer/inner iteration, eight recovered forward POD modes, and
+two retained forward ROM modes. The production spatial fit emitted 101
+reference samples, coefficient rank 2, ROM rank 3, retained SVD rank 2, and
+relative residual `9.9645519684042938e-1`. The fit and optimizer path executed;
+the high residual and unchecked one-iteration optimizer mean this is not
+evidence of useful closure accuracy or scientific validation. No frozen output
+baseline uses this active closure.
+
+## Production streamed fitted-eddy-viscosity path
+
+The final-executable ordinary-POD E:E mini CASE in
+`/tmp/neko-top-final-eddy-fit-mini/` completed with exit 0 using 100 time
+steps and one optimizer outer/inner iteration. Its production calibration
+artifact reports fitted ratio `0.0` (the allowed lower bound), relative fit
+error `1.805264786515785e-2`, and a `0.0024 s` calibration. The optimizer did
+not converge in its single allowed iteration; full-order validation was
+disabled. This confirms streamed calibration and optimization-path execution,
+not closure quality or scientific correctness. No frozen output baseline uses
+this active closure. The run used final executable SHA-256
+`32c35b65d2e9415f1a7cd4218fa1b35fe2adf1929eac8fff19da4c445f139dc1` from
+source revision `fb360e0`.
