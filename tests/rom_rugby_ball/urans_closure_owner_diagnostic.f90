@@ -30,6 +30,7 @@ program rom_urans_closure_owner_diagnostic
   real(kind=rp), parameter :: tolerance = 100.0_rp*epsilon(1.0_rp)
   type(json_file) :: parameters
   type(simulation_t) :: simulation
+  type(field_t), allocatable :: received_fields(:)
   type(fluid_pnpn_t), pointer :: fluid
   type(rom_urans_closure_t) :: closure
   type(rom_eddy_viscosity_closure_t) :: eddy_closure
@@ -178,15 +179,13 @@ program rom_urans_closure_owner_diagnostic
   end do
 
   expected_times = [0.0_rp, 0.13_rp, 0.31_rp]
-  closure%knot_times = expected_times
-  allocate(closure%reference_fields(n_knots))
+  allocate(received_fields(n_knots))
   do k = 1, n_knots
-     call closure%reference_fields(k)%init(fluid%u%dof, 'urans_closure_reference')
-     closure%reference_fields(k)%x = reshape( &
+     call received_fields(k)%init(fluid%u%dof, 'urans_closure_reference')
+     received_fields(k)%x = reshape( &
           0.04_rp*real(k,rp) + 0.001_rp*point_factor, &
-          shape(closure%reference_fields(k)%x))
+          shape(received_fields(k)%x))
   end do
-  call closure%mark_received(1, 7)
 
   call rom_build_symmetric_strains(velocity_gradients, spatial_lift%gradient_vectors, &
        strain_modes, lift_strain)
@@ -262,7 +261,7 @@ program rom_urans_closure_owner_diagnostic
      end do
   end do
   do k = 1, n_knots
-     call field_to_vector(nut, closure%reference_fields(k))
+     call field_to_vector(nut, received_fields(k))
      call rom_assemble_urans_closure(weights, nut, strain_modes, lift_strain, &
           operator, lift)
      call expected_operator(k)%init(n_modes,n_modes)
@@ -275,6 +274,7 @@ program rom_urans_closure_owner_diagnostic
 
   ! This is the owner path used after state recovery has populated reference_fields.
   basis%velocity_gradients => velocity_gradients
+  call closure%adopt_reference_payload(expected_times,received_fields,1,7)
   call closure%project_basis(weights,basis,spatial_lift)
   call closure%copy_reduced_data(0.0_rp,projected_times,projected_operators,projected_lifts)
   times_error = maxval(abs(projected_times - expected_times))

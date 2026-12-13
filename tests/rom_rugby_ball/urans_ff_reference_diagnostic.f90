@@ -96,8 +96,6 @@ program urans_ff_reference_diagnostic
           'URANS diagnostic did not receive and assemble the closure knots')
      if (optimizer%rom_problem%urans_closure%received_outer_id() /= 0) call neko_error( &
           'URANS diagnostic received closure for an unexpected outer design')
-     if (.not. allocated(optimizer%rom_problem%urans_closure%knot_times)) &
-          call neko_error('URANS diagnostic did not retain closure times')
      if (optimizer%rom_problem%urans_closure%knot_count() /= 2) call neko_error( &
           'URANS mini diagnostic requires exactly two complete closure windows')
   end if

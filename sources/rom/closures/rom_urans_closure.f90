@@ -26,11 +26,11 @@ module rom_urans_closure
      character(len=16), private :: representation = 'direct'
      character(len=16), private :: objective_statistics = 'reference'
      real(kind=rp), private :: integration_start_rel = 0.0_rp
-     real(kind=rp), allocatable :: knot_times(:)
+     real(kind=rp), allocatable, private :: knot_times(:)
      type(matrix_t), allocatable, private :: reduced_operator(:)
      type(vector_t), allocatable, private :: lift(:)
-     type(field_t), allocatable :: reference_fields(:)
-     integer :: fields_per_knot = 0
+     type(field_t), allocatable, private :: reference_fields(:)
+     integer, private :: fields_per_knot = 0
      integer, private :: outer_id = -1
      logical, private :: ready = .false.
    contains
@@ -53,8 +53,9 @@ module rom_urans_closure
      procedure, public :: is_ready => rom_urans_closure_is_ready
      procedure, public :: uses_molecular_full_stress => &
           rom_urans_closure_uses_molecular_full_stress
-     procedure, public :: mark_received => rom_urans_closure_mark_received
+     procedure, private :: mark_received => rom_urans_closure_mark_received
      procedure, public :: receive => rom_urans_closure_receive
+     procedure, public :: adopt_reference_payload => rom_urans_closure_adopt_reference_payload
      procedure, public :: project => rom_urans_closure_project
      procedure, public :: project_basis => rom_urans_closure_project_basis
      procedure, public :: capabilities => rom_urans_closure_capabilities
@@ -174,11 +175,33 @@ contains
     class(state_recover_t), intent(inout) :: recovery
     integer, intent(in) :: expected_outer
     logical, intent(in) :: has_scalar
+    real(kind=rp), allocatable :: knot_times(:)
+    type(field_t), allocatable :: reference_fields(:)
     call this%free()
     call recovery%receive_urans_rom_closure(expected_outer, has_scalar, &
-         this%knot_times, this%reference_fields)
-    call this%mark_received(1 + merge(1, 0, has_scalar), expected_outer)
+         knot_times, reference_fields)
+    call this%adopt_reference_payload(knot_times,reference_fields, &
+         1 + merge(1, 0, has_scalar),expected_outer)
   end subroutine rom_urans_closure_receive
+
+  !> Take lifecycle ownership of one streamed reference payload and its metadata.
+  subroutine rom_urans_closure_adopt_reference_payload(this, knot_times, &
+       reference_fields, fields_per_knot, outer_id)
+    class(rom_urans_closure_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: knot_times(:)
+    type(field_t), allocatable, intent(inout) :: reference_fields(:)
+    integer, intent(in) :: fields_per_knot, outer_id
+    call this%free()
+    if (size(knot_times) < 1 .or. fields_per_knot < 1 .or. outer_id < 0) &
+         error stop 'URANS closure received invalid reference metadata'
+    if (.not. allocated(reference_fields)) &
+         error stop 'URANS closure received no reference fields'
+    if (size(reference_fields) /= size(knot_times)*fields_per_knot) &
+         error stop 'URANS closure received-field metadata is inconsistent'
+    this%knot_times = knot_times
+    call move_alloc(reference_fields,this%reference_fields)
+    call this%mark_received(fields_per_knot,outer_id)
+  end subroutine rom_urans_closure_adopt_reference_payload
 
   !> Copy reduced operators and lifts into closure-owned host containers.
   subroutine rom_urans_closure_init_reduced(this, integration_start_rel, knot_times, &
