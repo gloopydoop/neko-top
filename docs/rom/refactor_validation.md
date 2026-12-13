@@ -2467,3 +2467,20 @@ objective-definition diagnostics pass, reporting
 `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`. Owner tests verify full-mask
 measures and disabled/maximum/minimum volume behavior. This is CPU evidence;
 GPU execution remains unverified.
+
+## Objective owner reconfiguration lifecycle (`dd7220b`)
+
+Repeated objective or volume-constraint configuration now releases any mask
+and domain state from the prior configuration before reading new settings. The
+full Release CPU aggregate and the focused objective-weight, objective-algebra
+and native objective-definition checks pass after the lifecycle reset.
+
+## Spatial closure enable-policy ownership (`2127505`)
+
+The fixed assembly driver now invokes the spatial POD fit interface directly;
+the fit owner already returns immediately when disabled. This removes the
+problem driver's duplicate check and keeps that policy with the closure fit
+implementation. The CPU spatial closure owner diagnostic passes with both
+fitting configurations (rank `1/1`, residual `0`); the integrated app and full
+diagnostic aggregate compile. Production streamed spatial fitting remains
+unverified.

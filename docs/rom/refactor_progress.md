@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `7dfb8ba` (objective and volume mask ownership);
+implementation: `2127505` (closure enable-policy ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -84,6 +84,11 @@ domain measures and lifecycle. The problem driver delegates setup, while the
 same single global measure reductions, raw-design integration and MMA gradient
 convention remain. CPU objective-weight, objective-algebra and native objective
 definition diagnostics pass.
+Objective and volume owners now clear mask state before reconfiguration. The
+spatial closure's enabled branch is also owned by its fit implementation,
+removing a duplicate decision from `rom_problem`. CPU objective and spatial
+closure diagnostics and integrated compilation pass; production streamed
+spatial fitting remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
@@ -98,9 +103,9 @@ whole-routine merge was identified in the read-only review. Closure fitting,
 local configuration checks, adaptive transform/cotangent math, objective
 evaluation, constrained basis handoff and active metric checks now route
 through their owners; their driver routines remain sequencers over narrow
-interfaces. Continue with the remaining narrow closure-specific fitting and
-adaptive sensitivity orchestration in `rom_problem`, preserving explicit
-mathematical ownership and avoiding problem-wide context interfaces. Pursue
+interfaces. Continue decomposing the remaining adaptive sensitivity
+orchestration in `rom_problem`, retaining mathematical operations in the
+basis/sensitivity owners and avoiding problem-wide context interfaces. Pursue
 remaining G2/G3/G6/G8 integration evidence as independent resources allow. Run established integrated
 CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
