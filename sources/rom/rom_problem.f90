@@ -10,7 +10,6 @@ module rom_problem
   use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
   use fluid_pnpn, only: fluid_pnpn_t
-  use adjoint_fluid_pnpn, only: adjoint_fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
   use field_math, only: field_add2s2, field_copy, field_col3, &
        field_invcol3, field_sub3, field_rzero
@@ -56,7 +55,7 @@ module rom_problem
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
-  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_bases, &
+  use rom_basis_reader, only: rom_receive_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
   use rom_basis_projection, only: rom_restrict_scalar_basis
   use operators, only: cdtp
@@ -73,7 +72,7 @@ module rom_problem
        vector_add2s2, vector_copy, &
        vector_sub3, vector_absval, vector_glmax, vector_rzero, vector_cadd, &
        vector_invcol2, vector_col2
-  use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
+  use device, only: DEVICE_TO_HOST
   use device_math, only: device_copy
   use neko_ext, only: field_to_vector, vector_to_field
   use registry, only: neko_registry
@@ -1669,115 +1668,12 @@ contains
   subroutine rom_problem_load_local_petrov_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    integer :: trial_modes, trial_fields, test_modes, test_fields, common_modes
-    integer :: n
-    real(kind=rp), allocatable :: trial_basis(:, :), test_basis(:, :)
-
     call this%operators%invalidate_projected_tensor()
     this%operators%scalar_mixing_cache_valid = .false.
     this%operators%scalar_transport_cache_valid = .false.
-    ! Petrov bases carry independent trial/test coordinates, not the shared
-    ! forward/adjoint dictionary maps used by enriched Galerkin selections.
-    if (allocated(this%basis%forward_family_indices)) deallocate(this%basis%forward_family_indices)
-    if (allocated(this%basis%adjoint_family_indices)) deallocate(this%basis%adjoint_family_indices)
-
-    call rom_receive_petrov_bases(simulation%state_recover, simulation%fluid%u%x, &
-         trial_basis, trial_modes, trial_fields, test_basis, test_modes, test_fields)
-    if (trial_fields /= test_fields .or. (trial_fields /= 3 .and. trial_fields /= 4)) &
-         call neko_error('Petrov trial/test basis field counts do not match')
-    if (trial_modes /= test_modes) call neko_error( &
-         'Petrov trial/test basis ranks must match before admissibility processing')
-    if (trial_fields == 4 .and. .not. associated(simulation%scalars)) then
-       call neko_error('Petrov scalar basis supplied to a scalar-free simulation')
-    end if
-    call this%basis%retain_forward_modes(trial_basis,trial_modes)
-    call this%basis%retain_adjoint_modes(test_basis,test_modes)
-    call this%basis%project_trial_modes(simulation, trial_basis, trial_modes, trial_fields)
-    call this%basis%project_test_modes(simulation, test_basis, test_modes, test_fields)
-    call rom_problem_verify_adjoint_basis_bc(this, simulation, test_basis, test_modes)
-    ! The independent admissibility operators can reject different numbers of
-    ! nearly dependent columns.  Petrov assembly requires equal trial/test
-    ! dimensions, so retain their common leading subspace rather than
-    ! aborting after a valid basis handoff.  The spaces remain independent;
-    ! this only enforces the rectangular dimensions required by the reduced
-    ! cross mass.
-    common_modes = min(trial_modes, test_modes)
-    if (common_modes < 1) call neko_error( &
-         'independent Petrov admissibility processing removed every common mode')
-    if (trial_modes /= common_modes) then
-       trial_basis = trial_basis(:, 1:common_modes)
-       trial_modes = common_modes
-    end if
-    if (test_modes /= common_modes) then
-       test_basis = test_basis(:, 1:common_modes)
-       test_modes = common_modes
-    end if
-    n = simulation%fluid%u%dof%size()
-    if (size(trial_basis,1) /= trial_fields*n .or. size(test_basis,1) /= test_fields*n) &
-         call neko_error('Petrov basis rows do not match local velocity fields')
-    this%basis%rank_forward = trial_modes
-    this%basis%rank_adjoint = test_modes
-    this%basis%rank_enriched = max(trial_modes, test_modes)
-    call this%basis%set_mode_representations(trial_basis,test_basis, &
-         trial_fields,.false.)
-    this%has_scalar = trial_fields == 4
-    deallocate(trial_basis, test_basis)
+    call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
+         this%basis,this%admissibility_tolerance,this%has_scalar)
   end subroutine rom_problem_load_local_petrov_basis
-
-  !> Verify that independently received adjoint test modes satisfy Neko's
-  !! actual homogeneous adjoint velocity restriction.  This is a reception
-  !! boundary check; it is deliberately not repeated during ROM integration.
-  subroutine rom_problem_verify_adjoint_basis_bc(this, simulation, basis, n_modes)
-    class(rom_problem_t), intent(in) :: this
-    type(simulation_t), intent(inout) :: simulation
-    real(kind=rp), intent(in) :: basis(:, :)
-    integer, intent(in) :: n_modes
-    type(field_t), pointer :: u, v, w, uc, vc, wc
-    integer :: indices(6), n, mode
-    real(kind=rp) :: residual
-
-    if (.not. allocated(simulation%adjoint_case%fluid_adj)) call neko_error( &
-         'Petrov test-basis BC check requires an initialized adjoint fluid')
-    n = simulation%fluid%u%dof%size()
-    call neko_scratch_registry%request_field(u, indices(1), simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(v, indices(2), simulation%fluid%v%dof, .true.)
-    call neko_scratch_registry%request_field(w, indices(3), simulation%fluid%w%dof, .true.)
-    call neko_scratch_registry%request_field(uc, indices(4), simulation%fluid%u%dof, .true.)
-    call neko_scratch_registry%request_field(vc, indices(5), simulation%fluid%v%dof, .true.)
-    call neko_scratch_registry%request_field(wc, indices(6), simulation%fluid%w%dof, .true.)
-    select type (adjoint_fluid => simulation%adjoint_case%fluid_adj)
-    type is (adjoint_fluid_pnpn_t)
-       do mode = 1, n_modes
-          u%x = reshape(basis(1:n,mode), shape(u%x))
-          v%x = reshape(basis(n+1:2*n,mode), shape(v%x))
-          w%x = reshape(basis(2*n+1:3*n,mode), shape(w%x))
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call u%copy_from(HOST_TO_DEVICE, sync=.true.)
-             call v%copy_from(HOST_TO_DEVICE, sync=.true.)
-             call w%copy_from(HOST_TO_DEVICE, sync=.true.)
-          end if
-          ! Copy only after the source mirror is current.  On an accelerator
-          ! field_copy is device-aware; copying before the H2D update would
-          ! preserve a stale device source and then overwrite the projected
-          ! check field with stale host data.
-          call field_copy(uc, u); call field_copy(vc, v); call field_copy(wc, w)
-          call adjoint_fluid%bcs_vel_projector%apply(uc%x, vc%x, wc%x, n)
-          if (NEKO_BCKND_DEVICE .eq. 1) then
-             call uc%copy_from(DEVICE_TO_HOST, sync=.true.)
-             call vc%copy_from(DEVICE_TO_HOST, sync=.true.)
-             call wc%copy_from(DEVICE_TO_HOST, sync=.true.)
-          end if
-          residual = max(maxval(abs(uc%x-u%x)), max(maxval(abs(vc%x-v%x)), &
-               maxval(abs(wc%x-w%x))))
-          if (residual > this%admissibility_tolerance) call neko_error( &
-               'Petrov adjoint test basis violates homogeneous adjoint velocity BCs')
-       end do
-    class default
-       call neko_error('Petrov test-basis BC check requires adjoint_fluid_pnpn')
-    end select
-    call neko_scratch_registry%relinquish_field(indices)
-    nullify(u); nullify(v); nullify(w); nullify(uc); nullify(vc); nullify(wc)
-  end subroutine rom_problem_verify_adjoint_basis_bc
 
   !> Apply scalar boundary restrictions to the owned basis matrix.
   subroutine rom_problem_restrict_scalar_basis(this, simulation)
