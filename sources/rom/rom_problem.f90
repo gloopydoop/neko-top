@@ -163,8 +163,6 @@ module rom_problem
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: petrov_galerkin = .false.
      logical :: dealias = .false.
-     real(kind=rp) :: viscous_molecular_value = 0.0_rp
-     real(kind=rp) :: viscous_closure_value = 0.0_rp
      integer :: dealias_gl_order = 0
      logical :: forward_constrained_enriched = .false.
      logical :: forward_galerkin = .true.
