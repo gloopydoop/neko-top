@@ -56,9 +56,9 @@ module rom_operators
      type(matrix_t) :: enriched_scalar_mixing_cross
 
      ! Cache hit counters are part of the performance snapshot.
-     real(kind=rp) :: projected_tensor_cache_hit = 0.0_rp
-     real(kind=rp) :: scalar_mixing_cache_hit = 0.0_rp
-     real(kind=rp) :: scalar_transport_cache_hit = 0.0_rp
+     real(kind=rp), private :: projected_tensor_cache_hit = 0.0_rp
+     real(kind=rp), private :: scalar_mixing_cache_hit = 0.0_rp
+     real(kind=rp), private :: scalar_transport_cache_hit = 0.0_rp
      real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
 
      ! Cache keys are private to the operator owner.  A cache hit is legal only
@@ -103,6 +103,15 @@ module rom_operators
           rom_operators_can_reuse_scalar_mixing
      procedure :: retain_scalar_mixing_cache => &
           rom_operators_retain_scalar_mixing_cache
+     procedure :: reset_cache_hit_metrics => &
+          rom_operators_reset_cache_hit_metrics
+     procedure :: reset_projected_tensor_cache_hit => &
+          rom_operators_reset_projected_tensor_cache_hit
+     procedure :: record_projected_tensor_cache_hit => &
+          rom_operators_record_projected_tensor_cache_hit
+     procedure :: record_scalar_mixing_cache_hit => &
+          rom_operators_record_scalar_mixing_cache_hit
+     procedure :: get_cache_hit_metrics => rom_operators_get_cache_hit_metrics
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
@@ -154,6 +163,40 @@ contains
     this%scalar_mixing_cache_forward_rank = forward_rank
     this%scalar_mixing_cache_adjoint_rank = adjoint_rank
   end subroutine rom_operators_retain_scalar_mixing_cache
+
+  !> Reset all per-evaluation cache-hit indicators.
+  subroutine rom_operators_reset_cache_hit_metrics(this)
+    class(rom_operators_t), intent(inout) :: this
+    this%projected_tensor_cache_hit = 0.0_rp
+    this%scalar_mixing_cache_hit = 0.0_rp
+    this%scalar_transport_cache_hit = 0.0_rp
+  end subroutine rom_operators_reset_cache_hit_metrics
+
+  subroutine rom_operators_reset_projected_tensor_cache_hit(this)
+    class(rom_operators_t), intent(inout) :: this
+    this%projected_tensor_cache_hit = 0.0_rp
+  end subroutine rom_operators_reset_projected_tensor_cache_hit
+
+  subroutine rom_operators_record_projected_tensor_cache_hit(this, hit)
+    class(rom_operators_t), intent(inout) :: this
+    logical, intent(in) :: hit
+    this%projected_tensor_cache_hit = merge(1.0_rp,0.0_rp,hit)
+  end subroutine rom_operators_record_projected_tensor_cache_hit
+
+  subroutine rom_operators_record_scalar_mixing_cache_hit(this, hit)
+    class(rom_operators_t), intent(inout) :: this
+    logical, intent(in) :: hit
+    this%scalar_mixing_cache_hit = merge(1.0_rp,0.0_rp,hit)
+  end subroutine rom_operators_record_scalar_mixing_cache_hit
+
+  subroutine rom_operators_get_cache_hit_metrics(this, projected_tensor, &
+       scalar_mixing, scalar_transport)
+    class(rom_operators_t), intent(in) :: this
+    real(kind=rp), intent(out) :: projected_tensor, scalar_mixing, scalar_transport
+    projected_tensor = this%projected_tensor_cache_hit
+    scalar_mixing = this%scalar_mixing_cache_hit
+    scalar_transport = this%scalar_transport_cache_hit
+  end subroutine rom_operators_get_cache_hit_metrics
 
   !> Assemble the design-dependent PDE Brinkman blocks for forward and, when
   !! requested, independently constrained test-space equations. Dense local

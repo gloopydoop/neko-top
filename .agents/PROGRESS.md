@@ -291,3 +291,6 @@ the `-1` sentinel; the same mini-case diagnostic passes.
 Active velocity-basis diagnostics now own their Neko scratch fields in
 `rom_basis_t`. The adaptive smoke exits 0 at 8 modes/objective
 `1.88349396E+01`, with clean scratch teardown.
+
+Operator cache-hit counters are now private too; problem and objective modules
+use owner methods. The CPU aggregate build and cache owner diagnostic pass.

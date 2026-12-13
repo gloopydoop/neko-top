@@ -44,6 +44,7 @@ program rom_operator_cache_revision_diagnostic
   logical :: shared_trial_test_modes
   real(kind=rp) :: metric_condition
   real(kind=rp) :: forward_assembly_seconds, test_assembly_seconds
+  real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
 
   call neko_init()
   call scalar_cache_weights%init(2); scalar_cache_weights%x = 1.0_rp
@@ -75,6 +76,18 @@ program rom_operator_cache_revision_diagnostic
   call operators%invalidate_scalar_mixing_cache()
   if (operators%can_reuse_scalar_mixing(2,3)) &
        error stop 'ROM scalar mixing cache invalidation failed'
+  call operators%record_projected_tensor_cache_hit(.true.)
+  call operators%record_scalar_mixing_cache_hit(.true.)
+  call operators%get_cache_hit_metrics(projected_hit,scalar_mixing_hit, &
+       scalar_transport_hit)
+  if (projected_hit /= 1.0_rp .or. scalar_mixing_hit /= 1.0_rp) &
+       error stop 'ROM operator cache hit metric recording failed'
+  call operators%reset_cache_hit_metrics()
+  call operators%get_cache_hit_metrics(projected_hit,scalar_mixing_hit, &
+       scalar_transport_hit)
+  if (projected_hit /= 0.0_rp .or. scalar_mixing_hit /= 0.0_rp .or. &
+       scalar_transport_hit /= 0.0_rp) &
+       error stop 'ROM operator cache hit metric reset failed'
   call mode_cotangent_workspace%init(4,2)
   mode_cotangent_workspace%values(1,1)%x = 3.0_rp
   mode_cotangent_workspace%gradients(2,2,3)%x = 4.0_rp

@@ -130,7 +130,7 @@ contains
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          operators%can_reuse_scalar_mixing(r, &
          merge(basis%test_basis%n_modes, 0, forward_constrained_enriched))
-    operators%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
+    call operators%record_scalar_mixing_cache_hit(reuse_scalar)
 
     call operators%viscous_constant%init(1)
     call operators%viscous_linear%init(r)

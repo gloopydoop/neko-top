@@ -690,9 +690,7 @@ contains
     this%basis_transform_pullback_seconds = 0.0_rp
     this%potential_transform_seconds = 0.0_rp
     this%potential_transpose_seconds = 0.0_rp
-    this%operators%projected_tensor_cache_hit = 0.0_rp
-    this%operators%scalar_mixing_cache_hit = 0.0_rp
-    this%operators%scalar_transport_cache_hit = 0.0_rp
+    call this%operators%reset_cache_hit_metrics()
     if (present(constraints)) then
        call this%run_forward_unsteady(design, .true.)
     else
@@ -747,6 +745,9 @@ contains
   subroutine rom_problem_get_performance_metrics(this, metrics)
     class(rom_problem_t), intent(in) :: this
     type(rom_performance_metrics_t), intent(out) :: metrics
+    real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
+    call this%operators%get_cache_hit_metrics(projected_hit, &
+         scalar_mixing_hit,scalar_transport_hit)
     metrics%basis_adaptation_seconds = this%basis_adaptation_seconds
     metrics%spatial_mode_derivatives_seconds = this%spatial_mode_derivatives_seconds
     metrics%forward_local_operator_assembly_seconds = &
@@ -767,9 +768,9 @@ contains
     metrics%scalar_mode_cotangent_seconds = this%scalar_mode_cotangent_seconds
     metrics%derivative_transpose_seconds = this%derivative_transpose_seconds
     metrics%basis_transform_pullback_seconds = this%basis_transform_pullback_seconds
-    metrics%projected_tensor_cache_hit = this%operators%projected_tensor_cache_hit
-    metrics%scalar_mixing_cache_hit = this%operators%scalar_mixing_cache_hit
-    metrics%scalar_transport_cache_hit = this%operators%scalar_transport_cache_hit
+    metrics%projected_tensor_cache_hit = projected_hit
+    metrics%scalar_mixing_cache_hit = scalar_mixing_hit
+    metrics%scalar_transport_cache_hit = scalar_transport_hit
     metrics%scalar_transport_cache_build_seconds = &
          this%operators%scalar_transport_cache_build_seconds
     metrics%potential_construction_seconds = this%potential_construction_seconds
@@ -1255,7 +1256,7 @@ contains
          this%sensitivity_source == 'projected_adjoint')
     this%exact_adjoint_seconds = 0.0_rp
     this%projected_tensor_assembly_seconds = 0.0_rp
-    this%operators%projected_tensor_cache_hit = 0.0_rp
+    call this%operators%reset_projected_tensor_cache_hit()
     this%projected_adjoint_integration_seconds = 0.0_rp
     this%temporal_correlation_seconds = 0.0_rp
     if (need_exact_adjoint) then
@@ -1296,7 +1297,7 @@ contains
             this%dealias, NEKO_BCKND_DEVICE)
        if (can_reuse_tensor) then
           call this%operators%copy_projected_tensor(convection_jacobian)
-          this%operators%projected_tensor_cache_hit = 1.0_rp
+          call this%operators%record_projected_tensor_cache_hit(.true.)
        else
           call this%operators%invalidate_projected_tensor()
           timer_start = real(MPI_WTIME(),rp)

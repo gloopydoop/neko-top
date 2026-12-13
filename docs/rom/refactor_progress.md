@@ -283,6 +283,11 @@ and publishes the three resulting metrics; the redundant problem-side field
 leases are removed. The adaptive smoke exits 0 with 8 modes and objective
 `1.88349396E+01`, and scratch teardown is clean.
 
+Operator cache-hit counters are private to `rom_operators_t`. The problem uses
+owner reset/read/record methods, and objective assembly records its scalar
+cache decision through the owner. The CPU aggregate build and cache lifecycle
+diagnostic pass, including metric reset/read checks.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`
