@@ -63,6 +63,7 @@ module rom_config
      real(kind=rp) :: validation_tolerance = 5.0e-2_rp
      real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
      logical :: diagnostic_audit = .false.
+     logical :: audit_exact_algebraic = .false.
      ! ROM-only design-dependent spatial mode map.  The legacy fixed basis is
      ! the default and remains byte-compatible when this is ``none``.
      character(len=32) :: basis_transform = 'none'
@@ -258,6 +259,8 @@ contains
          this%validation_gradient_tolerance, 5.0e-2_rp)
     call json_get_or_default(rom_parameters, 'diagnostic_audit', &
          this%diagnostic_audit, .false.)
+    call json_get_or_default(rom_parameters, 'audit_exact_algebraic', &
+         this%audit_exact_algebraic, .false.)
     call json_get_or_default(rom_parameters, 'basis_transform', &
          basis_transform, 'none')
     this%basis_transform = trim(basis_transform)

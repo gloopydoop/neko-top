@@ -116,6 +116,11 @@ module rom_problem
      logical :: spatial_closure_enabled = .false.
      logical :: spatial_closure_fd_check = .false.
      logical :: urans_closure_enabled = .false.
+     logical :: validate_full_order = .true.
+     logical :: diagnostic_audit = .false.
+     logical :: audit_exact_algebraic = .false.
+     real(kind=rp) :: validation_tolerance = 5.0e-2_rp
+     real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
      logical :: volume_is_max = .false.
      real(kind=rp) :: volume_limit = 0.0_rp
   end type rom_optimizer_policy_t
@@ -183,6 +188,10 @@ module rom_problem
      ! fixed at the current candidate, then resume adaptation when cleared.
      logical :: adaptive_modes_frozen = .false.
      logical :: diagnostic_audit = .false.
+     logical :: audit_exact_algebraic = .false.
+     logical :: validate_full_order = .true.
+     real(kind=rp) :: validation_tolerance = 5.0e-2_rp
+     real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
      real(kind=rp) :: basis_transform_tau = 1.0_rp
      ! Reference vector potentials are constructed once at the outer basis
      ! handoff and reused for every candidate in that inner cycle.
@@ -456,6 +465,10 @@ contains
     this%experimental_algebraic = config%experimental_algebraic
     this%basis_transform_tau = config%basis_transform_tau
     this%diagnostic_audit = config%diagnostic_audit
+    this%audit_exact_algebraic = config%audit_exact_algebraic
+    this%validate_full_order = config%validate_full_order
+    this%validation_tolerance = config%validation_tolerance
+    this%validation_gradient_tolerance = config%validation_gradient_tolerance
     call neko_log%message('ROM effective sensitivity source: '// &
          trim(this%sensitivity_source))
     ! Canonical formulations use Galerkin forward dynamics.  The old flag is
@@ -685,6 +698,11 @@ contains
     policy%spatial_closure_enabled = this%spatial_closure%enabled
     policy%spatial_closure_fd_check = this%spatial_closure%fd_check
     policy%urans_closure_enabled = this%urans_closure%enabled
+    policy%validate_full_order = this%validate_full_order
+    policy%diagnostic_audit = this%diagnostic_audit
+    policy%audit_exact_algebraic = this%audit_exact_algebraic
+    policy%validation_tolerance = this%validation_tolerance
+    policy%validation_gradient_tolerance = this%validation_gradient_tolerance
     policy%volume_is_max = this%volume_constraint%is_max
     policy%volume_limit = this%volume_constraint%limit
   end subroutine rom_problem_get_optimizer_policy

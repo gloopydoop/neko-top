@@ -17,7 +17,6 @@ module rom_optimizer
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t, &
        rom_optimizer_policy_t, rom_performance_metrics_t
   use rom_assembly, only: rom_reset_collective_counters, rom_get_collective_counters
-  use rom_config, only: rom_config_t, rom_config_get_json
   use rom_diagnostic_audit, only: rom_diagnostic_audit_t
   use rom_validation, only: rom_validation_metrics_t, rom_validation_accept
   use num_types, only: rp
@@ -106,12 +105,10 @@ contains
     class(problem_t), intent(inout) :: problem
     class(design_t), intent(in) :: design
     type(simulation_t), optional, intent(in) :: simulation
-    type(json_file) :: solver_parameters, rom_parameters
-    type(rom_config_t) :: rom_config
+    type(json_file) :: solver_parameters
     type(rom_optimizer_policy_t) :: rom_policy
     class(constraint_t), allocatable :: dummy_con
     integer :: max_iterations
-    logical :: rom_found
 
     call this%free()
     call json_get(parameters, 'optimization.solver', solver_parameters)
@@ -144,14 +141,11 @@ contains
     call this%rom_problem%init_from_json(parameters, problem)
     call this%rom_problem%get_optimizer_policy(rom_policy)
     this%inner_iterations = rom_policy%inner_iterations
-    call rom_config%init(parameters)
-    this%validate_full_order = rom_config%validate_full_order
-    this%validation_tolerance = rom_config%validation_tolerance
-    this%validation_gradient_tolerance = rom_config%validation_gradient_tolerance
-    this%diagnostic_audit = rom_config%diagnostic_audit
-    call rom_config_get_json(parameters, rom_parameters, rom_found)
-    call json_get_or_default(rom_parameters, 'audit_exact_algebraic', &
-         this%audit_exact_algebraic, .false.)
+    this%validate_full_order = rom_policy%validate_full_order
+    this%validation_tolerance = rom_policy%validation_tolerance
+    this%validation_gradient_tolerance = rom_policy%validation_gradient_tolerance
+    this%diagnostic_audit = rom_policy%diagnostic_audit
+    this%audit_exact_algebraic = rom_policy%audit_exact_algebraic
     call json_get_or_default(solver_parameters, 'mma.asyinit', &
          this%mma_asyinit, 0.2_rp)
     call json_get_or_default(solver_parameters, 'mma.asyincr', &
