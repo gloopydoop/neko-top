@@ -345,8 +345,9 @@ contains
 
     timing = rom_adaptive_sensitivity_timing_t()
     call objectives%pullback_moments(states,options%time_start,options%dt, &
-         options%n_steps,objectives%viscous_domain,objectives%brinkman_domain, &
-         options%viscosity,objective_moments)
+         options%n_steps,objectives%domain_value('viscous_dissipation'), &
+         objectives%domain_value('brinkman_dissipation'),options%viscosity, &
+         objective_moments)
     call rom_sensitivity_adaptive_bdf1_moments(states,lambda_history, &
          options%n_steps,bdf1_moments)
     call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(basis,lift, &
@@ -358,7 +359,7 @@ contains
     timing%velocity_mode_cotangent = real(MPI_WTIME(),rp)-started
     call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
          basis,lift,bdf1_moments,options%dt,options%nu,current_chi, &
-         objectives%viscous_mask,objectives%brinkman_mask, &
+         objectives, &
          objective_moments%viscous_first,objective_moments%viscous_second, &
          objective_moments%brinkman_first,objective_moments%brinkman_second, &
          mode_value,mode_gradient,product,product_two)
@@ -701,16 +702,18 @@ contains
 
   !> Accumulate BDF1 implicit diffusion/Brinkman and objective mode cotangents.
   !! These spatial products are local; replicated temporal/objective moments
-  !! and masks are consumed without an MPI reduction.
+  !! are consumed without an MPI reduction. The objective owner applies its
+  !! native-space masks directly into the caller's existing work vectors.
   subroutine rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-       basis, lift, moments, dt, nu, chi, viscous_mask, brinkman_mask, &
+       basis, lift, moments, dt, nu, chi, objectives, &
        viscous_first, viscous_second, brinkman_first, brinkman_second, &
        mode_value, mode_gradient, product, product_two)
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(rom_adaptive_bdf1_moments_t), intent(in) :: moments
     real(kind=rp), intent(in) :: dt, nu
-    type(vector_t), intent(in) :: chi, viscous_mask, brinkman_mask
+    type(vector_t), intent(in) :: chi
+    type(rom_objective_config_t), intent(in) :: objectives
     real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
     real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
     type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
@@ -750,19 +753,20 @@ contains
     do i = 1,r
        do c = 1,3
           do d = 1,3
-             call vector_col3(product,viscous_mask,lift%gradient_vectors(c,d))
+             call objectives%apply_viscous_mask(lift%gradient_vectors(c,d),product)
              call vector_add2s2(mode_gradient(c,i,d),product,viscous_first(i))
              do j = 1,r
-                call vector_col3(product,viscous_mask,basis%velocity_gradients(c,j,d))
+                call objectives%apply_viscous_mask( &
+                     basis%velocity_gradients(c,j,d),product)
                 call vector_add2s2(mode_gradient(c,i,d),product,viscous_second(i,j))
              end do
           end do
           call vector_col3(product,chi,lift%velocity_vectors(c))
-          call vector_col3(product_two,brinkman_mask,product)
+          call objectives%apply_brinkman_mask(product,product_two)
           call vector_add2s2(mode_value(c,i),product_two,brinkman_first(i))
           do j = 1,r
              call vector_col3(product,chi,basis%velocity_modes(c,j))
-             call vector_col3(product_two,brinkman_mask,product)
+             call objectives%apply_brinkman_mask(product,product_two)
              call vector_add2s2(mode_value(c,i),product_two,brinkman_second(i,j))
           end do
        end do
@@ -874,7 +878,7 @@ contains
          call neko_error('adaptive Galerkin sensitivities must select exact_algebraic or lagged_basis')
 
     r = size(basis%velocity_modes, 2)
-    n = objectives%brinkman_mask%size()
+    n = objectives%mask_size('brinkman_dissipation')
     e = basis%enriched_adjoint_rank
     if (use_projected) then
        if (enriched_lambda_sum%size() /= e .or. &
@@ -920,9 +924,9 @@ contains
              call vector_add2s2(direct, component_sum, cost_sum_aa%x(j,c))
           end do
        end do
-       call vector_col3(masked_direct, objectives%brinkman_mask, direct)
+       call objectives%apply_brinkman_mask(direct,masked_direct)
        call vector_cmult(masked_direct, 0.5_rp / &
-            max(objectives%brinkman_domain, tiny(1.0_rp)))
+            max(objectives%domain_value('brinkman_dissipation'), tiny(1.0_rp)))
        density = masked_direct
     end if
 

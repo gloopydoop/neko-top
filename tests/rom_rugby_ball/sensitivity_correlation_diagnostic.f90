@@ -107,11 +107,9 @@ program rom_sensitivity_correlation_diagnostic
   call cost_sum_aa%init(r,r); call lambda_sum%init(r); call correlation%init(r,r)
   call enriched_lambda_sum%init(e); call enriched_correlation%init(e,r)
   brinkman_mask%x = [1.0_rp, 0.35_rp, 0.0_rp, 0.8_rp]
-  call objectives%brinkman_mask%init(4)
-  objectives%brinkman_mask%x = brinkman_mask%x
   call objectives%configure_presence(.false.,.true.,.false.)
   cost_total = 1.3_rp; domain = 2.4_rp; dt = 0.17_rp
-  objectives%brinkman_domain = domain
+  call objectives%set_prepared_mask('brinkman_dissipation',brinkman_mask,domain)
   cost_sum_a%x = [0.2_rp, -0.1_rp]
   cost_sum_aa%x = reshape([0.3_rp, -0.08_rp, 0.12_rp, 0.25_rp], [r,r])
   lambda_sum%x = [0.4_rp, -0.2_rp]

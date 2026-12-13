@@ -78,9 +78,9 @@ module rom_objectives
      character(len=80) :: viscous_mask_name = '', brinkman_mask_name = ''
      character(len=80) :: scalar_mixing_mask_name = ''
      real(kind=rp) :: scalar_reference_value = 0.5_rp
-     type(vector_t) :: viscous_mask, brinkman_mask, scalar_mixing_mask
-     real(kind=rp) :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
-     real(kind=rp) :: scalar_mixing_domain = 0.0_rp
+     type(vector_t), private :: viscous_mask, brinkman_mask, scalar_mixing_mask
+     real(kind=rp), private :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
+     real(kind=rp), private :: scalar_mixing_domain = 0.0_rp
    contains
      procedure :: configure => rom_objective_configure
      procedure, public :: configure_presence => rom_objective_configure_presence
@@ -88,6 +88,11 @@ module rom_objectives
      procedure, public :: configure_window => rom_objective_configure_window
      procedure, public :: weight_value => rom_objective_weight_value
      procedure, public :: window_start => rom_objective_window_start
+     procedure, public :: set_prepared_mask => rom_objective_set_prepared_mask
+     procedure, public :: apply_viscous_mask => rom_objective_apply_viscous_mask
+     procedure, public :: apply_brinkman_mask => rom_objective_apply_brinkman_mask
+     procedure, public :: mask_size => rom_objective_mask_size
+     procedure, public :: domain_value => rom_objective_domain_value
      procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: includes_viscous => rom_objective_includes_viscous
      procedure, public :: includes_brinkman => rom_objective_includes_brinkman
@@ -192,6 +197,82 @@ contains
        rom_objective_window_start = 0.0_rp
     end select
   end function rom_objective_window_start
+
+  !> Install a pre-materialized mask and measure, primarily for synthetic adapters.
+  !! Production configuration obtains both values together in prepare_masks.
+  subroutine rom_objective_set_prepared_mask(this, kind, mask, domain)
+    class(rom_objective_config_t), intent(inout) :: this
+    character(len=*), intent(in) :: kind
+    type(vector_t), intent(in) :: mask
+    real(kind=rp), intent(in) :: domain
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       call this%viscous_mask%free()
+       call this%viscous_mask%init(mask%size())
+       call vector_copy(this%viscous_mask,mask)
+       this%viscous_domain = domain
+    case ('brinkman_dissipation')
+       call this%brinkman_mask%free()
+       call this%brinkman_mask%init(mask%size())
+       call vector_copy(this%brinkman_mask,mask)
+       this%brinkman_domain = domain
+    case ('scalar_mixing')
+       call this%scalar_mixing_mask%free()
+       call this%scalar_mixing_mask%init(mask%size())
+       call vector_copy(this%scalar_mixing_mask,mask)
+       this%scalar_mixing_domain = domain
+    case default
+       call neko_error('unsupported ROM objective mask: '//trim(kind))
+    end select
+  end subroutine rom_objective_set_prepared_mask
+
+  !> Apply the viscous native-space mask without exposing its storage.
+  subroutine rom_objective_apply_viscous_mask(this, values, masked_values)
+    class(rom_objective_config_t), intent(in) :: this
+    type(vector_t), intent(in) :: values
+    type(vector_t), intent(inout) :: masked_values
+    call vector_col3(masked_values,this%viscous_mask,values)
+  end subroutine rom_objective_apply_viscous_mask
+
+  !> Apply the Brinkman native-space mask without exposing its storage.
+  subroutine rom_objective_apply_brinkman_mask(this, values, masked_values)
+    class(rom_objective_config_t), intent(in) :: this
+    type(vector_t), intent(in) :: values
+    type(vector_t), intent(inout) :: masked_values
+    call vector_col3(masked_values,this%brinkman_mask,values)
+  end subroutine rom_objective_apply_brinkman_mask
+
+  integer function rom_objective_mask_size(this, kind)
+    class(rom_objective_config_t), intent(in) :: this
+    character(len=*), intent(in) :: kind
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       rom_objective_mask_size = this%viscous_mask%size()
+    case ('brinkman_dissipation')
+       rom_objective_mask_size = this%brinkman_mask%size()
+    case ('scalar_mixing')
+       rom_objective_mask_size = this%scalar_mixing_mask%size()
+    case default
+       call neko_error('unsupported ROM objective mask: '//trim(kind))
+       rom_objective_mask_size = 0
+    end select
+  end function rom_objective_mask_size
+
+  real(kind=rp) function rom_objective_domain_value(this, kind)
+    class(rom_objective_config_t), intent(in) :: this
+    character(len=*), intent(in) :: kind
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       rom_objective_domain_value = this%viscous_domain
+    case ('brinkman_dissipation')
+       rom_objective_domain_value = this%brinkman_domain
+    case ('scalar_mixing')
+       rom_objective_domain_value = this%scalar_mixing_domain
+    case default
+       call neko_error('unsupported ROM objective domain: '//trim(kind))
+       rom_objective_domain_value = 0.0_rp
+    end select
+  end function rom_objective_domain_value
 
   logical function rom_objective_includes_viscous(this)
     class(rom_objective_config_t), intent(in) :: this

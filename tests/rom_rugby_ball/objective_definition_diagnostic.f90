@@ -108,7 +108,8 @@ program rom_objective_definition_diagnostic
     call config_check%configure_presence(.true.,.false.,.false.)
     call config_check%configure_weights(2.0_rp,0.0_rp,0.0_rp)
     call config_check%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
-    config_check%viscous_domain = 2.0_rp
+    call assembly_mask%init(1); assembly_mask%x = 3.0_rp
+    call config_check%set_prepared_mask('viscous_dissipation',assembly_mask,2.0_rp)
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false., &
          running_check,terminal_check,enriched_running_check, &
@@ -173,7 +174,6 @@ program rom_objective_definition_diagnostic
          call neko_error('ROM cached state mass assembly changed its scalar metric')
 
     ! Exercise the objective owner's production assembly path and CPU cache.
-    call assembly_mask%init(1); assembly_mask%x = 3.0_rp
     do i = 1,3
        call assembly_velocity_modes(i,1)%init(1)
        assembly_velocity_modes(i,1)%x = 0.0_rp
@@ -201,7 +201,7 @@ program rom_objective_definition_diagnostic
     assembly_basis_check%test_velocity_modes => assembly_test_modes
     call assembly_operators_check%mass%init(1,1)
     call config_check%configure_presence(.true.,.false.,.false.)
-    config_check%viscous_mask = assembly_mask
+    call config_check%set_prepared_mask('viscous_dissipation',assembly_mask,2.0_rp)
     call config_check%assemble_operators(assembly_operators_check, &
          assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
     if (abs(assembly_operators_check%viscous_constant%x(1)-3.0_rp) > &
@@ -219,7 +219,7 @@ program rom_objective_definition_diagnostic
          call neko_error('ROM objective owner did not reuse its CPU scalar cache')
     call assembly_chi%init(1); assembly_chi%x = 0.5_rp
     call config_check%configure_presence(.true.,.true.,.false.)
-    config_check%brinkman_mask = assembly_mask
+    call config_check%set_prepared_mask('brinkman_dissipation',assembly_mask,2.0_rp)
     call config_check%assemble_brinkman(weights_check,assembly_chi, &
          assembly_basis_check,assembly_lift_check,assembly_objective_brinkman, &
          assembly_objective_lift,assembly_objective_constant)
@@ -378,9 +378,9 @@ program rom_objective_definition_diagnostic
        call neko_error('disabled ROM volume design evaluation changed its sentinel')
   call constraint_weights%init(2); constraint_weights%x = 1.0_rp
   call objective_config%prepare_masks(constraint_weights,2)
-  if (objective_config%viscous_domain /= 2.0_rp .or. &
-       objective_config%brinkman_domain /= 2.0_rp .or. &
-       objective_config%scalar_mixing_domain /= 2.0_rp) &
+  if (objective_config%domain_value('viscous_dissipation') /= 2.0_rp .or. &
+       objective_config%domain_value('brinkman_dissipation') /= 2.0_rp .or. &
+       objective_config%domain_value('scalar_mixing') /= 2.0_rp) &
        call neko_error('objective owner mask measures changed')
   call constraint_mask%init(2); constraint_mask%x = [1.0_rp,0.5_rp]
   call constraint_design%init(2); constraint_design%x = [0.4_rp,0.8_rp]

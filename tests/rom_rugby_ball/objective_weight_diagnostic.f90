@@ -51,9 +51,6 @@ program rom_objective_weight_diagnostic
   call problem%objective_config%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
   call problem%objective_config%configure_window('brinkman_dissipation',0.0_rp,1.0_rp)
   call problem%objective_config%configure_window('scalar_mixing',0.0_rp,1.0_rp)
-  problem%objective_config%viscous_domain = 2.0_rp
-  problem%objective_config%brinkman_domain = 2.0_rp
-  problem%objective_config%scalar_mixing_domain = 2.0_rp
 
   call problem%trajectory%init(2, problem%n_steps, problem%rom%revision, &
        problem%basis%active_value_revision, problem%time_start, problem%dt, &
@@ -65,8 +62,12 @@ program rom_objective_weight_diagnostic
   call problem%cost_sum_a%init(2)
   call problem%cost_sum_aa%init(2, 2)
   call problem%weights%init(2); problem%weights%x = 1.0_rp
-  call problem%objective_config%brinkman_mask%init(2)
-  problem%objective_config%brinkman_mask%x = 1.0_rp
+  call problem%objective_config%set_prepared_mask( &
+       'viscous_dissipation',problem%weights,2.0_rp)
+  call problem%objective_config%set_prepared_mask( &
+       'brinkman_dissipation',problem%weights,2.0_rp)
+  call problem%objective_config%set_prepared_mask( &
+       'scalar_mixing',problem%weights,2.0_rp)
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
