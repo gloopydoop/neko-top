@@ -348,7 +348,7 @@ contains
     logical :: active(4)
 
     active = [this%eddy_viscosity%requested_ratio /= 0.0_rp, &
-         this%memory_closure%enabled, this%spatial_closure%enabled, &
+         this%memory_closure%is_enabled(), this%spatial_closure%enabled, &
          this%urans_closure%is_enabled()]
     if (active(1)) call this%eddy_viscosity%capabilities(items(1))
     if (active(2)) call this%memory_closure%capabilities(items(2))
@@ -863,10 +863,10 @@ contains
     end if
     call this%rom%init(this%operators%mass, candidate_constant, candidate_linear, &
          this%operators%quadratic, candidate_implicit)
-    if (this%memory_closure%enabled .and. this%memory_closure%use_history) &
+    if (this%memory_closure%is_enabled() .and. this%memory_closure%uses_history()) &
          call this%rom%set_memory( &
          this%basis%forward_family_indices, this%memory_closure%history_operator, &
-         this%memory_closure%tau)
+         this%memory_closure%history_timescale())
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_matrix(enriched_implicit, &
             enriched_implicit_index, e, e, .true.)
@@ -1033,8 +1033,8 @@ contains
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
     view%dealias = this%dealias
-    view%memory_closure_enabled = this%memory_closure%enabled
-    view%memory_closure_use_history = this%memory_closure%use_history
+    view%memory_closure_enabled = this%memory_closure%is_enabled()
+    view%memory_closure_use_history = this%memory_closure%uses_history()
     view%forward_galerkin = this%forward_galerkin
     view%separate_pod = this%separate_pod
     view%forward_enriched_adjoint = this%forward_enriched_adjoint
@@ -1069,7 +1069,7 @@ contains
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
     view%eddy_viscosity_ratio = this%eddy_viscosity%ratio
-    view%memory_closure_tau = this%memory_closure%tau
+    view%memory_closure_tau = this%memory_closure%history_timescale()
     view%admissibility_tolerance = this%admissibility_tolerance
     view%basis_forward = this%basis%basis_forward
     view%basis_adjoint = this%basis%basis_adjoint

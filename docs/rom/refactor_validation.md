@@ -3685,3 +3685,15 @@ all zero. The adaptive CPU sensitivity smoke also exited 0 with 8 modes and
 objective `1.88349396E+01`. Independent Terra review passed this access-boundary
 change. Streamed production fitting and constrained optimizer equivalence
 remain unverified.
+
+## Memory closure configuration query boundary (pending)
+
+The enable, history-state and timescale configuration components of
+`rom_memory_closure_t` are private. `rom_problem` reads these through owner
+queries; the standalone linear/history diagnostic cases now configure them via
+the closure's `configure` method. The CPU application and diagnostic aggregate
+compile. The focused memory closure owner diagnostic exits 0 with relative fit
+residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra
+review confirms the same configuration and runtime branching. No recurrence,
+fit, adjoint, compatibility or MPI behavior changed. Streamed production
+fitting remains unverified.

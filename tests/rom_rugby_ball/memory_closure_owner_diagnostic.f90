@@ -57,7 +57,7 @@ program rom_memory_closure_owner_diagnostic
   call closure%configure_from_json(eddy_parameters)
   compatibility%basis_forward_modes = 2
   call closure%validate_configuration(compatibility,eddy_parameters)
-  if (.not. closure%enabled .or. .not. closure%use_history) &
+  if (.not. closure%is_enabled() .or. .not. closure%uses_history()) &
        call neko_error('memory closure JSON configuration owner changed defaults')
   combined_capabilities%exact_discrete_adjoint = .true.
   combined_capabilities%projected_adjoint = .true.
@@ -150,8 +150,7 @@ program rom_memory_closure_owner_diagnostic
   if (maxval(abs(projection_reference-reference)) > tolerance) &
        call neko_error('memory closure reference projection changed trial coordinates')
   indices = [1]
-  closure%use_history = .true.
-  closure%enabled = .true.
+  call closure%configure(.true.,.true.,1.0_rp,0.0_rp)
   call closure%capabilities(capabilities)
   if (.not. capabilities%explicit_residual .or. &
        .not. capabilities%auxiliary_state .or. &
@@ -160,8 +159,7 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('memory closure capability contract is incorrect')
   if (.not. closure%needs_fit()) &
        call neko_error('enabled unfitted memory closure did not request its fit')
-  closure%tau = 1.0_rp
-  closure%relative_ridge = 0.0_rp
+  call closure%configure(.true.,.true.,1.0_rp,0.0_rp)
   call closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
   if (closure%needs_fit()) &
@@ -191,8 +189,7 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('memory closure diagnostic storage lifecycle is inconsistent')
   call closure%free()
   if (closure%is_fitted()) call neko_error('freed memory closure still reports fitted')
-  linear_closure%use_history = .false.
-  linear_closure%relative_ridge = 0.0_rp
+  call linear_closure%configure(.false.,.false.,0.1_rp,0.0_rp)
   call linear_closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
   if (maxval(abs(linear_closure%explicit_operator-1.0_rp)) > tolerance .or. &

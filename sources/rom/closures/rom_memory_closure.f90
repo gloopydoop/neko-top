@@ -15,9 +15,9 @@ module rom_memory_closure
   implicit none
   private
   type, extends(rom_linear_operator_closure_t), public :: rom_memory_closure_t
-     logical :: enabled = .false.
-     logical :: use_history = .true.
-     real(kind=rp) :: tau = 0.1_rp
+     logical, private :: enabled = .false.
+     logical, private :: use_history = .true.
+     real(kind=rp), private :: tau = 0.1_rp
      real(kind=rp) :: relative_ridge = 0.01_rp
      real(kind=rp) :: relative_error = 0.0_rp
      integer :: retained_rank = 0
@@ -33,6 +33,9 @@ module rom_memory_closure
      procedure, public :: configure => rom_memory_closure_configure
      procedure, public :: configure_from_json => &
           rom_memory_closure_configure_from_json
+     procedure, public :: is_enabled => rom_memory_closure_is_enabled
+     procedure, public :: uses_history => rom_memory_closure_uses_history
+     procedure, public :: history_timescale => rom_memory_closure_history_timescale
      procedure, public :: validate_configuration => &
           rom_memory_closure_validate_configuration
      procedure, public :: fit => rom_memory_closure_fit
@@ -60,6 +63,21 @@ module rom_memory_closure
   end type rom_memory_closure_t
 
 contains
+  logical function rom_memory_closure_is_enabled(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_is_enabled = this%enabled
+  end function rom_memory_closure_is_enabled
+
+  logical function rom_memory_closure_uses_history(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_uses_history = this%use_history
+  end function rom_memory_closure_uses_history
+
+  real(kind=rp) function rom_memory_closure_history_timescale(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_history_timescale = this%tau
+  end function rom_memory_closure_history_timescale
+
   subroutine rom_memory_closure_validate_configuration(this, compatibility, parameters)
     class(rom_memory_closure_t), intent(in) :: this
     type(rom_closure_compatibility_t), intent(in) :: compatibility
