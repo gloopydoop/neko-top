@@ -114,6 +114,7 @@ contains
     type(objective_rom_definition_t) :: definition
     integer :: n_items, i
 
+    call this%free_masks()
     this%has_viscous = .false.
     this%has_brinkman = .false.
     this%has_scalar_mixing = .false.
@@ -450,6 +451,7 @@ contains
     character(len=:), allocatable :: typ, mask_name
     integer :: n_items
 
+    call this%free_mask()
     this%enabled = .false.
     this%mask_name = ''
     this%limit = 0.0_rp
