@@ -326,3 +326,7 @@ D171 — 2026-12-13 / optimizer facade / integrated at `e0c02df`: Route output-r
 D172 — 2026-12-13 / canonical ROM configuration / integrated at `055b80f`: Parse `audit_exact_algebraic` in `rom_config_t` and expose audit/validation settings through the optimizer policy snapshot. Remove the optimizer's duplicate ROM configuration parse; keep solver/MMA options at the optimizer boundary.
 
 D173 — 2026-12-13 / adjoint ownership / integrated at `634594d`: Put the mass-transpose solve mapping coefficient covectors to physical output coefficients in `rom_adjoint`; the problem selects the active trial or enriched test mass and validates rank. Verify nonsymmetric multi-RHS behavior in the reduced BDF1 diagnostic.
+
+D174 — 2026-12-13 / native contraction review: Preserve the distinct contracts in `rom_assembly`: host products are local and packed MPI reductions combine completed reduced buffers; Neko device contractions already reduce globally and the reduced-operator helpers skip a second MPI reduction on device. Pointer tables remain operation-scoped and non-owning. GPU execution was unavailable, so no accelerator kernel or allocation change is accepted from source inspection alone.
+
+D175 — 2026-12-13 / output lifecycle / integrated at `73ea370`: Remove the redundant private `rom_problem_free_outputs` pass-through and release streams directly through `rom_output_t`. Retain driver coordination for basis reconstruction, sampling and value snapshots; file writing stays in the output/export owners.

@@ -141,11 +141,13 @@ assembly share basis metrics and the forward spatial operator kernel; their
 remaining branches encode distinct dealiasing, full-stress, scalar-cache and
 constrained-test policies.
 
-Continue P1B: finish moving output/export responsibilities out of
-`rom_problem` using explicit owner inputs. Physical adjoint coefficient
-conversion now belongs to `rom_adjoint`; keep basis reconstruction in the
-basis owner, and do not pass the full problem object into output routines.
-Then continue the remaining G2/G3/G6/G8 integration evidence. The active 2+2
+P1B output and export responsibilities now live in explicit IO modules;
+`rom_problem` retains only sequencing, basis reconstruction, metadata/value
+snapshot preparation, and export-view binding. Physical adjoint coefficient
+conversion belongs to `rom_adjoint`, and teardown calls the output owner
+directly. P1B implementation is complete; its integrated schema/replay gate
+and G1 representative comparison remain open. Continue with the remaining
+G2/G3/G6/G8 integration evidence. The active 2+2
 `ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
 CPUs; it is not evidence for the current source. Avoid a competing full MPMD
 run while it remains active; keep doing independent CPU architecture work and

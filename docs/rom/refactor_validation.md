@@ -2627,3 +2627,21 @@ with a nonsymmetric manufactured mass matrix and verify
 `H^T z = p` to `2e-14`. The target CPU build passes, the transpose residual
 check passes, and the existing BDF1 finite-difference diagnostic reports
 relative error `1.0598e-12`. No scientific convention changed.
+
+## Output teardown ownership (`73ea370`)
+
+Remove the problem-level `free_outputs` pass-through; `rom_problem_free`
+releases streams directly through `rom_output_t`. `neko-top` Release CPU target
+build passes. No output order or file behavior changes.
+
+## GPU contraction contract review (read-only)
+
+Inspection of `rom_assembly` confirms the existing reduction split: CPU
+`rom_glsc2_local`/`rom_glsc3_local` accumulate rank-local products in `xp`,
+then reduced matrices/vectors/tensors are packed into host MPI collectives.
+Device calls use Neko's globally reducing `vector_glsc*` and
+`device_glsc3_many`; `rom_reduce_matrix*` and the default device path of
+`rom_reduce_buffer` return without a second MPI reduction. Device timing and
+communication counters are separate. Pointer tables are operation-scoped and
+non-owning. No GPU execution or performance measurement was available, so no
+accelerator change or performance claim follows from this inspection.

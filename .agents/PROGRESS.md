@@ -133,3 +133,11 @@ pass. First unfinished package: P1B, continue output/export ownership using
 explicit inputs. The old 2+2 MPMD job still consumes four CPUs, so keep to
 focused CPU checks until it releases resources. See
 `docs/rom/refactor_progress.md` and `docs/rom/refactor_validation.md`.
+
+P1B output/export implementation is complete: file writing and serializers are
+owned by IO modules, adjoint coordinate conversion by the adjoint owner, and
+basis reconstruction by the basis owner. The driver sequences these owners
+and supplies narrow snapshots/views; the full schema/replay and G1 comparison
+gates remain open. Read-only inspection reconfirmed local-host versus global
+device contraction semantics and no second device MPI reduction. GPU remains
+unverified. Latest source package `73ea370`.
