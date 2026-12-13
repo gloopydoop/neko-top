@@ -427,3 +427,8 @@ operator owner and duplicate resets were removed from the dispatcher. CPU
 aggregate build, cache diagnostic and adaptive scalar smoke pass; streamed
 Petrov/constrained receives remain unverified. Continue ready architecture
 and CPU integration work while the existing MPMD run proceeds.
+
+The current integrated library also builds the non-ROM `mma` example. Its
+one-rank CPU smoke in `/tmp/neko-top-native-mma-smoke` exits 0 and converges
+after 15 iterations. This establishes a native FOM/optimizer smoke only;
+integrated ROM comparisons and G8 remain open.

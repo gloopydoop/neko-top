@@ -3457,3 +3457,14 @@ diagnostic and adaptive scalar smoke pass; the latter completes with 8 modes
 and objective `1.88349396E+01` with its existing experimental algebraic
 warning. `git diff --check` passes. These checks cover owner/cache lifecycle;
 live streamed Petrov and constrained receive remain unverified.
+
+## Non-ROM CPU optimizer smoke (`b5fd260`)
+
+Built the native `mma` example against the integrated ROM refactor library
+using `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target mma -j2`.
+Ran one MPI rank with `OMP_NUM_THREADS=1` from
+`/tmp/neko-top-native-mma-smoke`; that isolated directory contains the checked
+`examples/mma/mma.case` and the existing mini `box.nmsh`. The run exited 0,
+initialized the native FOM problem, and reported successful MMA convergence
+after 15 iterations (0.244 s optimizer time). This is a non-ROM API/optimizer
+smoke, not a FOM/ROM objective equivalence comparison or G8 completion.
