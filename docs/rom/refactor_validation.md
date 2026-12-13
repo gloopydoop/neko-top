@@ -3182,3 +3182,6 @@ because other existing formulation checks depend on that setting. The CPU
 aggregate build passes. The closure-owner diagnostic verifies defaults
 (`max_ratio=20`, objective enabled) and explicit overrides (`4.5`, objective
 disabled) with no change to the requested `-1` fit mode.
+The adaptive CPU sensitivity smoke also exits 0 with 8 modes and objective
+`1.88349396E+01`; its existing experimental algebraic admissibility warning
+remains.

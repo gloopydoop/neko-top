@@ -6,16 +6,18 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `c2a68fd` (latest evidence-only commit: `d56bfa7`).
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `a7e132f`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
 evidence; constrained production integration and G2/G3/G6/G8 gates remain
 open. The older 2+2 streamed case is still active, so continue with independent
 CPU work and do not launch a competing MPMD comparison.
-The next source package moves fixed full-stress composition into the spatial
-operator owner; the URANS owner diagnostic reports exact equality with the
-explicit reference composition. Integrated CPU build passes.
+Fixed full-stress composition now lives in the spatial operator owner; its
+URANS owner diagnostic reports exact equality with the explicit reference
+composition. Integrated CPU build passes. Continue with G2 basis, G3
+constrained production, G6 streamed closure, G7 accelerator and G8 integrated
+review requirements.
 The fixed/adaptive assembly review found their shared basis metrics and spatial
 kernel are already owned by components; the remaining branches encode distinct
 policies. Closure value checks, active basis metric validation, volume
