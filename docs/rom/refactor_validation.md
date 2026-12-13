@@ -3468,3 +3468,26 @@ Ran one MPI rank with `OMP_NUM_THREADS=1` from
 initialized the native FOM problem, and reported successful MMA convergence
 after 15 iterations (0.244 s optimizer time). This is a non-ROM API/optimizer
 smoke, not a FOM/ROM objective equivalence comparison or G8 completion.
+
+
+## Separate concrete closure owners (`9b106fa`)
+
+Split the former `rom_closures` module into `rom_closure_contract`,
+`rom_urans_closure`, `rom_memory_closure`, and `rom_spatial_closure`. Updated
+CMake and direct imports in the ROM problem, model, time scheme, adjoint,
+export, fitters and closure diagnostics. A procedure-body comparison against
+the parent source found all 46 original procedures present with identical
+bodies and no missing or changed procedure. The existing eddy-viscosity owner
+continues to consume the shared capability contract.
+
+The integrated CPU command
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_urans_closure_owner_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_spatial_closure_owner_diagnostic -j2`
+passes. With `OMP_NUM_THREADS=1` from `examples/ROM_low_Re_mini`, the URANS
+owner diagnostic exits 0 and reports zero full-stress policy and projection
+errors; memory and spatial owner diagnostics report their `*_PASSED` markers.
+The time-varying BDF1 diagnostic reports finite-difference relative discrepancy
+`6.92e-11`, state-dot relative discrepancy `1.90e-11`, and zero-closure error
+`0.0`. Terra review passes the module split and narrowed imports, finding no
+missing symbols or dependency cycle. These checks do not establish the pending
+shared residual/derivative contract or streamed production closure fits; G6
+remains partial.

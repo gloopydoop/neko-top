@@ -570,3 +570,14 @@ it. Remove duplicate resets in the shared dispatcher while preserving the
 same invalidation state before each receive path. CPU aggregate build, cache
 revision diagnostic and adaptive scalar smoke pass. This does not close
 streamed constrained/Petrov integration coverage.
+
+D210 — 2026-12-13 / split concrete closure ownership / integrated at
+`9b106fa`: Replace the combined URANS, memory and spatial POD implementation
+module with one shared capability/compatibility contract and a module per
+concrete closure. Preserve each type-bound API and all 46 existing procedure
+bodies exactly; update CMake and every source/test consumer to import the
+owner directly. CPU application and diagnostic aggregate build pass. URANS
+owner exits 0 with zero full-stress policy and projection errors; memory and
+spatial owners pass; time-varying BDF1 retains its finite-difference and state
+dot checks. Terra review confirms the module graph is acyclic. This does not
+complete a shared residual/derivative contribution contract or close G6.

@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `b5fd260`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `9b106fa`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -432,3 +432,11 @@ The current integrated library also builds the non-ROM `mma` example. Its
 one-rank CPU smoke in `/tmp/neko-top-native-mma-smoke` exits 0 and converges
 after 15 iterations. This establishes a native FOM/optimizer smoke only;
 integrated ROM comparisons and G8 remain open.
+
+At `9b106fa`, the combined URANS/memory/spatial closure module is split into
+one shared capability/compatibility contract and three concrete closure
+owners. Procedure bodies are unchanged. The CPU application and diagnostic
+aggregate build; URANS full-stress/projection, memory-fit, spatial-fit and
+time-varying BDF1 diagnostics pass. Terra review found no missing symbols or
+dependency cycle. A common residual/derivative contribution contract and
+streamed production closure comparisons remain open.

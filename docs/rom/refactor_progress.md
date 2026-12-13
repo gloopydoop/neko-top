@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `b5fd260` (basis-dependent operator cache invalidation);
+implementation: `9b106fa` (separate concrete closure owners);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -15,7 +15,7 @@ untracked instructions, archives and closure CSVs are preserved.
 | G2 basis | PARTIAL | Basis owns storage, role/index sharing, projection, reconstruction, metrics, transforms and references. Equal-space sharing and nonorthogonal F:A coordinate tests pass. Baseline-reproducing F:F validation failure, F:A/F:E admissibility warnings and projection-transpose/cotangent discrepancies remain unresolved. Constrained streamed handoff still lacks an integrated production comparison. |
 | G3 operators | PASS, exercised E:E scope | Shared fixed/adaptive spatial operator calls, cache ownership, LAPACK/mxm paths and CPU local/global contractions are in place. Scalar and 1/2-rank packed-vs-legacy CPU assembly checks pass at roundoff scale. Production constrained F/A and a real case entering the largest convection path need integrated comparisons. |
 | G4–G5 time, adjoint, transforms and sensitivity | PARTIAL / UNVERIFIED | Reduced BDF1 and nonorthogonal exact-adjoint/sensitivity regressions pass. The production mapped pullback diagnostic still fails its existing pairing gate; projected-adjoint runtime remains unverified. Adaptive exact-sensitivity smoke passes with the existing experimental algebraic admissibility warning. |
-| G6 closures and objectives | PARTIAL | Concrete closure owners now declare residual, step-matrix, lift, auxiliary-state, time-variation, objective, adjoint, transform, quadrature and recovery capabilities without sharing incompatible mathematical signatures. Objective/constraint definitions are owned and native objective-definition checks pass. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
+| G6 closures and objectives | PARTIAL | URANS, memory and spatial POD have separate concrete owner modules behind the shared capability/compatibility contract; their procedures and equations are preserved. Objective/constraint definitions are owned and native objective-definition checks pass. A common interface for compatible residual/derivative contributions remains unfinished; mathematically distinct auxiliary-state and time-varying paths must retain appropriate signatures. Streamed production memory/eddy/spatial fitting and constrained optimizer equivalence remain unverified. |
 | G7 native reuse | PARTIAL | CPU `dp` LAPACK and bounded `mxm` paths have focused equivalence evidence. Host contraction and allocation cleanups pass 1/2-rank CPU assembly equivalence. Persistent device table ownership is retained, but GPU/HIP kernels, allocation lifetimes and accelerator timing are unverified. Native SEM replacement remains optional absent equivalence/performance evidence. |
 | G8 integration and final review | PARTIAL | `neko-top`, `ROM_low_Re_mini` and the complete diagnostic aggregate compile on CPU. Focused diagnostics and a one-rank non-ROM MMA optimizer smoke pass; the aggregate is not an executable suite. Final integrated scientific comparisons and independent final review remain open. HPC remains unverified and is not submitted without established permission. |
 
@@ -164,13 +164,12 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue reducing direct orchestration in `rom_problem_assemble_fixed`, moving
-only basis/operator-owned work while preserving cross-mass-before-gradient
-ordering. The existing CPU MPMD case is still running; do not launch a
-competing production job. The G3 constrained production comparison remains open. The fixed/adaptive local spatial
-block builds now live in `rom_operators_t`; the problem driver retains setup,
-eligibility, lifecycle and initial-state sequencing. Do not weaken existing
-policy distinctions to force a shared path. G2/G3/G6/G8 remain partial.
+Define the narrow compatible residual/derivative contribution contract across
+the concrete closure owners, retaining closure-specific signatures for
+auxiliary memory and time-varying URANS behavior. Then continue the remaining
+`rom_problem_assemble_fixed` ownership review without moving the whole driver
+routine. The existing CPU MPMD case is still running; do not launch a
+competing production job. G2/G3/G6/G8 remain partial.
 
 At `2630dd8`, closure JSON configuration and compatibility checks moved into
 the concrete memory, spatial POD, URANS and eddy-viscosity owners. The closure
@@ -485,3 +484,11 @@ At `b5fd260`, basis-reception cache invalidation now has one operator-owned
 lifecycle entry point, preserving standard-path scalar storage reuse and the
 Petrov/constrained invalidation distinction. CPU aggregate, cache diagnostic
 and adaptive scalar smoke pass. Streamed receive coverage remains open.
+
+The former 1,444-line closure module is now separated into a shared contract
+and concrete URANS, memory and spatial POD owners. Their declarations and all
+46 procedure bodies match the former module exactly. CMake and consumers use
+the owning modules directly; no compatibility umbrella remains. CPU aggregate
+build and focused closure diagnostics pass, and Terra review found no module
+cycle. This source-ownership package does not by itself complete the common
+residual/derivative contract or the G6 production-fit comparisons.
