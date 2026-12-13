@@ -55,10 +55,15 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('memory closure reference projection changed trial coordinates')
   indices = [1]
   closure%use_history = .true.
+  closure%enabled = .true.
+  if (.not. closure%needs_fit()) &
+       call neko_error('enabled unfitted memory closure did not request its fit')
   closure%tau = 1.0_rp
   closure%relative_ridge = 0.0_rp
   call closure%fit(mass,constant,linear,implicit_linear,quadratic,initial, &
        1.0_rp,4,times,reference,indices)
+  if (closure%needs_fit()) &
+       call neko_error('fitted memory closure still requested a fit')
   projection_mass%x = 2.0_rp
   call closure%add_explicit_operator(projection_mass)
   if (maxval(abs(projection_mass%x-3.0_rp)) > tolerance) &
@@ -88,6 +93,10 @@ program rom_memory_closure_owner_diagnostic
        maxval(abs(linear_closure%history_operator)) > tolerance .or. &
        maxval(abs(linear_closure%predicted-linear_closure%target)) > tolerance) &
        call neko_error('owned temporal-only closure changed the fitted defect map')
+  projection_mass%x = 2.0_rp
+  call linear_closure%add_explicit_operator(projection_mass)
+  if (maxval(abs(projection_mass%x-2.0_rp)) > tolerance) &
+       call neko_error('disabled memory closure modified the reduced linear block')
   call linear_closure%free()
   block
     integer :: memory_indices(1)

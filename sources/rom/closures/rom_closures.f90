@@ -67,6 +67,7 @@ module rom_closures
      procedure, public :: runtime_size => rom_memory_closure_runtime_size
      procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
      procedure, public :: is_fitted => rom_memory_closure_is_fitted
+     procedure, public :: needs_fit => rom_memory_closure_needs_fit
      procedure, public :: add_explicit_operator => &
           rom_memory_closure_add_explicit_operator
      procedure, public :: memory_alpha => rom_memory_closure_alpha
@@ -184,10 +185,17 @@ contains
          allocated(this%history_operator)
   end function rom_memory_closure_is_fitted
 
+  !> Report whether the enabled closure still needs its one-time reference fit.
+  logical function rom_memory_closure_needs_fit(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_needs_fit = this%enabled .and. .not. this%is_fitted()
+  end function rom_memory_closure_needs_fit
+
   !> Add the fitted explicit-memory residual operator to a model linear block.
   subroutine rom_memory_closure_add_explicit_operator(this, linear)
     class(rom_memory_closure_t), intent(in) :: this
     type(matrix_t), intent(inout) :: linear
+    if (.not. this%enabled) return
     if (.not. this%is_fitted()) call neko_error( &
          'memory closure explicit operator requested before fitting')
     if (linear%get_nrows() /= size(this%explicit_operator,1) .or. &
