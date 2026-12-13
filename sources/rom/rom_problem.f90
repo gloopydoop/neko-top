@@ -40,10 +40,10 @@ module rom_problem
   use rom_basis, only: rom_basis_t
   use rom_config, only: rom_config_t
   use rom_lift, only: rom_lift_t
-  use rom_assembly, only: rom_assemble_brinkman, rom_assemble_scalar_transport, &
+  use rom_assembly, only: rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
        rom_assemble_convection, rom_assemble_cross_mass, &
-       rom_assemble_brinkman_petrov, rom_assemble_lift_convection_petrov, &
+       rom_assemble_lift_convection_petrov, &
        rom_assemble_diffusion_petrov, rom_assemble_convection_petrov, &
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
@@ -900,17 +900,9 @@ contains
     call this%operators%prepare_candidate_blocks(r,e, &
          this%forward_constrained_enriched)
     if (need_constraint) then
-       call rom_problem_assemble_candidate(this, design, this%operators%candidate_brinkman, &
-            this%operators%candidate_brinkman_lift, this%operators%candidate_objective_brinkman, &
-            this%operators%candidate_objective_lift, this%operators%candidate_objective_constant, &
-            this%operators%candidate_enriched_brinkman, this%operators%candidate_objective_enriched_cross, &
-            this%operators%candidate_objective_enriched_lift, this%candidate_volume)
+       call rom_problem_assemble_candidate(this,design,volume=this%candidate_volume)
     else
-       call rom_problem_assemble_candidate(this, design, this%operators%candidate_brinkman, &
-            this%operators%candidate_brinkman_lift, this%operators%candidate_objective_brinkman, &
-            this%operators%candidate_objective_lift, this%operators%candidate_objective_constant, &
-            this%operators%candidate_enriched_brinkman, this%operators%candidate_objective_enriched_cross, &
-            this%operators%candidate_objective_enriched_lift)
+       call rom_problem_assemble_candidate(this,design)
     end if
     call neko_scratch_registry%request_vector(candidate_constant, candidate_constant_index, &
          r, .true.)
@@ -2052,22 +2044,14 @@ contains
   end subroutine rom_problem_verify_dirichlet_reconstruction
 
   !> Map one design and assemble its reduced Brinkman operators.
-  subroutine rom_problem_assemble_candidate(this, design, brinkman, brinkman_lift, &
-       objective_brinkman, objective_lift, objective_constant, enriched_brinkman, &
-       enriched_objective_cross, enriched_objective_lift, volume)
+  subroutine rom_problem_assemble_candidate(this, design, volume)
     class(rom_problem_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
-    type(matrix_t), intent(inout) :: brinkman, objective_brinkman
-    type(vector_t), intent(inout) :: brinkman_lift, objective_lift
-    type(matrix_t), intent(inout) :: enriched_brinkman, enriched_objective_cross
-    type(vector_t), intent(inout) :: enriched_objective_lift
-    real(kind=rp), intent(out) :: objective_constant
     real(kind=rp), intent(out), optional :: volume
-    type(vector_t), pointer :: mapped, raw_design, local_lift
-    type(matrix_t), pointer :: local
-    integer :: mapped_index, raw_design_index, local_index, local_lift_index
-    integer :: n, r
-    real(kind=rp) :: timer_start
+    type(vector_t), pointer :: mapped, raw_design
+    integer :: mapped_index, raw_design_index
+    integer :: n
+    real(kind=rp) :: timer_start, forward_seconds, test_seconds, objective_constant
 
     select type (des => design)
     type is (brinkman_design_t)
@@ -2083,38 +2067,27 @@ contains
        call rom_problem_reassemble_adaptive_operators(this)
        call rom_problem_assemble_objective_operators(this)
     end if
-    r = this%operators%mass%get_nrows()
-    call neko_scratch_registry%request_matrix(local, local_index, r, r, .true.)
-    call neko_scratch_registry%request_vector(local_lift, local_lift_index, r, .true.)
-    timer_start = real(MPI_WTIME(),rp)
-    if (this%petrov_galerkin) then
-       call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%velocity_modes, &
-            this%basis%test_velocity_modes, this%lift%velocity_vectors, local, local_lift)
-    else
-       call rom_assemble_brinkman(this%weights, mapped, this%basis%velocity_modes, &
-            this%lift%velocity_vectors, local, local_lift)
-    end if
+    call this%operators%assemble_candidate_brinkman(this%weights,mapped, &
+         this%basis%velocity_modes,this%basis%test_velocity_modes, &
+         this%lift%velocity_vectors,this%petrov_galerkin, &
+         this%forward_constrained_enriched,forward_seconds,test_seconds)
     this%forward_local_operator_assembly_seconds = &
-         this%forward_local_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    brinkman%x = local%x
-    brinkman_lift%x = local_lift%x
+         this%forward_local_operator_assembly_seconds + forward_seconds
+    if (this%forward_constrained_enriched) &
+         this%adjoint_local_operator_assembly_seconds = &
+         this%adjoint_local_operator_assembly_seconds + test_seconds
     timer_start = real(MPI_WTIME(),rp)
     call this%objective_config%assemble_brinkman(this%weights,mapped, &
-         this%basis,this%lift,objective_brinkman,objective_lift,objective_constant)
+         this%basis,this%lift,this%operators%candidate_objective_brinkman, &
+         this%operators%candidate_objective_lift,objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
+    this%operators%candidate_objective_constant = objective_constant
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
-       call rom_assemble_brinkman_petrov(this%weights, mapped, this%basis%test_velocity_modes, &
-            this%basis%test_velocity_modes, this%lift%velocity_vectors, enriched_brinkman, &
-            enriched_objective_lift)
-       this%adjoint_local_operator_assembly_seconds = &
-            this%adjoint_local_operator_assembly_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
-       timer_start = real(MPI_WTIME(),rp)
        call this%objective_config%assemble_enriched_brinkman(this%weights, &
-            mapped,this%basis,this%lift,enriched_objective_cross, &
-            enriched_objective_lift)
+            mapped,this%basis,this%lift,this%operators%candidate_objective_enriched_cross, &
+            this%operators%candidate_objective_enriched_lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
@@ -2134,9 +2107,7 @@ contains
        end if
     end if
     call neko_scratch_registry%relinquish_vector(mapped_index)
-    call neko_scratch_registry%relinquish_matrix(local_index)
-    call neko_scratch_registry%relinquish_vector(local_lift_index)
-    nullify(mapped); nullify(raw_design); nullify(local); nullify(local_lift)
+    nullify(mapped); nullify(raw_design)
   end subroutine rom_problem_assemble_candidate
 
   !> Reassemble all reduced Galerkin operators after a candidate mode update.

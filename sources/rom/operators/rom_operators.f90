@@ -10,9 +10,11 @@ module rom_operators
   use mpi, only: MPI_WTIME
   use matrix, only: matrix_t
   use vector, only: vector_t
+  use scratch_registry, only: neko_scratch_registry
   use utils, only: neko_error
   use vector_math, only: vector_cfill
   use rom_assembly, only: rom_assemble_lift_convection, rom_assemble_lift_convection_petrov, &
+       rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
        rom_assemble_diffusion, rom_assemble_diffusion_petrov, rom_assemble_convection, &
        rom_assemble_convection_petrov, rom_assemble_scalar_transport, &
        rom_assemble_scalar_transport_petrov, rom_assemble_scalar_diffusion_petrov, &
@@ -93,10 +95,64 @@ module rom_operators
      procedure :: set_forward_blocks => rom_operators_set_forward_blocks
      procedure :: set_enriched_blocks => rom_operators_set_enriched_blocks
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
+     procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
      procedure :: free => rom_operators_free
   end type rom_operators_t
 
 contains
+
+  !> Assemble the design-dependent PDE Brinkman blocks for forward and, when
+  !! requested, independently constrained test-space equations. Dense local
+  !! work storage is reused through Neko's scratch registry.
+  subroutine rom_operators_assemble_candidate_brinkman(this, weights, mapped, &
+       trial_modes, test_modes, lift_velocity, petrov, constrained_test, &
+       forward_seconds, test_seconds)
+    class(rom_operators_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, mapped
+    type(vector_t), intent(in) :: trial_modes(:,:), test_modes(:,:), lift_velocity(:)
+    logical, intent(in) :: petrov, constrained_test
+    real(kind=rp), intent(out) :: forward_seconds, test_seconds
+    type(matrix_t), pointer :: local
+    type(vector_t), pointer :: local_lift
+    integer :: local_index, local_lift_index, forward_test_rank
+    real(kind=rp) :: started
+
+    forward_seconds = 0.0_rp
+    test_seconds = 0.0_rp
+    forward_test_rank = size(trial_modes,2)
+    if (petrov) forward_test_rank = size(test_modes,2)
+    call neko_scratch_registry%request_matrix(local,local_index, &
+         forward_test_rank,size(trial_modes,2),.true.)
+    call neko_scratch_registry%request_vector(local_lift,local_lift_index, &
+         forward_test_rank,.true.)
+    started = real(MPI_WTIME(),rp)
+    if (petrov) then
+       call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,test_modes, &
+            lift_velocity,local,local_lift)
+    else
+       call rom_assemble_brinkman(weights,mapped,trial_modes,lift_velocity, &
+            local,local_lift)
+    end if
+    forward_seconds = real(MPI_WTIME(),rp)-started
+    if (this%candidate_brinkman%get_nrows() /= local%get_nrows() .or. &
+         this%candidate_brinkman%get_ncols() /= local%get_ncols()) &
+         call this%candidate_brinkman%init(local%get_nrows(),local%get_ncols())
+    if (this%candidate_brinkman_lift%size() /= local_lift%size()) &
+         call this%candidate_brinkman_lift%init(local_lift%size())
+    this%candidate_brinkman%x = local%x
+    this%candidate_brinkman_lift%x = local_lift%x
+
+    if (constrained_test) then
+       started = real(MPI_WTIME(),rp)
+       call rom_assemble_brinkman_petrov(weights,mapped,test_modes,test_modes, &
+            lift_velocity,this%candidate_enriched_brinkman, &
+            this%candidate_objective_enriched_lift)
+       test_seconds = real(MPI_WTIME(),rp)-started
+    end if
+    call neko_scratch_registry%relinquish_matrix(local_index)
+    call neko_scratch_registry%relinquish_vector(local_lift_index)
+    nullify(local,local_lift)
+  end subroutine rom_operators_assemble_candidate_brinkman
 
   !> Build fixed scalar metric/diffusion blocks for adaptive CPU candidates.
   !! The problem driver owns eligibility; this owner receives only the spatial
