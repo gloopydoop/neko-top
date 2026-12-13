@@ -1473,8 +1473,6 @@ contains
   subroutine rom_problem_load_local_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    call this%operators%invalidate_projected_tensor()
-    call this%operators%invalidate_scalar_mixing_cache()
     if (this%uses_dual_basis) then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
        if (this%urans_closure%enabled) call this%urans_closure%receive( &
@@ -1487,6 +1485,7 @@ contains
             simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
+    call this%operators%invalidate_basis_dependent_caches(.false.)
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
          this%basis,this%has_scalar)
     if (this%urans_closure%enabled) call this%urans_closure%receive( &
@@ -1509,9 +1508,7 @@ contains
   subroutine rom_problem_load_local_forward_constrained_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    call this%operators%invalidate_projected_tensor()
-    call this%operators%invalidate_scalar_mixing_cache()
-    call this%operators%invalidate_scalar_transport_cache()
+    call this%operators%invalidate_basis_dependent_caches(.true.)
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
          this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
          this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
@@ -1522,9 +1519,7 @@ contains
   subroutine rom_problem_load_local_petrov_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    call this%operators%invalidate_projected_tensor()
-    call this%operators%invalidate_scalar_mixing_cache()
-    call this%operators%invalidate_scalar_transport_cache()
+    call this%operators%invalidate_basis_dependent_caches(.true.)
     call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
          this%basis,this%admissibility_tolerance,this%has_scalar)
   end subroutine rom_problem_load_local_petrov_basis

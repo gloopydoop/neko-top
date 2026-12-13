@@ -96,6 +96,8 @@ module rom_operators
    contains
      procedure :: invalidate_projected_tensor => &
           rom_operators_invalidate_projected_tensor
+     procedure :: invalidate_basis_dependent_caches => &
+          rom_operators_invalidate_basis_dependent_caches
      procedure :: can_reuse_projected_tensor => &
           rom_operators_can_reuse_projected_tensor
      procedure :: copy_projected_tensor => rom_operators_copy_projected_tensor
@@ -312,6 +314,17 @@ contains
     this%scalar_mixing_cache_lift_revision = -1_i8
   end subroutine rom_operators_invalidate_scalar_mixing_cache
 
+  !> Invalidate reduced spatial caches at a basis reception boundary.
+  !! The standard streamed path retains scalar transport storage for
+  !! revision-keyed replacement; Petrov/constrained transitions also clear it.
+  subroutine rom_operators_invalidate_basis_dependent_caches(this, include_scalar_transport)
+    class(rom_operators_t), intent(inout) :: this
+    logical, intent(in) :: include_scalar_transport
+    call this%invalidate_projected_tensor()
+    call this%invalidate_scalar_mixing_cache()
+    if (include_scalar_transport) call this%invalidate_scalar_transport_cache()
+  end subroutine rom_operators_invalidate_basis_dependent_caches
+
   !> Check the objective cache key for forward and optional test ranks.
   logical function rom_operators_can_reuse_scalar_mixing(this, &
        forward_rank, adjoint_rank, basis_value_revision, &
@@ -448,8 +461,8 @@ contains
   end subroutine rom_operators_assemble_candidate_brinkman
 
   !> Build fixed scalar metric/diffusion blocks for adaptive CPU candidates.
-  !! The problem driver owns eligibility; this owner receives only the spatial
-  !! data needed to build and retain its reduced operator caches.
+  !! Adaptive-candidate eligibility and the spatial data needed to build and
+  !! retain these reduced operator caches are both owned by rom_operators_t.
   subroutine rom_operators_build_scalar_transport_cache(this, weights, &
        scalar_metric_weight, scalar_diffusivity, scalar_modes, scalar_gradients, &
        lift_scalar_gradients, basis_value_revision, basis_storage_revision, &
