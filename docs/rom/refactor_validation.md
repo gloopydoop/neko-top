@@ -3597,3 +3597,14 @@ passes. The memory closure owner diagnostic exits 0 (relative fit residual
 adaptive scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`.
 That smoke uses the algebraic adaptive fixture and does not invoke a streamed
 closure fit; production streamed fitting remains an open G6 check.
+
+## Shared fixed/adaptive initial-state projection (`c5531fa`)
+
+`rom_project_simulation_initial_state` now selects the scalar-aware or
+velocity-only projection and delegates to the existing basis projection and
+reduced Gram solve. Both fixed assembly and adaptive operator reassembly call
+this adapter, removing duplicate dispatch and preserving the same reset Neko
+fields and lift subtraction. The integrated CPU application and diagnostic
+aggregate builds pass. The operator cache revision diagnostic passes; the
+adaptive sensitivity smoke exits 0 with 8 modes and objective
+`1.88349396E+01` (experimental algebraic warning unchanged).

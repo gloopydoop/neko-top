@@ -474,3 +474,5 @@ adaptive smoke pass. Continue CPU architecture work on production closure-fit
 integration and basis role storage; G2/G3/G6/G8 remain open.
 
 Latest source package `a4701ec` moved ordinary streamed reference projection into the basis owner and removed duplicate recovery/weight-staging code from eddy-viscosity and memory fitters. CPU aggregate build, memory owner, cache lifecycle and adaptive smoke pass. No production streamed closure fit was run; continue with independent CPU architecture work and retain G6/G8 as open.
+
+At `c5531fa`, fixed and adaptive assembly share the simulation initial-state projection adapter; CPU aggregate build, cache lifecycle diagnostic and adaptive smoke pass. The latest source is `c5531fa`; G2/G3/G6/G8 remain open.

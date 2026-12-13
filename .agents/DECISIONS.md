@@ -638,3 +638,10 @@ aggregate diagnostics build passes; memory owner and cache diagnostics pass,
 and the adaptive scalar smoke retains 8 modes and objective
 `1.88349396E+01`. No live streamed closure fit ran in these checks, so that
 integration remains open.
+D217 — 2026-12-13 / shared fixed-adaptive initial projection / integrated at
+`c5531fa`: Add a narrow simulation adapter in `rom_initial_projection` that
+selects the optional scalar state/lift and delegates to the existing basis
+projection and reduced Gram solve. Fixed and adaptive reassembly now use the
+same operation, preserving canonical Neko state and lift subtraction. The CPU
+aggregate build, operator cache diagnostic and adaptive scalar smoke pass; the
+smoke retains 8 modes and objective `1.88349396E+01`.
