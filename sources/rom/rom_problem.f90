@@ -1600,24 +1600,9 @@ contains
             simulation%scalars%scalar_fields(1)%scalar%rho, &
             simulation%scalars%scalar_fields(1)%scalar%cp, &
             simulation%scalars%scalar_fields(1)%scalar%lambda_tot,this%scalar_diffusivity)
-       if (this%basis_transform_adaptive .and. NEKO_BCKND_DEVICE == 0) then
-          if (this%forward_constrained_enriched) then
-             call this%operators%build_scalar_transport_cache(this%weights, &
-                  this%basis%scalar_metric_weight,this%scalar_diffusivity, &
-                  this%basis%scalar_modes,this%basis%scalar_gradients, &
-                  this%lift%scalar_gradient_vectors,this%basis%scalar_value_revision, &
-                  this%basis%scalar_storage_revision,this%lift%scalar_staging_revision, &
-                  this%basis%test_scalar_modes,this%basis%test_scalar_gradients)
-          else
-             call this%operators%build_scalar_transport_cache(this%weights, &
-                  this%basis%scalar_metric_weight,this%scalar_diffusivity, &
-                  this%basis%scalar_modes,this%basis%scalar_gradients, &
-                  this%lift%scalar_gradient_vectors,this%basis%scalar_value_revision, &
-                  this%basis%scalar_storage_revision,this%lift%scalar_staging_revision)
-          end if
-       else
-          call this%operators%invalidate_scalar_transport_cache()
-       end if
+       call this%operators%prepare_fixed_scalar_transport_cache(this%basis, &
+            this%weights,this%lift,this%scalar_diffusivity, &
+            this%basis_transform_adaptive,this%forward_constrained_enriched)
     end if
 
     ! The operator owner constructs metrics and the shared fixed spatial blocks.

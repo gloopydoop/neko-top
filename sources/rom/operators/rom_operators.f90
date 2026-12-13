@@ -26,6 +26,7 @@ module rom_operators
        rom_build_symmetric_strains, rom_assemble_urans_closure, &
        rom_assemble_scalar_mass
   use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use rom_overintegration, only: rom_overintegration_t
   implicit none
   private
@@ -105,6 +106,8 @@ module rom_operators
           rom_operators_assemble_molecular_full_stress
      procedure :: build_scalar_transport_cache => &
           rom_operators_build_scalar_transport_cache
+     procedure :: prepare_fixed_scalar_transport_cache => &
+          rom_operators_prepare_fixed_scalar_transport_cache
      procedure :: prepare_scalar_diffusivity => &
           rom_operators_prepare_scalar_diffusivity
      procedure :: uniform_coefficient => rom_operators_uniform_coefficient
@@ -493,6 +496,36 @@ contains
     this%scalar_transport_cache_valid = .true.
     this%scalar_transport_cache_build_seconds = real(MPI_WTIME(), rp) - timer_start
   end subroutine rom_operators_build_scalar_transport_cache
+
+  !> Prepare the fixed scalar blocks used by adaptive CPU candidates.
+  !! Cache eligibility, basis/lift revisions and scalar operator storage all
+  !! belong to this owner; the problem supplies only the active mathematical
+  !! components and whether the current configuration will reuse candidates.
+  subroutine rom_operators_prepare_fixed_scalar_transport_cache(this, basis, &
+       weights, lift, scalar_diffusivity, adaptive_candidates, constrained_enriched)
+    class(rom_operators_t), intent(inout) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights, scalar_diffusivity
+    type(rom_lift_t), intent(in) :: lift
+    logical, intent(in) :: adaptive_candidates, constrained_enriched
+
+    if (adaptive_candidates .and. NEKO_BCKND_DEVICE == 0) then
+       if (constrained_enriched) then
+          call this%build_scalar_transport_cache(weights,basis%scalar_metric_weight, &
+               scalar_diffusivity,basis%scalar_modes,basis%scalar_gradients, &
+               lift%scalar_gradient_vectors,basis%scalar_value_revision, &
+               basis%scalar_storage_revision,lift%scalar_staging_revision, &
+               basis%test_scalar_modes,basis%test_scalar_gradients)
+       else
+          call this%build_scalar_transport_cache(weights,basis%scalar_metric_weight, &
+               scalar_diffusivity,basis%scalar_modes,basis%scalar_gradients, &
+               lift%scalar_gradient_vectors,basis%scalar_value_revision, &
+               basis%scalar_storage_revision,lift%scalar_staging_revision)
+       end if
+    else
+       call this%invalidate_scalar_transport_cache()
+    end if
+  end subroutine rom_operators_prepare_fixed_scalar_transport_cache
 
   !> Clear cached scalar blocks when their basis/operator context is ineligible.
   subroutine rom_operators_invalidate_scalar_transport_cache(this)
