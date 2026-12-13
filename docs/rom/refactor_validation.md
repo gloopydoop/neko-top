@@ -3965,3 +3965,17 @@ After the preceding sensitivity package, the integrated CPU aggregate targets
 `ROM_rugby_ball_diagnostics` and `ROM_low_Re_mini` also build successfully. The
 aggregate was built before `70e7235`; only the affected operator-cache target
 was rebuilt after this metadata change.
+
+## Enriched adjoint rank encapsulation (`a49f80b`)
+
+The basis now keeps its active enriched test rank private and exposes a
+read-only query. All production consumers use the query. The synthetic
+sensitivity diagnostic creates its unequal trial/test dictionaries through
+`set_mode_representations` and `materialize_active_modes`, then tears them down
+through `rom_basis_t%free`.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_diagnostics -j2` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_operator_cache_revision_diagnostic` — exit 0; rank 2/3 repeated-materialization and cache checks pass.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_sensitivity_correlation_diagnostic` — exit 0; 16-case dispatch matrix, raw density, and exact/projected correlations pass.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
+- Independent Terra review confirms all production field reads use the getter, the exported JSON field/value are unchanged, and adaptive reassembly retains the published rank.

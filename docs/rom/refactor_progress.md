@@ -1,8 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `70e7235` (shared assembly, pullback diagnostic, nonorthogonal test API,
-sensitivity-owned adaptive pullback dispatch, and basis-owned enriched test rank);
+implementation: `a49f80b` (shared assembly, pullback diagnostic, nonorthogonal test API,
+sensitivity-owned adaptive pullback dispatch, and encapsulated basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -205,7 +205,15 @@ mismatch`. Neither run is counted as regression evidence.
 Enriched adjoint rank is now published during basis active-mode materialization
 and the fixed/adaptive problem-level writes are removed (`70e7235`). The CPU
 operator-cache/lifecycle diagnostic checks trial rank 2 against test rank 3
-and repeats same-shape constrained-enriched materialization. The targeted app
-and diagnostic build and run pass, and independent Terra review reran the
-diagnostic successfully. Fixed/adaptive problem assembly remain coordinators;
-no equations or supported combinations changed.
+and repeats same-shape constrained-enriched materialization. The targeted
+`neko-top` and diagnostic build and diagnostic run pass. Independent Terra
+review also reran the diagnostic successfully. Fixed/adaptive problem
+assembly remain coordinators; no equations or supported combinations changed.
+
+The enriched adjoint rank is now private to the basis and read through a
+typed query (`a49f80b`). Problem, sensitivity and audit consumers no longer
+inspect basis storage directly; export writes the same field and value. The
+ROM diagnostic aggregate build, operator-cache lifecycle, sensitivity density,
+and adaptive sensitivity smoke pass, with independent Terra review. The
+synthetic sensitivity fixture now initializes and frees basis representations
+through the owner lifecycle.

@@ -820,3 +820,13 @@ repeated same-shape materialization. Target build and run pass; independent
 Terra review also reruns the diagnostic successfully. Terra's fixed-assembly
 review found it is a coordinator, with no remaining substantial mathematics
 to relocate. No equation, role policy or supported configuration changed.
+
+D248 — 2026-12-13 / enriched test-rank encapsulation / integrated at
+`a49f80b`: Make `rom_basis_t%enriched_adjoint_rank` private and expose a
+read-only query. Update problem, sensitivity, and audit consumers; diagnostic
+export retains the same JSON field/value. The synthetic sensitivity fixture
+now establishes its unequal-rank basis and teardown through basis owner
+operations. The full ROM diagnostics aggregate builds; operator-cache,
+sensitivity-correlation, and adaptive-sensitivity CPU diagnostics pass.
+Independent Terra review confirms lifecycle and output behavior. No numerical
+policy or scientific behavior changed.
