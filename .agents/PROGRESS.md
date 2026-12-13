@@ -5,8 +5,8 @@ scientific contract. Read the [canonical phase/gate ledger](../docs/rom/refactor
 [detailed validation record](../docs/rom/refactor_validation.md), and
 [accepted decisions](DECISIONS.md) before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest source commit: `87723ca`; latest integrated
-test/ledger commits: `f5897bb` and `dc82d8b`. Frozen baseline:
+Branch: `ROM_REFACTOR_LUNA`. Latest source commit: `222bddc`; latest integrated
+test commit: `f5897bb`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Tracked working tree is clean.
 Untracked user instructions, archives and closure CSVs are preserved.
 

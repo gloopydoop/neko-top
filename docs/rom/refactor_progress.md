@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `87723ca` (closure-owned lift policy);
+implementation: `222bddc` (closure-owned calibration lifecycle);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -164,7 +164,7 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue CPU architecture work on remaining basis role semantics, objective/constraint simplification and production closure-fit integration. `rom_problem_assemble_fixed` delegates basis preparation,
+Continue CPU architecture work on remaining basis role semantics, objective/constraint simplification, closure lifecycle and production closure-fit integration. `rom_problem_assemble_fixed` delegates basis preparation,
 metrics, spatial assembly, objective-block lifecycle, projection and closure
 fitting to owners; it is a coordinator, so do not relocate it wholesale. The
 compatible fixed-linear closure contract is integrated at `432c961`; auxiliary

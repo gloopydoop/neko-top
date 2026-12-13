@@ -3657,3 +3657,13 @@ The URANS owner diagnostic now explicitly tests the policy argument: its case
 JSON remains `urans_closure.mode=off`, its configured closure owner is enabled,
 and it passes that owner state to `rom_lift_init`. The diagnostic passes,
 covering the production ownership path distinct from standalone JSON fallback.
+
+## Eddy-viscosity calibration lifecycle (`222bddc`)
+
+`rom_eddy_viscosity_closure_t%reset_calibration` now owns clearing only the
+runtime calibration state (`calibrated`, effective ratio, fit error), preserving
+requested ratio, maximum ratio and objective inclusion. `rom_problem_free_arrays`
+uses this method instead of writing closure fields. The integrated CPU
+application/diagnostic aggregate build passes. The memory/eddy closure owner
+diagnostic exits 0, retains the expected fit residual `3.88345e-16`, and checks
+that closure policy is unchanged by reset.

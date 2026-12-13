@@ -675,3 +675,10 @@ JSON set to `off` and the configured closure owner enabled. The lift initializes
 through the owner-provided flag and the existing owner diagnostic still exits
 0 with zero full-stress and projection errors. This verifies the production
 ownership handoff; standalone JSON fallback remains covered by the lift checks.
+D221 — 2026-12-13 / eddy-viscosity calibration lifecycle / integrated at
+`222bddc`: Add `reset_calibration` to the closure owner and replace direct
+problem-driver writes to `calibrated`, `ratio`, and `fit_error`. The operation
+preserves requested ratio, maximum ratio and objective policy. The integrated
+CPU app and diagnostic aggregate build pass; the memory/eddy closure owner
+diagnostic passes with fit residual `3.88345e-16` and verifies policy survives
+calibration reset.
