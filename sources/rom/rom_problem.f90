@@ -286,6 +286,9 @@ module rom_problem
           rom_problem_get_optimizer_policy
      procedure, pass(this), public :: get_performance_metrics => &
           rom_problem_get_performance_metrics
+     procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
+     procedure, pass(this), public :: get_outer_output_directory => &
+          rom_problem_get_outer_output_directory
      procedure, pass(this), public :: begin_basis_fd_diagnostic => &
           rom_problem_begin_basis_fd_diagnostic
      procedure, pass(this), public :: freeze_basis_fd_diagnostic => &
@@ -320,6 +323,19 @@ module rom_problem
   end type rom_problem_t
 
 contains
+
+  !> Expose output paths through the problem facade without exposing its writer.
+  function rom_problem_get_output_root(this) result(path)
+    class(rom_problem_t), intent(in) :: this
+    character(len=:), allocatable :: path
+    path = this%output%get_output_root()
+  end function rom_problem_get_output_root
+
+  function rom_problem_get_outer_output_directory(this) result(path)
+    class(rom_problem_t), intent(in) :: this
+    character(len=:), allocatable :: path
+    path = this%output%get_outer_directory()
+  end function rom_problem_get_outer_output_directory
 
   !> Read a spatially uniform physical coefficient without using a stale host
   !! mirror on an accelerator backend.

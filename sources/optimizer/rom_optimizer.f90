@@ -327,9 +327,9 @@ contains
     call this%rom_problem%get_evaluation_result(evaluation)
     base = [f0, evaluation%scalar_mixing, &
          evaluation%viscous, evaluation%brinkman]
-    directory = trim(this%rom_problem%output%get_output_root())//'/diagnostic_audit'
+    directory = trim(this%rom_problem%get_output_root())//'/diagnostic_audit'
     if (pe_rank == 0) then
-       call mkdir(trim(this%rom_problem%output%get_output_root()))
+       call mkdir(trim(this%rom_problem%get_output_root()))
        call mkdir(directory)
     end if
     path = directory//'/mma_directional_fd.csv'
@@ -495,7 +495,7 @@ contains
     ! its metadata and vector partition describe the actual final basis.
     if (this%diagnostic_audit .and. rom_policy%forward_constrained_enriched .and. &
          .not. this%audit%initialized) then
-       call this%audit%init(trim(this%rom_problem%output%get_output_root())// &
+       call this%audit%init(trim(this%rom_problem%get_output_root())// &
             '/diagnostic_audit', this%rom_problem, this%mma, &
             this%outer_max_iterations, this%inner_iterations, this%tolerance, &
             this%validation_tolerance, this%validation_gradient_tolerance, &
@@ -730,8 +730,9 @@ contains
             max(fom_sensitivity_norm, tiny(1.0_rp))
        sensitivity_cosine = vector_glsc2(fom_initial_gradient, df0dx) / &
             max(fom_sensitivity_norm * rom_sensitivity_norm, tiny(1.0_rp))
-       if (pe_rank == 0 .and. len_trim(this%rom_problem%output%get_outer_directory()) > 0) then
-          sensitivity_comparison_file = trim(this%rom_problem%output%get_outer_directory())// &
+       if (pe_rank == 0 .and. len_trim(this%rom_problem%get_outer_output_directory()) > 0) then
+          sensitivity_comparison_file = &
+               trim(this%rom_problem%get_outer_output_directory())// &
                '/sensitivity_comparison_inner_000.csv'
           open(newunit=sensitivity_unit, file=trim(sensitivity_comparison_file), &
                status='replace', action='write')
