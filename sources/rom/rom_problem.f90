@@ -195,7 +195,7 @@ module rom_problem
      ! orthonormalised.
      integer :: history_outer_iterations = 3
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
-     logical :: enable_output = .true.
+     logical, private :: enable_output = .true.
      logical :: rom_ready = .false.
      logical :: write_trajectory_fields = .false.
      real(kind=rp) :: trajectory_output_interval = 0.5_rp
@@ -288,6 +288,7 @@ module rom_problem
      procedure, pass(this), public :: get_performance_metrics => &
           rom_problem_get_performance_metrics
      procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
+     procedure, pass(this), public :: set_output_enabled => rom_problem_set_output_enabled
      procedure, pass(this), public :: get_outer_output_directory => &
           rom_problem_get_outer_output_directory
      procedure, pass(this), public :: begin_basis_fd_diagnostic => &
@@ -331,6 +332,13 @@ contains
     character(len=:), allocatable :: path
     path = this%output%get_output_root()
   end function rom_problem_get_output_root
+
+  !> Set whether this ROM problem writes iteration output.
+  subroutine rom_problem_set_output_enabled(this, enabled)
+    class(rom_problem_t), intent(inout) :: this
+    logical, intent(in) :: enabled
+    this%enable_output = enabled
+  end subroutine rom_problem_set_output_enabled
 
   function rom_problem_get_outer_output_directory(this) result(path)
     class(rom_problem_t), intent(in) :: this

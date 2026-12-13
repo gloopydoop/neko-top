@@ -157,7 +157,7 @@ contains
     call json_get_or_default(solver_parameters, 'mma.xmin', this%mma_xmin, 0.0_rp)
     call json_get_or_default(solver_parameters, 'mma.xmax', this%mma_xmax, 1.0_rp)
     if (this%inner_iterations < 0) call neko_error('invalid rom_mma inner_iterations')
-    this%rom_problem%enable_output = this%enable_output
+    call this%rom_problem%set_output_enabled(this%enable_output)
 
     call this%base_x%init(design%size())
     call design%get_values(this%base_x)

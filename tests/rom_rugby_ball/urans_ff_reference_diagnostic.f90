@@ -74,7 +74,7 @@ program urans_ff_reference_diagnostic
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
   optimizer%enable_output = .false.
-  optimizer%rom_problem%enable_output = .false.
+  call optimizer%rom_problem%set_output_enabled(.false.)
 
   ! This executes one DNS reference forward and full-space adjoint. The
   ! URANS-POD peer then sends the physical F:F basis and direct closure knots.
