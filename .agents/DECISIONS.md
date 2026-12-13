@@ -796,3 +796,16 @@ the finite-difference estimates agree within about `1.1e-13`. The manufactured
 basis still fails its pressure/admissibility gate; the separately reported
 optimizer-gradient gap remains outside this diagnostic's map-pullback
 acceptance. This narrows the map-pullback finding but does not close G4–G5.
+
+D246 — 2026-12-13 / adaptive sensitivity dispatch ownership / integrated at
+`bd5d1c2`: `rom_sensitivity_compute_density` now returns whether the selected
+source requires the adaptive mode-motion pullback; `rom_problem` dispatches on
+that result instead of repeating source/tau policy. The exact condition and
+validation order are unchanged. CPU `neko-top` and sensitivity-diagnostic
+builds pass; the 16-case source/adaptive/tau truth table, raw-density
+diagnostic, and current-source adaptive smoke pass (8 modes, objective
+`1.88349396E+01`). Terra review passes. A bounded production-step probe was
+not usable: the original mini fixture hits Neko's dummy user-initial-condition
+callback; a `/tmp` uniform-condition copy reaches the existing scalar
+objective shape mismatch. Neither attempt is regression evidence. No
+equations, configuration combinations, or optimizer policy changed.

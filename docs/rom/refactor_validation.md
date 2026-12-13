@@ -3933,3 +3933,17 @@ unchanged.
 
 - `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j2` — exit 0.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_nonorthogonal_dictionary_diagnostic` — exit 0; physical trajectory error `1.1102e-16`, objective error `1.7347e-18`, exact sensitivity error `1.0842e-19`, maximum BDF1 sensitivity FD error `3.0570e-13`.
+
+## Adaptive sensitivity pullback dispatch ownership (`bd5d1c2`)
+
+`rom_sensitivity_compute_density` now returns the adaptive mode-motion
+dispatch decision after its existing source/combinations validation. The
+problem coordinator consumes this result; its duplicated source/tau predicate
+is removed. The predicate is unchanged: adaptive transform enabled, source
+`exact_galerkin` or `exact_algebraic`, and `abs(tau) > 10*epsilon(rp)`.
+
+- `cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_rugby_ball_sensitivity_correlation_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_sensitivity_correlation_diagnostic` from `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` — exit 0; raw density and correlation checks pass. The diagnostic checks all 16 combinations of four sources, adaptive enabled/disabled, and zero/nonzero tau.
+- Rebuilt and ran `ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` on the integrated source — exit 0; 8 modes, objective `1.88349396E+01`; existing experimental algebraic warning retained.
+- Terra review — PASS; source policy and prior validation ordering are equivalent, callers are updated, and G4–G5 remain open.
+- A separate production-step probe did not provide regression evidence. The source mini case requests user initial conditions and stops at Neko's dummy callback. A disposable `/tmp` copy with uniform initial conditions progresses through initialization/projection, then exits at the existing `ROM scalar objective shape mismatch`. No source fixture or production code was changed by these probes.

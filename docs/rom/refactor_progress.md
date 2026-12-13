@@ -1,7 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `e1d4fc6` (shared assembly, strengthened pullback diagnostic, and current nonorthogonal test API);
+implementation: `bd5d1c2` (shared assembly, pullback diagnostic, nonorthogonal test API,
+and sensitivity-owned adaptive pullback dispatch);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -184,3 +185,15 @@ production streamed closure-fit and constrained optimizer comparisons
 unverified until the active old MPMD job finishes and a fresh integrated run
 uses the current source. G2/G3/
 G6/G8 remain partial as recorded above.
+
+The adaptive pullback dispatch decision is now returned by `rom_sensitivity`
+and consumed by the problem coordinator (integrated at `bd5d1c2`). The
+16-case source/adaptive/tau policy diagnostic, raw-density diagnostic and
+current-source one-rank adaptive smoke pass. Terra review confirms the prior
+decision condition and validation order are preserved. Next, review whether
+`rom_problem_assemble_fixed` still contains mathematical ownership or is a
+legitimate coordinator before making further extractions. A bounded production
+step smoke remains unavailable with the current mini fixture: the original
+user-initial-condition case hits Neko's dummy callback, and a disposable
+uniform-condition copy reaches the existing `ROM scalar objective shape
+mismatch`. Neither run is counted as regression evidence.
