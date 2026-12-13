@@ -5,7 +5,7 @@ contract. Read the [canonical phase/gate ledger](../docs/rom/refactor_progress.m
 [detailed validation record](../docs/rom/refactor_validation.md),
 [work package catalogue](PACKAGES.md), and current decisions before resuming.
 
-Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `636e0f3`; URANS, memory and spatial closure
+Branch: `ROM_REFACTOR_LUNA`. Latest integrated source: `82e256f`; URANS, memory and spatial closure
 configuration query boundaries are integrated. Eddy-viscosity state queries
 are validated and being recorded. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`. Preserve untracked user

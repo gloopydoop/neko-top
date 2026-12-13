@@ -3671,7 +3671,7 @@ After `222bddc`, the adaptive scalar smoke exits 0 from
 `/tmp/rom_adaptive_cotangent_workspace_smoke_20261213` with 8 modes and objective
 `1.88349396E+01`; the existing experimental algebraic warning remains.
 
-## URANS closure state query boundary (pending)
+## URANS closure state query boundary (`0476237`)
 
 The activation, received-readiness, and molecular full-stress policy fields in
 `rom_urans_closure_t` are private. `rom_problem` and the URANS diagnostics query
@@ -3686,7 +3686,7 @@ objective `1.88349396E+01`. Independent Terra review passed this access-boundary
 change. Streamed production fitting and constrained optimizer equivalence
 remain unverified.
 
-## Memory closure configuration query boundary (pending)
+## Memory closure configuration query boundary (`fcdd816`)
 
 The enable, history-state and timescale configuration components of
 `rom_memory_closure_t` are private. `rom_problem` reads these through owner
@@ -3698,7 +3698,7 @@ review confirms the same configuration and runtime branching. No recurrence,
 fit, adjoint, compatibility or MPI behavior changed. Streamed production
 fitting remains unverified.
 
-## Spatial closure configuration query boundary (pending)
+## Spatial closure configuration query boundary (`636e0f3`)
 
 The enabled and finite-difference-check settings in `rom_spatial_closure_t` are
 private. `rom_problem`, the streamed-fit owner and the closure diagnostic use
@@ -3709,7 +3709,7 @@ Independent Terra review found no change to activation, compatibility, fit,
 residual or finite-difference policy. The production streamed fit remains
 unverified.
 
-## Eddy-viscosity policy and calibration query boundary (pending)
+## Eddy-viscosity policy and calibration query boundary (`82e256f`)
 
 The requested/effective/max ratios, fit error, objective inclusion and
 calibration status in `rom_eddy_viscosity_closure_t` are private. `rom_problem`
