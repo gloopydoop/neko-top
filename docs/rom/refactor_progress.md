@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `9569b24` (basis-owned adaptive update sequence);
+implementation: `2d23073` (memory closure fit-request ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -76,6 +76,9 @@ narrow basis-owned operation. `rom_problem` retains candidate projection and
 sharing policy, scratch-field scope, diagnostics and timing accumulation.
 CPU basis-transform and adaptive smoke evidence is recorded in the validation
 ledger; vector-potential execution remains unverified.
+The memory closure now owns fit-request selection and disabled-safe explicit
+operator contribution. Its CPU owner diagnostic and integrated aggregate
+build pass; streamed production fitting remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
@@ -90,10 +93,11 @@ whole-routine merge was identified in the read-only review. Closure fitting,
 local configuration checks, adaptive transform/cotangent math, objective
 evaluation, constrained basis handoff and active metric checks now route
 through their owners; their driver routines remain sequencers over narrow
-interfaces. The next implementation target is closure-fit request selection
-still sequenced in the problem driver. Move closure-specific enabled/fitted
-policy behind the closure owner while keeping the distinct fit algorithms and
-their existing inputs. Then pursue remaining G2/G3/G6/G8 integration evidence. Run established integrated
+interfaces. The next implementation target is objective mask/domain lifecycle
+still held by `rom_problem`: move objective-zone masks and measure validation
+into `rom_objective_config_t`, and the volume-zone mask/domain into
+`rom_volume_constraint_t`, while preserving the existing single global
+reduction per measure. Then pursue remaining G2/G3/G6/G8 integration evidence. Run established integrated
 CPU comparisons when the available MPMD resources permit. A pre-existing 2+2
 `ROM_low_Re_mini`/Python SST run is still active on an older executable; it is
 not evidence for the current source and a competing full run is deferred while

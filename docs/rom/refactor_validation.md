@@ -2431,3 +2431,18 @@ smoke passes on a copied fixture with 8 modes and objective
 `1.88349396e+01`; it retains its pre-existing experimental algebraic warning.
 This verifies CPU algebraic adaptive execution only. Vector-potential runtime
 and GPU execution remain unverified.
+
+## Memory closure fit-request ownership (`2d23073`)
+
+`rom_memory_closure_t%needs_fit()` now owns the enabled/unfitted decision.
+`rom_problem` invokes the streamed fitter only when that query requests it and
+always calls the closure's explicit-operator contribution method; the method
+returns without modifying the model when the closure is disabled. The owner
+diagnostic checks enabled/unfitted, fitted, and disabled contribution paths.
+Fit and reduced operator mathematics are unchanged.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+`ROM_rugby_ball_diagnostics` aggregate succeeds. The memory/eddy closure owner
+diagnostic exits 0 with the existing memory fit residual `3.88345e-16` and
+reports `MEMORY_CLOSURE_OWNER_PASSED`. Production streamed fitting remains
+unverified; no accelerator or performance claim is made.
