@@ -18,6 +18,8 @@ module rom_objectives
   use json_file_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_extract_item
   use problem, only: problem_t
+  use design, only: design_t
+  use brinkman_design, only: brinkman_design_t
   use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use rom_operators, only: rom_operators_t
@@ -102,6 +104,7 @@ module rom_objectives
      procedure :: free_mask => rom_volume_constraint_free_mask
      procedure :: value => rom_volume_constraint_value
      procedure :: evaluate => rom_volume_constraint_evaluate
+     procedure :: evaluate_design => rom_volume_constraint_evaluate_design
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
      procedure :: gradient_scale => rom_volume_constraint_gradient_scale
      procedure :: write_gradient => rom_volume_constraint_write_gradient
@@ -644,6 +647,32 @@ contains
          call neko_error('ROM volume constraint vectors have inconsistent sizes')
     value = this%value(vector_glsc3(weights,this%mask,raw_design))
   end function rom_volume_constraint_evaluate
+
+  !> Fetch and integrate the unfiltered design through this constraint owner.
+  function rom_volume_constraint_evaluate_design(this, weights, design) result(value)
+    class(rom_volume_constraint_t), intent(in) :: this
+    type(vector_t), intent(in) :: weights
+    class(design_t), intent(in) :: design
+    real(kind=rp) :: value
+    type(vector_t), pointer :: raw_design
+    integer :: raw_index
+
+    if (.not. this%enabled) then
+       value = this%value(0.0_rp)
+       return
+    end if
+    select type (design)
+    type is (brinkman_design_t)
+       call neko_scratch_registry%request_vector(raw_design,raw_index, &
+            weights%size(),.true.)
+       call design%get_values(raw_design)
+    class default
+       call neko_error('ROM volume constraint requires a Brinkman design')
+    end select
+    value = this%evaluate(weights,raw_design)
+    call neko_scratch_registry%relinquish_vector(raw_index)
+    nullify(raw_design)
+  end function rom_volume_constraint_evaluate_design
 
   !> Return the raw constant MMA density scale before design projection.
   function rom_volume_constraint_gradient_sign(this) result(sign)

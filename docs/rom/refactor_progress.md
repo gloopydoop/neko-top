@@ -234,6 +234,14 @@ exercises distinct equal-rank test spaces, in-place value changes and storage
 revision refresh against direct kernels; it passes within `1e-12`. The CPU
 aggregate builds. Device pointer execution remains unverified.
 
+At the current volume-constraint ownership package, raw design retrieval and
+evaluation are consolidated in `rom_volume_constraint_t%evaluate_design`.
+Candidate assembly and the optimizer-facing constraint path now share that
+owner operation; unmapped design values and their existing disabled-constraint
+results are preserved. The Release CPU app and diagnostics aggregate build.
+Continue by exercising the constraint owner at runtime and reducing remaining
+problem-owned fixed/adaptive assembly; G2/G3/G6/G8 remain partial.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

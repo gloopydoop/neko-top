@@ -2989,3 +2989,12 @@ equal-rank trial and enriched test vectors and verifies both outputs against
 direct kernels before and after in-place updates and a revision change. It
 passes within `1e-12`; the Release CPU app and full diagnostic aggregate build
 pass. GPU pointer execution remains unverified.
+
+## Volume constraint design evaluation ownership (working tree)
+
+`rom_volume_constraint_t%evaluate_design` now retrieves the raw Brinkman
+design and evaluates the configured constraint in one owner call. Candidate
+assembly and the public constraint path use this operation, preserving the
+unmapped design and each caller's disabled-constraint result. The integrated
+Release CPU app and diagnostics aggregate build succeeds. Runtime constraint
+evaluation has not yet been rerun for this package.

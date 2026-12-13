@@ -849,21 +849,8 @@ contains
     class(design_t), intent(in) :: design
     real(kind=rp), intent(out) :: value
     type(matrix_t), intent(inout) :: sensitivity
-    type(vector_t), pointer :: raw_design
-    integer :: raw_index, n
-
-    n = this%weights%size()
     if (this%volume_constraint%enabled) then
-       select type (design)
-       type is (brinkman_design_t)
-          call neko_scratch_registry%request_vector(raw_design,raw_index,n,.true.)
-          call design%get_values(raw_design)
-       class default
-          call neko_error('ROM volume constraint requires a Brinkman design')
-       end select
-       value = this%volume_constraint%evaluate(this%weights,raw_design)
-       call neko_scratch_registry%relinquish_vector(raw_index)
-       nullify(raw_design)
+       value = this%volume_constraint%evaluate_design(this%weights,design)
     else
        value = this%volume_constraint%value(0.0_rp)
     end if
@@ -2048,8 +2035,8 @@ contains
     class(rom_problem_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
     real(kind=rp), intent(out), optional :: volume
-    type(vector_t), pointer :: mapped, raw_design
-    integer :: mapped_index, raw_design_index
+    type(vector_t), pointer :: mapped
+    integer :: mapped_index
     integer :: n
     real(kind=rp) :: timer_start, forward_seconds, test_seconds, objective_constant
 
@@ -2097,18 +2084,13 @@ contains
        ! The production volume constraint integrates the unfiltered design
        ! variable, not the mapped Brinkman coefficient used by the PDE.
        if (this%volume_constraint%enabled) then
-          call neko_scratch_registry%request_vector(raw_design, raw_design_index, &
-               n, .true.)
-          call design%get_values(raw_design)
-          volume = this%volume_constraint%evaluate(this%weights,raw_design)
-          call neko_scratch_registry%relinquish_vector(raw_design_index)
-          nullify(raw_design)
+          volume = this%volume_constraint%evaluate_design(this%weights,design)
        else
           volume = 0.0_rp
        end if
     end if
     call neko_scratch_registry%relinquish_vector(mapped_index)
-    nullify(mapped); nullify(raw_design)
+    nullify(mapped)
   end subroutine rom_problem_assemble_candidate
 
   !> Reassemble all reduced Galerkin operators after a candidate mode update.

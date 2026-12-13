@@ -256,3 +256,10 @@ workspaces to avoid same-rank cross-role cache reuse. The operator diagnostic
 checks distinct equal-rank spaces, in-place value changes and revision refresh
 against direct kernels within `1e-12`; full CPU aggregate builds pass. GPU
 execution remains unverified.
+Resume at the current working tree: `rom_volume_constraint_t%evaluate_design`
+owns raw Brinkman design retrieval plus volume evaluation, replacing duplicate
+fetch logic in `rom_problem`. Aggregate Release CPU app/diagnostic build passes;
+runtime check and commit remain. Then continue fixed/adaptive assembly and
+other substantive incomplete architecture packages. See
+`docs/rom/refactor_progress.md` and `docs/rom/refactor_validation.md` for gate
+status and evidence.
