@@ -157,7 +157,8 @@ spatial fit and may retain a smaller ROM rank. For URANS closure:
   "type": "urans_pod",
   "forward_stream": {"batch_size": 10, "n_modes": 8, "i_stream": 1,
                       "dtype": "double"},
-  "window_duration": 0.05
+  "averaging": {"window_duration": 0.05, "method": "constant"},
+  "turbulent_transport": {"fit_eddy_viscosity": true}
 },
 "optimization": {"solver": {"type": "rom_mma", "rom": {
   "basis": {"forward": "forward", "adjoint": "forward"},
@@ -183,10 +184,28 @@ Ordinary POD and URANS POD share `forward_stream` and `adjoint_stream` for
 equivalent stream controls: `batch_size`, `n_modes`, `i_stream`, `dtype`,
 `write_modes`, and output policy. The adjoint stream inherits omitted common
 values from the forward stream. `adjoint_stream.normalization_exponent` defaults
-to 0.0 and retains its existing weighting meaning. URANS-only
-`window_duration`, `averaging_method`, and closure-fit controls remain at the
-`state_recovery` level. Existing non-ROM state-recovery input remains
-supported.
+to 0.0 and retains its existing weighting meaning. URANS averaging-window and
+turbulent-transport fitting controls are grouped under
+`state_recovery.averaging` and `state_recovery.turbulent_transport`:
+
+```json
+"state_recovery": {
+  "averaging": {"window_duration": 0.05, "method": "constant"},
+  "turbulent_transport": {
+    "fit_eddy_viscosity": true,
+    "scalar_closure": "flux_least_squares",
+    "strain_regularisation": 1.0e-8,
+    "nut_max": 1.0,
+    "gammat_regularisation": 1.0e-8,
+    "gammat_max": 1.0,
+    "turbulent_schmidt": 0.7
+  }
+}
+```
+
+`averaging.method` is `constant` or `piecewise_linear` and defaults to
+`constant`. Transport options keep existing fitting defaults and algorithms.
+Ordinary non-ROM URANS recovery continues to accept its existing flat settings.
 
 ## Acceptance, output and diagnostics
 

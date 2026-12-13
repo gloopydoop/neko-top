@@ -227,6 +227,7 @@ contains
     integer :: adjoint_i_stream
     logical :: stream_adjoint
     logical :: nested_stream
+    logical :: nested_averaging, nested_transport
     character(len=:), allocatable :: averaging_method
 
     nested_stream = params%valid_path('forward_stream')
@@ -235,13 +236,21 @@ contains
     else
        call json_get(params, "n_modes", n_modes)
     end if
-    call json_get(params, "window_duration", window_duration)
-    call json_get_or_default(params, "averaging_method", averaging_method, &
-         "constant")
+    nested_averaging = params%valid_path('averaging.window_duration')
+    nested_transport = params%valid_path('turbulent_transport')
+    if (nested_averaging) then
+       call json_get(params, 'averaging.window_duration', window_duration)
+       call json_get_or_default(params, 'averaging.method', averaging_method, &
+            'constant')
+    else
+       call json_get(params, 'window_duration', window_duration)
+       call json_get_or_default(params, 'averaging_method', averaging_method, &
+            'constant')
+    end if
     averaging_method = trim(lower_string(averaging_method))
     if (averaging_method /= 'constant' .and. &
          averaging_method /= 'piecewise_linear') then
-       call neko_error('state_recovery.averaging_method must be constant or piecewise_linear')
+       call neko_error('state_recovery.averaging.method must be constant or piecewise_linear')
     end if
     if (nested_stream) then
        call json_get_or_default(params, "forward_stream.dtype", dtype, "double")
@@ -252,9 +261,16 @@ contains
     end if
     ! URANS-POD snapshots contain all applicable closure fields by default.
     ! An explicit false/off value remains available as an opt-out.
-    call json_get_or_default(params, "fit_eddy_viscosity", fit_eddy_viscosity, .true.)
-    call json_get_or_default(params, "scalar_closure", scalar_closure, &
-         "flux_least_squares")
+    if (nested_transport) then
+       call json_get_or_default(params, 'turbulent_transport.fit_eddy_viscosity', &
+            fit_eddy_viscosity, .true.)
+       call json_get_or_default(params, 'turbulent_transport.scalar_closure', &
+            scalar_closure, 'flux_least_squares')
+    else
+       call json_get_or_default(params, 'fit_eddy_viscosity', fit_eddy_viscosity, .true.)
+       call json_get_or_default(params, 'scalar_closure', scalar_closure, &
+            'flux_least_squares')
+    end if
     fit_scalar_diffusivity = trim(lower_string(scalar_closure)) .ne. 'off' .and. &
          trim(lower_string(scalar_closure)) .ne. 'none'
     stream_adjoint = params%valid_path('adjoint_stream')

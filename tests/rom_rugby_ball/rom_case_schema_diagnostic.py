@@ -62,6 +62,10 @@ def main() -> None:
         if recovery["type"] == "urans_pod":
             assert isinstance(recovery.get("forward_stream"), dict)
             assert isinstance(recovery.get("adjoint_stream", {}), dict)
+            assert isinstance(recovery.get("averaging"), dict)
+            assert isinstance(recovery.get("turbulent_transport"), dict)
+            assert "window_duration" not in recovery
+            assert "fit_eddy_viscosity" not in recovery
     assert set(SUPPORTED_BASIS_PAIRS) == {
         ("forward", "forward"), ("forward", "adjoint"),
         ("forward", "enriched"), ("enriched", "enriched"),

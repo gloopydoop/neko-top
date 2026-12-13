@@ -78,6 +78,22 @@ def main() -> None:
     assert urans.rom_basis_enabled and urans.rom_closure_enabled
     assert urans.rom_objective_statistics == "mean_only"
     assert urans.adjoint_stream_cadence == 80
+    assert urans.window_duration == 0.05
+    assert urans.averaging_method == "constant"
+    assert urans.closure_regularisation == 1.0e-8
+    assert urans.closure_nut_max == 1.0
+
+    invalid_urans = load_case(urans_path)
+    invalid_urans["state_recovery"]["turbulent_transport"]["unknown"] = True
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "invalid_urans.case"
+        path.write_text(json.dumps(invalid_urans), encoding="utf-8")
+        try:
+            load_urans_config(str(path))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unknown URANS turbulent-transport setting was accepted")
 
     # An ordinary non-ROM POD case retains the previous flat recovery inputs.
     ordinary = load_case(pod_cases[0])
@@ -102,6 +118,10 @@ def main() -> None:
     stream = recovery.pop("forward_stream")
     recovery.update({key: stream[key] for key in ("batch_size", "n_modes", "dtype")})
     recovery.pop("adjoint_stream", None)
+    averaging = recovery.pop("averaging")
+    recovery["window_duration"] = averaging["window_duration"]
+    recovery["averaging_method"] = averaging["method"]
+    recovery.update(recovery.pop("turbulent_transport"))
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "ordinary_urans.case"
         path.write_text(json.dumps(ordinary_urans), encoding="utf-8")

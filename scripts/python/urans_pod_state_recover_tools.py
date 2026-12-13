@@ -250,6 +250,75 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         raise ValueError("optimization.solver.rom.closures[].objective_statistics must be reference or mean_only")
     solver = case.get("optimization", {}).get("solver", {})
     rom_basis_enabled = isinstance(solver, dict) and str(solver.get("type", "")).strip() == "rom_mma"
+    if rom_basis_enabled:
+        if state_recovery.get("type") != "urans_pod":
+            raise ValueError("ROM URANS recovery requires state_recovery.type=urans_pod")
+        allowed_recovery = {
+            "type", "forward_stream", "adjoint_stream", "debug", "averaging",
+            "turbulent_transport",
+        }
+        unknown = set(state_recovery) - allowed_recovery
+        if unknown:
+            raise ValueError(f"unsupported state_recovery fields for ROM URANS: {sorted(unknown)}")
+        averaging = state_recovery.get("averaging", {})
+        transport = state_recovery.get("turbulent_transport", {})
+        if not isinstance(averaging, dict):
+            raise ValueError("state_recovery.averaging must be an object")
+        if not isinstance(transport, dict):
+            raise ValueError("state_recovery.turbulent_transport must be an object")
+        unknown = set(averaging) - {"window_duration", "method"}
+        if unknown:
+            raise ValueError(f"unsupported state_recovery.averaging fields: {sorted(unknown)}")
+        transport_fields = {
+            "fit_eddy_viscosity", "strain_regularisation", "nut_max",
+            "closure_field_scale", "scalar_closure", "gammat_regularisation",
+            "gammat_max", "gammat_field_scale", "turbulent_schmidt",
+            "closure_inner_product_weight", "closure_inner_product_epsilon",
+        }
+        unknown = set(transport) - transport_fields
+        if unknown:
+            raise ValueError(
+                f"unsupported state_recovery.turbulent_transport fields: {sorted(unknown)}"
+            )
+        if "window_duration" not in averaging:
+            raise ValueError("state_recovery.averaging.window_duration is required for URANS POD")
+        if "fit_eddy_viscosity" in transport and not isinstance(
+            transport["fit_eddy_viscosity"], bool
+        ):
+            raise ValueError(
+                "state_recovery.turbulent_transport.fit_eddy_viscosity must be a JSON boolean"
+            )
+        if "debug" in state_recovery and not isinstance(state_recovery["debug"], bool):
+            raise ValueError("state_recovery.debug must be a JSON boolean")
+        window_duration = averaging["window_duration"]
+        if (isinstance(window_duration, bool) or not isinstance(window_duration, (int, float))
+                or not np.isfinite(float(window_duration)) or window_duration <= 0.0):
+            raise ValueError("state_recovery.averaging.window_duration must be finite and positive")
+        averaging_method = averaging.get("method", "constant")
+        if averaging_method not in ("constant", "piecewise_linear"):
+            raise ValueError(
+                "state_recovery.averaging.method must be constant or piecewise_linear"
+            )
+        for key in transport_fields - {"fit_eddy_viscosity", "scalar_closure"}:
+            value = transport.get(key)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not np.isfinite(float(value))
+            ):
+                raise ValueError(
+                    f"state_recovery.turbulent_transport.{key} must be a finite number"
+                )
+        if "scalar_closure" in transport and transport["scalar_closure"] not in (
+            "off", "flux_least_squares", "schmidt"
+        ):
+            raise ValueError(
+                "state_recovery.turbulent_transport.scalar_closure must be off, "
+                "flux_least_squares, or schmidt"
+            )
+    else:
+        # Preserve the existing flat non-ROM URANS recovery interface.
+        averaging = state_recovery
+        transport = state_recovery
     forward_stream = state_recovery.get("forward_stream")
     if forward_stream is None:
         if rom_basis_enabled:
@@ -290,6 +359,10 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
                                           not isinstance(adjoint_stream[key], int) or
                                           adjoint_stream[key] < 1):
                 raise ValueError(f"state_recovery.adjoint_stream.{key} must be a positive integer")
+        if "dtype" in adjoint_stream and adjoint_stream["dtype"] not in ("single", "double"):
+            raise ValueError("state_recovery.adjoint_stream.dtype must be single or double")
+        if "write_modes" in adjoint_stream and not isinstance(adjoint_stream["write_modes"], bool):
+            raise ValueError("state_recovery.adjoint_stream.write_modes must be a JSON boolean")
     rom_mean_enabled = True
     adjoint_fluid = case.get("case", {}).get("adjoint_fluid", {})
     adjoint_scalar = case.get("case", {}).get("adjoint_scalar", {})
@@ -371,6 +444,63 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         forward_stream.get("output_file_name", "POD_modes")
     ).strip()
 
+    window_duration = float(
+        averaging.get("window_duration", state_recovery.get("window_duration", 0.0))
+    )
+    averaging_method = str(
+        averaging.get("method", state_recovery.get("averaging_method", "constant"))
+    ).strip().lower()
+    closure_enabled = as_bool(
+        transport.get("fit_eddy_viscosity", state_recovery.get("fit_eddy_viscosity")),
+        True,
+    )
+    closure_regularisation = float(
+        transport.get(
+            "strain_regularisation",
+            state_recovery.get("strain_regularisation", 1.0e-12),
+        )
+    )
+    closure_nut_max = transport.get("nut_max", state_recovery.get("nut_max"))
+    closure_field_scale = float(
+        transport.get("closure_field_scale", state_recovery.get("closure_field_scale", 1.0))
+    )
+    scalar_closure = str(
+        transport.get(
+            "scalar_closure", state_recovery.get("scalar_closure", "flux_least_squares")
+        )
+    ).lower()
+    gammat_regularisation = float(
+        transport.get(
+            "gammat_regularisation",
+            transport.get(
+                "strain_regularisation",
+                state_recovery.get(
+                    "gammat_regularisation",
+                    state_recovery.get("strain_regularisation", 1.0e-12),
+                ),
+            ),
+        )
+    )
+    gammat_max = transport.get("gammat_max", state_recovery.get("gammat_max"))
+    gammat_field_scale = float(
+        transport.get("gammat_field_scale", state_recovery.get("gammat_field_scale", 1.0))
+    )
+    turbulent_schmidt = float(
+        transport.get("turbulent_schmidt", state_recovery.get("turbulent_schmidt", 0.7))
+    )
+    closure_inner_product_weight = float(
+        transport.get(
+            "closure_inner_product_weight",
+            state_recovery.get("closure_inner_product_weight", 0.0),
+        )
+    )
+    closure_inner_product_epsilon = float(
+        transport.get(
+            "closure_inner_product_epsilon",
+            state_recovery.get("closure_inner_product_epsilon", 1.0e-12),
+        )
+    )
+
     cfg = PODConfig(
         batch_size=int(forward_stream["batch_size"]),
         keep_modes=int(forward_stream["n_modes"]),
@@ -381,42 +511,23 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         mode_output_file_name=mode_output_file_name,
         include_scalar=include_scalar,
         debug=as_bool(state_recovery.get("debug")),
-        window_duration=float(state_recovery["window_duration"]),
-        averaging_method=str(
-            state_recovery.get("averaging_method", "constant")
-        ).strip().lower(),
-        closure_enabled=as_bool(
-            state_recovery.get("fit_eddy_viscosity"), True
-        ),
-        closure_regularisation=float(
-            state_recovery.get("strain_regularisation", 1.0e-12)
-        ),
+        window_duration=window_duration,
+        averaging_method=averaging_method,
+        closure_enabled=closure_enabled,
+        closure_regularisation=closure_regularisation,
         closure_nut_max=(
-            float(state_recovery["nut_max"])
-            if state_recovery.get("nut_max") is not None else None
+            float(closure_nut_max) if closure_nut_max is not None else None
         ),
-        closure_field_scale=float(state_recovery.get("closure_field_scale", 1.0)),
-        scalar_closure=str(
-            state_recovery.get(
-                "scalar_closure",
-                "flux_least_squares",
-            )
-        ).lower(),
-        gammat_regularisation=float(
-            state_recovery.get("gammat_regularisation", state_recovery.get("strain_regularisation", 1.0e-12))
-        ),
+        closure_field_scale=closure_field_scale,
+        scalar_closure=scalar_closure,
+        gammat_regularisation=gammat_regularisation,
         gammat_max=(
-            float(state_recovery["gammat_max"])
-            if state_recovery.get("gammat_max") is not None else None
+            float(gammat_max) if gammat_max is not None else None
         ),
-        gammat_field_scale=float(state_recovery.get("gammat_field_scale", 1.0)),
-        turbulent_schmidt=float(state_recovery.get("turbulent_schmidt", 0.7)),
-        closure_inner_product_weight=float(
-            state_recovery.get("closure_inner_product_weight", 0.0)
-        ),
-        closure_inner_product_epsilon=float(
-            state_recovery.get("closure_inner_product_epsilon", 1.0e-12)
-        ),
+        gammat_field_scale=gammat_field_scale,
+        turbulent_schmidt=turbulent_schmidt,
+        closure_inner_product_weight=closure_inner_product_weight,
+        closure_inner_product_epsilon=closure_inner_product_epsilon,
         rom_closure_enabled=rom_closure_enabled,
         fom_closure_enabled=fom_closure_enabled,
         direct_closure_enabled=direct_closure_enabled,

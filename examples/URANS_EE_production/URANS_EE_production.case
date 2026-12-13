@@ -284,17 +284,21 @@
     "unsteady": true,
     "state_recovery": {
     "type": "urans_pod",
-    "window_duration": 0.5,
+    "averaging": {
+        "window_duration": 0.5,
+        "method": "piecewise_linear"
+    },
     "adjoint_stream": {
         "i_stream": 80
     },
-    "averaging_method": "piecewise_linear",
-    "fit_eddy_viscosity": true,
-    "scalar_closure": "flux_least_squares",
-    "strain_regularisation": 1e-08,
-    "gammat_regularisation": 1e-08,
-    "nut_max": 1.0,
-    "gammat_max": 1.0,
+    "turbulent_transport": {
+        "fit_eddy_viscosity": true,
+        "scalar_closure": "flux_least_squares",
+        "strain_regularisation": 1e-08,
+        "gammat_regularisation": 1e-08,
+        "nut_max": 1.0,
+        "gammat_max": 1.0
+    },
     "forward_stream": {
         "batch_size": 10,
         "n_modes": 8,
