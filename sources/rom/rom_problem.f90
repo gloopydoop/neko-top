@@ -1676,30 +1676,23 @@ contains
     this%operators%scalar_mixing_cache_valid = .false.
     if (this%uses_dual_basis) then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
-       call rom_problem_receive_urans_closure(this, simulation)
+       if (this%urans_closure%enabled) call this%urans_closure%receive( &
+            simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
     if (this%petrov_galerkin) then
        call rom_problem_load_local_petrov_basis(this, simulation)
-       call rom_problem_receive_urans_closure(this, simulation)
+       if (this%urans_closure%enabled) call this%urans_closure%receive( &
+            simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
          this%basis,this%has_scalar)
-    call rom_problem_receive_urans_closure(this, simulation)
+    if (this%urans_closure%enabled) call this%urans_closure%receive( &
+         simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
     ! The received matrix is host staging.  Retained mode vectors are uploaded
     ! once by assemble_fixed at the basis-refresh boundary.
   end subroutine rom_problem_load_local_basis
-
-  !> Receive direct closure data after the selected physical basis payload.
-  !! The order is shared by F:F and equal-space E:E basis handoffs.
-  subroutine rom_problem_receive_urans_closure(this, simulation)
-    class(rom_problem_t), intent(inout) :: this
-    type(simulation_t), intent(inout) :: simulation
-    if (.not. this%urans_closure%enabled) return
-    call this%urans_closure%receive(simulation%state_recover, &
-         simulation%current_design_iteration, this%has_scalar)
-  end subroutine rom_problem_receive_urans_closure
 
   !> Receive forward and adjoint POD spaces and construct
   !! the forward POD space V_f and the independently streamed adjoint POD
