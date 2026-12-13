@@ -134,6 +134,8 @@ module rom_basis
      procedure, pass(this) :: reference_trial_mode => rom_basis_reference_trial_mode
      procedure, pass(this) :: test_reference_shares_trial => &
           rom_basis_test_reference_shares_trial
+     procedure, pass(this) :: active_modes_can_share => &
+          rom_basis_active_modes_can_share
      procedure, pass(this) :: has_independent_test_reference => &
           rom_basis_has_independent_test_reference
      procedure, pass(this) :: save_reference => rom_basis_save_reference
@@ -742,9 +744,8 @@ contains
          this%n_rows /= n*merge(4,3,has_scalar) .or. &
          this%test_basis%n_rows /= this%n_rows) call neko_error( &
          'ROM active mode materialization received inconsistent dictionary dimensions')
-    shared_trial_test_modes = this%test_basis%aliases_trial .and. &
-         .not. petrov_galerkin .and. &
-         .not. forward_constrained_enriched .and. e == r
+    shared_trial_test_modes = this%active_modes_can_share(petrov_galerkin, &
+         forward_constrained_enriched)
     call this%free_working_velocity()
     call this%free_working_scalar()
     allocate(this%velocity_modes(3,r))
@@ -845,6 +846,17 @@ contains
        this%scalar_storage_revision = this%scalar_storage_revision + 1_i8
     end if
   end subroutine rom_basis_materialize_active_modes
+
+  !> Report whether the current trial and test selections may share active
+  !! vector storage under the requested operator roles.
+  logical function rom_basis_active_modes_can_share(this, petrov_galerkin, &
+       forward_constrained_enriched) result(can_share)
+    class(rom_basis_t), intent(in) :: this
+    logical, intent(in) :: petrov_galerkin, forward_constrained_enriched
+    can_share = this%test_basis%aliases_trial .and. .not. petrov_galerkin .and. &
+         .not. forward_constrained_enriched .and. &
+         this%n_modes == this%test_basis%n_modes
+  end function rom_basis_active_modes_can_share
 
   !> Copy a row interval from the selected test dictionary into caller storage.
   !! An aliased equal-space representation has no second spatial allocation.

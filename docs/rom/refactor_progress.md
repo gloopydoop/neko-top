@@ -404,3 +404,9 @@ The candidate field-output path now uses the basis owner's velocity and scalar
 reconstruction operations rather than duplicating mode expansion in the
 problem driver. CPU app build and adaptive scalar smoke pass; full output
 schema/replay validation remains in G8.
+
+The basis now answers whether active trial/test vector tables may share
+storage; materialization and adaptive updates use the same owner predicate.
+The cache/basis ownership diagnostic passes, including Galerkin sharing and
+Petrov/constrained rejection cases. G2's larger transpose/admissibility and
+constrained handoff checks remain open.

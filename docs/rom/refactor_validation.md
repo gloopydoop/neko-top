@@ -3248,3 +3248,13 @@ spatial modes; output sampling order and lift inclusion are unchanged. The CPU
 app builds and the adaptive scalar smoke exits 0 with the established 8-mode
 objective `1.88349396E+01`. The smoke validates the common basis/output
 reconstruction path but is not a full serialized-output schema comparison.
+
+## Active trial/test mode sharing policy
+
+`rom_basis_t%active_modes_can_share` now owns the policy for aliasing active
+trial/test vector storage. Both materialization and adaptive update sequencing
+query that predicate; the problem driver no longer inspects basis storage
+metadata to recreate the rule. The operator cache revision diagnostic covers
+equal Galerkin storage sharing and the Petrov/constrained cases where sharing
+is disallowed. The CPU app and diagnostic target build; the diagnostic exits 0
+with the existing basis ownership/cache checks.

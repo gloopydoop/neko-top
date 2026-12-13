@@ -2019,7 +2019,7 @@ contains
     integer :: ratio_index, reference_difference_index
     integer :: transform_factor_index
     integer :: field_index, gx_index, gy_index
-    integer :: n, r, e
+    integer :: n
     real(kind=rp) :: timer_start
     real(kind=rp) :: apply_seconds, gradient_seconds
     logical :: shared_trial_test_modes
@@ -2030,11 +2030,8 @@ contains
     if (.not. associated(this%simulation)) call neko_error( &
          'design-dependent ROM has no bound simulation mesh')
     n = mapped%size()
-    r = size(this%basis%velocity_modes, 2)
-    e = size(this%basis%test_velocity_modes, 2)
-    shared_trial_test_modes = this%basis%test_basis%aliases_trial .and. &
-         .not. this%petrov_galerkin .and. &
-         .not. this%forward_constrained_enriched .and. e == r
+    shared_trial_test_modes = this%basis%active_modes_can_share( &
+         this%petrov_galerkin,this%forward_constrained_enriched)
     if (n /= this%basis%transform_reference_size()) call neko_error( &
          'design-dependent ROM mapped field has the wrong size')
     call neko_scratch_registry%request_vector(ratio, ratio_index, n, .true.)

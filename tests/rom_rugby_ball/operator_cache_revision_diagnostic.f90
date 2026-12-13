@@ -332,6 +332,10 @@ program rom_operator_cache_revision_diagnostic
        size(basis%pod_overlap_forward,1) /= 2 .or. &
        size(basis%pod_overlap_adjoint,1) /= 2) &
        error stop 'ROM constrained family owner changed independent F/A composition'
+  if (.not. basis%active_modes_can_share(.false.,.false.) .or. &
+       basis%active_modes_can_share(.true.,.false.) .or. &
+       basis%active_modes_can_share(.false.,.true.)) &
+       error stop 'ROM basis active trial/test sharing policy is inconsistent'
   call basis%materialize_active_modes(2,.false.,.false.,.false.,shared_trial_test_modes)
   if (.not. shared_trial_test_modes .or. &
        .not. associated(basis%test_velocity_modes,basis%velocity_modes) .or. &
