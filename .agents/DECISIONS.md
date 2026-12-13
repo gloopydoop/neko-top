@@ -776,3 +776,12 @@ Petrov, scalar-enable, overintegration, and cache-reuse policy explicitly.
 Independent Terra review identified and verified the explicit scalar-enable
 repair. CPU build, assembly equivalence, cache-revision diagnostic, and
 adaptive scalar smoke pass. No operator equation or assembly order changed.
+
+D244 — 2026-12-13 / shared enriched-test spatial assembly / integrated at
+`92050b9`: Route fixed and adaptive constrained-enriched test-space spatial
+blocks through a common operator-owned helper. Test velocity/scalar selections,
+fixed dealiasing/overintegration, adaptive cache-reuse policy, and assembly
+order are preserved. Terra review and the CPU build, one-rank assembly
+equivalence (`4.23e-16` maximum versus `5e-13`), cache revision diagnostic,
+and adaptive scalar smoke all pass. Full G3 formulation/MPI/GPU coverage
+remains open.

@@ -3877,3 +3877,17 @@ dealiasing flags.
 - Operator cache revision diagnostic — exit 0.
 - Adaptive sensitivity smoke — exit 0; 8 modes, objective `1.88349396e+01`, existing experimental algebraic warning retained.
 - Independent Terra review — PASS after adding explicit `has_scalar` forwarding, including the false-with-scalar-inputs edge case. GPU verification remains unavailable.
+
+## Shared enriched-test spatial assembly (`92050b9`)
+
+Fixed and adaptive constrained-enriched test blocks now use a common operator
+owner helper. The fixed path retains its dealiasing and overintegration
+arguments; adaptive retains its absent overintegration path and scalar cache
+reuse flag. The selected test velocity/scalar vectors and assembly order are
+unchanged.
+
+- CPU build of `neko-top`, `ROM_rugby_ball_diagnostics`, and focused diagnostics — exit 0.
+- One-rank CPU assembly equivalence — exit 0; maximum relative Frobenius error `4.23e-16` versus `5e-13` tolerance.
+- Operator cache revision diagnostic — exit 0.
+- Adaptive scalar sensitivity smoke — exit 0; 8 modes, objective `1.88349396e+01`, existing experimental warning retained.
+- Independent Terra review — PASS for the bounded extraction. Full G3 formulation, MPI and GPU coverage remains unverified.

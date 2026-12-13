@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `4a2203c` (shared fixed/adaptive forward spatial assembly);
+implementation: `92050b9` (shared fixed/adaptive spatial assembly);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -173,7 +173,8 @@ and volume constraint mask/measure are private to their owners. ROM output polic
 problem driver and exposed through its optimizer facade. Next inspect the remaining
 large problem routines for responsibilities not yet owned by basis/operators/
 sensitivity. Fixed and adaptive forward-space contraction calls now share one
-operator-owned implementation while retaining separate cache/metric lifecycles.
+operator-owned implementation; constrained-enriched test-space contractions
+also share an owner helper, with separate cache/metric lifecycles retained.
 Next continue the broader assembly and closure ownership review; the remaining
 driver routines are largely coordinators, so further movement must add a real
 mathematical owner. Keep
