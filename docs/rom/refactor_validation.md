@@ -4195,3 +4195,16 @@ the canonical interface explicitly rejects; therefore that run cannot serve as
 an apples-to-apples frozen reference after the configuration redesign. The
 canonical F:E run remains useful as end-to-end execution coverage, with this
 method difference recorded.
+
+## Fixed-transformation option cleanup (working tree)
+
+Removed no-op `tau` and `differentiate: false` fields from fixed (`none`)
+transformations in three ROM CASEs. The shared schema now accepts only the
+transformation type for `none`; adaptive transform parameters retain their
+existing defaults and meanings. Both prepared canonical E:E/F:E cases now omit
+the entire transformation object when fixed.
+
+- Schema diagnostic rejects irrelevant fixed-transform parameters — PASS.
+- Six-example CASE schema and Python POD/URANS parser diagnostics — PASS.
+- Non-ROM flat POD compatibility — PASS.
+- `git diff --check` — PASS.

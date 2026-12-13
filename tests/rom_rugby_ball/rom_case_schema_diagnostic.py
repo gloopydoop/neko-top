@@ -91,6 +91,7 @@ def main() -> None:
         {"unknown_setting": 1},
         {"basis": {"forward": 1}},
         {"basis": {"forward": "Forward"}},
+        {"basis": {"transformation": {"type": "none", "differentiate": False}}},
         {"basis": {"transformation": {"differentiate": "true"}}},
         {"dealias": "false"},
         {"closures": [{"type": "memory", "use_history": "true"}]},

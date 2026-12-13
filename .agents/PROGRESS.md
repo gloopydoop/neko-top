@@ -90,3 +90,9 @@ diagnostic. The prepared
 canonical F:E case uses ordinary POD with no closure: the available frozen F:E
 fixture paired URANS-POD with its URANS closure disabled, which the canonical
 interface rejects, so that comparison cannot be scientifically identical.
+
+Removed redundant `tau=1` and `differentiate=false` settings from fixed
+transformation objects in the remaining ROM examples. The resolver rejects
+these irrelevant settings for `type: none`, while preserving adaptive defaults.
+Updated both prepared canonical E:E/F:E cases to omit fixed transformation
+settings. Schema and ordinary non-ROM parser diagnostics pass.

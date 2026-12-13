@@ -101,8 +101,9 @@ their current methods require one reference window.
 ```
 
 Transformation types are `none`, `algebraic`, `projected`, and
-`vector_potential`. The type defaults to `none`, `tau` to 1, and
-`differentiate` to false. Only the implemented compatible combinations are
+`vector_potential`. The type defaults to `none`. `tau` (default 1) and
+`differentiate` (default false) apply to adaptive transformations; do not
+specify them for `none`. Only the implemented compatible combinations are
 accepted. Sensitivity-source metadata is derived by the implementation. The
 ROM time scheme remains BDF1; pressure treatment remains solenoidal Galerkin.
 Projection defaults to pressure projection with tolerance `1e-8`; solver

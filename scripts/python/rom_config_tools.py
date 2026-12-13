@@ -165,6 +165,11 @@ def derive_rom_transform(
             "optimization.solver.rom.basis.transformation.type must be one of "
             "none, algebraic, projected, vector_potential"
         )
+    if transform == "none" and ("tau" in transform_cfg or "differentiate" in transform_cfg):
+        raise ValueError(
+            "optimization.solver.rom.basis.transformation accepts only type "
+            "when type is 'none'; tau and differentiate apply to adaptive transforms"
+        )
     tau_raw = transform_cfg.get("tau", 1.0)
     if isinstance(tau_raw, bool) or not isinstance(tau_raw, (int, float)):
         raise ValueError("basis.transformation.tau must be finite and nonnegative")

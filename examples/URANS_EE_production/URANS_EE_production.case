@@ -346,11 +346,6 @@
     "basis": {
         "forward": "enriched",
         "adjoint": "enriched",
-        "transformation": {
-            "type": "none",
-            "tau": 1.0,
-            "differentiate": false
-        },
         "history": {
             "type": "exponential",
             "forgetting_factor": 0.7,
