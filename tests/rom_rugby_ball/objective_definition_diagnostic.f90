@@ -20,6 +20,7 @@ program rom_objective_definition_diagnostic
        rom_objective_pullback_moments_t
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use user, only: user_setup
   use utils, only: neko_error
@@ -57,13 +58,20 @@ program rom_objective_definition_diagnostic
     type(rom_objective_values_t) :: values_check
     type(rom_objective_pullback_moments_t) :: pullback_moments_check
     type(rom_operators_t) :: operators_check
+    type(rom_operators_t) :: assembly_operators_check
     type(rom_basis_t) :: basis_check
+    type(rom_basis_t) :: assembly_basis_check
+    type(rom_lift_t) :: assembly_lift_check
     type(matrix_t) :: states_check, running_check, cost_aa_check
     type(matrix_t) :: enriched_running_check
     type(matrix_t) :: mass_check, cached_scalar_check
     type(vector_t) :: terminal_check, enriched_terminal_check, cost_a_check
     type(vector_t) :: weights_check
     type(vector_t), target :: velocity_mode_check(1,1), scalar_mode_check(1)
+    type(vector_t), target :: assembly_velocity_modes(3,1)
+    type(vector_t), target :: assembly_velocity_gradients(3,1,3)
+    type(vector_t) :: assembly_mask
+    integer :: j
     real(kind=rp) :: expected_value, expected_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
     real(kind=rp) :: family_norms(2), family_crosses(2)
@@ -119,6 +127,39 @@ program rom_objective_definition_diagnostic
     call basis_check%assemble_trial_metric(weights_check,mass_check,cached_scalar_check)
     if (abs(mass_check%x(1,1)-34.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM cached state mass assembly changed its scalar metric')
+
+    ! Exercise the objective owner's production assembly path and CPU cache.
+    call assembly_mask%init(1); assembly_mask%x = 3.0_rp
+    do i = 1,3
+       call assembly_velocity_modes(i,1)%init(1)
+       assembly_velocity_modes(i,1)%x = 0.0_rp
+       do j = 1,3
+          call assembly_velocity_gradients(i,1,j)%init(1)
+          assembly_velocity_gradients(i,1,j)%x = 0.0_rp
+          call assembly_lift_check%gradient_vectors(i,j)%init(1)
+          assembly_lift_check%gradient_vectors(i,j)%x = 0.0_rp
+       end do
+    end do
+    assembly_velocity_gradients(1,1,1)%x = 4.0_rp
+    assembly_lift_check%gradient_vectors(1,1)%x = 1.0_rp
+    assembly_basis_check%velocity_modes => assembly_velocity_modes
+    assembly_basis_check%velocity_gradients => assembly_velocity_gradients
+    call assembly_operators_check%mass%init(1,1)
+    config_check%has_viscous = .true.
+    config_check%viscous_mask = assembly_mask
+    call config_check%assemble_operators(assembly_operators_check, &
+         assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
+    if (abs(assembly_operators_check%viscous_constant%x(1)-3.0_rp) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(assembly_operators_check%viscous_linear%x(1)-12.0_rp) > &
+         10.0_rp*epsilon(1.0_rp) .or. &
+         abs(assembly_operators_check%viscous_quadratic%x(1,1)-48.0_rp) > &
+         10.0_rp*epsilon(1.0_rp)) &
+         call neko_error('ROM objective owner changed viscous operator assembly')
+    call config_check%assemble_operators(assembly_operators_check, &
+         assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
+    if (assembly_operators_check%scalar_mixing_cache_hit /= 1.0_rp) &
+         call neko_error('ROM objective owner did not reuse its CPU scalar cache')
     allocate(family_modes(6,2),family_mass(2))
     family_modes = 0.0_rp; family_mass = 1.0_rp
     family_modes(1,1) = 1.0_rp
@@ -136,11 +177,23 @@ program rom_objective_definition_diagnostic
     call weights_check%free(); call velocity_mode_check(1,1)%free()
     call scalar_mode_check(1)%free(); call mass_check%free()
     call cached_scalar_check%free()
+    call assembly_mask%free()
+    do i = 1,3
+       call assembly_velocity_modes(i,1)%free()
+       do j = 1,3
+          call assembly_velocity_gradients(i,1,j)%free()
+          call assembly_lift_check%gradient_vectors(i,j)%free()
+       end do
+    end do
+    nullify(assembly_basis_check%velocity_modes, &
+         assembly_basis_check%velocity_gradients)
+    call assembly_operators_check%free()
     nullify(basis_check%velocity_modes,basis_check%scalar_modes)
     deallocate(family_modes,family_mass)
     call operators_check%viscous_constant%free()
     call operators_check%viscous_linear%free()
     call operators_check%viscous_quadratic%free()
+    call config_check%free_masks()
   end block
   state_check = [0.2_rp,-0.7_rp]
   linear_check = [1.0_rp,-2.0_rp]

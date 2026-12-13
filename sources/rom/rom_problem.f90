@@ -53,10 +53,8 @@ module rom_problem
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
        rom_snapshot_projector_t
-  use rom_objectives, only: rom_assemble_viscous_terms, &
-       rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
-       rom_assemble_brinkman_objective_cross, rom_assemble_scalar_mixing_terms, &
-       rom_assemble_scalar_mixing_cross_terms, &
+  use rom_objectives, only: rom_assemble_brinkman_objective, &
+       rom_assemble_brinkman_objective_cross, &
        rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t, &
        rom_objective_pullback_moments_t
@@ -2129,85 +2127,11 @@ contains
   !> Assemble reduced viscous and design-dependent objective operators.
   subroutine rom_problem_assemble_objective_operators(this)
     class(rom_problem_t), intent(inout) :: this
-    integer :: r
     real(kind=rp) :: timer_start
-    logical :: reuse_scalar
     timer_start = real(MPI_WTIME(),rp)
-    r = this%operators%mass%get_nrows()
-    reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         this%operators%scalar_mixing_cache_valid .and. &
-         this%operators%scalar_mixing_cache_forward_rank == r .and. &
-         this%operators%scalar_mixing_cache_adjoint_rank == merge(this%basis%test_basis%n_modes, 0, &
+    call this%objective_config%assemble_operators(this%operators, this%basis, &
+         this%weights, this%lift, this%viscosity, &
          this%forward_constrained_enriched)
-    this%operators%scalar_mixing_cache_hit = merge(1.0_rp, 0.0_rp, reuse_scalar)
-    call this%operators%viscous_constant%init(1)
-    call this%operators%viscous_linear%init(r)
-    call this%operators%viscous_quadratic%init(r,r)
-    this%operators%viscous_constant%x = 0.0_rp
-    this%operators%viscous_linear%x = 0.0_rp
-    this%operators%viscous_quadratic%x = 0.0_rp
-    if (.not. reuse_scalar) then
-       call this%operators%scalar_mixing_constant%free()
-       call this%operators%scalar_mixing_linear%free()
-       call this%operators%scalar_mixing_quadratic%free()
-       call this%operators%scalar_mixing_constant%init(1)
-       call this%operators%scalar_mixing_linear%init(r)
-       call this%operators%scalar_mixing_quadratic%init(r,r)
-       this%operators%scalar_mixing_constant%x = 0.0_rp
-       this%operators%scalar_mixing_linear%x = 0.0_rp
-       this%operators%scalar_mixing_quadratic%x = 0.0_rp
-    end if
-    if (this%objective_config%has_viscous) then
-       call rom_assemble_viscous_terms(this%weights, this%objective_config%viscous_mask, &
-            this%viscosity, this%basis%velocity_gradients, this%lift%gradient_vectors, &
-            this%operators%viscous_constant, this%operators%viscous_linear, this%operators%viscous_quadratic)
-    end if
-    if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
-       call rom_assemble_scalar_mixing_terms(this%weights, &
-            this%objective_config%scalar_mixing_mask, &
-            this%lift%scalar_vector, this%basis%scalar_modes, this%objective_config%scalar_reference_value, &
-            this%operators%scalar_mixing_constant, this%operators%scalar_mixing_linear, &
-            this%operators%scalar_mixing_quadratic)
-    end if
-    if (this%forward_constrained_enriched) then
-       call this%operators%enriched_viscous_linear%free()
-       call this%operators%enriched_viscous_cross%free()
-       call this%operators%enriched_viscous_linear%init(this%basis%test_basis%n_modes)
-       call this%operators%enriched_viscous_cross%init(this%basis%test_basis%n_modes, &
-            this%operators%mass%get_nrows())
-       if (.not. reuse_scalar) then
-          call this%operators%enriched_scalar_mixing_linear%free()
-          call this%operators%enriched_scalar_mixing_cross%free()
-          call this%operators%enriched_scalar_mixing_linear%init(this%basis%test_basis%n_modes)
-          call this%operators%enriched_scalar_mixing_cross%init(this%basis%test_basis%n_modes, &
-               this%operators%mass%get_nrows())
-       end if
-       if (this%objective_config%has_viscous) then
-          call rom_assemble_viscous_cross_terms(this%weights, &
-               this%objective_config%viscous_mask, &
-               this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
-               this%lift%gradient_vectors, this%operators%enriched_viscous_linear, &
-               this%operators%enriched_viscous_cross)
-       else
-          this%operators%enriched_viscous_linear%x = 0.0_rp
-          this%operators%enriched_viscous_cross%x = 0.0_rp
-       end if
-       if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
-          call rom_assemble_scalar_mixing_cross_terms(this%weights, &
-               this%objective_config%scalar_mixing_mask, this%lift%scalar_vector, &
-               this%basis%scalar_modes, &
-               this%basis%test_scalar_modes, this%objective_config%scalar_reference_value, &
-               this%operators%enriched_scalar_mixing_linear, this%operators%enriched_scalar_mixing_cross)
-       else if (.not. reuse_scalar) then
-          this%operators%enriched_scalar_mixing_linear%x = 0.0_rp
-          this%operators%enriched_scalar_mixing_cross%x = 0.0_rp
-       end if
-    end if
-    this%operators%scalar_mixing_cache_valid = NEKO_BCKND_DEVICE .eq. 0
-    this%operators%scalar_mixing_cache_forward_rank = r
-    this%operators%scalar_mixing_cache_adjoint_rank = merge(this%basis%test_basis%n_modes, 0, &
-         this%forward_constrained_enriched)
-    ! rom_assemble_viscous_terms is globally assembled through vector_glsc3.
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
   end subroutine rom_problem_assemble_objective_operators
