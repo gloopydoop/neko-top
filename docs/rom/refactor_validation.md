@@ -3790,3 +3790,7 @@ Spatial closure configuration and fit-result storage are private. The owner expo
 ## Memory closure fit-state ownership (`3e99f8b`)
 
 Fit configuration/results and work buffers are private: ridge/error/rank, explicit operator, indices, SVD values, fit times/reference/target/prediction. The owner exposes a diagnostic snapshot and fit-sample lifecycle query. CPU app, mini-app and diagnostics aggregate build pass; the memory owner diagnostic exits 0 with residual `3.88345e-16` and `MEMORY_CLOSURE_OWNER_PASSED`. Independent Terra review confirms no external direct field use or change to fit/report behavior. Production streamed-fit integration remains unverified.
+
+## Memory closure fit-state privacy (`3e99f8b`)
+
+All retained fit configuration/results/work buffers are private to the memory closure. The owner diagnostic now checks through `copy_fit_result` and `has_fit_samples`; production fit, contribution and report routines remain unchanged. CPU app, mini-app and full diagnostics aggregate builds pass; memory diagnostic exits 0 at residual `3.88345e-16`. Independent Terra review confirms no external direct field references or behavior change. Streamed production-fit integration remains unverified.
