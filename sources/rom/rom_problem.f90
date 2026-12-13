@@ -554,7 +554,7 @@ contains
     call rom_problem_free_reference_basis(this)
     call this%basis%free()
     call rom_problem_free_arrays(this)
-    call rom_problem_free_outputs(this)
+    call this%output%free()
     call rom_problem_free_trajectories(this)
     call this%lift%free()
     nullify(this%simulation)
@@ -2885,12 +2885,6 @@ contains
     end do
     deallocate(physical_adjoint)
   end subroutine rom_problem_write_adjoint_trajectory
-
-  !> Close and release ROM field-output streams.
-  subroutine rom_problem_free_outputs(this)
-    class(rom_problem_t), intent(inout) :: this
-    call this%output%free()
-  end subroutine rom_problem_free_outputs
 
   !> Preserve the accepted physical reference velocity basis for adaptation.
   !! The copy is made only at the outer basis handoff.  Candidate evaluations
