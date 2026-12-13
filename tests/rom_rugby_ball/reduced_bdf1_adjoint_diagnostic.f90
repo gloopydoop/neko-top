@@ -10,7 +10,7 @@ program rom_reduced_bdf1_adjoint_diagnostic
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
-  use rom_adjoint, only: rom_adjoint_bdf1
+  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_physical_coefficients
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use utils, only: neko_error
   implicit none
@@ -26,6 +26,8 @@ program rom_reduced_bdf1_adjoint_diagnostic
   type(vector_t) :: lambda, next_adjoint, state
   real(kind=rp) :: objective, objective_plus, objective_minus, predicted
   real(kind=rp) :: finite_difference, relative_error
+  real(kind=rp), allocatable :: physical_coefficients(:, :)
+  real(kind=rp) :: covector_samples(n,2), conversion_error
   integer :: i, step
 
   call neko_init()
@@ -39,6 +41,13 @@ program rom_reduced_bdf1_adjoint_diagnostic
      quadratic(i)%x = 0.0_rp
   end do
   mass%x = reshape([1.2_rp, 0.05_rp, 0.1_rp, 0.9_rp], [n,n])
+  covector_samples = reshape([0.3_rp,-0.4_rp,0.7_rp,0.2_rp],[n,2])
+  call rom_adjoint_physical_coefficients(mass,covector_samples,physical_coefficients)
+  conversion_error = maxval(abs(matmul(transpose(mass%x),physical_coefficients) - &
+       covector_samples))
+  if (conversion_error > 2.0e-14_rp) call neko_error( &
+       'physical adjoint coefficient conversion failed its transpose solve')
+  deallocate(physical_coefficients)
   linear%x = reshape([0.11_rp, -0.08_rp, 0.04_rp, 0.07_rp], [n,n])
   objective_hessian%x = reshape([1.0_rp, 0.2_rp, 0.2_rp, 0.7_rp], [n,n])
   initial_state%x = [0.12_rp, -0.21_rp]

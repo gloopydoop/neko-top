@@ -22,7 +22,8 @@ module rom_problem
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_fit_from_pod
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
-  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor
+  use rom_adjoint, only: rom_adjoint_bdf1, rom_adjoint_bdf1_tensor, &
+       rom_adjoint_physical_coefficients
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
        rom_sensitivity_project_density_row, &
@@ -81,7 +82,7 @@ module rom_problem
   use mpi_f08, only: MPI_WTIME, MPI_Barrier
   use utils, only: neko_error, filename_path
   use logger, only: neko_log
-  use lapack_interfaces, only: dgesv, dsyev
+  use lapack_interfaces, only: dsyev
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   implicit none
   private
@@ -2702,29 +2703,22 @@ contains
     real(kind=rp), intent(in) :: covectors(:, :)
     real(kind=rp), allocatable, intent(out) :: coefficients(:, :)
     logical, intent(in) :: test_space
-    real(kind=rp), allocatable :: system(:, :), rhs(:, :)
-    integer, allocatable :: pivots(:)
-    integer :: n, nrhs, info
+    integer :: n
 
-    n = size(covectors,1); nrhs = size(covectors,2)
-    if (n < 1 .or. nrhs < 1) call neko_error( &
+    n = size(covectors,1)
+    if (n < 1 .or. size(covectors,2) < 1) call neko_error( &
          'physical adjoint conversion received an empty coefficient trajectory')
-    allocate(system(n,n), rhs(n,nrhs), pivots(n), coefficients(n,nrhs))
     if (test_space .and. this%forward_constrained_enriched) then
        if (this%operators%enriched_mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active test mass')
-       system = transpose(this%operators%enriched_mass%x)
+       call rom_adjoint_physical_coefficients(this%operators%enriched_mass, &
+            covectors,coefficients)
     else
        if (this%operators%mass%get_nrows() /= n) call neko_error( &
             'physical adjoint conversion does not match active trial mass')
-       system = transpose(this%operators%mass%x)
+       call rom_adjoint_physical_coefficients(this%operators%mass, &
+            covectors,coefficients)
     end if
-    rhs = covectors
-    call dgesv(n, nrhs, system, n, pivots, rhs, n, info)
-    coefficients = rhs
-    if (info /= 0 .or. any(.not. ieee_is_finite(coefficients))) call neko_error( &
-         'failed to convert ROM adjoint covector to physical expansion coefficients')
-    deallocate(system, rhs, pivots)
   end subroutine rom_problem_physical_adjoint_trajectory
 
   !> Write the scalar ROM diagnostics for one candidate design.

@@ -11,10 +11,36 @@ module rom_adjoint
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve_transpose
   use scratch_registry, only: neko_scratch_registry
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+  use lapack_interfaces, only: dgesv
+  use utils, only: neko_error
   implicit none
   private
-  public :: rom_adjoint_euler, rom_adjoint_bdf1, rom_adjoint_bdf1_projected, rom_adjoint_bdf1_tensor
+  public :: rom_adjoint_euler, rom_adjoint_bdf1, rom_adjoint_bdf1_projected, &
+       rom_adjoint_bdf1_tensor, rom_adjoint_physical_coefficients
 contains
+  !> Convert discrete covectors p to physical expansion coefficients z by
+  !! solving H^T z = p for all trajectory samples.
+  subroutine rom_adjoint_physical_coefficients(mass, covectors, coefficients)
+    type(matrix_t), intent(in) :: mass
+    real(kind=rp), intent(in) :: covectors(:, :)
+    real(kind=rp), allocatable, intent(out) :: coefficients(:, :)
+    real(kind=rp), allocatable :: system(:, :), rhs(:, :)
+    integer, allocatable :: pivots(:)
+    integer :: n, nrhs, info
+
+    n = size(covectors,1)
+    nrhs = size(covectors,2)
+    if (n < 1 .or. nrhs < 1 .or. any(mass%get_dims() /= [n,n])) &
+         call neko_error('physical adjoint conversion received incompatible dimensions')
+    allocate(system(n,n),rhs(n,nrhs),pivots(n),coefficients(n,nrhs))
+    system = transpose(mass%x)
+    rhs = covectors
+    call dgesv(n,nrhs,system,n,pivots,rhs,n,info)
+    coefficients = rhs
+    if (info /= 0 .or. any(.not. ieee_is_finite(coefficients))) &
+         call neko_error('failed to convert ROM adjoint covector to physical expansion coefficients')
+  end subroutine rom_adjoint_physical_coefficients
+
   subroutine rom_adjoint_euler(this, states, dt, &
        running_state_gradient, terminal_state_gradient, adjoint)
     class(rom_model_t), intent(in) :: this
