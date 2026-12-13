@@ -56,9 +56,9 @@ program rom_objective_weight_diagnostic
   problem%objective_config%brinkman_end = 1.0_rp
   problem%objective_config%scalar_mixing_start = 0.0_rp
   problem%objective_config%scalar_mixing_end = 1.0_rp
-  problem%viscous_domain = 2.0_rp
-  problem%brinkman_domain = 2.0_rp
-  problem%scalar_mixing_domain = 2.0_rp
+  problem%objective_config%viscous_domain = 2.0_rp
+  problem%objective_config%brinkman_domain = 2.0_rp
+  problem%objective_config%scalar_mixing_domain = 2.0_rp
 
   call problem%trajectory%init(2, problem%n_steps, problem%rom%revision, &
        problem%basis%active_value_revision, problem%time_start, problem%dt, &
@@ -70,7 +70,8 @@ program rom_objective_weight_diagnostic
   call problem%cost_sum_a%init(2)
   call problem%cost_sum_aa%init(2, 2)
   call problem%weights%init(2); problem%weights%x = 1.0_rp
-  call problem%brinkman_mask%init(2); problem%brinkman_mask%x = 1.0_rp
+  call problem%objective_config%brinkman_mask%init(2)
+  problem%objective_config%brinkman_mask%x = 1.0_rp
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))

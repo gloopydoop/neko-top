@@ -84,8 +84,6 @@ module rom_problem
   use neko_config, only: NEKO_BCKND_DEVICE
   use comm, only: pe_rank, pe_size, NEKO_COMM
   use mpi_f08, only: MPI_WTIME, MPI_Barrier
-  use point_zone, only: point_zone_t
-  use point_zone_registry, only: neko_point_zone_registry
   use utils, only: neko_error, filename_path
   use logger, only: neko_log
   use lapack_interfaces, only: dgesv, dsyev
@@ -222,13 +220,9 @@ module rom_problem
      logical :: has_scalar = .false.
      type(rom_objective_config_t) :: objective_config
      type(rom_volume_constraint_t) :: volume_constraint
-     real(kind=rp) :: volume_domain = 0.0_rp
-     real(kind=rp) :: viscous_domain = 0.0_rp
-     real(kind=rp) :: brinkman_domain = 0.0_rp
-     real(kind=rp) :: scalar_mixing_domain = 0.0_rp
 
      type(rom_overintegration_t) :: convection_gl
-     type(vector_t) :: weights, viscous_mask, brinkman_mask, scalar_mixing_mask, volume_mask
+     type(vector_t) :: weights
      type(vector_t) :: scalar_diffusivity
      type(rom_lift_t) :: lift
      type(rom_operators_t) :: operators
@@ -765,10 +759,10 @@ contains
           ! part of the production MMA path. Its host-array contract requires
           ! one explicit readback; production callers use the device matrix
           ! assembled by compute_volume_constraint below.
-          if (NEKO_BCKND_DEVICE .eq. 1) call this%volume_mask%copy_from( &
+          if (NEKO_BCKND_DEVICE .eq. 1) call this%volume_constraint%mask%copy_from( &
                DEVICE_TO_HOST, sync = .true.)
-          constraint_density(1,:) = this%volume_mask%x * &
-               this%volume_constraint%gradient_scale(this%volume_domain)
+          constraint_density(1,:) = this%volume_constraint%mask%x * &
+               this%volume_constraint%gradient_scale()
        end if
     end if
   end subroutine rom_problem_compute_sensitivity
@@ -818,8 +812,7 @@ contains
        call neko_error('ROM volume constraint requires a Brinkman design')
     end select
 
-    value = this%volume_constraint%evaluate(this%weights, this%volume_mask, &
-         raw_design, this%volume_domain)
+    value = this%volume_constraint%evaluate(this%weights,raw_design)
 
     call neko_scratch_registry%request_vector(derivative, derivative_index, &
          n, .true.)
@@ -830,9 +823,8 @@ contains
     ! Do not insert the local SEM diagonal here: that would make the ROM use
     ! the mathematically exact quadrature derivative while the full-order MMA
     ! path intentionally uses the smoothed constant-weight convention.
-    call vector_copy(derivative, this%volume_mask)
-    call vector_cmult(derivative, &
-         this%volume_constraint%gradient_scale(this%volume_domain))
+    call vector_copy(derivative,this%volume_constraint%mask)
+    call vector_cmult(derivative,this%volume_constraint%gradient_scale())
     if (NEKO_BCKND_DEVICE .eq. 1) then
        ! The ROM currently exposes one design-only volume constraint.  The
        ! one-row matrix is contiguous, so this is a direct device copy.
@@ -1163,15 +1155,16 @@ contains
          error stop 'ROM trajectory has stale model/basis revision'
     call this%objective_config%evaluate_trajectory(this%operators, &
          this%trajectory%states, this%time_start, this%time_end, this%dt, &
-         this%n_steps, this%viscous_domain, this%brinkman_domain, &
-         this%scalar_mixing_domain, this%eddy_viscosity%ratio, &
+         this%n_steps, this%objective_config%viscous_domain, &
+         this%objective_config%brinkman_domain, &
+         this%objective_config%scalar_mixing_domain, this%eddy_viscosity%ratio, &
          this%eddy_viscosity%contributes_to_objective, &
          this%forward_constrained_enriched, this%running_gradient, &
          this%terminal_gradient, this%enriched_running_gradient, &
          this%enriched_terminal_gradient, this%cost_sum_a, this%cost_sum_aa, &
          this%objective_values)
     if (present(constraints)) constraints(1) = this%volume_constraint%value( &
-         this%candidate_volume, this%volume_domain)
+         this%candidate_volume)
     objective = this%objective_values%objective
     this%objectives_ready = .true.
   end subroutine rom_problem_compute_objectives
@@ -1417,7 +1410,9 @@ contains
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
     call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config%has_brinkman, &
-         this%brinkman_mask, this%brinkman_domain, this%objective_values%cost_total, this%cost_sum_a, &
+         this%objective_config%brinkman_mask, &
+         this%objective_config%brinkman_domain, &
+         this%objective_values%cost_total, this%cost_sum_a, &
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
          this%forward_constrained_enriched, this%experimental_algebraic, &
@@ -1536,8 +1531,9 @@ contains
          initial_cotangent,field_work,mode_value)
 
     call this%objective_config%pullback_moments(this%trajectory%states, &
-         this%time_start, this%dt, this%n_steps, this%viscous_domain, &
-         this%brinkman_domain, this%viscosity, objective_moments)
+         this%time_start, this%dt, this%n_steps, &
+         this%objective_config%viscous_domain, &
+         this%objective_config%brinkman_domain,this%viscosity,objective_moments)
     call rom_sensitivity_adaptive_bdf1_moments(this%trajectory%states, &
          this%lambda_history,this%n_steps,bdf1_moments)
 
@@ -1553,7 +1549,7 @@ contains
 
     call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
          this%basis,this%lift,bdf1_moments,this%dt,nu,current_chi, &
-         this%viscous_mask,this%brinkman_mask, &
+         this%objective_config%viscous_mask,this%objective_config%brinkman_mask, &
          objective_moments%viscous_first,objective_moments%viscous_second, &
          objective_moments%brinkman_first,objective_moments%brinkman_second, &
          mode_value,mode_gradient,product,product_two)
@@ -2175,46 +2171,9 @@ contains
     integer :: n
     this%operators%scalar_mixing_cache_valid = .false.
     n = simulation%fluid%u%dof%size()
-    call get_zone_mask(this%objective_config%viscous_mask_name, n, this%viscous_mask)
-    call get_zone_mask(this%objective_config%brinkman_mask_name, n, this%brinkman_mask)
-    call get_zone_mask(this%objective_config%scalar_mixing_mask_name, n, this%scalar_mixing_mask)
-    this%viscous_domain = vector_glsc2(this%weights, this%viscous_mask)
-    this%brinkman_domain = vector_glsc2(this%weights, this%brinkman_mask)
-    this%scalar_mixing_domain = vector_glsc2(this%weights, this%scalar_mixing_mask)
-    ! vector_glsc2 performs the global MPI reduction internally.
-    if (this%volume_constraint%enabled) then
-       call get_zone_mask(this%volume_constraint%mask_name, n, this%volume_mask)
-       this%volume_domain = vector_glsc2(this%weights, this%volume_mask)
-       if (this%volume_domain <= 0.0_rp) call neko_error('ROM volume mask has zero measure')
-    else
-       call this%volume_mask%free()
-       this%volume_domain = 0.0_rp
-    end if
-    if (this%objective_config%has_viscous .and. this%viscous_domain <= 0.0_rp) &
-         call neko_error('ROM viscous objective mask has zero measure')
-    if (this%objective_config%has_brinkman .and. this%brinkman_domain <= 0.0_rp) &
-         call neko_error('ROM Brinkman objective mask has zero measure')
-    if (this%objective_config%has_scalar_mixing .and. this%scalar_mixing_domain <= 0.0_rp) &
-         call neko_error('ROM scalar mixing objective mask has zero measure')
+    call this%objective_config%prepare_masks(this%weights,n)
+    call this%volume_constraint%prepare_mask(this%weights,n)
   end subroutine rom_problem_setup_masks
-
-  !> Convert a registered point zone into a binary local vector mask.
-  subroutine get_zone_mask(name, n, mask)
-    character(len=*), intent(in) :: name
-    integer, intent(in) :: n
-    type(vector_t), intent(inout) :: mask
-    class(point_zone_t), pointer :: zone
-    call mask%init(n); mask = 1.0_rp
-    if (len_trim(name) == 0) return
-    zone => neko_point_zone_registry%get_point_zone(trim(name))
-    mask = 0.0_rp
-    mask%x(zone%mask%get()) = 1.0_rp
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       ! Point-zone masks are assembled from host index lists once per basis
-       ! refresh, not in the ROM inner loop.
-       call mask%copy_from(HOST_TO_DEVICE, sync = .true.)
-    end if
-  end subroutine get_zone_mask
 
   !> Assemble reduced viscous and design-dependent objective operators.
   subroutine rom_problem_assemble_objective_operators(this)
@@ -2248,12 +2207,13 @@ contains
        this%operators%scalar_mixing_quadratic%x = 0.0_rp
     end if
     if (this%objective_config%has_viscous) then
-       call rom_assemble_viscous_terms(this%weights, this%viscous_mask, &
+       call rom_assemble_viscous_terms(this%weights, this%objective_config%viscous_mask, &
             this%viscosity, this%basis%velocity_gradients, this%lift%gradient_vectors, &
             this%operators%viscous_constant, this%operators%viscous_linear, this%operators%viscous_quadratic)
     end if
     if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
-       call rom_assemble_scalar_mixing_terms(this%weights, this%scalar_mixing_mask, &
+       call rom_assemble_scalar_mixing_terms(this%weights, &
+            this%objective_config%scalar_mixing_mask, &
             this%lift%scalar_vector, this%basis%scalar_modes, this%objective_config%scalar_reference_value, &
             this%operators%scalar_mixing_constant, this%operators%scalar_mixing_linear, &
             this%operators%scalar_mixing_quadratic)
@@ -2272,7 +2232,8 @@ contains
                this%operators%mass%get_nrows())
        end if
        if (this%objective_config%has_viscous) then
-          call rom_assemble_viscous_cross_terms(this%weights, this%viscous_mask, &
+          call rom_assemble_viscous_cross_terms(this%weights, &
+               this%objective_config%viscous_mask, &
                this%viscosity, this%basis%test_velocity_gradients, this%basis%velocity_gradients, &
                this%lift%gradient_vectors, this%operators%enriched_viscous_linear, &
                this%operators%enriched_viscous_cross)
@@ -2282,7 +2243,8 @@ contains
        end if
        if (this%objective_config%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(this%weights, &
-               this%scalar_mixing_mask, this%lift%scalar_vector, this%basis%scalar_modes, &
+               this%objective_config%scalar_mixing_mask, this%lift%scalar_vector, &
+               this%basis%scalar_modes, &
                this%basis%test_scalar_modes, this%objective_config%scalar_reference_value, &
                this%operators%enriched_scalar_mixing_linear, this%operators%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
@@ -2461,7 +2423,8 @@ contains
     brinkman%x = local%x
     brinkman_lift%x = local_lift%x
     timer_start = real(MPI_WTIME(),rp)
-    call rom_assemble_brinkman_objective(this%weights, this%brinkman_mask, mapped, &
+    call rom_assemble_brinkman_objective(this%weights, &
+         this%objective_config%brinkman_mask,mapped, &
          this%basis%velocity_modes, this%lift%velocity_vectors, local, local_lift, objective_constant)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
@@ -2476,7 +2439,8 @@ contains
             this%adjoint_local_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
        timer_start = real(MPI_WTIME(),rp)
-       call rom_assemble_brinkman_objective_cross(this%weights, this%brinkman_mask, &
+       call rom_assemble_brinkman_objective_cross(this%weights, &
+            this%objective_config%brinkman_mask, &
             mapped, this%basis%velocity_modes, this%basis%test_velocity_modes, this%lift%velocity_vectors, &
             enriched_objective_cross, enriched_objective_lift)
        this%objective_operator_assembly_seconds = &
@@ -2490,8 +2454,7 @@ contains
           call neko_scratch_registry%request_vector(raw_design, raw_design_index, &
                n, .true.)
           call design%get_values(raw_design)
-          volume = this%volume_constraint%evaluate(this%weights, this%volume_mask, &
-               raw_design, this%volume_domain)
+          volume = this%volume_constraint%evaluate(this%weights,raw_design)
           call neko_scratch_registry%relinquish_vector(raw_design_index)
           nullify(raw_design)
        else
@@ -3252,9 +3215,9 @@ contains
     if (present(preserve_family_indices)) preserve_indices = preserve_family_indices
     call this%operators%free()
     call this%adaptive_mode_cotangents%free()
-    call this%weights%free(); call this%viscous_mask%free()
-    call this%brinkman_mask%free(); call this%scalar_mixing_mask%free()
-    call this%volume_mask%free()
+    call this%weights%free()
+    call this%objective_config%free_masks()
+    call this%volume_constraint%free_mask()
     call this%basis%free_working_velocity()
     call this%lift%free_velocity_staging()
     call this%basis%free_working_scalar()

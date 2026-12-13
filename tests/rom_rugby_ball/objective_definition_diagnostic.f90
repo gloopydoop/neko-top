@@ -222,31 +222,40 @@ program rom_objective_definition_diagnostic
        fit_start, fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity empty objective window fallback changed')
-  if (rom_volume%value(0.7_rp,1.0_rp) /= -1.0_rp .or. &
+  if (rom_volume%value(0.7_rp) /= -1.0_rp .or. &
        rom_volume%gradient_sign() /= 0.0_rp .or. &
-       rom_volume%gradient_scale(2.0_rp) /= 0.0_rp) &
+       rom_volume%gradient_scale() /= 0.0_rp) &
        call neko_error('disabled ROM volume constraint changed its sentinel contract')
   call constraint_weights%init(2); constraint_weights%x = 1.0_rp
+  call objective_config%prepare_masks(constraint_weights,2)
+  if (objective_config%viscous_domain /= 2.0_rp .or. &
+       objective_config%brinkman_domain /= 2.0_rp .or. &
+       objective_config%scalar_mixing_domain /= 2.0_rp) &
+       call neko_error('objective owner mask measures changed')
   call constraint_mask%init(2); constraint_mask%x = [1.0_rp,0.5_rp]
   call constraint_design%init(2); constraint_design%x = [0.4_rp,0.8_rp]
-  if (rom_volume%evaluate(constraint_weights,constraint_mask, &
-       constraint_design,2.0_rp) /= -1.0_rp) &
+  if (rom_volume%evaluate(constraint_weights,constraint_design) /= -1.0_rp) &
        call neko_error('disabled ROM volume evaluation changed its sentinel')
   rom_volume%enabled = .true.; rom_volume%is_max = .true.; rom_volume%limit = 0.5_rp
-  if (abs(rom_volume%value(0.7_rp,1.0_rp)-0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+  call rom_volume%prepare_mask(constraint_weights,2)
+  if (rom_volume%domain /= 2.0_rp) &
+       call neko_error('volume constraint owner mask measure changed')
+  rom_volume%mask = constraint_mask
+  rom_volume%domain = 2.0_rp
+  if (abs(rom_volume%value(0.7_rp)+0.15_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
        rom_volume%gradient_sign() /= 1.0_rp .or. &
-       rom_volume%gradient_scale(2.0_rp) /= 0.5_rp) &
+       rom_volume%gradient_scale() /= 0.5_rp) &
        call neko_error('ROM maximum volume constraint sign changed')
-  if (abs(rom_volume%evaluate(constraint_weights,constraint_mask, &
-       constraint_design,2.0_rp)+0.1_rp) > 10.0_rp*epsilon(1.0_rp)) &
+  if (abs(rom_volume%evaluate(constraint_weights,constraint_design)+0.1_rp) > &
+       10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM maximum volume integration changed')
   rom_volume%is_max = .false.
-  if (abs(rom_volume%value(0.7_rp,1.0_rp)+0.2_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+  if (abs(rom_volume%value(0.7_rp)-0.15_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
        rom_volume%gradient_sign() /= -1.0_rp .or. &
-       rom_volume%gradient_scale(2.0_rp) /= -0.5_rp) &
+       rom_volume%gradient_scale() /= -0.5_rp) &
        call neko_error('ROM minimum volume constraint sign changed')
-  if (abs(rom_volume%evaluate(constraint_weights,constraint_mask, &
-       constraint_design,2.0_rp)-0.1_rp) > 10.0_rp*epsilon(1.0_rp)) &
+  if (abs(rom_volume%evaluate(constraint_weights,constraint_design)-0.1_rp) > &
+       10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM minimum volume integration changed')
   call constraint_weights%free(); call constraint_mask%free()
   call constraint_design%free()

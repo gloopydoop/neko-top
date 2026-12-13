@@ -7,7 +7,11 @@ module rom_objectives
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
-       vector_cadd, vector_glsc3
+       vector_cadd, vector_glsc2, vector_glsc3
+  use device, only: HOST_TO_DEVICE
+  use neko_config, only: NEKO_BCKND_DEVICE
+  use point_zone, only: point_zone_t
+  use point_zone_registry, only: neko_point_zone_registry
   use rom_assembly, only: rom_glsc2_local, rom_glsc3_local, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
@@ -66,8 +70,13 @@ module rom_objectives
      character(len=80) :: viscous_mask_name = '', brinkman_mask_name = ''
      character(len=80) :: scalar_mixing_mask_name = ''
      real(kind=rp) :: scalar_reference_value = 0.5_rp
+     type(vector_t) :: viscous_mask, brinkman_mask, scalar_mixing_mask
+     real(kind=rp) :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
+     real(kind=rp) :: scalar_mixing_domain = 0.0_rp
    contains
      procedure :: configure => rom_objective_configure
+     procedure :: prepare_masks => rom_objective_prepare_masks
+     procedure :: free_masks => rom_objective_free_masks
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
      procedure :: pullback_moments => rom_objective_pullback_moments
   end type rom_objective_config_t
@@ -78,8 +87,12 @@ module rom_objectives
      logical :: enabled = .false.
      logical :: is_max = .false.
      real(kind=rp) :: limit = 0.0_rp
+     type(vector_t) :: mask
+     real(kind=rp) :: domain = 0.0_rp
    contains
      procedure :: configure => rom_volume_constraint_configure
+     procedure :: prepare_mask => rom_volume_constraint_prepare_mask
+     procedure :: free_mask => rom_volume_constraint_free_mask
      procedure :: value => rom_volume_constraint_value
      procedure :: evaluate => rom_volume_constraint_evaluate
      procedure :: gradient_sign => rom_volume_constraint_gradient_sign
@@ -161,6 +174,35 @@ contains
          .not. this%has_scalar_mixing) &
          call neko_error('rom_mma found no supported objective')
   end subroutine rom_objective_configure
+
+  !> Materialize objective masks and their globally reduced mesh measures.
+  subroutine rom_objective_prepare_masks(this, weights, n)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    integer, intent(in) :: n
+    call rom_prepare_zone_mask(this%viscous_mask_name,n,this%viscous_mask)
+    call rom_prepare_zone_mask(this%brinkman_mask_name,n,this%brinkman_mask)
+    call rom_prepare_zone_mask(this%scalar_mixing_mask_name,n,this%scalar_mixing_mask)
+    this%viscous_domain = vector_glsc2(weights,this%viscous_mask)
+    this%brinkman_domain = vector_glsc2(weights,this%brinkman_mask)
+    this%scalar_mixing_domain = vector_glsc2(weights,this%scalar_mixing_mask)
+    if (this%has_viscous .and. this%viscous_domain <= 0.0_rp) &
+         call neko_error('ROM viscous objective mask has zero measure')
+    if (this%has_brinkman .and. this%brinkman_domain <= 0.0_rp) &
+         call neko_error('ROM Brinkman objective mask has zero measure')
+    if (this%has_scalar_mixing .and. this%scalar_mixing_domain <= 0.0_rp) &
+         call neko_error('ROM scalar mixing objective mask has zero measure')
+  end subroutine rom_objective_prepare_masks
+
+  subroutine rom_objective_free_masks(this)
+    class(rom_objective_config_t), intent(inout) :: this
+    call this%viscous_mask%free()
+    call this%brinkman_mask%free()
+    call this%scalar_mixing_mask%free()
+    this%viscous_domain = 0.0_rp
+    this%brinkman_domain = 0.0_rp
+    this%scalar_mixing_domain = 0.0_rp
+  end subroutine rom_objective_free_masks
 
   !> Integrate the configured reduced objectives and assemble state gradients.
   !! The design pullback uses compact coefficient-space moments. These are
@@ -428,35 +470,54 @@ contains
     this%enabled = .true.
   end subroutine rom_volume_constraint_configure
 
+  subroutine rom_volume_constraint_prepare_mask(this, weights, n)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    integer, intent(in) :: n
+    if (.not. this%enabled) then
+       call this%free_mask()
+       return
+    end if
+    call rom_prepare_zone_mask(this%mask_name,n,this%mask)
+    this%domain = vector_glsc2(weights,this%mask)
+    if (this%domain <= 0.0_rp) call neko_error('ROM volume mask has zero measure')
+  end subroutine rom_volume_constraint_prepare_mask
+
+  subroutine rom_volume_constraint_free_mask(this)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    call this%mask%free()
+    this%domain = 0.0_rp
+  end subroutine rom_volume_constraint_free_mask
+
   !> Evaluate the configured inequality using the production sign convention.
-  function rom_volume_constraint_value(this, volume, domain) result(value)
+  function rom_volume_constraint_value(this, volume) result(value)
     class(rom_volume_constraint_t), intent(in) :: this
-    real(kind=rp), intent(in) :: volume, domain
+    real(kind=rp), intent(in) :: volume
     real(kind=rp) :: value
     if (.not. this%enabled) then
        value = -1.0_rp
     else if (this%is_max) then
-       value = volume/domain-this%limit
+       value = volume/this%domain-this%limit
     else
-       value = this%limit-volume/domain
+       value = this%limit-volume/this%domain
     end if
   end function rom_volume_constraint_value
 
   !> Integrate the raw design over the configured mask and apply its inequality.
   !! vector_glsc3 owns the backend-global reduction; callers must not reduce
   !! this result a second time.
-  function rom_volume_constraint_evaluate(this, weights, mask, raw_design, domain) result(value)
+  function rom_volume_constraint_evaluate(this, weights, raw_design) result(value)
     class(rom_volume_constraint_t), intent(in) :: this
-    type(vector_t), intent(in) :: weights, mask, raw_design
-    real(kind=rp), intent(in) :: domain
+    type(vector_t), intent(in) :: weights, raw_design
     real(kind=rp) :: value
     if (.not. this%enabled) then
        value = -1.0_rp
        return
     end if
-    if (weights%size() /= mask%size() .or. weights%size() /= raw_design%size()) &
+    if (weights%size() /= this%mask%size() .or. &
+         weights%size() /= raw_design%size() .or. this%domain <= 0.0_rp) &
          call neko_error('ROM volume constraint vectors have inconsistent sizes')
-    value = this%value(vector_glsc3(weights,mask,raw_design),domain)
+    value = this%value(vector_glsc3(weights,this%mask,raw_design))
   end function rom_volume_constraint_evaluate
 
   !> Return the raw constant MMA density scale before design projection.
@@ -471,14 +532,13 @@ contains
 
   !> Return the raw constant MMA density scale for the configured domain.
   !! The design projection applies its existing avg_B convention afterward.
-  function rom_volume_constraint_gradient_scale(this, domain) result(scale)
+  function rom_volume_constraint_gradient_scale(this) result(scale)
     class(rom_volume_constraint_t), intent(in) :: this
-    real(kind=rp), intent(in) :: domain
     real(kind=rp) :: scale
-    if (this%enabled .and. domain <= 0.0_rp) &
+    if (this%enabled .and. this%domain <= 0.0_rp) &
          call neko_error('ROM volume constraint has a nonpositive domain measure')
     scale = 0.0_rp
-    if (this%enabled) scale = this%gradient_sign()/domain
+    if (this%enabled) scale = this%gradient_sign()/this%domain
   end function rom_volume_constraint_gradient_scale
 
   !> Assemble all terms of the spatial-lift viscous objective.
@@ -935,5 +995,21 @@ contains
     nullify(velocity_u); nullify(velocity_v); nullify(velocity_w)
     nullify(speed_square); nullify(masked_speed)
   end subroutine rom_brinkman_density
+
+  !> Build a local binary mask from an optional registered point zone.
+  subroutine rom_prepare_zone_mask(name, n, mask)
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: n
+    type(vector_t), intent(inout) :: mask
+    class(point_zone_t), pointer :: zone
+    call mask%init(n)
+    mask = 1.0_rp
+    if (len_trim(name) == 0) return
+    zone => neko_point_zone_registry%get_point_zone(trim(name))
+    mask = 0.0_rp
+    mask%x(zone%mask%get()) = 1.0_rp
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call mask%copy_from(HOST_TO_DEVICE,sync=.true.)
+  end subroutine rom_prepare_zone_mask
 
 end module rom_objectives
