@@ -53,6 +53,7 @@ module rom_problem
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
        rom_receive_constrained_bases
   use rom_basis_projection, only: rom_restrict_scalar_basis
+  use rom_initial_projection, only: rom_project_initial_coefficients
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
   use rom_operators, only: rom_operators_t
@@ -1601,15 +1602,12 @@ contains
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: enriched_mass_local, enriched_linear_local, enriched_implicit_local
     type(matrix_t) :: quad_local(this%basis%n_modes)
-    type(vector_t), pointer :: rhs_local, constant_local, enriched_constant_local, initial_difference
-    type(field_t), pointer :: field
+    type(vector_t), pointer :: constant_local, enriched_constant_local
     type(field_t), pointer :: scalar_diff_field, scalar_rho_cp
     integer :: mass_local_index, trial_mass_local_index, linear_local_index, implicit_local_index
     integer :: enriched_mass_local_index, enriched_linear_local_index
     integer :: enriched_implicit_local_index
-    integer :: rhs_local_index, constant_local_index, enriched_constant_local_index
-    integer :: initial_difference_index
-    integer :: field_index
+    integer :: constant_local_index, enriched_constant_local_index
     integer :: scalar_diff_index, scalar_rho_cp_index
     real(kind=rp) :: nu
     logical :: shared_trial_test_modes
@@ -1663,8 +1661,6 @@ contains
     ! Reacquire the problem's scratch fields for the initial-condition and
     ! scalar-diffusivity projections below. Gradient scratch has been released
     ! by the basis owner.
-    call neko_scratch_registry%request_field(field, field_index, &
-         simulation%fluid%u%dof, .true.)
     call neko_scratch_registry%request_matrix(mass_local, mass_local_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(trial_mass_local, trial_mass_local_index, r, r, .true.)
     call neko_scratch_registry%request_matrix(linear_local, linear_local_index, r, r, .true.)
@@ -1826,41 +1822,32 @@ contains
     ! are read from the reset Neko case itself rather than from a cached lift
     ! reference, so user-defined and scalar initial conditions are identical
     ! to those used by the forward solver.
-    call neko_scratch_registry%request_vector(rhs_local, rhs_local_index, r, .true.)
-    call neko_scratch_registry%request_vector(initial_difference, &
-         initial_difference_index, n, .true.)
-    if (this%has_scalar) then
-       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
-            simulation%fluid%u, simulation%fluid%v, simulation%fluid%w, &
-            rhs_local, field, initial_difference, this%basis%scalar_metric_weight, &
-            scalar_state=simulation%scalars%scalar_fields(1)%scalar%s, &
-            scalar_lift=this%lift%scalar)
-    else
-       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
-            simulation%fluid%u, simulation%fluid%v, simulation%fluid%w, &
-            rhs_local, field, initial_difference, this%basis%scalar_metric_weight)
-    end if
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
          this%operators%quadratic, this%operators%fixed_implicit)
-    this%rom%mass%x = this%operators%trial_mass%x
-    call this%rom%solve_mass(rhs_local, this%initial_state)
-    this%rom%mass%x = this%operators%mass%x
+    if (this%has_scalar) then
+       call rom_project_initial_coefficients(this%basis,this%weights, &
+            this%operators%trial_mass,this%lift%velocity,simulation%fluid%u, &
+            simulation%fluid%v,simulation%fluid%w,this%basis%scalar_metric_weight, &
+            this%initial_state,simulation%scalars%scalar_fields(1)%scalar%s, &
+            this%lift%scalar)
+    else
+       call rom_project_initial_coefficients(this%basis,this%weights, &
+            this%operators%trial_mass,this%lift%velocity,simulation%fluid%u, &
+            simulation%fluid%v,simulation%fluid%w,this%basis%scalar_metric_weight, &
+            this%initial_state)
+    end if
     if (this%urans_closure%enabled .and. &
          this%urans_closure%has_reference()) &
          call this%urans_closure%project_basis(this%weights,this%basis,this%lift)
     this%rom_ready = .true.
-    call neko_scratch_registry%relinquish_field(field_index)
     if (this%has_scalar) call neko_scratch_registry%relinquish_field([ &
          scalar_diff_index, scalar_rho_cp_index])
-    nullify(field)
     nullify(scalar_diff_field); nullify(scalar_rho_cp)
     call neko_scratch_registry%relinquish_matrix([mass_local_index, trial_mass_local_index, &
          linear_local_index, implicit_local_index])
     nullify(mass_local); nullify(linear_local); nullify(implicit_local)
     do i = 1, r; call quad_local(i)%free(); end do
-    call neko_scratch_registry%relinquish_vector(rhs_local_index)
-    call neko_scratch_registry%relinquish_vector([constant_local_index, &
-         initial_difference_index])
+    call neko_scratch_registry%relinquish_vector(constant_local_index)
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%relinquish_matrix([enriched_mass_local_index, &
             enriched_linear_local_index, enriched_implicit_local_index])
@@ -1868,7 +1855,7 @@ contains
        nullify(enriched_mass_local); nullify(enriched_linear_local)
        nullify(enriched_implicit_local); nullify(enriched_constant_local)
     end if
-    nullify(rhs_local); nullify(constant_local); nullify(initial_difference)
+    nullify(constant_local)
     if (this%basis_transform_adaptive) then
        call rom_problem_save_reference_basis(this)
        if (this%experimental_algebraic) then
@@ -2103,13 +2090,11 @@ contains
     type(matrix_t), pointer :: mass_local, trial_mass_local, linear_local, implicit_local
     type(matrix_t), pointer :: e_mass_local, e_linear_local, e_implicit_local
     type(matrix_t) :: quad_local(this%basis%n_modes)
-    type(vector_t), pointer :: constant_local, rhs_local, initial_difference
+    type(vector_t), pointer :: constant_local
     type(vector_t), pointer :: e_constant_local
-    type(field_t), pointer :: field
     integer :: mass_index, trial_mass_index, linear_index, implicit_index
-    integer :: constant_index, rhs_index, initial_difference_index
-    integer :: field_index
-    integer :: n, r, e, i, mass_rank, adjoint_scalar_rank
+    integer :: constant_index
+    integer :: r, e, i, mass_rank, adjoint_scalar_rank
     integer :: e_mass_index, e_linear_index, e_implicit_index, e_constant_index
     logical :: use_scalar_cache, use_scalar_adjoint_cache
     real(kind=rp) :: nu, timer_start, mass_condition
@@ -2120,7 +2105,6 @@ contains
          'adaptive algebraic reassembly does not support Petrov forward dynamics')
     ! All candidate velocity modes and their gradients may have changed.
     call this%operators%invalidate_projected_tensor()
-    n = this%weights%size()
     r = size(this%basis%velocity_modes, 2)
     e = size(this%basis%test_velocity_modes, 2)
     nu = this%viscosity / this%density
@@ -2225,33 +2209,26 @@ contains
     ! matrix.  The live simulation is reset by the surrounding lifecycle, so
     ! this reads the same prescribed initial condition as the reference path.
     timer_start = real(MPI_WTIME(),rp)
-    call neko_scratch_registry%request_vector(rhs_local, rhs_index, r, .true.)
-    call neko_scratch_registry%request_vector(initial_difference, &
-         initial_difference_index, n, .true.)
-    call neko_scratch_registry%request_field(field, field_index, &
-         this%simulation%fluid%u%dof, .true.)
-    if (this%has_scalar) then
-       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
-            this%simulation%fluid%u, this%simulation%fluid%v, this%simulation%fluid%w, &
-            rhs_local, field, initial_difference, this%basis%scalar_metric_weight, &
-            scalar_state=this%simulation%scalars%scalar_fields(1)%scalar%s, &
-            scalar_lift=this%lift%scalar)
-    else
-       call this%basis%project_initial_state(this%weights, this%lift%velocity, &
-            this%simulation%fluid%u, this%simulation%fluid%v, this%simulation%fluid%w, &
-            rhs_local, field, initial_difference, this%basis%scalar_metric_weight)
-    end if
     call this%rom%init(this%operators%mass, this%operators%fixed_constant, this%operators%fixed_linear, &
          this%operators%quadratic, this%operators%fixed_implicit)
-    this%rom%mass%x = this%operators%trial_mass%x
-    call this%rom%solve_mass(rhs_local, this%initial_state)
-    this%rom%mass%x = this%operators%mass%x
+    if (this%has_scalar) then
+       call rom_project_initial_coefficients(this%basis,this%weights, &
+            this%operators%trial_mass,this%lift%velocity, &
+            this%simulation%fluid%u,this%simulation%fluid%v, &
+            this%simulation%fluid%w,this%basis%scalar_metric_weight, &
+            this%initial_state,this%simulation%scalars%scalar_fields(1)%scalar%s, &
+            this%lift%scalar)
+    else
+       call rom_project_initial_coefficients(this%basis,this%weights, &
+            this%operators%trial_mass,this%lift%velocity, &
+            this%simulation%fluid%u,this%simulation%fluid%v, &
+            this%simulation%fluid%w,this%basis%scalar_metric_weight, &
+            this%initial_state)
+    end if
     this%initial_state_projection_seconds = this%initial_state_projection_seconds + &
          real(MPI_WTIME(),rp) - timer_start
 
-    call neko_scratch_registry%relinquish_field(field_index)
-    call neko_scratch_registry%relinquish_vector([constant_index, rhs_index, &
-         initial_difference_index])
+    call neko_scratch_registry%relinquish_vector(constant_index)
     call neko_scratch_registry%relinquish_matrix([mass_index, trial_mass_index, &
          linear_index, implicit_index])
     if (this%forward_constrained_enriched) then
@@ -2262,7 +2239,7 @@ contains
     do i = 1, r; call quad_local(i)%free(); end do
     nullify(mass_local, trial_mass_local, linear_local, implicit_local)
     nullify(e_mass_local, e_linear_local, e_implicit_local, e_constant_local)
-    nullify(constant_local, rhs_local, initial_difference, field)
+    nullify(constant_local)
   end subroutine rom_problem_reassemble_adaptive_operators
 
   !> Update physical trial modes from the immutable transformed reference.

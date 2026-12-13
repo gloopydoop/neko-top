@@ -3022,3 +3022,15 @@ trajectory, objective and exact-sensitivity relative errors are
 difference error is `3.0570e-13`. One-rank packed-vs-legacy CPU assembly passes
 the declared `5e-13` tolerance; the largest reported relative error is
 `4.23e-16`. The objective algebra diagnostic exits 0.
+
+## Shared initial coefficient projection (working tree)
+
+Fixed and adaptive assembly now call `rom_project_initial_coefficients` for
+the canonical Neko initial fields. The component uses the basis projection and
+solves directly with the supplied trial mass matrix, without swapping the
+model's retained mass block. It owns the field/vector scratch leases and avoids
+the separate full-field difference vector previously leased by both callers.
+The Release CPU app and diagnostics aggregate build pass. The adaptive smoke
+passes with 8 modes and objective `1.88349396E+01`; the F:A regression and
+one-rank packed-vs-legacy assembly comparison pass at the values/tolerances
+recorded above. No performance claim is made.

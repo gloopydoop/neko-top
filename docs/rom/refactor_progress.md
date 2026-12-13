@@ -260,6 +260,14 @@ assembly delegates rank checks and cache-key publication; the problem driver
 uses the owner invalidation method. The aggregate CPU build and operator cache
 diagnostic pass with matching, mismatched and invalidated key checks.
 
+Fixed and adaptive assembly now share `rom_project_initial_coefficients` in
+the basis projection components. It owns the scratch leases, basis projection,
+and trial-Gram solve; callers retain simulation and lifecycle sequencing. The
+CPU app and diagnostic aggregate build, adaptive smoke (8 modes, objective
+`1.88349396E+01`), F:A regression, and one-rank assembly comparison pass.
+Continue with remaining fixed/adaptive operator assembly ownership and open
+G2/G3/G6/G8 gates.
+
 ## Resume and records
 
 `.agents/PROGRESS.md` is the short resume pointer. `.agents/DECISIONS.md`

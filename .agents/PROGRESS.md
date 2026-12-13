@@ -274,3 +274,10 @@ Scalar-mixing objective cache state is now private to `rom_operators_t` too.
 Objective assembly uses owner methods for cache reuse/publication, and problem
 reinitialization uses owner invalidation. The same operator cache diagnostic
 passes matching, mismatched and invalidated key checks.
+
+Fixed/adaptive canonical initial projection is centralized in
+`rom_initial_projection.f90`, with scratch leases and trial-Gram solve owned
+by the projection component. CPU app/aggregate build, adaptive smoke (8 modes,
+objective `1.88349396E+01`), F:A regression and one-rank assembly comparison
+pass. Continue the fixed/adaptive operator ownership work and outstanding
+G2/G3/G6/G8 gates.
