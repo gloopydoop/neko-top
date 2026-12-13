@@ -164,14 +164,16 @@ G5 remains open.
 
 ## First unfinished package
 
-Continue CPU architecture work on remaining basis role semantics, objective/constraint simplification, closure lifecycle and production closure-fit integration. `rom_problem_assemble_fixed` delegates basis preparation,
+Continue CPU architecture work after encapsulating the URANS, memory, spatial
+POD and eddy-viscosity closure configuration/calibration fields behind owner
+methods (`0476237` through `82e256f`). Next inspect whether the remaining
+objective/constraint configuration flags and closure fitting orchestration
+have narrow owner APIs that remove duplicate production behavior. Do not move
+`rom_problem_assemble_fixed` wholesale: it already delegates basis preparation,
 metrics, spatial assembly, objective-block lifecycle, projection and closure
-fitting to owners; it is a coordinator, so do not relocate it wholesale. The
-compatible fixed-linear closure contract is integrated at `432c961`; auxiliary
-memory and time-varying URANS remain closure-specific. Terra review of the
-shared reference projection found and verified a direct-owned-matrix lifetime
-repair at `89390de`; its streamed production fit remains unverified. G2/G3/G6/G8
-remain partial.
+fitting. Preserve the specialized memory state and time-varying URANS paths.
+Production streamed closure fits and constrained optimizer equivalence remain
+unverified. G2/G3/G6/G8 remain partial.
 
 At `2630dd8`, closure JSON configuration and compatibility checks moved into
 the concrete memory, spatial POD, URANS and eddy-viscosity owners. The closure
@@ -207,9 +209,10 @@ directly. P1B implementation is complete. G1 passes for the available
 representative CPU scope; broader schema/replay coverage remains part of final
 G8 integration. Continue with the remaining G2/G3/G6/G8 evidence. The active 2+2
 `ROM_low_Re_mini`/Python SST run still uses an older executable and holds four
-CPUs; it is not evidence for the current source. Avoid a competing full MPMD
-run while it remains active; keep doing independent CPU architecture work and
-focused checks. At `27069f3`, the per-candidate enriched implicit matrix now
+CPUs; as of 2026-12-13 it was at step 874 of 1233 (70.87%). It is not evidence
+for the current source. Avoid a competing full MPMD run while it remains active;
+keep doing independent CPU architecture work and focused checks. At `27069f3`,
+the per-candidate enriched implicit matrix now
 uses the Neko scratch registry instead of allocating and freeing a dense
 matrix each evaluation. The Release CPU app and diagnostics aggregate compile;
 the live constrained candidate runtime is not exercised by this compile.

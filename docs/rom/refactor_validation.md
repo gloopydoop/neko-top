@@ -3724,7 +3724,7 @@ with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; the URANS owner diagnostic
 reports zero stress-policy and projection errors. Independent Terra review
 passes. Streamed eddy-viscosity calibration remains unverified.
 
-## Remove duplicate problem objective scalars (pending)
+## Remove duplicate problem objective scalars (`16c573d`)
 
 Removed the unused `rom_problem_t%viscous_molecular_value` and
 `%viscous_closure_value` fields. The objective evaluator's single
