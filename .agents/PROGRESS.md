@@ -67,6 +67,7 @@ current output/validation groups. The template no longer repeats recovered
 rank as a separate reconstruction rank, and its README now describes the
 actual POD/memory example. Dry-run generation for none, fixed eddy viscosity,
 and memory cases plus the schema and POD/URANS parser diagnostics pass. The
-existing MPMD process is still active; at last check its historical executable
-had reached step 1953 (65.10%). No final-source run is started while that job
-owns the CPU/streaming resources.
+full 16-case generated campaign also resolves through the shared ROM resolver.
+The existing MPMD process is still active; at last check its historical
+executable had reached step 2092 (69.73%). No final-source run is started while
+that job owns the CPU/streaming resources.
