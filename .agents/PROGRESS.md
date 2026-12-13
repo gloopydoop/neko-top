@@ -244,3 +244,9 @@ basis storage revision and rank. CPU aggregate build, adaptive smoke and
 one-rank assembly comparison pass. GPU pointer-table execution remains
 unverified; no performance claim. Continue with fixed/adaptive spatial
 assembly and invalidation under P3B.
+
+At `f093d54`, the operator cache revision diagnostic now checks forward and
+enriched workspace outputs against direct kernels, in-place test-mode value
+changes, and storage-revision invalidation. It passes within `1e-12`; the full
+Release CPU app and diagnostics aggregate build passes. GPU pointer execution
+remains unverified.

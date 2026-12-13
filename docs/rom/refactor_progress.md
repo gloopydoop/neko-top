@@ -1,8 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `ab62655` (Brinkman contraction tables retained by
-`rom_operators_t`);
+implementation: `f093d54` (Brinkman table cache lifecycle diagnostic);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -222,6 +221,12 @@ adaptive smoke and one-rank assembly comparison pass. GPU pointer-table
 execution remains unverified and no performance claim is made. Continue P3B
 with fixed/adaptive spatial assembly and invalidation; G2/G3/G6/G8 remain
 partial.
+
+At `f093d54`, the operator cache revision diagnostic compares workspace
+forward/enriched blocks against direct kernels, updates test values in place,
+and changes the storage revision. All comparisons pass within `1e-12`; the
+diagnostic and full Release CPU aggregate build pass. Device pointer execution
+remains unverified.
 
 ## Resume and records
 

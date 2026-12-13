@@ -2975,3 +2975,9 @@ candidate smoke (`1.88349396E+01` objective) and one-rank assembly equivalence
 (`5e-13` tolerance, maximum relative error `4.23e-16`) pass. Device pointer
 table behavior remains unverified without GPU hardware; no performance claim
 is made.
+
+At `f093d54`, the operator cache revision diagnostic also exercises the
+workspace against direct Brinkman kernels, an in-place test-mode value update
+at constant storage revision, and a changed storage revision. The owner and
+direct results agree within `1e-12`; the diagnostic exits 0. The full Release
+CPU app and diagnostic aggregate rebuild succeeds after adding the check.
