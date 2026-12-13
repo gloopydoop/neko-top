@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `5bd9b39` (separate forward and enriched Brinkman table caches);
+implementation: `795b1ea` (centralized volume-constraint sentinel evaluation);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -29,13 +29,15 @@ assembly and basis metric operations. No scientific formula, weighting,
 normalization, admissibility threshold, closure calibration or optimizer policy
 was changed in the continuation after P8.
 
-Recent CPU architecture work through source `63187db` moved constrained basis
-reception/projection/provenance installation into `rom_basis_reader`, scalar
-transport cache lifecycle into `rom_operators_t`, and objective temporary
-vector lifecycle into `rom_objective_config_t`. It also removed redundant
-assembly fallbacks and repeated descriptor/state allocation. Latest focused
-CPU evidence is recorded in [refactor_validation.md](refactor_validation.md);
-interface and rationale choices are in [DECISIONS.md](../../.agents/DECISIONS.md).
+Recent CPU architecture work moved constrained basis reception/projection/
+provenance installation into `rom_basis_reader`, scalar cache rank/lifecycle
+into `rom_operators_t`, initial coefficient projection into a narrow basis
+projection component shared by fixed/adaptive assembly, and all volume value
+and gradient representation handling into `rom_volume_constraint_t`. It also
+removed redundant assembly fallbacks and repeated descriptor/state allocation.
+Latest focused CPU evidence is recorded in
+[refactor_validation.md](refactor_validation.md); interface and rationale
+choices are in [DECISIONS.md](../../.agents/DECISIONS.md).
 Adaptive mode updates now acquire only fields consumed by the transform or
 the enabled diagnostics. The one-rank smoke passes, with its experimental
 algebraic scientific limitation retained.
