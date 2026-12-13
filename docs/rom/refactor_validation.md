@@ -3732,3 +3732,15 @@ Removed the unused `rom_problem_t%viscous_molecular_value` and
 repository-wide reference search confirmed the deleted problem fields had no
 readers or writers. The CPU `neko-top` target rebuilds successfully. Output
 schema and objective values are unchanged.
+
+## Volume constraint policy ownership (pending)
+
+The enabled, maximum/minimum and limit fields in `rom_volume_constraint_t` are
+private. `rom_problem` uses owner queries for candidate volume dispatch and
+optimizer policy; the native JSON configuration and the diagnostic use the
+same typed policy operation. Changing max/min retains the prepared mask and
+measure; disabling or transitioning enabled state clears the mask lifecycle.
+The CPU application and diagnostic aggregate build pass. The objective
+definition diagnostic exits 0 with `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`;
+its maximum and minimum value/gradient sign checks pass. Independent Terra
+review found no change to inequalities, mask weighting or normalization.

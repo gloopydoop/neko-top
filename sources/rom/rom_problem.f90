@@ -675,8 +675,8 @@ contains
     policy%audit_exact_algebraic = this%audit_exact_algebraic
     policy%validation_tolerance = this%validation_tolerance
     policy%validation_gradient_tolerance = this%validation_gradient_tolerance
-    policy%volume_is_max = this%volume_constraint%is_max
-    policy%volume_limit = this%volume_constraint%limit
+    policy%volume_is_max = this%volume_constraint%is_maximum()
+    policy%volume_limit = this%volume_constraint%limit_value()
   end subroutine rom_problem_get_optimizer_policy
 
   !> Copy the scalar performance values currently owned by this ROM problem.
@@ -1828,7 +1828,7 @@ contains
     if (present(volume)) then
        ! The production volume constraint integrates the unfiltered design
        ! variable, not the mapped Brinkman coefficient used by the PDE.
-       if (this%volume_constraint%enabled) then
+       if (this%volume_constraint%is_enabled()) then
           volume = this%volume_constraint%evaluate_design(this%weights,design)
        else
           volume = 0.0_rp

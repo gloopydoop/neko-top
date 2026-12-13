@@ -96,13 +96,17 @@ module rom_objectives
   !> Supported unmapped design-volume constraint definition and algebra.
   type :: rom_volume_constraint_t
      character(len=80) :: mask_name = ''
-     logical :: enabled = .false.
-     logical :: is_max = .false.
-     real(kind=rp) :: limit = 0.0_rp
+     logical, private :: enabled = .false.
+     logical, private :: is_max = .false.
+     real(kind=rp), private :: limit = 0.0_rp
      type(vector_t) :: mask
      real(kind=rp) :: domain = 0.0_rp
    contains
      procedure :: configure => rom_volume_constraint_configure
+     procedure :: configure_policy => rom_volume_constraint_configure_policy
+     procedure :: is_enabled => rom_volume_constraint_is_enabled
+     procedure :: is_maximum => rom_volume_constraint_is_maximum
+     procedure :: limit_value => rom_volume_constraint_limit_value
      procedure :: prepare_mask => rom_volume_constraint_prepare_mask
      procedure :: free_mask => rom_volume_constraint_free_mask
      procedure :: value => rom_volume_constraint_value
@@ -576,13 +580,12 @@ contains
     type(json_file) :: item
     character(len=:), allocatable :: typ, name, mask_name
     integer :: n_items
-    logical :: has_mapping
+    logical :: has_mapping, is_max
+    real(kind=rp) :: limit
 
     call this%free_mask()
-    this%enabled = .false.
     this%mask_name = ''
-    this%limit = 0.0_rp
-    this%is_max = .false.
+    call this%configure_policy(.false.,.false.,0.0_rp)
     if (.not. parameters%valid_path('optimization.constraints')) return
     call parameters%info('optimization.constraints', n_children=n_items)
     if (n_items == 0) return
@@ -590,13 +593,38 @@ contains
     call json_extract_item(parameters, 'optimization.constraints', 1, item)
     call json_get(item, 'type', typ)
     if (trim(typ) /= 'volume') call neko_error('rom_mma only supports a volume constraint')
-    call volume_constraint_read_parameters(item,name,mask_name,this%is_max, &
-         this%limit,has_mapping)
+    call volume_constraint_read_parameters(item,name,mask_name,is_max, &
+         limit,has_mapping)
     if (has_mapping) call neko_error( &
          'ROM volume constraint does not support a separate mapping')
     this%mask_name = trim(mask_name)
-    this%enabled = .true.
+    call this%configure_policy(.true.,is_max,limit)
   end subroutine rom_volume_constraint_configure
+
+  subroutine rom_volume_constraint_configure_policy(this, enabled, is_max, limit)
+    class(rom_volume_constraint_t), intent(inout) :: this
+    logical, intent(in) :: enabled, is_max
+    real(kind=rp), intent(in) :: limit
+    if (.not. enabled .or. (this%enabled .neqv. enabled)) call this%free_mask()
+    this%enabled = enabled
+    this%is_max = is_max
+    this%limit = limit
+  end subroutine rom_volume_constraint_configure_policy
+
+  logical function rom_volume_constraint_is_enabled(this)
+    class(rom_volume_constraint_t), intent(in) :: this
+    rom_volume_constraint_is_enabled = this%enabled
+  end function rom_volume_constraint_is_enabled
+
+  logical function rom_volume_constraint_is_maximum(this)
+    class(rom_volume_constraint_t), intent(in) :: this
+    rom_volume_constraint_is_maximum = this%is_max
+  end function rom_volume_constraint_is_maximum
+
+  real(kind=rp) function rom_volume_constraint_limit_value(this)
+    class(rom_volume_constraint_t), intent(in) :: this
+    rom_volume_constraint_limit_value = this%limit
+  end function rom_volume_constraint_limit_value
 
   subroutine rom_volume_constraint_prepare_mask(this, weights, n)
     class(rom_volume_constraint_t), intent(inout) :: this

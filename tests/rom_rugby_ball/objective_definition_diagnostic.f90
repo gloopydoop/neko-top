@@ -397,7 +397,7 @@ program rom_objective_definition_diagnostic
   call rom_volume%write_gradient(rom_gradient)
   if (any(rom_gradient%x /= 0.0_rp)) &
        call neko_error('disabled ROM volume gradient was not zero')
-  rom_volume%enabled = .true.; rom_volume%is_max = .true.; rom_volume%limit = 0.5_rp
+  call rom_volume%configure_policy(.true.,.true.,0.5_rp)
   call rom_volume%prepare_mask(constraint_weights,2)
   if (rom_volume%domain /= 2.0_rp) &
        call neko_error('volume constraint owner mask measure changed')
@@ -418,7 +418,7 @@ program rom_objective_definition_diagnostic
   if (abs(rom_volume%evaluate(constraint_weights,constraint_design)+0.1_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM maximum volume integration changed')
-  rom_volume%is_max = .false.
+  call rom_volume%configure_policy(.true.,.false.,0.5_rp)
   if (abs(rom_volume%value(0.7_rp)-0.15_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
        rom_volume%gradient_sign() /= -1.0_rp .or. &
        rom_volume%gradient_scale() /= -0.5_rp) &
@@ -438,9 +438,7 @@ program rom_objective_definition_diagnostic
   call design_owner_raw%init(design%size())
   design_owner_weights%x = 1.0_rp
   call design%get_values(design_owner_raw)
-  rom_volume_design%enabled = .true.
-  rom_volume_design%is_max = .true.
-  rom_volume_design%limit = 0.5_rp
+  call rom_volume_design%configure_policy(.true.,.true.,0.5_rp)
   rom_volume_design%domain = real(design%size(),rp)
   call rom_volume_design%mask%init(design%size())
   rom_volume_design%mask%x = 1.0_rp
