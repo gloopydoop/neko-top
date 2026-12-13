@@ -654,9 +654,12 @@ contains
     result%scalar_mixing = this%objective_values%scalar_mixing
     result%viscous = this%objective_values%viscous
     result%brinkman = this%objective_values%brinkman
-    result%scalar_mixing_weight = this%objective_config%scalar_mixing_weight
-    result%viscous_weight = this%objective_config%viscous_weight
-    result%brinkman_weight = this%objective_config%brinkman_weight
+    result%scalar_mixing_weight = &
+         this%objective_config%weight_value('scalar_mixing')
+    result%viscous_weight = &
+         this%objective_config%weight_value('viscous_dissipation')
+    result%brinkman_weight = &
+         this%objective_config%weight_value('brinkman_dissipation')
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
 

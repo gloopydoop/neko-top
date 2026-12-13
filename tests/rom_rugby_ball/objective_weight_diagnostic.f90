@@ -1,6 +1,6 @@
 !> Focused ROM objective-weight and accumulator diagnostic.
 !!
-!! This test constructs the public reduced objective state directly.  It does
+!! This test constructs the reduced objective evaluation state directly.  It does
 !! not require a mesh or a POD file, so it isolates the time accumulation and
 !! weight handling in rom_problem_t from basis and full-order errors.
 program rom_objective_weight_diagnostic
@@ -48,12 +48,9 @@ program rom_objective_weight_diagnostic
   problem%time_end = 1.0_rp
   problem%forward_ready = .true.
   call problem%objective_config%configure_presence(.true.,.true.,.true.)
-  problem%objective_config%viscous_start = 0.0_rp
-  problem%objective_config%viscous_end = 1.0_rp
-  problem%objective_config%brinkman_start = 0.0_rp
-  problem%objective_config%brinkman_end = 1.0_rp
-  problem%objective_config%scalar_mixing_start = 0.0_rp
-  problem%objective_config%scalar_mixing_end = 1.0_rp
+  call problem%objective_config%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
+  call problem%objective_config%configure_window('brinkman_dissipation',0.0_rp,1.0_rp)
+  call problem%objective_config%configure_window('scalar_mixing',0.0_rp,1.0_rp)
   problem%objective_config%viscous_domain = 2.0_rp
   problem%objective_config%brinkman_domain = 2.0_rp
   problem%objective_config%scalar_mixing_domain = 2.0_rp
@@ -106,9 +103,7 @@ program rom_objective_weight_diagnostic
   ! All three objectives are configured, but all have zero optimization
   ! weight.  Raw physical values must still be accumulated and the weighted
   ! total and state forcing must be exactly zero.
-  problem%objective_config%viscous_weight = 0.0_rp
-  problem%objective_config%brinkman_weight = 0.0_rp
-  problem%objective_config%scalar_mixing_weight = 0.0_rp
+  call problem%objective_config%configure_weights(0.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   raw_v = problem%objective_values%viscous
   raw_b = problem%objective_values%brinkman
@@ -128,45 +123,34 @@ program rom_objective_weight_diagnostic
   ! The weighted total must be a linear combination of the raw, normalized
   ! component values.  Repeating compute_objectives also checks that all
   ! objective accumulators are reset between candidate designs.
-  problem%objective_config%viscous_weight = 120.0_rp
-  problem%objective_config%brinkman_weight = 0.0_rp
-  problem%objective_config%scalar_mixing_weight = 0.0_rp
+  call problem%objective_config%configure_weights(120.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 120.0_rp*raw_v) > 1.0e-13_rp) call neko_error( &
        'viscous-only objective weight failed')
 
-  problem%objective_config%viscous_weight = 0.0_rp
-  problem%objective_config%brinkman_weight = 15.0_rp
-  problem%objective_config%scalar_mixing_weight = 0.0_rp
+  call problem%objective_config%configure_weights(0.0_rp,15.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_b) > 1.0e-13_rp) call neko_error( &
        'Brinkman-only objective weight failed')
 
-  problem%objective_config%viscous_weight = 0.0_rp
-  problem%objective_config%brinkman_weight = 0.0_rp
-  problem%objective_config%scalar_mixing_weight = 15.0_rp
+  call problem%objective_config%configure_weights(0.0_rp,0.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_s) > 1.0e-13_rp) call neko_error( &
        'scalar-only objective weight failed')
 
-  problem%objective_config%viscous_weight = 120.0_rp
-  problem%objective_config%brinkman_weight = 15.0_rp
-  problem%objective_config%scalar_mixing_weight = 15.0_rp
+  call problem%objective_config%configure_weights(120.0_rp,15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('weighted ROM objective failed linear superposition')
 
-  problem%objective_config%viscous_weight = 120.0_rp
-  problem%objective_config%brinkman_weight = 150.0_rp
-  problem%objective_config%scalar_mixing_weight = 150.0_rp
+  call problem%objective_config%configure_weights(120.0_rp,150.0_rp,150.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 150.0_rp * raw_b + 150.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('high Brinkman/scalar objective weights failed')
 
-  problem%objective_config%brinkman_weight = -15.0_rp
-  problem%objective_config%scalar_mixing_weight = 15.0_rp
+  call problem%objective_config%configure_weights(120.0_rp,-15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v - 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &

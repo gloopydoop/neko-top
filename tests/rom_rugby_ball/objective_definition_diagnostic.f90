@@ -106,9 +106,8 @@ program rom_objective_definition_diagnostic
     operators_check%viscous_linear%x(1) = 0.4_rp
     operators_check%viscous_quadratic%x(1,1) = 1.3_rp
     call config_check%configure_presence(.true.,.false.,.false.)
-    config_check%viscous_weight = 2.0_rp
-    config_check%viscous_start = 0.0_rp
-    config_check%viscous_end = 1.0_rp
+    call config_check%configure_weights(2.0_rp,0.0_rp,0.0_rp)
+    call config_check%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
     config_check%viscous_domain = 2.0_rp
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false., &
@@ -361,11 +360,9 @@ program rom_objective_definition_diagnostic
        rom_problem%objective_config%scalar_reference_value /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
   call objective_config%configure_presence(.true.,.false.,.false.)
-  objective_config%viscous_start = -1.0_rp
-  objective_config%viscous_end = 2.0_rp
+  call objective_config%configure_window('viscous_dissipation',-1.0_rp,2.0_rp)
   call objective_config%configure_presence(.true.,.true.,.false.)
-  objective_config%brinkman_start = 1.0_rp
-  objective_config%brinkman_end = 5.0_rp
+  call objective_config%configure_window('brinkman_dissipation',1.0_rp,5.0_rp)
   call objective_config%fit_window(0.0_rp,4.0_rp,fit_start,fit_end)
   if (fit_start /= 0.0_rp .or. fit_end /= 4.0_rp) &
        call neko_error('eddy-viscosity objective window changed')

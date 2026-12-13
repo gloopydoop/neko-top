@@ -70,11 +70,11 @@ module rom_objectives
      logical, private :: has_viscous = .false.
      logical, private :: has_brinkman = .false.
      logical, private :: has_scalar_mixing = .false.
-     real(kind=rp) :: viscous_weight = 0.0_rp, brinkman_weight = 0.0_rp
-     real(kind=rp) :: scalar_mixing_weight = 0.0_rp
-     real(kind=rp) :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
-     real(kind=rp) :: brinkman_start = 0.0_rp, brinkman_end = huge(0.0_rp)
-     real(kind=rp) :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
+     real(kind=rp), private :: viscous_weight = 0.0_rp, brinkman_weight = 0.0_rp
+     real(kind=rp), private :: scalar_mixing_weight = 0.0_rp
+     real(kind=rp), private :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
+     real(kind=rp), private :: brinkman_start = 0.0_rp, brinkman_end = huge(0.0_rp)
+     real(kind=rp), private :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
      character(len=80) :: viscous_mask_name = '', brinkman_mask_name = ''
      character(len=80) :: scalar_mixing_mask_name = ''
      real(kind=rp) :: scalar_reference_value = 0.5_rp
@@ -84,6 +84,10 @@ module rom_objectives
    contains
      procedure :: configure => rom_objective_configure
      procedure, public :: configure_presence => rom_objective_configure_presence
+     procedure, public :: configure_weights => rom_objective_configure_weights
+     procedure, public :: configure_window => rom_objective_configure_window
+     procedure, public :: weight_value => rom_objective_weight_value
+     procedure, public :: window_start => rom_objective_window_start
      procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: includes_viscous => rom_objective_includes_viscous
      procedure, public :: includes_brinkman => rom_objective_includes_brinkman
@@ -124,6 +128,70 @@ module rom_objectives
   end type rom_volume_constraint_t
 
 contains
+
+  !> Update the three objective coefficients as one owned configuration value.
+  !! This operation is also useful to isolate weighted contributions in tests.
+  subroutine rom_objective_configure_weights(this, viscous, brinkman, scalar_mixing)
+    class(rom_objective_config_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: viscous, brinkman, scalar_mixing
+    this%viscous_weight = viscous
+    this%brinkman_weight = brinkman
+    this%scalar_mixing_weight = scalar_mixing
+  end subroutine rom_objective_configure_weights
+
+  !> Configure a native objective interval through its owning functional.
+  subroutine rom_objective_configure_window(this, kind, start_time, end_time)
+    class(rom_objective_config_t), intent(inout) :: this
+    character(len=*), intent(in) :: kind
+    real(kind=rp), intent(in) :: start_time, end_time
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       this%viscous_start = start_time
+       this%viscous_end = end_time
+    case ('brinkman_dissipation')
+       this%brinkman_start = start_time
+       this%brinkman_end = end_time
+    case ('scalar_mixing')
+       this%scalar_mixing_start = start_time
+       this%scalar_mixing_end = end_time
+    case default
+       call neko_error('unsupported ROM objective window: '//trim(kind))
+    end select
+  end subroutine rom_objective_configure_window
+
+  !> Return one configured optimization coefficient without exposing storage.
+  real(kind=rp) function rom_objective_weight_value(this, kind)
+    class(rom_objective_config_t), intent(in) :: this
+    character(len=*), intent(in) :: kind
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       rom_objective_weight_value = this%viscous_weight
+    case ('brinkman_dissipation')
+       rom_objective_weight_value = this%brinkman_weight
+    case ('scalar_mixing')
+       rom_objective_weight_value = this%scalar_mixing_weight
+    case default
+       call neko_error('unsupported ROM objective weight: '//trim(kind))
+       rom_objective_weight_value = 0.0_rp
+    end select
+  end function rom_objective_weight_value
+
+  !> Return the start of one configured objective window for diagnostics.
+  real(kind=rp) function rom_objective_window_start(this, kind)
+    class(rom_objective_config_t), intent(in) :: this
+    character(len=*), intent(in) :: kind
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       rom_objective_window_start = this%viscous_start
+    case ('brinkman_dissipation')
+       rom_objective_window_start = this%brinkman_start
+    case ('scalar_mixing')
+       rom_objective_window_start = this%scalar_mixing_start
+    case default
+       call neko_error('unsupported ROM objective window: '//trim(kind))
+       rom_objective_window_start = 0.0_rp
+    end select
+  end function rom_objective_window_start
 
   logical function rom_objective_includes_viscous(this)
     class(rom_objective_config_t), intent(in) :: this
