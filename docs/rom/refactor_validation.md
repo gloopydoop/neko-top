@@ -2589,3 +2589,14 @@ the following URANS closure message order. The Release CPU app and complete
 diagnostic aggregate compile, and the objective-definition diagnostic passes
 its coupled scalar projection comparison. The live Python/MPMD basis stream
 was not exercised; streaming remains unverified.
+
+## URANS projection dispatch ownership (`cb78aa8`)
+
+Move scalar-aware selection of the URANS reference projection into
+`rom_urans_closure_t%project_basis`, which consumes only the active basis and
+lift owners. The problem driver no longer branches on scalar presence for this
+closure. The Release CPU app and aggregate build, and the updated one-rank
+URANS closure owner diagnostic reports zero knot/operator/lift errors. The
+time-varying BDF1/adjoint check passes with FD error `6.9215e-11` and Taylor
+remainders decreasing quadratically. Streamed receive and GPU execution remain
+unverified.

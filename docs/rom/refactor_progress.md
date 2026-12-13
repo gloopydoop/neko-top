@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `72477c3` (ordinary basis handoff ownership);
+implementation: `cb78aa8` (URANS basis projection ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -122,6 +122,11 @@ rank and representation installation in the basis reader. The problem driver
 keeps dispatch and cache invalidation; its subsequent URANS message order is
 unchanged. CPU aggregate compilation passes, while live Python/MPMD reception
 remains unverified.
+
+URANS closure projection now selects its scalar or velocity-only path from the
+active basis representation inside the closure owner. The owner diagnostic
+exercises this contract and reports zero projection errors; the time-varying
+BDF1/adjoint check passes. Stream reception remains unverified.
 
 The host packed-reduction path also retains its `xp` conversion workspace and
 grows it only for larger buffers. One- and two-rank CPU assembly equivalence
