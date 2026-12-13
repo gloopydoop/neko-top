@@ -3405,3 +3405,22 @@ algebraic warning. Independent Terra review confirms source equivalence and
 unchanged call ordering; the objective-definition diagnostic alone does not
 assert coefficient uniformity. `git diff --check` passes. The long 2+2 MPMD
 case remains on its pre-change executable and is not evidence for this SHA.
+
+## Adaptive scalar cache policy ownership (`76ed50c`)
+
+`rom_operators_t%assemble_adaptive_spatial_blocks` now decides whether its
+forward and enriched-test scalar transport blocks can be reused. It retains
+the former CPU-only guard, associated scalar mode requirements, value/storage
+revision keys, scalar lift staging revision and conditional test-rank check.
+The problem driver no longer reads or reconstructs that cache policy. The
+checks add no collective and feed the same reuse flags into metric and spatial
+assembly.
+
+The CPU aggregate build
+`cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2`
+passes. `ROM_rugby_ball_operator_cache_revision_diagnostic` exits 0 with
+`ROM basis ownership and projected-cache revision checks passed`. The adaptive
+scalar smoke exits 0 with 8 modes and objective `1.88349396E+01`; its existing
+experimental algebraic warning remains. Independent Terra review confirms
+eligibility and ordering preservation. The smoke does not exercise constrained
+enriched cache reuse; that production path and GPU runtime remain unverified.

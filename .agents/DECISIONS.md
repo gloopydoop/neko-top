@@ -544,3 +544,12 @@ diagnostic aggregate build pass; adaptive scalar smoke passes with the same
 8-mode objective. Independent Terra review confirms the move is source
 equivalent and introduces no operator or adjoint change. Full production
 integration remains subject to open G2/G3/G6/G8 gates.
+D207 — 2026-12-13 / adaptive scalar cache policy ownership / integrated at
+`76ed50c`: Move adaptive scalar transport cache eligibility checks from
+`rom_problem` into `rom_operators_t%assemble_adaptive_spatial_blocks`. Keep
+the CPU-only gate, active scalar mode presence, basis value/storage and lift
+revision keys, and the conditional enriched-test rank check unchanged. The
+CPU aggregate build, cache revision diagnostic and adaptive scalar smoke pass;
+the smoke retains its existing experimental algebraic warning. Independent
+Terra review found no blocker and confirmed no new collective or assembly
+path. Constrained enriched production reuse and GPU runtime remain unverified.

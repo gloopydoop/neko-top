@@ -1,7 +1,7 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `bd79603` (uniform physical coefficient validation ownership);
+implementation: `76ed50c` (adaptive scalar cache policy ownership);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -470,3 +470,8 @@ native objective-definition diagnostic and adaptive scalar smoke pass.
 Independent Terra review passes the ownership move. Continue the ready
 architecture and CPU comparison work; G2/G3/G4–G8 remain partial as listed
 above.
+
+At `76ed50c`, adaptive scalar cache eligibility now resides with the operator
+owner and retains the CPU/backend and revision-key checks. The CPU aggregate,
+cache revision diagnostic and adaptive scalar smoke pass; Terra review found
+no blocker. Constrained enriched production reuse and GPU remain unverified.

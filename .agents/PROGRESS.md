@@ -6,7 +6,7 @@ scientific behavior. The canonical phase/gate ledger is
 commands and numerical evidence are in `docs/rom/refactor_validation.md`, and
 accepted interface decisions are in this file's sibling `DECISIONS.md`.
 
-Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `bd79603`.
+Current branch: `ROM_REFACTOR_LUNA`. Latest source implementation: `76ed50c`.
 Working tree adds a rectangular Petrov convection comparison (test rank 2,
 trial rank 3) to the CPU assembly diagnostic. It passes at relative errors
 `1.0708e-16` on one rank and `5.4563e-17` on two ranks. This is operator-level
@@ -409,3 +409,9 @@ objective-definition diagnostic and adaptive scalar smoke pass; Terra review
 found no blocker. The fixed assembly orchestration and constrained/streamed
 integration gates remain open. The existing 2+2 MPMD case still runs on an
 older executable; do not start a competing production case.
+
+At `76ed50c`, adaptive scalar cache eligibility moved into the operator owner.
+CPU aggregate build, cache revision diagnostic and adaptive scalar smoke pass;
+Terra review found no blocker. Enriched constrained production reuse and GPU
+remain unverified. Continue the remaining problem-driver ownership and open
+CPU integration work without launching a second MPMD case.
