@@ -395,3 +395,12 @@ basis, lift, operator, and trajectory inputs. Fit equations, calibration
 criteria, and support remain unchanged. The integrated CPU build and
 memory/eddy plus spatial owner diagnostics pass; streamed production fitting
 remains unverified.
+D188 — 2026-12-13 / candidate PDE assembly / integrated at `bac6ab0`: Move
+forward and constrained enriched Brinkman candidate assembly into
+`rom_operators_t`. The owner uses registry-backed dense scratch and returns
+separate forward/test timing increments. The problem retains orchestration
+across operator, objective and volume owners, with no candidate output aliases.
+Retain the existing Galerkin/Petrov kernels and assembly order. CPU app and
+diagnostic aggregate build, adaptive smoke, CPU assembly equivalence and
+nonorthogonal F:A checks pass. Fixed/adaptive spatial unification and
+constrained enriched integration remain open.

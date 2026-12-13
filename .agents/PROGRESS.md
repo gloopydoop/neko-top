@@ -224,3 +224,10 @@ memory/eddy and spatial owner diagnostics pass (memory residual
 zero). Streamed production fits are still unverified. Next continue with the
 remaining problem-owned closure configuration and substantive basis/operator
 work; full G2/G3/G6/G8 gates remain open.
+
+At `bac6ab0`, forward/constrained enriched candidate PDE Brinkman assembly
+moves into `rom_operators_t`. CPU aggregate build, adaptive candidate smoke,
+one-rank assembly equivalence (max relative error `4.23e-16`) and nonorthogonal
+F:A trajectory/objective/sensitivity plus FD checks pass. Continue P3B with
+fixed/adaptive spatial assembly and cache invalidation; constrained enriched
+integration remains unverified.

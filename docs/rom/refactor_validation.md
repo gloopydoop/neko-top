@@ -2915,3 +2915,34 @@ cd examples/ROM_low_Re_mini
 OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case
 OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_low_Re_mini.case
 ```
+
+## Candidate Brinkman assembly ownership (`bac6ab0`)
+
+Move forward and constrained enriched PDE Brinkman candidate assembly into
+`rom_operators_t`. The owner allocates shape-aware dense scratch through
+Neko's registry, applies the existing Galerkin/Petrov kernels, and writes its
+candidate blocks. `rom_problem_assemble_candidate` now sequences that owner,
+objective-owned Brinkman assembly and volume constraint evaluation without
+passing aliases to operator-owned candidate fields. Forward and enriched
+assembly timing increments retain their separate performance counters.
+
+The Release CPU build of `neko-top`, `ROM_low_Re_mini` and the complete
+diagnostic aggregate passes. The adaptive candidate smoke retains 8 modes and
+objective `1.88349396E+01`. The one-rank packed-vs-legacy assembly check
+passes at tolerance `5e-13`; its largest reported relative error is
+`4.23e-16`. The current nonorthogonal F:A regression passes with trajectory,
+objective, sensitivity errors `1.1102e-16`, `1.7347e-18`, `1.0842e-19`, and FD
+error `3.0570e-13`.
+
+```bash
+cmake --build /tmp/neko-top-p8-g8-integrated-build-final --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j2
+cd /tmp/rom_adaptive_cotangent_workspace_smoke_20261213
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin
+cd /tmp/rom_adaptive_scratch_regression
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_cpu_assembly_regression_diagnostic ROM_cpu_assembly.case /tmp/rom_cpu_assembly_after_candidate_owner.csv
+OMP_NUM_THREADS=1 /tmp/neko-top-p8-g8-integrated-build-final/tests/rom_rugby_ball/ROM_rugby_ball_nonorthogonal_dictionary_diagnostic
+```
+
+The algebraic PDE and objective formulae are unchanged. This package does not
+complete P3B: fixed/adaptive spatial assembly, selective invalidation, and
+constrained enriched integration still need coverage.

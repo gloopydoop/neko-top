@@ -1,7 +1,8 @@
 # ROM refactor progress ledger
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest source
-implementation: `03c9f84` (closure fit selection owned by closure fit modules);
+implementation: `bac6ab0` (candidate Brinkman blocks assembled by
+`rom_operators_t`);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
 `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e`.
 The CPU checkout and `/tmp` hold current builds and diagnostics. User-provided
@@ -197,6 +198,15 @@ zero manufactured eddy/spatial residuals. Streamed production fits remain
 unverified. Continue with any remaining problem-owned closure configuration
 or the next substantive basis/operator ownership item; G2/G3/G6/G8 remain
 partial.
+
+At `bac6ab0`, forward and constrained enriched candidate PDE Brinkman
+assembly now belongs to `rom_operators_t`, including reusable scratch and
+distinct forward/test timing. `rom_problem` sequences operator, objective and
+volume owners without candidate-output aliases. The Release CPU app and
+diagnostic aggregate compile; adaptive candidate smoke, one-rank assembly
+equivalence and nonorthogonal F:A regression pass. P3B remains partial: unify
+fixed/adaptive spatial assembly and verify selective invalidation and
+constrained enriched integration. G2/G3/G6/G8 remain partial.
 
 ## Resume and records
 
