@@ -808,7 +808,7 @@ contains
     ! fixed_implicit contains only homogeneous molecular momentum/scalar
     ! diffusion.  The lift forcing and design-dependent Brinkman damping
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
-    call this%closures%calibrate_eddy_viscosity(this%simulation,this%basis, &
+    call this%closures%calibrate_reference(this%simulation,this%basis, &
          this%weights,this%lift,this%objectives,this%operators%mass, &
          this%operators%trial_mass,candidate_constant,candidate_linear, &
          candidate_implicit,this%operators%fixed_implicit, &

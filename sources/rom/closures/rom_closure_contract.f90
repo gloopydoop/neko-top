@@ -20,6 +20,7 @@ module rom_closure_contract
      procedure(rom_closure_validation), deferred, public :: validate_configuration
      procedure(rom_closure_free), deferred, public :: free
      procedure, public :: prepare_reference => rom_closure_no_reference_fit
+     procedure, public :: calibrate_reference => rom_closure_no_calibration
      procedure, public :: diagnostic_size => rom_closure_diagnostic_size
      procedure, public :: diagnostic_headers => rom_closure_diagnostic_headers
      procedure, public :: diagnostic_values => rom_closure_diagnostic_values
@@ -318,6 +319,24 @@ contains
     integer, intent(in) :: n_steps, outer_id
     logical, intent(in) :: export_reference, is_root
   end subroutine rom_closure_no_reference_fit
+
+  subroutine rom_closure_no_calibration(this, simulation, basis, weights, lift, &
+       mass, trial_mass, constant, linear, implicit_linear, molecular, quadratic, &
+       initial_state, dt, n_steps, time_start, time_end, fit_start, fit_end, &
+       output_directory, is_root)
+    class(rom_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
+    type(matrix_t), intent(in) :: molecular, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_start, time_end, fit_start, fit_end
+    integer, intent(in) :: n_steps
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+  end subroutine rom_closure_no_calibration
   !> Optional component-owned diagnostics for generic output. A closure with
   !! no calibration or runtime diagnostics needs no boilerplate override.
   integer function rom_closure_diagnostic_size(this)

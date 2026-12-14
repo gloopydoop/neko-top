@@ -14,6 +14,8 @@ module rom_test_closure_component
   private
   public :: manufactured_closure_t
   integer, public :: reference_preparation_calls = 0
+  integer, public :: calibration_calls = 0
+  real(kind=rp), public :: calibrated_fit_start = -1.0_rp, calibrated_fit_end = -1.0_rp
 
   type, extends(rom_linear_operator_closure_t) :: manufactured_closure_t
    contains
@@ -23,6 +25,7 @@ module rom_test_closure_component
      procedure :: validate_configuration => manufactured_validate
      procedure :: add_operator_contribution => manufactured_operator
      procedure :: prepare_reference => manufactured_prepare_reference
+     procedure :: calibrate_reference => manufactured_calibrate_reference
      procedure :: free => manufactured_free
   end type manufactured_closure_t
 contains
@@ -78,6 +81,27 @@ contains
     logical, intent(in) :: export_reference, is_root
     reference_preparation_calls = reference_preparation_calls+1
   end subroutine manufactured_prepare_reference
+
+  subroutine manufactured_calibrate_reference(this, simulation, basis, weights, &
+       lift, mass, trial_mass, constant, linear, implicit_linear, molecular, &
+       quadratic, initial_state, dt, n_steps, time_start, time_end, fit_start, &
+       fit_end, output_directory, is_root)
+    class(manufactured_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
+    type(matrix_t), intent(in) :: molecular, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_start, time_end, fit_start, fit_end
+    integer, intent(in) :: n_steps
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+    calibration_calls = calibration_calls+1
+    calibrated_fit_start = fit_start
+    calibrated_fit_end = fit_end
+  end subroutine manufactured_calibrate_reference
 end module rom_test_closure_component
 
 program rom_closure_list_polymorphism_diagnostic
@@ -87,8 +111,10 @@ program rom_closure_list_polymorphism_diagnostic
   use num_types, only: rp
   use rom_closure_contract, only: rom_closure_t, rom_closure_capabilities_t
   use rom_closure_list, only: rom_closure_list_t
+  use rom_objective_list, only: rom_objective_list_t
   use rom_test_closure_component, only: manufactured_closure_t
-  use rom_test_closure_component, only: reference_preparation_calls
+  use rom_test_closure_component, only: reference_preparation_calls, &
+       calibration_calls, calibrated_fit_start, calibrated_fit_end
   use simulation_m, only: simulation_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
@@ -96,6 +122,7 @@ program rom_closure_list_polymorphism_diagnostic
   implicit none
 
   type(rom_closure_list_t) :: closures
+  type(rom_objective_list_t) :: objectives
   class(rom_closure_t), allocatable :: closure
   type(rom_closure_capabilities_t) :: capabilities
   type(json_file) :: parameters
@@ -148,6 +175,13 @@ program rom_closure_list_polymorphism_diagnostic
        .false.,.true.)
   if (reference_preparation_calls /= 1) &
        error stop 'generic closure reference preparation dispatch failed'
+  calibration_calls = 0
+  call closures%calibrate_reference(simulation,basis,weights,lift,objectives, &
+       mass,trial_mass,constant,linear,implicit_linear,molecular,quadratic, &
+       initial,0.1_rp,1,1.0_rp,4.0_rp,'',.true.)
+  if (calibration_calls /= 1 .or. calibrated_fit_start /= 1.0_rp .or. &
+       calibrated_fit_end /= 4.0_rp) &
+       error stop 'generic closure calibration dispatch/window failed'
   call molecular%free()
   call explicit_linear%free()
   call implicit_closure%free()

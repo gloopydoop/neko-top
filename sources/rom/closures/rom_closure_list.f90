@@ -24,7 +24,6 @@ module rom_closure_list
   ! is isolated in rom_closure_factory.
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
-  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
   private
@@ -50,7 +49,7 @@ module rom_closure_list
      procedure :: objective_contribution => rom_closure_list_objective_contribution
      procedure :: auxiliary_state => rom_closure_list_auxiliary_state
      procedure :: time_varying => rom_closure_list_time_varying
-     procedure :: calibrate_eddy_viscosity => rom_closure_list_calibrate_eddy
+     procedure :: calibrate_reference => rom_closure_list_calibrate_reference
      procedure :: prepare_reference => rom_closure_list_fit_reference
      procedure :: fit_spatial_reference => rom_closure_list_fit_spatial
      procedure :: eddy_scales => rom_closure_list_eddy_scales
@@ -259,7 +258,7 @@ contains
     end do
   end subroutine rom_closure_list_time_varying
 
-  subroutine rom_closure_list_calibrate_eddy(this, simulation, basis, weights, &
+  subroutine rom_closure_list_calibrate_reference(this, simulation, basis, weights, &
        lift, objectives, mass, trial_mass, constant, linear, implicit_linear, &
        molecular, quadratic, initial, dt, n_steps, time_start, time_end, &
        output_directory, is_root)
@@ -276,20 +275,18 @@ contains
     integer, intent(in) :: n_steps
     character(len=*), intent(in) :: output_directory
     logical, intent(in) :: is_root
-    class(rom_closure_t), pointer :: item
+    real(kind=rp) :: fit_start, fit_end
     integer :: i
     if (.not. allocated(this%items)) return
+    call objectives%fit_window(time_start,time_end,fit_start,fit_end)
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
-       select type (closure => this%items(i)%instance)
-       type is (rom_eddy_viscosity_closure_t)
-          call rom_eddy_viscosity_calibrate_reference(closure,simulation,basis, &
-               weights,lift,objectives,mass,trial_mass,constant,linear, &
-               implicit_linear,molecular,quadratic,initial,dt,n_steps, &
-               time_start,time_end,output_directory,is_root)
-       end select
+       call this%items(i)%instance%calibrate_reference(simulation,basis, &
+            weights,lift,mass,trial_mass,constant,linear,implicit_linear, &
+            molecular,quadratic,initial,dt,n_steps,time_start,time_end, &
+            fit_start,fit_end,output_directory,is_root)
     end do
-  end subroutine rom_closure_list_calibrate_eddy
+  end subroutine rom_closure_list_calibrate_reference
 
   subroutine rom_closure_list_fit_reference(this, simulation, basis, weights, lift, &
        mass, trial_mass, constant, linear, implicit_linear, quadratic, initial, &

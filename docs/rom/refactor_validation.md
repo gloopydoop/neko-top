@@ -4554,6 +4554,22 @@ active settings were preserved.
 - `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS; schema checks six examples, memory and URANS closures exercised.
 - `python3 tests/rom_rugby_ball/rom_case_parser_diagnostic.py` — PASS; POD/URANS resolution, defaults and non-ROM compatibility.
 
+## Closure-owned eddy-viscosity calibration dispatch
+
+The eddy-viscosity streamed projection/calibration wrapper now implements the
+base closure `calibrate_reference` lifecycle hook in its owner module. The
+closure list resolves the objective fit-window union once and invokes the hook
+polymorphically, removing its concrete eddy-viscosity calibration type switch
+and the redundant `rom_eddy_viscosity_fit` wrapper module. The bounded fit
+algorithm and time-window policy are unchanged. Spatial POD fitting and
+eddy-specific scale diagnostics still have concrete list dispatch.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics -j4` — PASS.
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_rugby_ball_memory_closure_owner_diagnostic ROM_rugby_ball_timevarying_closure_bdf1_diagnostic -j4` — PASS.
+- From `examples/ROM_low_Re_mini`: closure-list polymorphism diagnostic — PASS; test-only closure receives the generic calibration call and full fallback fit window `[1,4]`.
+- From `examples/ROM_low_Re_mini`: memory closure owner diagnostic — PASS; fit residual `3.88345e-16`. Time-varying BDF1/adjoint diagnostic — PASS; finite-difference relative error `6.9215e-11`, state-dot error `1.9003e-11`, zero-closure max error `0`.
+- Isolated short 2+2-rank CPU MPMD attempt with a fitted eddy closure — UNVERIFIED for calibration: FOM and adjoint streaming completed, but ROM setup stopped with `ROM reference projection requires streamed POD state recovery`. The mini CASE selects direct POD recovery, while fitted eddy calibration requires streamed POD snapshots. No calibration result was produced; this is a fixture incompatibility, not a pass.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected

@@ -25,11 +25,11 @@ have narrower owners:
   owns BDF1 integration/trajectory state and `rom_adjoint` owns discrete
   reverse propagation. Dense factors live with the model's BDF1 factor owner.
 - `rom_closures` owns memory, spatial and streamed URANS closure state;
-  `rom_eddy_viscosity` owns the eddy-viscosity state. The closure-specific
-  `rom_memory_closure_fit`, `rom_spatial_closure_fit` and
-  `rom_eddy_viscosity_fit` modules own their streamed reference projection
-  and fitting workflows. These closures keep specialized runtime contracts
-  for operator, auxiliary-history and time-knot contributions. Objective and
+  `rom_eddy_viscosity` owns the eddy-viscosity state and its calibration
+  lifecycle. Closures prepare their own streamed reference and fitting work
+  through the list's generic lifecycle hooks; the spatial closure's numerical
+  POD fit remains in `rom_spatial_closure_fit`. These closures keep specialized
+  runtime contracts for operator, auxiliary-history and time-knot contributions. Objective and
   constraint definitions, zone masks, domain measures, reduced value
   evaluation and the volume MMA derivative live in `rom_objectives`; the
   problem driver delegates those operations while retaining design extraction

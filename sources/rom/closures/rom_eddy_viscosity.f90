@@ -6,6 +6,9 @@ module rom_eddy_viscosity
   use num_types, only: rp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t, &
@@ -48,6 +51,8 @@ module rom_eddy_viscosity
           rom_eddy_viscosity_reset_calibration
      procedure, public :: free => rom_eddy_viscosity_free
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
+     procedure, public :: calibrate_reference => &
+          rom_eddy_viscosity_calibrate_reference
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
      procedure, public :: add_operator_contribution => &
           rom_eddy_viscosity_add_operator_contribution
@@ -221,6 +226,36 @@ contains
     fit_required = this%requested_ratio == -1.0_rp
     if (.not. fit_required) this%calibrated = .true.
   end subroutine rom_eddy_viscosity_prepare_calibration
+
+  !> Project the streamed FOM trajectory and fit this closure once at the
+  !! reference design. The objective list supplies its already-resolved fit
+  !! window through the generic closure lifecycle contract.
+  subroutine rom_eddy_viscosity_calibrate_reference(this, simulation, basis, &
+       weights, lift, mass, trial_mass, constant, linear, implicit_linear, &
+       molecular, quadratic, initial_state, dt, n_steps, time_start, time_end, &
+       fit_start, fit_end, output_directory, is_root)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear
+    type(matrix_t), intent(in) :: molecular, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_start, time_end, fit_start, fit_end
+    integer, intent(in) :: n_steps
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+    real(kind=rp), allocatable :: times(:), reference(:,:)
+    logical :: fit_required
+
+    call this%prepare_calibration(fit_required)
+    if (.not. fit_required) return
+    call basis%project_reference_trajectory(simulation,weights,lift,times,reference)
+    call this%calibrate(mass,trial_mass,constant,linear,implicit_linear, &
+         molecular,quadratic,initial_state,dt,n_steps,time_start,times,reference, &
+         fit_start,fit_end,output_directory,is_root)
+  end subroutine rom_eddy_viscosity_calibrate_reference
 
   !> Calibrate the frozen multiplier from projected POD states.
   !! `reference` is the weighted projection RHS in trial coordinates, as
