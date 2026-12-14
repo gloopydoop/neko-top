@@ -46,6 +46,7 @@ module rom_eddy_viscosity
      procedure, public :: is_calibrated => rom_eddy_viscosity_is_calibrated
      procedure, public :: reset_calibration => &
           rom_eddy_viscosity_reset_calibration
+     procedure, public :: free => rom_eddy_viscosity_free
      procedure, public :: prepare_calibration => rom_eddy_viscosity_prepare_calibration
      procedure, public :: calibrate => rom_eddy_viscosity_calibrate
      procedure, public :: add_operator_contribution => &
@@ -104,6 +105,14 @@ contains
     this%ratio = 0.0_rp
     this%fit_error = -1.0_rp
   end subroutine rom_eddy_viscosity_reset_calibration
+
+  subroutine rom_eddy_viscosity_free(this)
+    class(rom_eddy_viscosity_closure_t), intent(inout) :: this
+    call this%reset_calibration()
+    this%requested_ratio = 0.0_rp
+    this%max_ratio = 20.0_rp
+    this%contributes_to_objective = .true.
+  end subroutine rom_eddy_viscosity_free
 
   subroutine rom_eddy_viscosity_capabilities(this, capabilities)
     class(rom_eddy_viscosity_closure_t), intent(in) :: this

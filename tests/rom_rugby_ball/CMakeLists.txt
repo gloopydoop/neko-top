@@ -234,6 +234,11 @@ add_rom_rugby_ball_diagnostic(
     memory_closure_owner_diagnostic.f90)
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_closure_list_polymorphism_diagnostic
+    closure_list_polymorphism_diagnostic.f90
+    PkgConfig::json-fortran)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_spatial_closure_owner_diagnostic
     spatial_closure_owner_diagnostic.f90)
 

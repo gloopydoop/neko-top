@@ -11,6 +11,7 @@ module rom_closure_contract
      procedure(rom_closure_type_name), deferred, public :: closure_type
      procedure(rom_closure_active), deferred, public :: is_active
      procedure(rom_closure_capability_query), deferred, public :: capabilities
+     procedure(rom_closure_free), deferred, public :: free
   end type rom_closure_t
 
   !> Common fixed-linear contribution contract for closures represented by
@@ -92,6 +93,10 @@ module rom_closure_contract
        class(rom_closure_t), intent(in) :: this
        type(rom_closure_capabilities_t), intent(out) :: capabilities
      end subroutine rom_closure_capability_query
+     subroutine rom_closure_free(this)
+       import :: rom_closure_t
+       class(rom_closure_t), intent(inout) :: this
+     end subroutine rom_closure_free
      pure function rom_objective_scale(this) result(scale)
        import :: rom_objective_contribution_closure_t, rp
        class(rom_objective_contribution_closure_t), intent(in) :: this
