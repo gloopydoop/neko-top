@@ -4638,3 +4638,15 @@ equations and snapshot workflow are unchanged.
 - `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_spatial_closure_owner_diagnostic -j4` — PASS.
 - From `examples/ROM_low_Re_mini`: `ROM_rugby_ball_spatial_closure_owner_diagnostic ROM_low_Re_mini.case` — PASS; manufactured fit residual `0.0` and `SPATIAL_CLOSURE_OWNER_PASSED`.
 - Production streamed spatial-closure fitting remains UNVERIFIED; this diagnostic checks owner mathematics, not list-driven MPMD fitting.
+
+## Component-driven closure export metadata (2026-12-14)
+
+Removed the closure-list eddy-viscosity-specific scale accessors and the
+matching fixed field from the export view. The generic reduced-system
+descriptor now records closure diagnostic headers and values from the closure
+list; the implicit matrix description points to the exported assembled
+operator, which remains numerically unchanged.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic -j4` — PASS.
+- `ROM_rugby_ball_reduced_system_export_diagnostic /tmp/rom_export_owner_check_20261214` — PASS; final state `[1.56812111e-1, -2.29023982e-1]`.
+- First invocation omitted an existing output directory and failed to open the matrix export; rerun with the directory created passed. This diagnostic exercises the reduced model exporter, not the higher-level `rom_problem` JSON descriptor path; that end-to-end metadata path remains UNVERIFIED.

@@ -22,7 +22,6 @@ module rom_closure_list
   ! Specialized calibration and recovery operations below intentionally remain
   ! owned by their mathematical closure adapters; factory construction itself
   ! is isolated in rom_closure_factory.
-  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_closure_contract, only: rom_spatial_pod_fit_closure_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
@@ -52,8 +51,6 @@ module rom_closure_list
      procedure :: calibrate_reference => rom_closure_list_calibrate_reference
      procedure :: prepare_reference => rom_closure_list_fit_reference
      procedure :: fit_spatial_reference => rom_closure_list_fit_spatial
-     procedure :: eddy_scales => rom_closure_list_eddy_scales
-     procedure :: eddy_requested_scale => rom_closure_list_eddy_requested_scale
      procedure :: memory_history => rom_closure_list_memory_history
      procedure :: prepare_memory_runtime => rom_closure_list_prepare_memory_runtime
      procedure :: copy_memory_history_operator => rom_closure_list_copy_memory_history
@@ -340,37 +337,6 @@ contains
        end select
     end do
   end subroutine rom_closure_list_fit_spatial
-
-  subroutine rom_closure_list_eddy_scales(this, requested, effective, fit_error)
-    class(rom_closure_list_t), intent(in) :: this
-    real(kind=rp), intent(out) :: requested, effective, fit_error
-    integer :: i
-    requested = 0.0_rp; effective = 0.0_rp; fit_error = -1.0_rp
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (closure => this%items(i)%instance)
-       type is (rom_eddy_viscosity_closure_t)
-          requested = closure%requested_scale()
-          effective = closure%effective_scale()
-          fit_error = closure%calibration_error()
-       end select
-    end do
-  end subroutine rom_closure_list_eddy_scales
-
-  real(kind=rp) function rom_closure_list_eddy_requested_scale(this)
-    class(rom_closure_list_t), intent(in) :: this
-    integer :: i
-    rom_closure_list_eddy_requested_scale = 0.0_rp
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (closure => this%items(i)%instance)
-       type is (rom_eddy_viscosity_closure_t)
-          rom_closure_list_eddy_requested_scale = closure%requested_scale()
-       end select
-    end do
-  end function rom_closure_list_eddy_requested_scale
 
   subroutine rom_closure_list_memory_history(this, uses_history, tau)
     class(rom_closure_list_t), intent(in) :: this

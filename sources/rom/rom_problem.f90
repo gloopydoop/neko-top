@@ -994,7 +994,6 @@ contains
   subroutine rom_problem_bind_export_view(this, view)
     class(rom_problem_t), intent(inout), target :: this
     type(rom_problem_export_view_t), intent(out) :: view
-    real(kind=rp) :: eddy_requested, eddy_fit_error
 
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
@@ -1072,9 +1071,10 @@ contains
     view%viscosity = this%viscosity
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
-    view%eddy_viscosity_ratio = 0.0_rp
-    call this%closures%eddy_scales(eddy_requested, &
-         view%eddy_viscosity_ratio, eddy_fit_error)
+    allocate(view%closure_headers(this%closures%diagnostic_size()))
+    allocate(view%closure_values(this%closures%diagnostic_size()))
+    call this%closures%diagnostic_headers(view%closure_headers)
+    call this%closures%diagnostic_values(view%closure_values)
     view%admissibility_tolerance = this%admissibility_tolerance
     view%basis_forward = this%basis%basis_forward
     view%basis_adjoint = this%basis%basis_adjoint

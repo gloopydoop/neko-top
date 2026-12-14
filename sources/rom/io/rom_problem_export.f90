@@ -37,6 +37,8 @@ module rom_problem_export
      type(vector_t), pointer :: weights => null(), scalar_lift => null()
      type(vector_t), pointer :: lift_velocity(:) => null()
      real(kind=rp), allocatable :: memory_D(:,:)
+     character(len=128), allocatable :: closure_headers(:)
+     real(kind=rp), allocatable :: closure_values(:)
      real(kind=rp), pointer :: pod_overlap_forward(:,:) => null()
      real(kind=rp), pointer :: pod_overlap_adjoint(:,:) => null()
      real(kind=rp), pointer :: cross_mass_singular_values(:) => null()
@@ -64,7 +66,7 @@ module rom_problem_export
      real(kind=rp) :: cross_mass_condition = 0.0_rp
      real(kind=rp) :: scalar_metric_weight = 0.0_rp, time_start = 0.0_rp
      real(kind=rp) :: time_end = 0.0_rp, dt = 0.0_rp, viscosity = 0.0_rp, density = 0.0_rp
-     real(kind=rp) :: basis_transform_tau = 0.0_rp, eddy_viscosity_ratio = 0.0_rp
+     real(kind=rp) :: basis_transform_tau = 0.0_rp
      real(kind=rp) :: memory_closure_tau = 0.0_rp, admissibility_tolerance = 0.0_rp
      character(len=32) :: basis_forward = '', basis_adjoint = '', basis_transform = ''
      character(len=64) :: formulation = '', sensitivity_source = ''
@@ -516,9 +518,23 @@ contains
     else
        write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
     end if
-    write(unit, '(A,ES24.16,A)') '  "eddy_viscosity_ratio": ', view%eddy_viscosity_ratio, ','
     write(unit, '(A)') '  "linear_implicit_definition": '// &
-         '"(1 + eddy_viscosity_ratio) * fixed_implicit - candidate_brinkman",'
+         '"assembled reduced operator; see linear_implicit.csv",'
+    write(unit, '(A)') '  "closure_diagnostics": {'
+    if (allocated(view%closure_headers) .and. allocated(view%closure_values)) then
+       if (size(view%closure_headers) /= size(view%closure_values)) call neko_error( &
+            'ROM closure export diagnostic headers and values have different sizes')
+       do i = 1,size(view%closure_headers)
+          if (i < size(view%closure_headers)) then
+             write(unit, '(A,A,A,ES24.16,A)') '    "',trim(view%closure_headers(i)), &
+                  '": ',view%closure_values(i),','
+          else
+             write(unit, '(A,A,A,ES24.16)') '    "',trim(view%closure_headers(i)), &
+                  '": ',view%closure_values(i)
+          end if
+       end do
+    end if
+    write(unit, '(A)') '  },'
     write(unit, '(A)') '  "files": {'
     write(unit, '(A)') '    "H": "H.csv", "trial_mass": "trial_mass.csv",'
     write(unit, '(A)') '    "b": "b.csv", "linear_explicit": "linear_explicit.csv",'
