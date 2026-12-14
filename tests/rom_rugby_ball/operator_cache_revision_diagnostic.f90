@@ -766,6 +766,9 @@ contains
     ! Scalar-disabled materialization allocates no scalar vectors or gradients.
     allocate(trial(6,2),test(6,2)); trial = 0.0_rp; test = trial
     call local_basis%set_mode_representations(trial,test,3,.true.)
+    trial(1:2,1) = [1.25_rp,-0.75_rp]
+    test = trial
+    call local_basis%set_mode_representations(trial,test,3,.true.)
     call local_basis%materialize_active_modes(2,.false.,.false.,shared)
     call local_basis%free_working_scalar()
     if (associated(local_basis%scalar_modes) .or. &
@@ -773,6 +776,13 @@ contains
          associated(local_basis%scalar_gradients) .or. &
          associated(local_basis%test_scalar_gradients)) &
          error stop 'ROM scalar-disabled basis allocated scalar storage'
+    if (.not. local_basis%has_dictionary_staging()) &
+         error stop 'ROM basis staging vanished before explicit release'
+    call local_basis%release_dictionary_staging()
+    if (local_basis%has_dictionary_staging()) &
+         error stop 'ROM staging release retained a host dictionary'
+    if (any(local_basis%velocity_modes(1,1)%x /= trial(1:2,1))) &
+         error stop 'ROM staging release changed active vectors'
     call local_basis%free()
     deallocate(trial,test)
   end subroutine verify_scalar_basis_lifecycle

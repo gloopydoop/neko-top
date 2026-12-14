@@ -646,6 +646,10 @@ contains
     call this%run_forward_unsteady(design)
     call this%compute_objectives(objective)
     call this%run_backward_unsteady()
+    ! The host dictionaries have served reference projection and closure
+    ! preparation by this point. Keep only the active GLL vectors/gradients for
+    ! inner candidates; the next outer refresh installs a new dictionary.
+    call this%basis%release_dictionary_staging()
     r = this%trajectory%states%get_nrows()
     allocate(final_state(r))
     final_state = this%trajectory%states%x(:, this%n_steps + 1)

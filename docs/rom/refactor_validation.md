@@ -4894,3 +4894,24 @@ cotangent moments and verifies that viscous and Brinkman instances own their
 two temporal moment arrays while the scalar instance allocates none. That
 diagnostic passes with all three native objective definitions and preserves
 the unchanged Neko-TOP constraint values and mapped gradients.
+
+
+## Basis dictionary staging release
+
+Added an explicit basis-owner operation that frees host trial and independent
+test-dictionary matrices after ROM forward evaluation, objective evaluation,
+ and backward sensitivity work have completed. Active GLL vector/gradient
+representations and basis provenance remain owned for inner candidates. A
+ focused operator-cache/basis lifecycle diagnostic verified that staging is
+ present before release, absent after release, and that active velocity vectors
+ retain their values. The `neko-top`, `ROM_rugby_ball_diagnostics`,
+ `ROM_low_Re_mini`, and nonorthogonal-dictionary targets built; the basis/cache
+ lifecycle diagnostic and nonorthogonal trajectory/objective/sensitivity
+ diagnostics passed. A short 2+2 CPU MPMD run with a 0.05-second horizon
+ completed ROM validation and optimizer shutdown after the release; it emitted
+ six Neko `Normal end` markers and no error. Its candidate failed full-order
+ validation and was retained by the existing policy, so this run verifies
+ lifecycle integration but is not a candidate-validation or baseline-equivalence
+ result. The host/device matrix lifecycle was checked against linked Neko's
+ `matrix_t%free` implementation, which unmaps device storage and releases host
+ storage; this change releases host dictionary matrices only.

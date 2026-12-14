@@ -151,6 +151,10 @@ module rom_basis
           rom_basis_bind_trial_dictionary
      procedure, pass(this) :: bind_test_dictionary => &
           rom_basis_bind_test_dictionary
+     procedure, pass(this) :: release_dictionary_staging => &
+          rom_basis_release_dictionary_staging
+     procedure, pass(this) :: has_dictionary_staging => &
+          rom_basis_has_dictionary_staging
      procedure, pass(this) :: project_reference_trajectory => &
           rom_basis_project_reference_trajectory
      procedure, pass(this) :: copy_trial_rows => rom_basis_copy_trial_rows
@@ -1061,6 +1065,21 @@ contains
        dictionary => this%test_basis%modes
     end if
   end subroutine rom_basis_bind_test_dictionary
+
+  !> Release host dictionary staging after active GLL modes and closure reference
+  !! preparation are complete. Retained active vectors and provenance metadata
+  !! remain owned by the basis. A later refresh installs a new dictionary.
+  subroutine rom_basis_release_dictionary_staging(this)
+    class(rom_basis_t), intent(inout) :: this
+    call this%modes%free()
+    if (.not. this%test_basis%aliases_trial) call this%test_basis%modes%free()
+  end subroutine rom_basis_release_dictionary_staging
+
+  logical function rom_basis_has_dictionary_staging(this)
+    class(rom_basis_t), intent(in) :: this
+    rom_basis_has_dictionary_staging = allocated(this%modes%x) .or. &
+         allocated(this%test_basis%modes%x)
+  end function rom_basis_has_dictionary_staging
 
   subroutine rom_basis_copy_trial_rows(this, mode, first_row, last_row, values)
     class(rom_basis_t), intent(in) :: this
