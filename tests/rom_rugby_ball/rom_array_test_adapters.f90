@@ -14,7 +14,7 @@ module rom_array_test_adapters
        rom_assemble_lift_convection, rom_assemble_diffusion, rom_assemble_convection, &
        rom_assemble_scalar_transport, rom_assemble_scalar_diffusion_petrov, &
        rom_assemble_scalar_transport_cross_petrov, &
-       rom_assemble_convection_petrov, rom_glsc3_local, &
+       rom_assemble_convection_petrov, rom_glsc3_assembly_contribution, &
        rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_quadratic, &
        rom_assemble_brinkman_objective, rom_quadratic_value, &
@@ -721,7 +721,7 @@ contains
              end do
              do test = 1, r
                 result(test)%x(advect,state) = result(test)%x(advect,state) + &
-                     rom_glsc3_local(w,m(field,test),pointwise)
+                     rom_glsc3_assembly_contribution(w,m(field,test),pointwise)
              end do
           end do
        end do

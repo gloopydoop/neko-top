@@ -55,8 +55,8 @@ module rom_assembly
   public :: rom_assemble_scalar_diffusion_petrov
   public :: rom_assemble_urans_closure
   public :: rom_build_symmetric_strains
-  public :: rom_glsc2_local
-  public :: rom_glsc3_local
+  public :: rom_glsc2_assembly_contribution
+  public :: rom_glsc3_assembly_contribution
   public :: rom_reduce_buffer
   public :: rom_reset_collective_counters
   public :: rom_get_collective_counters
@@ -253,8 +253,10 @@ contains
   end subroutine rom_snapshot_projector_evaluate
 
   !> Fallback contractions when no operation-scoped mode table is available.
-  !! On device, rom_glsc3_local uses Neko's globally reducing vector kernel;
-  !! on host it remains local and the caller performs its packed reduction.
+  !! The assembly-contribution helpers below return rank-local values on the
+  !! host. On device they use Neko's globally reducing vector kernels. Callers
+  !! assemble a packed coefficient buffer; rom_reduce_buffer performs one MPI
+  !! reduction on the host and is a no-op on device because entries are global.
   subroutine rom_glsc3_many_modes(a, modes, component, c, values)
     type(vector_t), intent(in) :: a, modes(:, :), c
     integer, intent(in) :: component
@@ -264,7 +266,7 @@ contains
     if (component < 1 .or. component > size(modes,1) .or. &
          size(values) /= size(modes,2)) error stop 'ROM batch contraction shape mismatch'
     do mode = 1, size(values)
-       values(mode) = rom_glsc3_local(a, c, modes(component,mode))
+       values(mode) = rom_glsc3_assembly_contribution(a, c, modes(component,mode))
     end do
   end subroutine rom_glsc3_many_modes
 
@@ -276,7 +278,7 @@ contains
 
     if (size(values) /= size(modes)) error stop 'ROM batch scalar contraction shape mismatch'
     do mode = 1, size(values)
-       values(mode) = rom_glsc3_local(a, c, modes(mode))
+       values(mode) = rom_glsc3_assembly_contribution(a, c, modes(mode))
     end do
   end subroutine rom_glsc3_many_scalar_modes
 
@@ -338,7 +340,7 @@ contains
             real(MPI_Wtime(),rp) - timer_start
     else
        do mode = 1, this%n_modes
-          values(mode) = rom_glsc3_local(a, c, modes(mode))
+          values(mode) = rom_glsc3_assembly_contribution(a, c, modes(mode))
        end do
     end if
   end subroutine rom_device_mode_table_evaluate
@@ -356,11 +358,11 @@ contains
     this%n_modes = 0
   end subroutine rom_device_mode_table_free
 
-  !> A local contraction for the host backend. Device contractions retain
-  !! vector_glsc3, whose backend implementation already performs the global
-  !! reduction. Host results are reduced after each complete reduced operator
-  !! has been assembled, avoiding one collective per reduced coefficient.
-  function rom_glsc3_local(a, b, c) result(value)
+  !> Produce one value for packed reduced-operator assembly.
+  !! Host backend returns a rank-local contribution. Device backend uses
+  !! Neko's globally reducing vector_glsc3 contract; the packed-buffer reducer
+  !! correspondingly skips a second MPI collective on device.
+  function rom_glsc3_assembly_contribution(a, b, c) result(value)
     type(vector_t), intent(in) :: a, b, c
     real(kind=rp) :: value
     real(kind=xp) :: local_value
@@ -381,11 +383,11 @@ contains
        local_value = local_value + real(a%x(i),xp) * real(b%x(i),xp) * real(c%x(i),xp)
     end do
     value = real(local_value,rp)
-  end function rom_glsc3_local
+  end function rom_glsc3_assembly_contribution
 
-  !> Local weighted contraction. The device fallback is globally reduced by
-  !! Neko's vector backend; host contractions are genuinely rank-local.
-  function rom_glsc2_local(a, b) result(value)
+  !> Produce one weighted value for packed reduced-operator assembly.
+  !! Its host/device communication behavior matches rom_glsc3_assembly_contribution.
+  function rom_glsc2_assembly_contribution(a, b) result(value)
     type(vector_t), intent(in) :: a, b
     real(kind=rp) :: value
     real(kind=xp) :: local_value
@@ -406,7 +408,7 @@ contains
        local_value = local_value + real(a%x(i),xp) * real(b%x(i),xp)
     end do
     value = real(local_value,rp)
-  end function rom_glsc2_local
+  end function rom_glsc2_assembly_contribution
 
   !> Reduce a complete local real buffer in one collective.
   !! Device callers use globally reduced vector contractions and must not
@@ -1231,7 +1233,7 @@ contains
           end do
           do i = 1, re
              local((j-1)*re+i) = local((j-1)*re+i) - &
-                  rom_glsc3_local(test_modes(field,i), weights, pointwise)
+                  rom_glsc3_assembly_contribution(test_modes(field,i), weights, pointwise)
           end do
        end do
     end do
@@ -1294,7 +1296,7 @@ contains
        end do
        do i = 1, re
           local((j-1)*re+i) = -scalar_weight * &
-               rom_glsc3_local(test_scalar_modes(i), weights, pointwise)
+               rom_glsc3_assembly_contribution(test_scalar_modes(i), weights, pointwise)
        end do
     end do
     call rom_reduce_buffer(local)
@@ -1410,12 +1412,12 @@ contains
           end do
           do i = 1, e
              do component = 1, 3
-                tensor(k)%x(i,j) = tensor(k)%x(i,j) - rom_glsc3_local( &
+                tensor(k)%x(i,j) = tensor(k)%x(i,j) - rom_glsc3_assembly_contribution( &
                      adjoint_velocity_modes(component,i), weights, &
                      velocity_pair(component))
              end do
              if (has_scalar) tensor(k)%x(i,j) = tensor(k)%x(i,j) - scalar_weight * &
-                  rom_glsc3_local(adjoint_scalar_modes(i), weights, scalar_pair)
+                  rom_glsc3_assembly_contribution(adjoint_scalar_modes(i), weights, scalar_pair)
           end do
        end do
     end do
@@ -1816,7 +1818,7 @@ contains
        call vector_add2(pointwise, product)
     end do
     do i = 1, e
-       local_operators(i) = -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
+       local_operators(i) = -rom_glsc3_assembly_contribution(test_scalar_modes(i), effective, pointwise)
     end do
     do j = 1, r
        pointwise = 0.0_rp
@@ -1830,7 +1832,7 @@ contains
        end do
        do i = 1, e
           local_operators(linear_offset + (j-1)*e + i) = &
-               -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
+               -rom_glsc3_assembly_contribution(test_scalar_modes(i), effective, pointwise)
        end do
     end do
 
@@ -1846,7 +1848,7 @@ contains
              end do
              do i = 1, e
                 local_operators(q_offset + (k-1)*r*e + (j-1)*e + i) = &
-                     -rom_glsc3_local(test_scalar_modes(i), effective, pointwise)
+                     -rom_glsc3_assembly_contribution(test_scalar_modes(i), effective, pointwise)
              end do
           end do
        end do
@@ -1862,7 +1864,7 @@ contains
              do direction = 1, 3
                 local_operators(implicit_offset + (j-1)*e + i) = &
                      local_operators(implicit_offset + (j-1)*e + i) - &
-                     rom_glsc3_local(test_scalar_gradients(i,direction), effective, &
+                     rom_glsc3_assembly_contribution(test_scalar_gradients(i,direction), effective, &
                      trial_scalar_gradients(j,direction))
              end do
           end do
@@ -1873,7 +1875,7 @@ contains
              ! belongs in the explicit constant vector; fixed_implicit is
              ! reserved for the homogeneous scalar fluctuation.
              local_operators(i) = local_operators(i) - &
-                  rom_glsc3_local(test_scalar_gradients(i,direction), effective, &
+                  rom_glsc3_assembly_contribution(test_scalar_gradients(i,direction), effective, &
                   lift_scalar_gradient(direction))
           end do
        end do

@@ -13,7 +13,7 @@ module rom_objectives
   use neko_config, only: NEKO_BCKND_DEVICE
   use point_zone, only: point_zone_t
   use point_zone_registry, only: neko_point_zone_registry
-  use rom_assembly, only: rom_glsc2_local, rom_glsc3_local, rom_reduce_buffer
+  use rom_assembly, only: rom_glsc2_assembly_contribution, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
   use json_utils, only: json_get, json_get_or_default, json_extract_item
@@ -1239,17 +1239,17 @@ contains
     allocate(local(1+r+r*r)); local = 0.0_rp
     do component = 1, 3
        do direction = 1, 3
-          local(1) = local(1) + viscosity * rom_glsc3_local( &
+          local(1) = local(1) + viscosity * rom_glsc3_assembly_contribution( &
                lift_gradients(component,direction), effective, &
                lift_gradients(component,direction))
           do i = 1, r
-             local(linear_offset+i) = local(linear_offset+i) + viscosity * rom_glsc3_local( &
+             local(linear_offset+i) = local(linear_offset+i) + viscosity * rom_glsc3_assembly_contribution( &
                   lift_gradients(component,direction), effective, &
                   gradients(component,i,direction))
              do j = 1, r
                 local(quadratic_offset+(j-1)*r+i) = &
                      local(quadratic_offset+(j-1)*r+i) + viscosity * &
-                     rom_glsc3_local(gradients(component,i,direction), effective, &
+                     rom_glsc3_assembly_contribution(gradients(component,i,direction), effective, &
                      gradients(component,j,direction))
              end do
           end do
@@ -1298,12 +1298,12 @@ contains
     do i = 1, re
        do component = 1, 3
           do direction = 1, 3
-             local(i) = local(i) + viscosity * rom_glsc3_local( &
+             local(i) = local(i) + viscosity * rom_glsc3_assembly_contribution( &
                   test_gradients(component,i,direction), effective, &
                   lift_gradients(component,direction))
              do j = 1, rf
                 local(cross_offset+(j-1)*re+i) = &
-                     local(cross_offset+(j-1)*re+i) + viscosity * rom_glsc3_local( &
+                     local(cross_offset+(j-1)*re+i) + viscosity * rom_glsc3_assembly_contribution( &
                      test_gradients(component,i,direction), effective, &
                      trial_gradients(component,j,direction))
              end do
@@ -1350,11 +1350,11 @@ contains
     call constant%init(1); call linear%init(r); call quadratic%init(r,r)
     quadratic_offset = 1+r
     allocate(local(1+r+r*r)); local = 0.0_rp
-    local(1) = rom_glsc3_local(offset, effective, offset)
+    local(1) = rom_glsc3_assembly_contribution(offset, effective, offset)
     do i = 1, r
-       local(1+i) = rom_glsc3_local(offset, effective, scalar_modes(i))
+       local(1+i) = rom_glsc3_assembly_contribution(offset, effective, scalar_modes(i))
        do j = 1, r
-          local(quadratic_offset+(j-1)*r+i) = rom_glsc3_local(scalar_modes(i), effective, &
+          local(quadratic_offset+(j-1)*r+i) = rom_glsc3_assembly_contribution(scalar_modes(i), effective, &
                scalar_modes(j))
        end do
     end do
@@ -1395,9 +1395,9 @@ contains
     linear%x = 0.0_rp; cross%x = 0.0_rp
     allocate(local(re+re*rf)); local = 0.0_rp
     do i = 1, re
-       local(i) = rom_glsc3_local(test_scalar_modes(i), effective, offset)
+       local(i) = rom_glsc3_assembly_contribution(test_scalar_modes(i), effective, offset)
        do j = 1, rf
-          local(re+(j-1)*re+i) = rom_glsc3_local(test_scalar_modes(i), effective, &
+          local(re+(j-1)*re+i) = rom_glsc3_assembly_contribution(test_scalar_modes(i), effective, &
                trial_scalar_modes(j))
        end do
     end do
@@ -1437,7 +1437,7 @@ contains
           do component = 1, 3
              do direction = 1, 3
                 local((j-1)*r+i) = local((j-1)*r+i) + viscosity * &
-                     rom_glsc3_local(gradients(component,i,direction), effective, &
+                     rom_glsc3_assembly_contribution(gradients(component,i,direction), effective, &
                      gradients(component,j,direction))
              end do
           end do
@@ -1482,16 +1482,16 @@ contains
     quadratic%x = 0.0_rp
     lift_linear%x = 0.0_rp
     allocate(local(1+r+r*r)); local = 0.0_rp
-    local(1) = rom_glsc2_local(effective, lift_square)
+    local(1) = rom_glsc2_assembly_contribution(effective, lift_square)
     do i = 1, r
        do j = 1, r
           do component = 1, 3
-             local(1+r+(j-1)*r+i) = local(1+r+(j-1)*r+i) + rom_glsc3_local( &
+             local(1+r+(j-1)*r+i) = local(1+r+(j-1)*r+i) + rom_glsc3_assembly_contribution( &
                   velocity_modes(component,i), effective, velocity_modes(component,j))
           end do
        end do
        do component = 1, 3
-          local(1+i) = local(1+i) + rom_glsc3_local( &
+          local(1+i) = local(1+i) + rom_glsc3_assembly_contribution( &
                velocity_modes(component,i), effective, lift_velocity(component))
        end do
     end do
@@ -1535,10 +1535,10 @@ contains
     allocate(local(re+re*rf)); local = 0.0_rp
     do i = 1, re
        do component = 1, 3
-          local(i) = local(i) + rom_glsc3_local( &
+          local(i) = local(i) + rom_glsc3_assembly_contribution( &
                test_velocity_modes(component,i), effective, lift_velocity(component))
           do j = 1, rf
-             local(re+(j-1)*re+i) = local(re+(j-1)*re+i) + rom_glsc3_local( &
+             local(re+(j-1)*re+i) = local(re+(j-1)*re+i) + rom_glsc3_assembly_contribution( &
                   test_velocity_modes(component,i), effective, &
                   trial_velocity_modes(component,j))
           end do

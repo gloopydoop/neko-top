@@ -10,7 +10,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 - [x] §5: linearised adjoint represents absent quadratic terms without cubic zero storage; model residual/Jacobian and exporter handle absence. CPU build and operator/cache diagnostic pass on this source. **COMPLETE**
 - [ ] §§6–7: transformations own their complete operations without concrete branching in basis/general routines; spatial representation ownership, sharing and invalidation are evidenced. **OPEN**
 - [ ] §§11–13: canonical configuration ownership and listed defects corrected; optimizer, diagnostics and output are component-driven and generic; public interfaces are cohesive. **OPEN**
-- [ ] §14: local/global/replicated contraction and MPI contracts are explicit and consistent across backends. **OPEN**
+- [ ] §14: host-local/device-global packed assembly behavior is now named and documented accurately; strict backend-uniform local/global contracts remain open because linked Neko exposes only globally reducing device vector contractions. Rename compiles; numerical assembly run stalled before diagnostic output and is UNVERIFIED. **OPEN**
 - [ ] §§16–17: each architectural acceptance test is demonstrated on final source; preserved numerical contracts pass focused and integrated verification. **OPEN**
 - [ ] §19: final design-review questions answered against final source with exact limitations, source references and test evidence. **OPEN**
 
@@ -31,7 +31,8 @@ Closure capability aggregation no longer uses fixed `items(4)`/`active(4)` stora
 Sensitivity correction: residual density spatial size now comes from the lift velocity layout, independent of active objective masks. A manufactured sensitivity diagnostic with all objectives disabled verifies the physical vector shape and residual-only value while existing masked Brinkman exact/projected-adjoint checks still pass.
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
-source implementation: `ff261e5` (canonical CASE schema and recovery parity).
+source implementation: `98fda93` (residual sensitivity layout no longer depends
+on the Brinkman objective mask).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
 sensitivity-owned adaptive pullback dispatch, and encapsulated basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:

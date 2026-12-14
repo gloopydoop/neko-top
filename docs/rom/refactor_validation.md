@@ -4452,3 +4452,25 @@ not closure quality or scientific correctness. No frozen output baseline uses
 this active closure. The run used final executable SHA-256
 `32c35b65d2e9415f1a7cd4218fa1b35fe2adf1929eac8fff19da4c445f139dc1` from
 source revision `fb360e0`.
+
+## Assembly contraction naming and backend contract (working tree)
+
+The linked Neko sources were inspected before changing the ROM interface:
+`vector_math::vector_glsc3` reaches device kernels that include MPI reduction,
+while the host ROM fallback sums only local entries. The ROM helper API no
+longer calls either routine `_local`; it names them as assembly contributions
+and documents that host values are packed then reduced by `rom_reduce_buffer`,
+while device values are already global and the packed reducer is a no-op.
+This avoids a false locality claim and explains the existing single-reduction
+behavior, but the underlying backend communication differs. A genuinely
+rank-local device contraction is not currently exposed by the linked Neko
+kernel path, so strict backend-uniform locality remains open pending an
+appropriate native primitive and CPU/GPU equivalence evidence.
+
+The renamed code compiles in `ROM_rugby_ball_cpu_assembly_regression_diagnostic`.
+A standalone run using `examples/ROM_low_Re_mini/ROM_low_Re_mini.case` stalled
+in ADIOS2/Neko initialization for more than four minutes without diagnostic
+output and was interrupted. The maintained fixture
+`/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case` was unavailable;
+therefore this change has build evidence only, not a fresh numerical assembly
+comparison. No frozen tolerance or output was changed.

@@ -14,7 +14,7 @@ module rom_basis
   use mpi_f08, only: MPI_WTIME
   use operators, only: grad
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
-       rom_assemble_cross_mass, rom_glsc3_local, rom_reduce_buffer
+       rom_assemble_cross_mass, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use neko_ext, only: vector_to_field, field_to_vector
   use vector_math, only: vector_copy, vector_add2s2, vector_glsc3
   use device, only: HOST_TO_DEVICE
@@ -478,11 +478,11 @@ contains
        do i = 1,nf
           value = 0.0_rp
           do c = 1,3
-             value = value + rom_glsc3_local(this%velocity_modes(c,i),weights, &
+             value = value + rom_glsc3_assembly_contribution(this%velocity_modes(c,i),weights, &
                   this%test_velocity_modes(c,offset_a+j))
           end do
           if (associated(this%scalar_modes)) value = value + &
-               this%scalar_metric_weight*rom_glsc3_local(this%scalar_modes(i),weights, &
+               this%scalar_metric_weight*rom_glsc3_assembly_contribution(this%scalar_modes(i),weights, &
                this%test_scalar_modes(offset_a+j))
           index = i+(j-1)*nf
           local(index) = value
@@ -753,7 +753,7 @@ contains
        call field_add2s2(field_work,velocity_lift(c),-1.0_rp,n)
        call field_to_vector(vector_work,field_work)
        do i = 1,r
-          rhs%x(i) = rhs%x(i)+rom_glsc3_local(this%velocity_modes(c,i), &
+          rhs%x(i) = rhs%x(i)+rom_glsc3_assembly_contribution(this%velocity_modes(c,i), &
                weights,vector_work)
        end do
     end do
@@ -766,7 +766,7 @@ contains
        call field_add2s2(field_work,scalar_lift,-1.0_rp,n)
        call field_to_vector(vector_work,field_work)
        do i = 1,r
-          rhs%x(i) = rhs%x(i)+scalar_weight*rom_glsc3_local( &
+          rhs%x(i) = rhs%x(i)+scalar_weight*rom_glsc3_assembly_contribution( &
                this%scalar_modes(i),weights,vector_work)
        end do
     end if
@@ -1183,10 +1183,10 @@ contains
        do i = 1,r
           value = 0.0_rp
           do c = 1,3
-             value = value+rom_glsc3_local(modes(c,i),weights,modes(c,j))
+             value = value+rom_glsc3_assembly_contribution(modes(c,i),weights,modes(c,j))
           end do
           if (fields == 4) value = value+scalar_weight* &
-               rom_glsc3_local(modes(4,i),weights,modes(4,j))
+               rom_glsc3_assembly_contribution(modes(4,i),weights,modes(4,j))
           k = i+(j-1)*r
           gram(k) = value
        end do
