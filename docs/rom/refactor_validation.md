@@ -4809,3 +4809,22 @@ previous no-closure URANS-POD run, objective totals differ by at most
 normalized volume values match exactly, and design change differs by at most
 `8.89e-16`; timing fields differ. This is parity on that fixture, not final
 architectural acceptance.
+
+
+## Stateless objective kernels
+
+Removed the state-free `rom_objective_kernels_t` wrapper. Per-instance
+quadratic coefficient set/get operations now belong to
+`rom_quadratic_objective_data_t`; stateless assembly, trajectory, and temporal
+moment formulas are module procedures called by the polymorphic objective
+adapters. This is a narrow ownership cleanup: the spatial formulas remain
+shared module procedures and this does not by itself satisfy local
+implementation of all scientific objective behavior.
+
+`cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+ROM_rugby_ball_nonorthogonal_dictionary_diagnostic ROM_low_Re_mini -j4`
+passed. Objective-weight, test-only objective-polymorphism, exact/projected
+sensitivity-correlation, operator-cache-revision, and nonorthogonal-dictionary
+diagnostics passed. Nonorthogonal trajectory, objective, exact sensitivity,
+and coordinate finite-difference errors were `1.1102e-16`, `1.7347e-18`,
+`1.0842e-19`, and `3.0570e-13`, respectively.

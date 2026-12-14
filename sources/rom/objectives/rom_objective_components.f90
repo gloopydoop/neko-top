@@ -9,9 +9,16 @@ module rom_objective_components
   use json_file_module, only: json_file
   use problem, only: problem_t
   use objective, only: objective_rom_definition_t
-  use rom_objectives, only: rom_objective_kernels_t, rom_objective_values_t, &
+  use rom_objectives, only: rom_objective_values_t, &
        rom_objective_pullback_moments_t, rom_quadratic_objective_data_t, &
-       rom_prepare_zone_mask
+       rom_prepare_zone_mask, rom_objective_assemble_viscous_operators, &
+       rom_objective_assemble_scalar_operators, rom_objective_assemble_brinkman, &
+       rom_objective_assemble_enriched_brinkman, &
+       rom_objective_evaluate_viscous_trajectory, &
+       rom_objective_evaluate_brinkman_trajectory, &
+       rom_objective_evaluate_scalar_trajectory, &
+       rom_objective_prepare_viscous_moments, &
+       rom_objective_prepare_brinkman_moments, rom_objective_clear_basis_moments
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
@@ -26,7 +33,6 @@ module rom_objective_components
 
   type, abstract :: rom_objective_t
      private
-     type(rom_objective_kernels_t) :: kernels
      type(rom_quadratic_objective_data_t) :: reduced_data
      character(len=80) :: instance_name = ''
      character(len=80) :: mask_name = ''
@@ -325,7 +331,7 @@ contains
     logical, intent(in) :: constrained_enriched
     call this%reduced_data%prepare(basis%rank_forward, &
          merge(basis%test_rank(),0,constrained_enriched),constrained_enriched)
-    call this%kernels%assemble_viscous(this%reduced_data,basis,weights, &
+    call rom_objective_assemble_viscous_operators(this%reduced_data,basis,weights, &
          this%mask, &
          lift,viscosity,constrained_enriched)
   end subroutine rom_viscous_assemble_operators
@@ -361,7 +367,7 @@ contains
     call this%reduced_cache%record_hit(reuse_scalar)
     call this%reduced_data%prepare(forward_rank,test_rank,constrained_enriched, &
          preserve=reuse_scalar)
-    call this%kernels%assemble_scalar(this%reduced_data,basis,weights, &
+    call rom_objective_assemble_scalar_operators(this%reduced_data,basis,weights, &
          this%mask,lift,this%reference_value,constrained_enriched,reuse_scalar)
     call this%reduced_cache%retain(forward_rank,test_rank,cache_eligible, &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
@@ -383,7 +389,7 @@ contains
     type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
-    call this%kernels%evaluate_viscous_trajectory(this%reduced_data, &
+    call rom_objective_evaluate_viscous_trajectory(this%reduced_data, &
          states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
          this%domain,eddy_viscosity,enriched,running_gradient,terminal_gradient, &
@@ -406,7 +412,7 @@ contains
     type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
-    call this%kernels%evaluate_brinkman_trajectory(this%reduced_data, &
+    call rom_objective_evaluate_brinkman_trajectory(this%reduced_data, &
          states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
          this%domain,enriched,running_gradient,terminal_gradient, &
@@ -429,7 +435,7 @@ contains
     type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
-    call this%kernels%evaluate_scalar_trajectory(this%reduced_data, &
+    call rom_objective_evaluate_scalar_trajectory(this%reduced_data, &
          states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
          this%domain,enriched,running_gradient,terminal_gradient, &
@@ -522,8 +528,7 @@ contains
   subroutine rom_objective_set_quadratic_terms(this, constant, linear, quadratic)
     class(rom_objective_t), intent(inout) :: this
     real(kind=rp), intent(in) :: constant, linear(:), quadratic(:,:)
-    call this%kernels%set_quadratic_terms( &
-         this%reduced_data,constant,linear,quadratic)
+    call this%reduced_data%set_terms(constant,linear,quadratic)
   end subroutine rom_objective_set_quadratic_terms
 
   subroutine rom_objective_fit_window(this, time_start, time_end, fit_start, fit_end)
@@ -833,7 +838,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
-    call this%kernels%prepare_viscous_moments(states,time_start,dt,n_steps, &
+    call rom_objective_prepare_viscous_moments(states,time_start,dt,n_steps, &
          viscosity,this%get_weight(),this%window_start,this%window_end, &
          this%domain,this%basis_moments)
   end subroutine rom_viscous_prepare_basis_cotangents
@@ -844,7 +849,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
-    call this%kernels%prepare_brinkman_moments(states,time_start,dt,n_steps, &
+    call rom_objective_prepare_brinkman_moments(states,time_start,dt,n_steps, &
          this%get_weight(),this%window_start,this%window_end, &
          this%domain,this%basis_moments)
   end subroutine rom_brinkman_prepare_basis_cotangents
@@ -855,7 +860,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
-    call this%kernels%clear_basis_moments(states%get_nrows(), &
+    call rom_objective_clear_basis_moments(states%get_nrows(), &
          this%basis_moments)
   end subroutine rom_scalar_prepare_basis_cotangents
 
@@ -877,10 +882,10 @@ contains
     type(rom_lift_t), intent(in) :: lift
     logical, intent(in) :: enriched
     if (enriched) then
-       call this%kernels%assemble_enriched_brinkman(this%reduced_data, &
+       call rom_objective_assemble_enriched_brinkman(this%reduced_data, &
             weights,mapped,basis,lift,this%mask)
     else
-       call this%kernels%assemble_brinkman(this%reduced_data,weights, &
+       call rom_objective_assemble_brinkman(this%reduced_data,weights, &
             this%mask,mapped,basis,lift)
     end if
   end subroutine rom_brinkman_assemble_design_dependent
