@@ -3,7 +3,8 @@ program basis_transform_contract_diagnostic
   use neko, only: neko_init, neko_finalize
   use num_types, only: rp
   use vector, only: vector_t
-  use rom_basis_transform, only: rom_basis_transform_t, rom_create_basis_transform
+  use rom_basis_transform, only: rom_basis_transform_t
+  use rom_basis_transform_factory, only: rom_create_basis_transform
   use utils, only: neko_error
   implicit none
 

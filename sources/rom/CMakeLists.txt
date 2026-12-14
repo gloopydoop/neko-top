@@ -37,6 +37,7 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_initial_projection.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_vector_potential.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_transform.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_transform_factory.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/rom_problem.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/io/rom_diagnostic_audit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/math/rom_validation.f90

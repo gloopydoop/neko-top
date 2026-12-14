@@ -26,7 +26,7 @@ module rom_basis_transform
 
   public :: rom_basis_transform_t, rom_none_basis_transform_t
   public :: rom_algebraic_basis_transform_t, rom_projected_basis_transform_t
-  public :: rom_vector_potential_basis_transform_t, rom_create_basis_transform
+  public :: rom_vector_potential_basis_transform_t
 
   type, abstract :: rom_basis_transform_t
      ! Immutable outer-reference design field used by adaptive forward maps.
@@ -462,23 +462,6 @@ contains
     call difference%free()
   end function rom_vp_velocity_modes_equal
 
-  subroutine rom_create_basis_transform(name, transform)
-    character(len=*), intent(in) :: name
-    class(rom_basis_transform_t), allocatable, intent(out) :: transform
-
-    select case (trim(name))
-    case ('none')
-       allocate(rom_none_basis_transform_t :: transform)
-    case ('algebraic')
-       allocate(rom_algebraic_basis_transform_t :: transform)
-    case ('projected')
-       allocate(rom_projected_basis_transform_t :: transform)
-    case ('vector_potential')
-       allocate(rom_vector_potential_basis_transform_t :: transform)
-    case default
-       call neko_error('No pointwise ROM basis transform for '//trim(name))
-    end select
-  end subroutine rom_create_basis_transform
 
   !> Apply one complete velocity mode through the selected spatial transform.
   !! Projection, curl and BC operations are delegated to the existing
