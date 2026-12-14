@@ -4888,3 +4888,9 @@ sensitivity), and `3.0570e-13` (coordinate FD); BDF1 adjoint FD error was
 error `4.857226e-16` and reduced derivative error `1.311363e-09`. Shared
 objective-specific spatial assembly/evaluation procedures remain and overall
 objective extensibility remains open.
+
+The CASE-backed objective-definition diagnostic now also prepares basis
+cotangent moments and verifies that viscous and Brinkman instances own their
+two temporal moment arrays while the scalar instance allocates none. That
+diagnostic passes with all three native objective definitions and preserves
+the unchanged Neko-TOP constraint values and mapped gradients.

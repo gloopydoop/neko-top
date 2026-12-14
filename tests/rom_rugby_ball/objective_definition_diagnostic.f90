@@ -28,7 +28,7 @@ program rom_objective_definition_diagnostic
   class(constraint_t), allocatable :: volume_constraint
   class(design_t), allocatable :: design
   type(vector_t) :: constraint_values
-  type(matrix_t) :: constraint_sensitivities
+  type(matrix_t) :: constraint_sensitivities, basis_states
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: kind
   character(len=128), allocatable :: log_headers(:)
@@ -37,7 +37,7 @@ program rom_objective_definition_diagnostic
   real(kind=rp), allocatable :: saved_constraint_sensitivities(:,:)
   real(kind=rp) :: expected_weight, expected_start, expected_end
   real(kind=rp) :: expected_reference
-  integer :: argc, n_objectives, n_constraints, i
+  integer :: argc, n_objectives, n_constraints, i, workspace_arrays
   logical :: found
   character(len=1024) :: case_file
 
@@ -93,6 +93,20 @@ program rom_objective_definition_diagnostic
        call neko_error('ROM objective count differs from initialized FOM list')
   if (rom_problem%objectives%get_log_size() < 2*n_objectives) &
        call neko_error('ROM objective list omitted functional log fields')
+  call basis_states%init(2,3)
+  basis_states%x = 0.0_rp
+  call rom_problem%objectives%prepare_basis_cotangents( &
+       basis_states,0.0_rp,0.1_rp,2,1.0_rp)
+  do i = 1,n_objectives
+     kind = rom_problem%objectives%instance_kind(i)
+     workspace_arrays = rom_problem%objectives%basis_cotangent_workspace_arrays(i)
+     if (trim(kind) == 'scalar_mixing') then
+        if (workspace_arrays /= 0) call neko_error( &
+             'scalar objective allocated an unrelated velocity cotangent workspace')
+     else if (workspace_arrays /= 2) then
+        call neko_error('active velocity objective did not own its cotangent moments')
+     end if
+  end do
   allocate(log_headers(rom_problem%objectives%get_log_size()), &
        log_values(rom_problem%objectives%get_log_size()))
   call rom_problem%objectives%get_log_headers(log_headers)
@@ -150,6 +164,7 @@ program rom_objective_definition_diagnostic
        call neko_error('ROM initialization changed native constraint evaluation')
 
   call rom_problem%free()
+  call basis_states%free()
   call constraint_values%free()
   call constraint_sensitivities%free()
   call fom_problem%free()
