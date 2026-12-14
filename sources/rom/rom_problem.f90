@@ -124,7 +124,6 @@ module rom_problem
      real(kind=rp) :: derivative_transpose_seconds = 0.0_rp
      real(kind=rp) :: basis_transform_pullback_seconds = 0.0_rp
      real(kind=rp) :: projected_tensor_cache_hit = 0.0_rp
-     real(kind=rp) :: scalar_mixing_cache_hit = 0.0_rp
      real(kind=rp) :: scalar_transport_cache_hit = 0.0_rp
      real(kind=rp) :: scalar_transport_cache_build_seconds = 0.0_rp
      real(kind=rp) :: potential_construction_seconds = 0.0_rp
@@ -488,7 +487,7 @@ contains
        end if
     end if
     if (this%objectives%requires_scalar_state() .and. .not. this%has_scalar) then
-       call neko_error('scalar_mixing objective requires one passive scalar')
+       call neko_error('an active ROM objective requires one passive scalar')
     end if
     ! Reset Neko before constructing the lift so its retained reference fields
     ! are taken from the same canonical initial-condition path used by the
@@ -696,9 +695,8 @@ contains
   subroutine rom_problem_get_performance_metrics(this, metrics)
     class(rom_problem_t), intent(in) :: this
     type(rom_performance_metrics_t), intent(out) :: metrics
-    real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
+    real(kind=rp) :: projected_hit, scalar_transport_hit
     call this%operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
-    scalar_mixing_hit = this%objectives%get_scalar_cache_hit()
     metrics%basis_adaptation_seconds = this%basis_adaptation_seconds
     metrics%spatial_mode_derivatives_seconds = this%spatial_mode_derivatives_seconds
     metrics%forward_local_operator_assembly_seconds = &
@@ -720,7 +718,6 @@ contains
     metrics%derivative_transpose_seconds = this%derivative_transpose_seconds
     metrics%basis_transform_pullback_seconds = this%basis_transform_pullback_seconds
     metrics%projected_tensor_cache_hit = projected_hit
-    metrics%scalar_mixing_cache_hit = scalar_mixing_hit
     metrics%scalar_transport_cache_hit = scalar_transport_hit
     metrics%scalar_transport_cache_build_seconds = &
          this%operators%get_scalar_transport_cache_build_seconds()
