@@ -7,6 +7,7 @@ module rom_model_export
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
   use rom_urans_closure, only: rom_urans_closure_t
+  use rom_closure_contract, only: rom_auxiliary_state_closure_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
   implicit none
@@ -38,13 +39,15 @@ contains
   !> Export one candidate reduced system using the standalone ROM reader's
   !! `metadata.json`, `H.csv`, `b.csv`, `linear_explicit.csv`,
   !! `linear_implicit.csv`, `Q.csv`, and `a0.csv` contract.
-  subroutine rom_model_export_bdf1_system(this, initial_state, dt, n_steps, context, closure)
+  subroutine rom_model_export_bdf1_system(this, initial_state, dt, n_steps, context, &
+       closure, auxiliary)
     class(rom_model_t), intent(in) :: this
     type(vector_t), intent(in) :: initial_state
     real(kind=rp), intent(in) :: dt
     integer, intent(in) :: n_steps
     type(rom_bdf1_export_context_t), intent(in) :: context
     class(rom_urans_closure_t), intent(in), optional :: closure
+    class(rom_auxiliary_state_closure_t), intent(in), optional :: auxiliary
     integer :: unit, ios, i, j, k, knot
     integer, allocatable :: memory_indices(:)
     real(kind=rp), allocatable :: memory_operator(:,:)
@@ -106,12 +109,14 @@ contains
        deallocate(closure_times,closure_operators,closure_lifts)
     end if
 
-    if (this%memory_closure%has_runtime()) then
-       call this%memory_closure%copy_runtime(memory_indices,memory_operator,memory_tau)
-       call rom_model_write_matrix_csv(trim(context%directory)//'/memory_D.csv', &
-            memory_operator)
-       call rom_model_write_vector_csv(trim(context%directory)//'/memory_indices.csv', &
-            real(memory_indices,rp))
+    if (present(auxiliary)) then
+       if (auxiliary%has_runtime()) then
+          call auxiliary%copy_runtime(memory_indices,memory_operator,memory_tau)
+          call rom_model_write_matrix_csv(trim(context%directory)//'/memory_D.csv', &
+               memory_operator)
+          call rom_model_write_vector_csv(trim(context%directory)//'/memory_indices.csv', &
+               real(memory_indices,rp))
+       end if
     end if
     filename = trim(context%directory)//'/Q.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
@@ -159,12 +164,14 @@ contains
     write(unit, '(A)') '  "linear_implicit_definition": "implicit BDF1 residual matrix",'
     write(unit, '(A)') '  "time_varying_closure": '// &
          trim(rom_model_json_logical(present(closure)))//','
-    if (this%memory_closure%has_runtime()) then
-       write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', memory_tau, ','
-       write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
-       write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
-       write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
-       write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
+    if (present(auxiliary)) then
+       if (auxiliary%has_runtime()) then
+          write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', memory_tau, ','
+          write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
+          write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
+          write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
+          write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
+       end if
     end if
     write(unit, '(A)') '  "files": {'
     write(unit, '(A)') '    "H": "H.csv", "b": "b.csv",'

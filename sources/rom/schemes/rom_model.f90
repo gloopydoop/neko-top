@@ -8,7 +8,6 @@ module rom_model
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use rom_memory_closure, only: rom_memory_closure_t
   use rom_dense_algebra, only: rom_dense_lu_factorize, rom_dense_lu_solve, &
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
@@ -36,9 +35,6 @@ module rom_model
 
   type, public :: rom_model_t
      integer :: n_state = 0
-     ! Memory has no spatial basis. The explicit residual receives D*(z-S*a),
-     ! where S selects the forward-family coordinates; z has only size(S,1) entries.
-     type(rom_memory_closure_t) :: memory_closure
      integer(i8) :: revision = 0_i8
      type(matrix_t) :: mass
      type(vector_t) :: constant
@@ -47,8 +43,6 @@ module rom_model
      ! The third-order tensor is represented as one matrix per residual row.
      type(matrix_t), allocatable :: quadratic(:)
    contains
-     procedure, public :: set_memory => rom_model_set_memory
-     procedure, public :: set_memory_from_closure => rom_model_set_memory_from_closure
      procedure, public :: init => rom_model_init
      procedure, public :: free => rom_model_free
      procedure, public :: rhs => rom_model_rhs
@@ -118,7 +112,6 @@ contains
        end if
     end if
     if (reuse_storage) then
-       call this%memory_closure%clear_runtime()
     else
        call this%free()
     end if
@@ -180,31 +173,10 @@ contains
     this%implicit_linear%x = implicit_linear%x
   end subroutine rom_model_init_linearized_adjoint
 
-  !> Set frozen memory data after model init. A is already in linear.
-  subroutine rom_model_set_memory(this, indices, operator, tau)
-    class(rom_model_t), intent(inout) :: this
-    integer, intent(in) :: indices(:)
-    real(kind=rp), intent(in) :: operator(:,:), tau
-    if (size(operator,1) /= this%n_state) error stop 'ROM memory closure state size mismatch'
-    call this%memory_closure%set_runtime(indices,operator,tau)
-    this%revision = rom_model_next_revision()
-  end subroutine rom_model_set_memory
-
-  !> Copy fitted memory data directly from its owner into model runtime state.
-  subroutine rom_model_set_memory_from_closure(this, fitted, indices, tau)
-    class(rom_model_t), intent(inout) :: this
-    type(rom_memory_closure_t), intent(in) :: fitted
-    integer, intent(in) :: indices(:)
-    real(kind=rp), intent(in) :: tau
-    call fitted%install_runtime(this%memory_closure,indices,tau)
-    this%revision = rom_model_next_revision()
-  end subroutine rom_model_set_memory_from_closure
-
   !> Release all reduced operators owned by the model.
   subroutine rom_model_free(this)
     class(rom_model_t), intent(inout) :: this
     integer :: i
-    call this%memory_closure%clear_runtime()
     call this%mass%free()
     call this%constant%free()
     call this%linear%free()

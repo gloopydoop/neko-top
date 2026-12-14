@@ -16,11 +16,11 @@ module rom_urans_closure
   use rom_lift, only: rom_lift_t
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t
+       rom_closure_compatibility_t, rom_time_varying_closure_t
 
   implicit none
   private
-  type, public :: rom_urans_closure_t
+  type, extends(rom_time_varying_closure_t), public :: rom_urans_closure_t
      logical, private :: enabled = .false.
      logical, private :: molecular_full_stress = .false.
      character(len=16), private :: representation = 'direct'

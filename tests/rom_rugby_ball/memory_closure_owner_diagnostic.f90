@@ -217,13 +217,13 @@ program rom_memory_closure_owner_diagnostic
     memory_operator(:,1) = [2.0_rp,3.0_rp]
     call closure%set_runtime(memory_indices,memory_operator,2.0_rp)
     state = [3.0_rp,4.0_rp]
-    call closure%init_memory_state(state,memory_state)
+    call closure%init_state(state,memory_state)
     if (abs(memory_state(1)-3.0_rp) > tolerance .or. &
          abs(closure%memory_alpha(1.0_rp)-2.0_rp/3.0_rp) > tolerance .or. &
          abs(closure%memory_beta(1.0_rp)-1.0_rp/3.0_rp) > tolerance) &
          call neko_error('memory closure initial state or BDF1 factors changed')
     state = [4.0_rp,5.0_rp]
-    call closure%advance_memory_state(state,memory_state,1.0_rp)
+    call closure%advance_state(state,memory_state,1.0_rp)
     residual = 0.0_rp
     call closure%add_explicit_residual(state,memory_state,residual)
     if (maxval(abs(memory_state-[10.0_rp/3.0_rp])) > tolerance .or. &
@@ -305,6 +305,7 @@ program rom_memory_closure_owner_diagnostic
     type(rom_model_t) :: dynamic_model
     type(rom_bdf1_integrator_t) :: integrator
     type(rom_trajectory_t) :: trajectory
+    type(rom_memory_closure_t) :: auxiliary
     type(matrix_t) :: dynamic_mass, dynamic_linear, dynamic_implicit
     type(matrix_t) :: dynamic_quadratic(1), running_gradient, adjoint
     type(vector_t) :: dynamic_constant, dynamic_initial, terminal_gradient
@@ -319,10 +320,11 @@ program rom_memory_closure_owner_diagnostic
     call dynamic_initial%init(1); dynamic_initial%x = 1.0_rp
     call dynamic_model%init(dynamic_mass,dynamic_constant,dynamic_linear, &
          dynamic_quadratic,dynamic_implicit)
-    call dynamic_model%set_memory([1],reshape([0.3_rp],[1,1]),0.5_rp)
+    call auxiliary%set_runtime([1],reshape([0.3_rp],[1,1]),0.5_rp)
     call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
-         memory_rank=1)
-    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+         auxiliary_state_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory, &
+         auxiliary=auxiliary)
     expected_state = 1.0_rp; expected_memory = 1.0_rp
     do step = 1,2
        residual_value = 0.4_rp+0.3_rp*(expected_memory-expected_state)
@@ -331,29 +333,32 @@ program rom_memory_closure_owner_diagnostic
             (0.1_rp/(0.5_rp+0.1_rp))*expected_state
     end do
     if (abs(trajectory%states%x(1,3)-expected_state) > tolerance .or. &
-         abs(trajectory%memory_states%x(1,3)-expected_memory) > tolerance) &
+         abs(trajectory%auxiliary_states%x(1,3)-expected_memory) > tolerance) &
          call neko_error('memory closure BDF1 integrator changed its forward map')
     call running_gradient%init(1,2); running_gradient%x = 0.0_rp
     call terminal_gradient%init(1); terminal_gradient%x = 1.0_rp
     call rom_adjoint_bdf1(dynamic_model,trajectory%states,0.1_rp, &
-         running_gradient,terminal_gradient,adjoint)
+         running_gradient,terminal_gradient,adjoint,auxiliary=auxiliary)
     eps = 1.0e-6_rp
     dynamic_initial%x(1) = 1.0_rp+eps
     call trajectory%free()
     call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
-         memory_rank=1)
-    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+         auxiliary_state_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory, &
+         auxiliary=auxiliary)
     plus_value = trajectory%states%x(1,3)
     dynamic_initial%x(1) = 1.0_rp-eps
     call trajectory%free()
     call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
-         memory_rank=1)
-    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory)
+         auxiliary_state_rank=1)
+    call integrator%forward(dynamic_model,dynamic_initial,0.1_rp,trajectory, &
+         auxiliary=auxiliary)
     minus_value = trajectory%states%x(1,3)
     finite_difference = (plus_value-minus_value)/(2.0_rp*eps)
     if (abs(finite_difference-adjoint%x(1,1)) > 1.0e-8_rp) &
          call neko_error('memory closure BDF1 adjoint changed its recurrence derivative')
     call dynamic_model%free(); call trajectory%free(); call integrator%free()
+    call auxiliary%clear_runtime()
     call dynamic_mass%free(); call dynamic_linear%free(); call dynamic_implicit%free()
     call dynamic_quadratic(1)%free(); call dynamic_constant%free()
     call dynamic_initial%free(); call running_gradient%free()

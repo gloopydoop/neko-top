@@ -977,11 +977,9 @@ contains
     call this%rom%init(this%operators%mass, candidate_constant, candidate_linear, &
          this%operators%quadratic, candidate_implicit)
     if (this%memory_closure%is_enabled() .and. this%memory_closure%uses_history()) &
-         then
-       call this%rom%set_memory_from_closure(this%memory_closure, &
+         call this%memory_closure%set_runtime_from_history( &
             this%basis%forward_family_indices, &
             this%memory_closure%history_timescale())
-    end if
     if (this%forward_constrained_enriched) then
        call neko_scratch_registry%request_matrix(enriched_implicit, &
             enriched_implicit_index, e, e, .true.)
@@ -996,10 +994,10 @@ contains
        nullify(enriched_implicit)
        call this%enriched_time_scheme%prepare(this%enriched_adjoint_model, this%dt)
     end if
-    if (this%rom%memory_closure%has_runtime()) then
+    if (this%memory_closure%has_runtime()) then
        call this%trajectory%init(r, this%n_steps, this%rom%revision, &
             this%basis%active_value_revision, this%time_start, this%dt, &
-            memory_rank=this%rom%memory_closure%runtime_size(), &
+            auxiliary_state_rank=this%memory_closure%runtime_size(), &
             basis_storage_revision=this%basis%active_storage_revision)
     else
        call this%trajectory%init(r, this%n_steps, this%rom%revision, &
@@ -1061,28 +1059,33 @@ contains
        end if
        if (this%urans_closure%is_enabled()) then
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
-               this%dt, this%n_steps, export_context, closure=this%urans_closure)
+               this%dt, this%n_steps, export_context, closure=this%urans_closure, &
+               auxiliary=this%memory_closure)
           call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
                this%trajectory, closure=this%urans_closure, &
                basis_revision=this%basis%active_value_revision, &
-               basis_storage_revision=this%basis%active_storage_revision)
+               basis_storage_revision=this%basis%active_storage_revision, &
+               auxiliary=this%memory_closure)
        else
           call rom_model_export_bdf1_system(this%rom, this%initial_state, &
-               this%dt, this%n_steps, export_context)
+               this%dt, this%n_steps, export_context, auxiliary=this%memory_closure)
           call this%time_scheme%forward(this%rom, this%initial_state, this%dt, this%trajectory, &
                basis_revision=this%basis%active_value_revision, &
-               basis_storage_revision=this%basis%active_storage_revision)
+               basis_storage_revision=this%basis%active_storage_revision, &
+               auxiliary=this%memory_closure)
        end if
        this%reduced_system_export_count = this%reduced_system_export_count + 1
     else if (this%urans_closure%is_enabled()) then
        call this%time_scheme%forward(this%rom, this%initial_state, this%dt, &
             this%trajectory, closure=this%urans_closure, &
             basis_revision=this%basis%active_value_revision, &
-            basis_storage_revision=this%basis%active_storage_revision)
+            basis_storage_revision=this%basis%active_storage_revision, &
+            auxiliary=this%memory_closure)
     else
        call this%time_scheme%forward(this%rom, this%initial_state, this%dt, this%trajectory, &
                basis_revision=this%basis%active_value_revision, &
-               basis_storage_revision=this%basis%active_storage_revision)
+               basis_storage_revision=this%basis%active_storage_revision, &
+               auxiliary=this%memory_closure)
     end if
     this%forward_ode_seconds = this%forward_ode_seconds + &
          real(MPI_WTIME(),rp) - timer_start
@@ -1243,11 +1246,13 @@ contains
     if (this%urans_closure%is_enabled()) then
        call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
-            this%lambda_history, closure=this%urans_closure)
+            this%lambda_history, closure=this%urans_closure, &
+            auxiliary=this%memory_closure)
     else
        call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
             this%running_gradient, this%terminal_gradient, this%adjoint, &
-            this%lambda_history, step_factor=this%time_scheme%factor_cache)
+            this%lambda_history, auxiliary=this%memory_closure, &
+            step_factor=this%time_scheme%factor_cache)
     end if
     this%exact_adjoint_seconds = this%exact_adjoint_seconds + &
          real(MPI_WTIME(),rp) - timer_start
@@ -1318,11 +1323,13 @@ contains
        if (this%urans_closure%is_enabled()) then
           call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
-               this%lambda_history, closure=this%urans_closure)
+               this%lambda_history, closure=this%urans_closure, &
+               auxiliary=this%memory_closure)
        else
           call rom_adjoint_bdf1(this%rom, this%trajectory%states, this%dt, &
                this%running_gradient, this%terminal_gradient, this%exact_adjoint, &
-               this%lambda_history, step_factor=this%time_scheme%factor_cache)
+               this%lambda_history, auxiliary=this%memory_closure, &
+               step_factor=this%time_scheme%factor_cache)
        end if
        this%exact_adjoint_seconds = real(MPI_WTIME(),rp) - timer_start
        call this%lambda_sum%free(); call this%correlation%free()

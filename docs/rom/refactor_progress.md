@@ -5,8 +5,8 @@
 Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTURAL_REFACTOR.md). Status reflects the actual live source; items remain open until the architectural outcome and required verification are both demonstrated.
 
 - [ ] §§2–3, 8–10: initialized FOM objective settings are reused, and fixed viscous/scalar plus design-dependent Brinkman reduced forms and scalar cache state now belong to the objective owner. `rom_operators_t` has no objective coefficient members; objective evaluation no longer accepts `rom_operators_t`. The objective type is still a concrete all-kinds configuration and duplicate-kind instances remain rejected. Brinkman direct design density and viscous/Brinkman adaptive basis cotangents now enter through objective-owner methods, while the general BDF1 cotangent kernel contains residual terms only. The optimizer/output and remaining sensitivity aggregation are still concrete-kind aware. Polymorphic objective list and full acceptance remain **OPEN**.
-- [ ] §4: active polymorphic closure list/factory and compatibility by instance capabilities. **OPEN**
-- [ ] §5: residual, BDF1 and adjoint consume generic closure terms/auxiliary state. **OPEN**
+- [ ] §4: active polymorphic closure list/factory and compatibility by instance capabilities. `rom_problem_t` still owns concrete closure members and CASE selection branches. **OPEN**
+- [ ] §5: `rom_model_t` no longer owns memory closure state; BDF1 and exact adjoint consume generic auxiliary-state and time-varying-linear-closure contracts, and trajectory storage is generic. The memory forward/update/adjoint and URANS time-varying derivative diagnostics pass. Problem ownership/factory are still concrete and memory plus URANS remain mutually exclusive. **PARTIAL**
 - [x] §5: linearised adjoint represents absent quadratic terms without cubic zero storage; model residual/Jacobian and exporter handle absence. CPU build and operator/cache diagnostic pass on this source. **COMPLETE**
 - [ ] §§6–7: transformations own their complete operations without concrete branching in basis/general routines; spatial representation ownership, sharing and invalidation are evidenced. **OPEN**
 - [ ] §§11–13: canonical configuration ownership and listed defects corrected; optimizer, diagnostics and output are component-driven and generic; public interfaces are cohesive. **OPEN**
@@ -14,7 +14,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 - [ ] §§16–17: each architectural acceptance test is demonstrated on final source; preserved numerical contracts pass focused and integrated verification. **OPEN**
 - [ ] §19: final design-review questions answered against final source with exact limitations, source references and test evidence. **OPEN**
 
-First implementation package (ACTIVE, partial): native objective descriptors now supply resolved weights/quadrature, continuation weights resync after scheduler updates, and inactive masks are not allocated. Remaining work includes the polymorphic instance list, per-instance reduced data/evaluation/sensitivities, duplicate-kind support, general optimizer/output, and removal of objective-specific dependencies from general modules. Next implement the objective list and migrate evaluation/assembly to instance-owned reduced functionals; keep constraints on existing `problem_t` evaluation. The working tree began with user-provided untracked assets; these are preserved. Specification and instruction updates are committed separately before implementation.
+First implementation package (ACTIVE, partial): native objective descriptors now supply resolved weights/quadrature, continuation weights resync after scheduler updates, and inactive masks are not allocated. Remaining work includes the polymorphic instance list, per-instance reduced data/evaluation/sensitivities, duplicate-kind support, general optimizer/output, and removal of objective-specific dependencies from general modules. The working tree began with user-provided untracked assets; these are preserved. Specification and instruction updates are committed separately before implementation.
 
 Functional assembly progress: fixed viscous and scalar-mixing reduced quadratic coefficients are now allocated, assembled, evaluated and released by the functional owner instead of `rom_operators_t`; inactive forms have no allocations. Functional coefficient test APIs support focused diagnostics. General candidate Brinkman objective blocks, static kind flags/value columns, sensitivity and optimizer branches remain, and the owner is not yet a polymorphic list.
 
@@ -30,9 +30,12 @@ Closure capability aggregation no longer uses fixed `items(4)`/`active(4)` stora
 
 Sensitivity correction: residual density spatial size now comes from the lift velocity layout, independent of active objective masks. A manufactured sensitivity diagnostic with all objectives disabled verifies the physical vector shape and residual-only value while existing masked Brinkman exact/projected-adjoint checks still pass.
 
+Closure/integrator decoupling (uncommitted package): `rom_model_t` no longer owns the memory closure. The BDF1 integrator and exact adjoint receive an optional auxiliary-state capability, while the trajectory owns generic auxiliary-state storage. URANS step interpolation is consumed through a time-varying-linear-closure interface. The memory owner diagnostic, reduced BDF1 adjoint finite-difference check (relative error `1.0598e-12`), and URANS time-varying derivative/Taylor diagnostic (FD relative error `6.9215e-11`, zero-closure max error `0`) pass; CPU app, mini-app and diagnostics aggregate build pass. The concrete closure list/factory and production MPMD integration remain open.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `98fda93` (residual sensitivity layout no longer depends
-on the Brinkman objective mask).
+on the Brinkman objective mask); latest verified working-tree package is generic
+auxiliary-state/time-varying BDF1 closure dispatch, not yet committed.
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
 sensitivity-owned adaptive pullback dispatch, and encapsulated basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:

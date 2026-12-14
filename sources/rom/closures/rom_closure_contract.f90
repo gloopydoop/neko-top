@@ -16,6 +16,29 @@ module rom_closure_contract
           add_operator_contribution
   end type rom_linear_operator_closure_t
 
+  !> Capability for closures with an auxiliary state in a time discretization.
+  !! The BDF1 scheme consumes this mathematical update contract without
+  !! depending on a particular closure implementation.
+  type, abstract, extends(rom_linear_operator_closure_t), public :: &
+       rom_auxiliary_state_closure_t
+   contains
+     procedure(rom_auxiliary_runtime_active), deferred, public :: has_runtime
+     procedure(rom_auxiliary_runtime_size), deferred, public :: runtime_size
+     procedure(rom_auxiliary_copy_runtime), deferred, public :: copy_runtime
+     procedure(rom_auxiliary_init_state), deferred, public :: init_state
+     procedure(rom_auxiliary_add_residual), deferred, public :: add_explicit_residual
+     procedure(rom_auxiliary_advance_state), deferred, public :: advance_state
+     procedure(rom_auxiliary_future_adjoint), deferred, public :: add_future_adjoint
+     procedure(rom_auxiliary_current_adjoint), deferred, public :: add_current_adjoint
+  end type rom_auxiliary_state_closure_t
+
+  !> Capability for a frozen closure whose reduced linear term varies by step.
+  type, abstract, public :: rom_time_varying_closure_t
+   contains
+     procedure(rom_time_varying_validate), deferred, public :: validate_shape
+     procedure(rom_time_varying_interpolate), deferred, public :: interpolate_step
+  end type rom_time_varying_closure_t
+
   abstract interface
      subroutine rom_closure_operator_contribution(this, molecular, &
           explicit_linear, implicit_linear)
@@ -24,6 +47,66 @@ module rom_closure_contract
        type(matrix_t), intent(in) :: molecular
        type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
      end subroutine rom_closure_operator_contribution
+     logical function rom_auxiliary_runtime_active(this)
+       import :: rom_auxiliary_state_closure_t
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+     end function rom_auxiliary_runtime_active
+     integer function rom_auxiliary_runtime_size(this)
+       import :: rom_auxiliary_state_closure_t
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+     end function rom_auxiliary_runtime_size
+     subroutine rom_auxiliary_copy_runtime(this, indices, operator, tau)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       integer, allocatable, intent(out) :: indices(:)
+       real(kind=rp), allocatable, intent(out) :: operator(:,:)
+       real(kind=rp), intent(out) :: tau
+     end subroutine rom_auxiliary_copy_runtime
+     subroutine rom_auxiliary_init_state(this, initial, state)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: initial(:)
+       real(kind=rp), intent(out) :: state(:)
+     end subroutine rom_auxiliary_init_state
+     subroutine rom_auxiliary_add_residual(this, state, auxiliary, residual)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: state(:), auxiliary(:)
+       real(kind=rp), intent(inout) :: residual(:)
+     end subroutine rom_auxiliary_add_residual
+     subroutine rom_auxiliary_advance_state(this, state, auxiliary, dt)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: state(:), dt
+       real(kind=rp), intent(inout) :: auxiliary(:)
+     end subroutine rom_auxiliary_advance_state
+     subroutine rom_auxiliary_future_adjoint(this, next_adjoint, auxiliary_adjoint, dt)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       real(kind=rp), intent(inout) :: next_adjoint(:)
+       real(kind=rp), intent(in) :: auxiliary_adjoint(:), dt
+     end subroutine rom_auxiliary_future_adjoint
+     subroutine rom_auxiliary_current_adjoint(this, current_adjoint, lambda, &
+          auxiliary_adjoint, pullback, dt, step)
+       import :: rom_auxiliary_state_closure_t, rp
+       class(rom_auxiliary_state_closure_t), intent(in) :: this
+       real(kind=rp), intent(inout) :: current_adjoint(:), auxiliary_adjoint(:)
+       real(kind=rp), intent(in) :: lambda(:), dt
+       real(kind=rp), intent(out) :: pullback(:)
+       integer, intent(in) :: step
+     end subroutine rom_auxiliary_current_adjoint
+     subroutine rom_time_varying_validate(this, n_state)
+       import :: rom_time_varying_closure_t
+       class(rom_time_varying_closure_t), intent(in) :: this
+       integer, intent(in) :: n_state
+     end subroutine rom_time_varying_validate
+     subroutine rom_time_varying_interpolate(this, step, dt, reduced_operator, lift)
+       import :: rom_time_varying_closure_t, rp
+       class(rom_time_varying_closure_t), intent(in) :: this
+       integer, intent(in) :: step
+       real(kind=rp), intent(in) :: dt
+       real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
+     end subroutine rom_time_varying_interpolate
   end interface
 
   type, public :: rom_closure_capabilities_t
