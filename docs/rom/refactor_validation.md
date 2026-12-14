@@ -4769,3 +4769,19 @@ After moving the scalar reference value into `rom_scalar_mixing_objective_t`, `c
 ## Objective weight and time-window ownership
 
 Objective weight and start/end window state moved to `rom_objective_t`; objective adapters pass those values to trajectory evaluation and sensitivity-moment preparation. `rom_objective_list_t` retains the union of per-instance fitting windows. On this source, `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` passed. Runtime checks passed: objective weight/window (raw values `1.523875`, `0.252875`, `0.15285`, weighted total `6.51575`), test-only objective polymorphism, algebra, exact/projected sensitivity correlation (`r=2`, `e=3`), native objective-definition/constraint diagnostic (3 definitions), scalar objective equivalence (value error `4.857226e-16`, derivative error `1.311363e-09`), exact BDF1 adjoint FD (`1.0598e-12`), and URANS BDF1 FD (`6.9215e-11`). The changes preserve objective formulas and the native continuation synchronization path. Adaptive basis cotangent finite-difference verification and mapped production constraint sensitivity remain open.
+
+## Objective mask and measure ownership
+
+On source commit `ca19e09`, the active CPU build and the objective weight,
+algebra, test-only polymorphism, exact/projected sensitivity correlation,
+native objective-definition, and scalar ROM/FOM diagnostics passed. Objective
+mask names, mask vectors and reduced domain measures now live on each adapter;
+the shared coefficient/configuration owner retains reduced coefficients and
+objective-specific kernels. A fresh 2+2 CPU MPMD run with an empty closure list
+completed with four Neko `Normal end.` markers and optimizer `STOP`. Against
+the previously completed equivalent no-closure run, objective component
+differences were at most `2.09e-17`, total objective differences at most
+`3.56e-15`, constraint and normalized volume values matched exactly, and design
+change differed by at most `8.89e-16`; timing fields differed and were excluded.
+This verifies the current no-closure URANS-POD plumbing and objective parity on
+that fixture, not the remaining architectural acceptance criteria.
