@@ -4934,3 +4934,16 @@ test-only polymorphism, basis/cache lifecycle, and canonical CASE schema
 diagnostics passed. An initial run before the auxiliary marker was added
 failed because it attempted to adapt Neko-TOP's internally appended
 augmented-Lagrangian term; the explicit descriptor contract fixed that case.
+
+
+## Component-driven closure diagnostics in problem exports
+
+Removed the ROM problem's scan for `eddy_viscosity.effective_scale` and the
+legacy `eddy_viscosity_ratio`/eddy-specific implicit formula fields from its
+export view. The implicit reduced operator description now refers to closure
+corrections generically; closure values and headers continue to be emitted
+through the closure list. `cmake --build build --target neko-top
+ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` passed, and the focused reduced
+system exporter diagnostic passed with final state
+`[1.56812111e-1, -2.29023982e-1]`. Memory-specific metadata is still emitted
+by the general exporter and remains an open component-ownership item.

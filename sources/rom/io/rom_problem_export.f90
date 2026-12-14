@@ -67,8 +67,6 @@ module rom_problem_export
      real(kind=rp) :: scalar_metric_weight = 0.0_rp, time_start = 0.0_rp
      real(kind=rp) :: time_end = 0.0_rp, dt = 0.0_rp, viscosity = 0.0_rp, density = 0.0_rp
      real(kind=rp) :: basis_transform_tau = 0.0_rp
-     ! Legacy JSON field retained for existing reduced-system consumers.
-     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
      real(kind=rp) :: memory_closure_tau = 0.0_rp, admissibility_tolerance = 0.0_rp
      character(len=32) :: basis_forward = '', basis_adjoint = '', basis_transform = ''
      character(len=64) :: formulation = '', sensitivity_source = ''
@@ -520,10 +518,8 @@ contains
     else
        write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
     end if
-    write(unit, '(A,ES24.16,A)') '  "eddy_viscosity_ratio": ', &
-         view%eddy_viscosity_ratio, ','
     write(unit, '(A)') '  "linear_implicit_definition": '// &
-         '"(1 + eddy_viscosity_ratio) * fixed_implicit - candidate_brinkman",'
+         '"fixed_implicit with closure corrections - candidate_brinkman",'
     write(unit, '(A)') '  "closure_diagnostics": {'
     if (allocated(view%closure_headers) .and. allocated(view%closure_values)) then
        if (size(view%closure_headers) /= size(view%closure_values)) call neko_error( &
