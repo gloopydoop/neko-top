@@ -62,8 +62,7 @@ module rom_objectives
 
   !> Reduced first and second moments for objective design pullbacks.
   type :: rom_objective_pullback_moments_t
-     real(kind=rp), allocatable :: viscous_first(:), viscous_second(:,:)
-     real(kind=rp), allocatable :: brinkman_first(:), brinkman_second(:,:)
+     real(kind=rp), allocatable :: first(:), second(:,:)
    contains
      procedure, public :: prepare => rom_objective_pullback_moments_prepare
      procedure, public :: free => rom_objective_pullback_moments_free
@@ -261,73 +260,44 @@ contains
   end subroutine rom_objective_configure_window
 
   !> Ensure reduced storage for this rank and clear it for a fresh contraction.
-  subroutine rom_objective_pullback_moments_prepare(this, rank, need_viscous, &
-       need_brinkman)
+  subroutine rom_objective_pullback_moments_prepare(this, rank, active)
     class(rom_objective_pullback_moments_t), intent(inout) :: this
     integer, intent(in) :: rank
-    logical, intent(in), optional :: need_viscous, need_brinkman
-    logical :: keep_viscous, keep_brinkman, reusable
+    logical, intent(in), optional :: active
+    logical :: keep_active, reusable
     if (rank < 1) call neko_error('ROM objective pullback moments require positive rank')
-    keep_viscous = .true.; keep_brinkman = .true.
-    if (present(need_viscous)) keep_viscous = need_viscous
-    if (present(need_brinkman)) keep_brinkman = need_brinkman
-    if (keep_viscous) then
-       reusable = allocated(this%viscous_first) .and. &
-            allocated(this%viscous_second)
-       if (reusable) reusable = size(this%viscous_first) == rank .and. &
-            size(this%viscous_second,1) == rank .and. &
-            size(this%viscous_second,2) == rank
+    keep_active = .true.
+    if (present(active)) keep_active = active
+    if (keep_active) then
+       reusable = allocated(this%first) .and. allocated(this%second)
+       if (reusable) reusable = size(this%first) == rank .and. &
+            size(this%second,1) == rank .and. size(this%second,2) == rank
        if (.not. reusable) then
-          if (allocated(this%viscous_first)) deallocate(this%viscous_first)
-          if (allocated(this%viscous_second)) deallocate(this%viscous_second)
-          allocate(this%viscous_first(rank),this%viscous_second(rank,rank))
+          if (allocated(this%first)) deallocate(this%first)
+          if (allocated(this%second)) deallocate(this%second)
+          allocate(this%first(rank),this%second(rank,rank))
        end if
-       this%viscous_first = 0.0_rp
-       this%viscous_second = 0.0_rp
+       this%first = 0.0_rp
+       this%second = 0.0_rp
     else
-       if (allocated(this%viscous_first)) deallocate(this%viscous_first)
-       if (allocated(this%viscous_second)) deallocate(this%viscous_second)
-    end if
-    if (keep_brinkman) then
-       reusable = allocated(this%brinkman_first) .and. &
-            allocated(this%brinkman_second)
-       if (reusable) reusable = size(this%brinkman_first) == rank .and. &
-            size(this%brinkman_second,1) == rank .and. &
-            size(this%brinkman_second,2) == rank
-       if (.not. reusable) then
-          if (allocated(this%brinkman_first)) deallocate(this%brinkman_first)
-          if (allocated(this%brinkman_second)) deallocate(this%brinkman_second)
-          allocate(this%brinkman_first(rank),this%brinkman_second(rank,rank))
-       end if
-       this%brinkman_first = 0.0_rp
-       this%brinkman_second = 0.0_rp
-    else
-       if (allocated(this%brinkman_first)) deallocate(this%brinkman_first)
-       if (allocated(this%brinkman_second)) deallocate(this%brinkman_second)
+       if (allocated(this%first)) deallocate(this%first)
+       if (allocated(this%second)) deallocate(this%second)
     end if
   end subroutine rom_objective_pullback_moments_prepare
 
   subroutine rom_objective_pullback_moments_free(this)
     class(rom_objective_pullback_moments_t), intent(inout) :: this
-    if (allocated(this%viscous_first)) deallocate(this%viscous_first)
-    if (allocated(this%viscous_second)) deallocate(this%viscous_second)
-    if (allocated(this%brinkman_first)) deallocate(this%brinkman_first)
-    if (allocated(this%brinkman_second)) deallocate(this%brinkman_second)
+    if (allocated(this%first)) deallocate(this%first)
+    if (allocated(this%second)) deallocate(this%second)
   end subroutine rom_objective_pullback_moments_free
 
   integer function rom_objective_pullback_moments_allocated_arrays(this)
     class(rom_objective_pullback_moments_t), intent(in) :: this
     rom_objective_pullback_moments_allocated_arrays = 0
-    if (allocated(this%viscous_first)) &
+    if (allocated(this%first)) &
          rom_objective_pullback_moments_allocated_arrays = &
          rom_objective_pullback_moments_allocated_arrays+1
-    if (allocated(this%viscous_second)) &
-         rom_objective_pullback_moments_allocated_arrays = &
-         rom_objective_pullback_moments_allocated_arrays+1
-    if (allocated(this%brinkman_first)) &
-         rom_objective_pullback_moments_allocated_arrays = &
-         rom_objective_pullback_moments_allocated_arrays+1
-    if (allocated(this%brinkman_second)) &
+    if (allocated(this%second)) &
          rom_objective_pullback_moments_allocated_arrays = &
          rom_objective_pullback_moments_allocated_arrays+1
   end function rom_objective_pullback_moments_allocated_arrays
@@ -694,34 +664,31 @@ contains
   !! Time integration and BDF residual contractions remain in the sensitivity
   !! kernel; this owner applies each active functional's masks and moments.
   subroutine rom_objective_accumulate_adaptive_basis_cotangent(this, basis, lift, &
-       chi, &
-       viscous_first, viscous_second, brinkman_first, brinkman_second, &
+       chi, first_moment, second_moment, &
        mode_value, mode_gradient, product, product_two)
     class(rom_objective_config_t), intent(in) :: this
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(vector_t), intent(in) :: chi
-    real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
-    real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
+    real(kind=rp), intent(in) :: first_moment(:), second_moment(:,:)
     type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
     type(vector_t), intent(inout) :: product, product_two
     integer :: r, i, j, c, d
     r = size(basis%velocity_modes,2)
     if (size(mode_value,1) /= 3 .or. size(mode_value,2) /= r .or. &
          size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
-         size(mode_gradient,3) /= 3 .or. size(viscous_first) /= r .or. &
-         any(shape(viscous_second) /= [r,r]) .or. size(brinkman_first) /= r .or. &
-         any(shape(brinkman_second) /= [r,r])) &
+         size(mode_gradient,3) /= 3 .or. size(first_moment) /= r .or. &
+         any(shape(second_moment) /= [r,r])) &
          call neko_error('objective adaptive basis cotangent dimensions are inconsistent')
     if (this%has_viscous) then
        do i = 1,r
           do c = 1,3
              do d = 1,3
                 call this%apply_viscous_mask(lift%gradient_vectors(c,d),product)
-                call vector_add2s2(mode_gradient(c,i,d),product,viscous_first(i))
+                call vector_add2s2(mode_gradient(c,i,d),product,first_moment(i))
                 do j = 1,r
                    call this%apply_viscous_mask(basis%velocity_gradients(c,j,d),product)
-                   call vector_add2s2(mode_gradient(c,i,d),product,viscous_second(i,j))
+                   call vector_add2s2(mode_gradient(c,i,d),product,second_moment(i,j))
                 end do
              end do
           end do
@@ -732,11 +699,11 @@ contains
           do c = 1,3
              call vector_col3(product,chi,lift%velocity_vectors(c))
              call this%apply_brinkman_mask(product,product_two)
-             call vector_add2s2(mode_value(c,i),product_two,brinkman_first(i))
+             call vector_add2s2(mode_value(c,i),product_two,first_moment(i))
              do j = 1,r
                 call vector_col3(product,chi,basis%velocity_modes(c,j))
                 call this%apply_brinkman_mask(product,product_two)
-                call vector_add2s2(mode_value(c,i),product_two,brinkman_second(i,j))
+                call vector_add2s2(mode_value(c,i),product_two,second_moment(i,j))
              end do
           end do
        end do
@@ -1104,7 +1071,7 @@ contains
     r = states%get_nrows()
     if (dt <= 0.0_rp .or. n_steps < 1 .or. states%get_ncols() < n_steps+1) &
          call neko_error('ROM objective pullback trajectory dimensions are inconsistent')
-    call moments%prepare(r,this%has_viscous,this%has_brinkman)
+    call moments%prepare(r,this%has_viscous .or. this%has_brinkman)
     viscous_measure = functional_window_measure(this%viscous_start, &
          this%viscous_end,time_start,dt,n_steps)
     brinkman_measure = functional_window_measure(this%brinkman_start, &
@@ -1123,18 +1090,18 @@ contains
             max(this%brinkman_domain,tiny(1.0_rp))
        do i = 1,r
           if (this%has_viscous) then
-             moments%viscous_first(i) = moments%viscous_first(i)+ &
+             moments%first(i) = moments%first(i)+ &
                   wv*states%x(i,step+1)
              do j = 1,r
-                moments%viscous_second(i,j) = moments%viscous_second(i,j)+ &
+                moments%second(i,j) = moments%second(i,j)+ &
                      wv*states%x(i,step+1)*states%x(j,step+1)
              end do
           end if
           if (this%has_brinkman) then
-             moments%brinkman_first(i) = moments%brinkman_first(i)+ &
+             moments%first(i) = moments%first(i)+ &
                   wb*states%x(i,step+1)
              do j = 1,r
-                moments%brinkman_second(i,j) = moments%brinkman_second(i,j)+ &
+                moments%second(i,j) = moments%second(i,j)+ &
                      wb*states%x(i,step+1)*states%x(j,step+1)
              end do
           end if

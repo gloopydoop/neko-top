@@ -354,8 +354,7 @@ contains
     type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
     type(vector_t), intent(inout) :: product, product_two
     call this%functional%accumulate_adaptive_basis_cotangent(basis,lift,chi, &
-         this%basis_moments%viscous_first,this%basis_moments%viscous_second, &
-         this%basis_moments%brinkman_first,this%basis_moments%brinkman_second, &
+         this%basis_moments%first,this%basis_moments%second, &
          mode_value,mode_gradient,product,product_two)
   end subroutine rom_quadratic_basis_cotangent
 
