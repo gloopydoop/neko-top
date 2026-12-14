@@ -112,12 +112,7 @@ module rom_objective_list
      procedure :: set_window => rom_objective_list_set_window
      procedure :: set_prepared_mask => rom_objective_list_set_prepared_mask
      procedure :: set_quadratic_terms => rom_objective_list_set_quadratic_terms
-     procedure :: configure_weights => rom_objective_list_configure_weights
      procedure :: sync_weights => rom_objective_list_sync_weights
-     procedure :: has_kind => rom_objective_list_has_kind
-     procedure :: weight_value => rom_objective_list_weight_value
-     procedure :: scalar_reference => rom_objective_list_scalar_reference
-     procedure :: domain_value => rom_objective_list_domain_value
      procedure :: fit_window => rom_objective_list_fit_window
      procedure :: get_scalar_cache_hit => rom_objective_list_scalar_cache_hit
      procedure :: reset_scalar_cache_hit => rom_objective_list_reset_scalar_cache_hit
@@ -684,24 +679,7 @@ contains
          this%items(index)%objective%kind(),constant,linear,quadratic)
   end subroutine rom_objective_list_set_quadratic_terms
 
-  subroutine rom_objective_list_configure_weights(this, viscous, brinkman, scalar)
-    class(rom_objective_list_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: viscous, brinkman, scalar
-    integer :: i
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       select case (trim(this%items(i)%objective%kind()))
-       case ('viscous_dissipation')
-          call this%items(i)%objective%functional%set_weight( &
-               'viscous_dissipation',viscous)
-       case ('brinkman_dissipation')
-          call this%items(i)%objective%functional%set_weight( &
-               'brinkman_dissipation',brinkman)
-       case ('scalar_mixing')
-          call this%items(i)%objective%functional%set_weight('scalar_mixing',scalar)
-       end select
-    end do
-  end subroutine rom_objective_list_configure_weights
+
 
   subroutine rom_objective_list_sync_weights(this, problem)
     class(rom_objective_list_t), intent(inout) :: this
@@ -719,57 +697,13 @@ contains
     end do
   end subroutine rom_objective_list_sync_weights
 
-  logical function rom_objective_list_has_kind(this, kind)
-    class(rom_objective_list_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    integer :: i
-    rom_objective_list_has_kind = .false.
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (trim(this%items(i)%objective%kind()) == trim(kind)) &
-            rom_objective_list_has_kind = .true.
-    end do
-  end function rom_objective_list_has_kind
 
-  real(kind=rp) function rom_objective_list_weight_value(this, kind)
-    class(rom_objective_list_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    integer :: i
-    rom_objective_list_weight_value = 0.0_rp
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (trim(this%items(i)%objective%kind()) == trim(kind)) &
-            rom_objective_list_weight_value = rom_objective_list_weight_value + &
-            this%items(i)%objective%get_weight()
-    end do
-  end function rom_objective_list_weight_value
 
-  real(kind=rp) function rom_objective_list_scalar_reference(this)
-    class(rom_objective_list_t), intent(in) :: this
-    integer :: i
-    rom_objective_list_scalar_reference = 0.5_rp
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (trim(this%items(i)%objective%kind()) == 'scalar_mixing') then
-          rom_objective_list_scalar_reference = &
-               this%items(i)%objective%functional%scalar_reference()
-          return
-       end if
-    end do
-  end function rom_objective_list_scalar_reference
 
-  real(kind=rp) function rom_objective_list_domain_value(this, kind)
-    class(rom_objective_list_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    integer :: i
-    rom_objective_list_domain_value = 0.0_rp
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (trim(this%items(i)%objective%kind()) == trim(kind)) &
-            rom_objective_list_domain_value = rom_objective_list_domain_value + &
-            this%items(i)%objective%functional%domain_value(kind)
-    end do
-  end function rom_objective_list_domain_value
+
+
+
+
 
   subroutine rom_objective_list_fit_window(this, time_start, time_end, &
        fit_start, fit_end)

@@ -110,7 +110,7 @@ program rom_objective_weight_diagnostic
   ! All three objectives are configured, but all have zero optimization
   ! weight.  Raw physical values must still be accumulated and the weighted
   ! total and state forcing must be exactly zero.
-  call problem%objectives%configure_weights(0.0_rp,0.0_rp,0.0_rp)
+  call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   raw_v = problem%objective_values%get('viscous_dissipation')
   raw_b = problem%objective_values%get('brinkman_dissipation')
@@ -130,34 +130,34 @@ program rom_objective_weight_diagnostic
   ! The weighted total must be a linear combination of the raw, normalized
   ! component values.  Repeating compute_objectives also checks that all
   ! objective accumulators are reset between candidate designs.
-  call problem%objectives%configure_weights(120.0_rp,0.0_rp,0.0_rp)
+  call set_test_objective_weights(problem,120.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 120.0_rp*raw_v) > 1.0e-13_rp) call neko_error( &
        'viscous-only objective weight failed')
 
-  call problem%objectives%configure_weights(0.0_rp,15.0_rp,0.0_rp)
+  call set_test_objective_weights(problem,0.0_rp,15.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_b) > 1.0e-13_rp) call neko_error( &
        'Brinkman-only objective weight failed')
 
-  call problem%objectives%configure_weights(0.0_rp,0.0_rp,15.0_rp)
+  call set_test_objective_weights(problem,0.0_rp,0.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_s) > 1.0e-13_rp) call neko_error( &
        'scalar-only objective weight failed')
 
-  call problem%objectives%configure_weights(120.0_rp,15.0_rp,15.0_rp)
+  call set_test_objective_weights(problem,120.0_rp,15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('weighted ROM objective failed linear superposition')
 
-  call problem%objectives%configure_weights(120.0_rp,150.0_rp,150.0_rp)
+  call set_test_objective_weights(problem,120.0_rp,150.0_rp,150.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 150.0_rp * raw_b + 150.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('high Brinkman/scalar objective weights failed')
 
-  call problem%objectives%configure_weights(120.0_rp,-15.0_rp,15.0_rp)
+  call set_test_objective_weights(problem,120.0_rp,-15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v - 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
@@ -181,7 +181,7 @@ program rom_objective_weight_diagnostic
 
   ! Duplicate instances of one native objective kind retain independent
   ! weights, masks, windows, reduced coefficients, and values.
-  call problem%objectives%configure_weights(0.0_rp,0.0_rp,0.0_rp)
+  call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
   call problem%objectives%set_weight(1,2.0_rp)
   call problem%objectives%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
@@ -215,4 +215,25 @@ program rom_objective_weight_diagnostic
   call density%free()
   call duplicate_mask%free()
   call neko_finalize()
+
+contains
+
+  subroutine set_test_objective_weights(problem, viscous, brinkman, scalar)
+    type(rom_problem_t), intent(inout) :: problem
+    real(kind=rp), intent(in) :: viscous, brinkman, scalar
+    integer :: i
+    character(len=32) :: kind
+    do i = 1,problem%objectives%size()
+       kind = problem%objectives%instance_kind(i)
+       select case (trim(kind))
+       case ('viscous_dissipation')
+          call problem%objectives%set_weight(i,viscous)
+       case ('brinkman_dissipation')
+          call problem%objectives%set_weight(i,brinkman)
+       case ('scalar_mixing')
+          call problem%objectives%set_weight(i,scalar)
+       end select
+    end do
+  end subroutine set_test_objective_weights
+
 end program rom_objective_weight_diagnostic
