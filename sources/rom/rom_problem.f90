@@ -2073,10 +2073,10 @@ contains
   !! @param[in] rom_adjoint_seconds Adjoint/sensitivity wall time.
   !! @param[in] mma_seconds MMA wall time.
   subroutine rom_problem_write_inner_diagnostics(this, outer, inner, objective, &
-       constraint, rom_forward_seconds, rom_adjoint_seconds, mma_seconds)
+       constraints, rom_forward_seconds, rom_adjoint_seconds, mma_seconds)
     class(rom_problem_t), intent(in) :: this
     integer, intent(in) :: outer, inner
-    real(kind=rp), intent(in) :: objective, constraint
+    real(kind=rp), intent(in) :: objective, constraints(:)
     real(kind=rp), intent(in) :: rom_forward_seconds, rom_adjoint_seconds
     real(kind=rp), intent(in) :: mma_seconds
     type(rom_output_diagnostics_t) :: diagnostics
@@ -2097,7 +2097,7 @@ contains
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
     diagnostics%adaptive_mass_condition = this%adaptive_mass_condition
     diagnostics%sensitivity_source = this%sensitivity_source
-    call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
+    call this%output%write_inner_diagnostics(outer, inner, objective, constraints, &
          rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
   end subroutine rom_problem_write_inner_diagnostics
 

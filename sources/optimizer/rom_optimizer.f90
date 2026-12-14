@@ -711,6 +711,7 @@ contains
             this%mma%get_residumax(), this%mma%get_residunorm(), &
             selected_gradient_device_error)
     end if
+    if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(DEVICE_TO_HOST, sync = .true.)
     ! Record the reference ROM lifecycle before the first MMA update.  This is
     ! the reduced counterpart of the full-order outer record and is essential
     ! for comparing the first ROM trajectory against the unchanged design.
@@ -722,7 +723,7 @@ contains
        timer_start = real(MPI_WTIME(), rp)
        call this%rom_problem%write_outputs(design, simulation, 0, rom_state)
        call this%rom_problem%write_inner_diagnostics(rom_outer, 0, rom_objective, &
-            fval%x(1), this%rom_forward_seconds, this%rom_adjoint_seconds, 0.0_rp)
+            fval%x, this%rom_forward_seconds, this%rom_adjoint_seconds, 0.0_rp)
        this%reconstruction_output_seconds = this%reconstruction_output_seconds + &
             real(MPI_WTIME(), rp) - timer_start
     end if
@@ -897,7 +898,7 @@ contains
           timer_start = real(MPI_WTIME(), rp)
           call this%rom_problem%write_outputs(design, simulation, inner, rom_state)
           call this%rom_problem%write_inner_diagnostics(rom_outer, inner, &
-               rom_objective, fval%x(1), this%rom_forward_seconds, &
+               rom_objective, fval%x, this%rom_forward_seconds, &
                this%rom_adjoint_seconds, this%mma_seconds)
           this%reconstruction_output_seconds = this%reconstruction_output_seconds + &
                real(MPI_WTIME(), rp) - timer_start

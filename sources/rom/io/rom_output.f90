@@ -353,16 +353,17 @@ contains
   end subroutine rom_output_write_adjoint_coefficients
 
   subroutine rom_output_write_inner_diagnostics(this, outer, inner, objective, &
-       constraint, rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
+       constraints, rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
     class(rom_output_t), intent(in) :: this
     integer, intent(in) :: outer, inner
-    real(kind=rp), intent(in) :: objective, constraint
+    real(kind=rp), intent(in) :: objective, constraints(:)
     real(kind=rp), intent(in) :: rom_forward_seconds, rom_adjoint_seconds, mma_seconds
     type(rom_output_diagnostics_t), intent(in) :: diagnostics
     integer :: unit, ios, i
     character(len=1024) :: filename
     character(len=128) :: diagnostics_file, design_file
     character(len=128) :: forward_file, adjoint_coeff_file
+    character(len=32) :: constraint_header
 
     if (pe_rank /= 0 .or. .not. allocated(this%inner_directory)) return
     write(diagnostics_file, '("objective_diagnostics_inner_",I3.3,".csv")') inner
@@ -384,7 +385,11 @@ contains
           write(unit, '(A)', advance='no') ','//trim(diagnostics%closure_headers(i))
        end do
     end if
-    write(unit, '(A)') ',volume_constraint,rom_forward_seconds,rom_adjoint_seconds,'// &
+    do i = 1,size(constraints)
+       write(constraint_header, '("constraint_",I0)') i
+       write(unit, '(A)', advance='no') ','//trim(constraint_header)
+    end do
+    write(unit, '(A)') ',rom_forward_seconds,rom_adjoint_seconds,'// &
          'mma_seconds,adaptive_strong_divergence,adaptive_weak_continuity,'// &
          'adaptive_boundary_residual,adaptive_mass_condition,'// &
          'sensitivity_source,design_file,'// &
@@ -400,8 +405,11 @@ contains
           write(unit, '(",",ES24.16)', advance='no') diagnostics%closure_values(i)
        end do
     end if
-    write(unit, '(8(",",ES24.16),",",A,",",A,",",A,",",A,",",A)') &
-         constraint, rom_forward_seconds, rom_adjoint_seconds, &
+    do i = 1,size(constraints)
+       write(unit, '(",",ES24.16)', advance='no') constraints(i)
+    end do
+    write(unit, '(7(",",ES24.16),",",A,",",A,",",A,",",A,",",A)') &
+         rom_forward_seconds, rom_adjoint_seconds, &
          mma_seconds, diagnostics%adaptive_strong_divergence, &
          diagnostics%adaptive_weak_continuity, diagnostics%adaptive_boundary_residual, &
          diagnostics%adaptive_mass_condition, trim(diagnostics%sensitivity_source), &

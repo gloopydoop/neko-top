@@ -18,6 +18,8 @@ program rom_objective_definition_diagnostic
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
+  use rom_output, only: rom_output_t, rom_output_metadata_t, &
+       rom_output_diagnostics_t
   use user, only: user_setup
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -27,6 +29,9 @@ program rom_objective_definition_diagnostic
   type(simulation_t) :: simulation
   type(problem_t) :: fom_problem
   type(rom_problem_t) :: rom_problem
+  type(rom_output_t) :: diagnostic_output
+  type(rom_output_metadata_t) :: output_metadata
+  type(rom_output_diagnostics_t) :: output_diagnostics
   class(constraint_t), allocatable :: volume_constraint
   class(design_t), allocatable :: design
   type(vector_t) :: constraint_values, design_values, direction, mapped_gradient
@@ -38,12 +43,14 @@ program rom_objective_definition_diagnostic
   real(kind=rp), allocatable :: saved_constraint_values(:)
   real(kind=rp), allocatable :: saved_constraint_sensitivities(:,:)
   real(kind=rp), allocatable :: saved_design(:)
+  real(kind=rp) :: output_constraints(2)
   real(kind=rp) :: expected_weight, expected_start, expected_end
   real(kind=rp) :: expected_reference
   real(kind=rp) :: fd_plus, fd_minus, fd_value, mapped_pairing, epsilon_fd
   integer :: argc, n_objectives, n_constraints, i, workspace_arrays
   logical :: found
   character(len=1024) :: case_file
+  character(len=4096) :: output_header, output_row
 
   argc = command_argument_count()
   if (argc /= 1) call neko_error( &
@@ -213,6 +220,27 @@ program rom_objective_definition_diagnostic
        maxval(abs(constraint_sensitivities%x-saved_constraint_sensitivities)) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('ROM initialization changed native constraint evaluation')
+
+  ! The general ROM output path must serialize the complete design-only
+  ! constraint vector without assuming a volume constraint or its name.
+  call diagnostic_output%initialize(design,simulation,0,.false.,.false., &
+       output_metadata)
+  call diagnostic_output%prepare_inner(0)
+  output_constraints = [0.125_rp,-0.25_rp]
+  call diagnostic_output%write_inner_diagnostics(0,0,1.0_rp, &
+       output_constraints,0.1_rp,0.2_rp,0.3_rp,output_diagnostics)
+  open(newunit=i,file='rom_output/outer_000/objective_diagnostics_inner_000.csv', &
+       status='old',action='read')
+  read(i,'(A)') output_header
+  read(i,'(A)') output_row
+  close(i)
+  if (index(output_header,'constraint_1') == 0 .or. &
+       index(output_header,'constraint_2') == 0 .or. &
+       index(output_header,'volume_constraint') /= 0 .or. &
+       index(output_row,'  1.2500000000000000E-01') == 0 .or. &
+       index(output_row,' -2.5000000000000000E-01') == 0) &
+       call neko_error('ROM output did not preserve generic constraint columns')
+  call diagnostic_output%free()
 
   call rom_problem%free()
   call basis_states%free()
