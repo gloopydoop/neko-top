@@ -3,11 +3,26 @@ module rom_closure_list
   use json_module, only: json_file
   use json_utils, only: json_get, json_extract_item
   use utils, only: neko_error
-  use rom_closure_contract, only: rom_closure_t, rom_closure_capabilities_t
+  use matrix, only: matrix_t
+  use vector, only: vector_t
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use rom_objective_list, only: rom_objective_list_t
+  use rom_overintegration, only: rom_overintegration_t
+  use state_recover, only: state_recover_t
+  use num_types, only: rp
+  use rom_closure_contract, only: rom_closure_t, &
+       rom_linear_operator_closure_t, rom_auxiliary_state_closure_t, &
+       rom_time_varying_closure_t, rom_objective_contribution_closure_t, &
+       rom_closure_capabilities_t, rom_closure_compatibility_t
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
   use rom_urans_closure, only: rom_urans_closure_t
+  use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
+  use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
+  use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
   private
 
@@ -27,10 +42,29 @@ module rom_closure_list
      procedure :: size => rom_closure_list_size
      procedure :: has_type => rom_closure_list_has_type
      procedure :: capabilities => rom_closure_list_capabilities
+     procedure :: validate_configuration => rom_closure_list_validate
+     procedure :: add_operator_contributions => rom_closure_list_add_operator_contributions
      procedure :: eddy_viscosity => rom_closure_list_eddy_viscosity
      procedure :: memory => rom_closure_list_memory
      procedure :: spatial => rom_closure_list_spatial
      procedure :: urans => rom_closure_list_urans
+     procedure :: objective_contribution => rom_closure_list_objective_contribution
+     procedure :: auxiliary_state => rom_closure_list_auxiliary_state
+     procedure :: time_varying => rom_closure_list_time_varying
+     procedure :: calibrate_eddy_viscosity => rom_closure_list_calibrate_eddy
+     procedure :: fit_memory_reference => rom_closure_list_fit_memory
+     procedure :: fit_spatial_reference => rom_closure_list_fit_spatial
+     procedure :: eddy_scales => rom_closure_list_eddy_scales
+     procedure :: eddy_requested_scale => rom_closure_list_eddy_requested_scale
+     procedure :: memory_history => rom_closure_list_memory_history
+     procedure :: prepare_memory_runtime => rom_closure_list_prepare_memory_runtime
+     procedure :: copy_memory_history_operator => rom_closure_list_copy_memory_history
+     procedure :: spatial_fd_check => rom_closure_list_spatial_fd_check
+     procedure :: summary => rom_closure_list_summary
+     procedure :: receive_reference => rom_closure_list_receive_reference
+     procedure :: time_varying_ready => rom_closure_list_time_varying_ready
+     procedure :: molecular_full_stress => rom_closure_list_molecular_full_stress
+     procedure :: project_reference_basis => rom_closure_list_project_reference_basis
   end type rom_closure_list_t
 
 contains
@@ -158,6 +192,39 @@ contains
     end do
   end subroutine rom_closure_list_capabilities
 
+  subroutine rom_closure_list_validate(this, compatibility, parameters)
+    class(rom_closure_list_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       call this%items(i)%instance%validate_configuration( &
+            compatibility,parameters)
+    end do
+  end subroutine rom_closure_list_validate
+
+  !> Assemble active closure residual blocks once at the model boundary.
+  !! Runtime time stepping continues to use the concrete dense matrices.
+  subroutine rom_closure_list_add_operator_contributions(this, molecular, &
+       explicit_linear, implicit_linear)
+    class(rom_closure_list_t), intent(in) :: this
+    type(matrix_t), intent(in) :: molecular
+    type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
+       select type (closure => this%items(i)%instance)
+       class is (rom_linear_operator_closure_t)
+          call closure%add_operator_contribution( &
+               molecular,explicit_linear,implicit_linear)
+       end select
+    end do
+  end subroutine rom_closure_list_add_operator_contributions
+
   subroutine rom_closure_list_eddy_viscosity(this, closure)
     class(rom_closure_list_t), intent(in) :: this
     type(rom_eddy_viscosity_closure_t), pointer, intent(out) :: closure
@@ -221,5 +288,313 @@ contains
        end select
     end do
   end subroutine rom_closure_list_urans
+
+  subroutine rom_closure_list_objective_contribution(this, closure)
+    class(rom_closure_list_t), intent(in) :: this
+    class(rom_objective_contribution_closure_t), pointer, intent(out) :: closure
+    integer :: i
+    nullify(closure)
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (item => this%items(i)%instance)
+       class is (rom_objective_contribution_closure_t)
+          closure => item
+          return
+       end select
+    end do
+  end subroutine rom_closure_list_objective_contribution
+
+  subroutine rom_closure_list_auxiliary_state(this, closure)
+    class(rom_closure_list_t), intent(in) :: this
+    class(rom_auxiliary_state_closure_t), pointer, intent(out) :: closure
+    integer :: i
+    nullify(closure)
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (item => this%items(i)%instance)
+       class is (rom_auxiliary_state_closure_t)
+          closure => item
+          return
+       end select
+    end do
+  end subroutine rom_closure_list_auxiliary_state
+
+  subroutine rom_closure_list_time_varying(this, closure)
+    class(rom_closure_list_t), intent(in) :: this
+    class(rom_time_varying_closure_t), pointer, intent(out) :: closure
+    integer :: i
+    nullify(closure)
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (item => this%items(i)%instance)
+       class is (rom_time_varying_closure_t)
+          closure => item
+          return
+       end select
+    end do
+  end subroutine rom_closure_list_time_varying
+
+  subroutine rom_closure_list_calibrate_eddy(this, simulation, basis, weights, &
+       lift, objectives, mass, trial_mass, constant, linear, implicit_linear, &
+       molecular, quadratic, initial, dt, n_steps, time_start, time_end, &
+       output_directory, is_root)
+    class(rom_closure_list_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(rom_objective_list_t), intent(in) :: objectives
+    type(matrix_t), intent(in) :: mass, trial_mass, molecular, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial
+    type(matrix_t), intent(inout) :: linear, implicit_linear
+    real(kind=rp), intent(in) :: dt, time_start, time_end
+    integer, intent(in) :: n_steps
+    character(len=*), intent(in) :: output_directory
+    logical, intent(in) :: is_root
+    class(rom_closure_t), pointer :: item
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_eddy_viscosity_closure_t)
+          call rom_eddy_viscosity_calibrate_reference(closure,simulation,basis, &
+               weights,lift,objectives,mass,trial_mass,constant,linear, &
+               implicit_linear,molecular,quadratic,initial,dt,n_steps, &
+               time_start,time_end,output_directory,is_root)
+       end select
+    end do
+  end subroutine rom_closure_list_calibrate_eddy
+
+  subroutine rom_closure_list_fit_memory(this, simulation, basis, weights, lift, &
+       mass, trial_mass, constant, linear, implicit_linear, quadratic, initial, &
+       dt, n_steps, time_start, outer_id, export_reference, is_root)
+    class(rom_closure_list_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial
+    type(matrix_t), intent(inout) :: linear, implicit_linear
+    real(kind=rp), intent(in) :: dt, time_start
+    integer, intent(in) :: n_steps, outer_id
+    logical, intent(in) :: export_reference, is_root
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_memory_closure_t)
+          call rom_memory_closure_fit_reference_if_needed(closure,simulation, &
+               basis,weights,lift,mass,trial_mass,constant,linear, &
+               implicit_linear,quadratic,initial,dt,n_steps,time_start, &
+               outer_id,export_reference,is_root)
+       end select
+    end do
+  end subroutine rom_closure_list_fit_memory
+
+  subroutine rom_closure_list_fit_spatial(this, simulation, basis, weights, &
+       lift, scalar_diffusivity, convection_gl, has_scalar, dealias, nu, &
+       trial_mass, fixed_linear, fixed_implicit, quadratic, outer_id, is_root)
+    class(rom_closure_list_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(inout) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(vector_t), intent(in) :: scalar_diffusivity
+    type(rom_overintegration_t), intent(inout) :: convection_gl
+    logical, intent(in) :: has_scalar, dealias, is_root
+    real(kind=rp), intent(in) :: nu
+    type(matrix_t), intent(in) :: trial_mass, fixed_implicit
+    type(matrix_t), intent(inout) :: fixed_linear
+    type(matrix_t), intent(in) :: quadratic(:)
+    integer, intent(in) :: outer_id
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_spatial_closure_t)
+          call rom_spatial_closure_fit_from_pod(closure,simulation,basis,weights, &
+               lift,scalar_diffusivity,convection_gl,has_scalar,dealias,nu, &
+               trial_mass,fixed_linear,fixed_implicit,quadratic,outer_id,is_root)
+       end select
+    end do
+  end subroutine rom_closure_list_fit_spatial
+
+  subroutine rom_closure_list_eddy_scales(this, requested, effective, fit_error)
+    class(rom_closure_list_t), intent(in) :: this
+    real(kind=rp), intent(out) :: requested, effective, fit_error
+    integer :: i
+    requested = 0.0_rp; effective = 0.0_rp; fit_error = -1.0_rp
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_eddy_viscosity_closure_t)
+          requested = closure%requested_scale()
+          effective = closure%effective_scale()
+          fit_error = closure%calibration_error()
+       end select
+    end do
+  end subroutine rom_closure_list_eddy_scales
+
+  real(kind=rp) function rom_closure_list_eddy_requested_scale(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_eddy_requested_scale = 0.0_rp
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_eddy_viscosity_closure_t)
+          rom_closure_list_eddy_requested_scale = closure%requested_scale()
+       end select
+    end do
+  end function rom_closure_list_eddy_requested_scale
+
+  subroutine rom_closure_list_memory_history(this, uses_history, tau)
+    class(rom_closure_list_t), intent(in) :: this
+    logical, intent(out) :: uses_history
+    real(kind=rp), intent(out) :: tau
+    integer :: i
+    uses_history = .false.; tau = 0.0_rp
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_memory_closure_t)
+          uses_history = closure%uses_history()
+          tau = closure%history_timescale()
+       end select
+    end do
+  end subroutine rom_closure_list_memory_history
+
+  subroutine rom_closure_list_prepare_memory_runtime(this, indices)
+    class(rom_closure_list_t), intent(inout) :: this
+    integer, intent(in) :: indices(:)
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_memory_closure_t)
+          if (closure%uses_history()) call closure%set_runtime_from_history( &
+               indices,closure%history_timescale())
+       end select
+    end do
+  end subroutine rom_closure_list_prepare_memory_runtime
+
+  subroutine rom_closure_list_copy_memory_history(this, operator)
+    class(rom_closure_list_t), intent(in) :: this
+    real(kind=rp), allocatable, intent(out) :: operator(:,:)
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_memory_closure_t)
+          if (closure%uses_history() .and. closure%has_history_operator()) &
+               call closure%copy_history_operator(operator)
+       end select
+    end do
+  end subroutine rom_closure_list_copy_memory_history
+
+  logical function rom_closure_list_spatial_fd_check(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_spatial_fd_check = .false.
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_spatial_closure_t)
+          rom_closure_list_spatial_fd_check = closure%uses_fd_check()
+       end select
+    end do
+  end function rom_closure_list_spatial_fd_check
+
+  function rom_closure_list_summary(this) result(summary)
+    class(rom_closure_list_t), intent(in) :: this
+    character(len=:), allocatable :: summary
+    integer :: i
+    summary = 'none'
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       if (summary == 'none') then
+          summary = trim(this%items(i)%instance%closure_type())
+       else
+          summary = summary//' '//trim(this%items(i)%instance%closure_type())
+       end if
+    end do
+  end function rom_closure_list_summary
+
+  subroutine rom_closure_list_receive_reference(this, recovery, expected_outer, &
+       has_scalar)
+    class(rom_closure_list_t), intent(inout) :: this
+    class(state_recover_t), intent(inout) :: recovery
+    integer, intent(in) :: expected_outer
+    logical, intent(in) :: has_scalar
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_urans_closure_t)
+          call closure%receive(recovery,expected_outer,has_scalar)
+       end select
+    end do
+  end subroutine rom_closure_list_receive_reference
+
+  logical function rom_closure_list_time_varying_ready(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_time_varying_ready = .true.
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_urans_closure_t)
+          rom_closure_list_time_varying_ready = closure%is_ready()
+       end select
+    end do
+  end function rom_closure_list_time_varying_ready
+
+  logical function rom_closure_list_molecular_full_stress(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_molecular_full_stress = .false.
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_urans_closure_t)
+          rom_closure_list_molecular_full_stress = &
+               closure%uses_molecular_full_stress()
+       end select
+    end do
+  end function rom_closure_list_molecular_full_stress
+
+  subroutine rom_closure_list_project_reference_basis(this, weights, basis, lift)
+    class(rom_closure_list_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    type(rom_basis_t), intent(inout) :: basis
+    type(rom_lift_t), intent(inout) :: lift
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       select type (closure => this%items(i)%instance)
+       type is (rom_urans_closure_t)
+          if (closure%has_reference()) &
+               call closure%project_basis(weights,basis,lift)
+       end select
+    end do
+  end subroutine rom_closure_list_project_reference_basis
 
 end module rom_closure_list

@@ -2,6 +2,7 @@
 module rom_closure_contract
   use num_types, only: rp
   use matrix, only: matrix_t
+  use json_module, only: json_file
   implicit none
   private
 
@@ -11,6 +12,7 @@ module rom_closure_contract
      procedure(rom_closure_type_name), deferred, public :: closure_type
      procedure(rom_closure_active), deferred, public :: is_active
      procedure(rom_closure_capability_query), deferred, public :: capabilities
+     procedure(rom_closure_validation), deferred, public :: validate_configuration
      procedure(rom_closure_free), deferred, public :: free
   end type rom_closure_t
 
@@ -57,6 +59,7 @@ module rom_closure_contract
    contains
      procedure(rom_time_varying_validate), deferred, public :: validate_shape
      procedure(rom_time_varying_interpolate), deferred, public :: interpolate_step
+     procedure(rom_time_varying_copy_data), deferred, public :: copy_reduced_data
   end type rom_time_varying_closure_t
 
   type, public :: rom_closure_capabilities_t
@@ -78,6 +81,23 @@ module rom_closure_contract
      procedure, public :: merge => rom_closure_capabilities_merge
   end type rom_closure_capabilities_t
 
+  type, public :: rom_closure_compatibility_t
+     character(len=32) :: basis_forward = 'forward'
+     character(len=32) :: basis_adjoint = 'forward'
+     character(len=64) :: formulation = 'forward_galerkin'
+     character(len=32) :: basis_transform = 'none'
+     character(len=32) :: sensitivity_source = 'exact_galerkin'
+     character(len=32) :: time_scheme = 'bdf1'
+     logical :: differentiate_basis = .false.
+     logical :: diagnostic_audit = .false.
+     logical :: spatial_closure_enabled = .false.
+     logical :: urans_closure_enabled = .false.
+     integer :: history_outer_iterations = 1
+     integer :: inner_iterations = 1
+     integer :: basis_forward_modes = 0
+     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
+  end type rom_closure_compatibility_t
+
   abstract interface
      function rom_closure_type_name(this) result(name)
        import :: rom_closure_t
@@ -97,6 +117,12 @@ module rom_closure_contract
        import :: rom_closure_t
        class(rom_closure_t), intent(inout) :: this
      end subroutine rom_closure_free
+     subroutine rom_closure_validation(this, compatibility, parameters)
+       import :: rom_closure_t, rom_closure_compatibility_t, json_file
+       class(rom_closure_t), intent(in) :: this
+       type(rom_closure_compatibility_t), intent(in) :: compatibility
+       type(json_file), intent(inout) :: parameters
+     end subroutine rom_closure_validation
      pure function rom_objective_scale(this) result(scale)
        import :: rom_objective_contribution_closure_t, rp
        class(rom_objective_contribution_closure_t), intent(in) :: this
@@ -179,24 +205,15 @@ module rom_closure_contract
        real(kind=rp), intent(in) :: dt
        real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
      end subroutine rom_time_varying_interpolate
+     subroutine rom_time_varying_copy_data(this, time_origin, knot_times, &
+          reduced_operator, lift)
+       import :: rom_time_varying_closure_t, rp
+       class(rom_time_varying_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: time_origin
+       real(kind=rp), allocatable, intent(out) :: knot_times(:)
+       real(kind=rp), allocatable, intent(out) :: reduced_operator(:,:,:), lift(:,:)
+     end subroutine rom_time_varying_copy_data
   end interface
-
-  type, public :: rom_closure_compatibility_t
-     character(len=32) :: basis_forward = 'forward'
-     character(len=32) :: basis_adjoint = 'forward'
-     character(len=64) :: formulation = 'forward_galerkin'
-     character(len=32) :: basis_transform = 'none'
-     character(len=32) :: sensitivity_source = 'exact_galerkin'
-     character(len=32) :: time_scheme = 'bdf1'
-     logical :: differentiate_basis = .false.
-     logical :: diagnostic_audit = .false.
-     logical :: spatial_closure_enabled = .false.
-     logical :: urans_closure_enabled = .false.
-     integer :: history_outer_iterations = 1
-     integer :: inner_iterations = 1
-     integer :: basis_forward_modes = 0
-     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
-  end type rom_closure_compatibility_t
 
 contains
   subroutine rom_closure_capabilities_merge(this, item)

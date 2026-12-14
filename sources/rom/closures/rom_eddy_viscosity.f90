@@ -9,7 +9,7 @@ module rom_eddy_viscosity
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t, &
-       rom_closure_capabilities_t
+       rom_closure_capabilities_t, rom_closure_compatibility_t
   use json_module, only: json_file
   use json_utils, only: json_get_or_default
   use lapack_interfaces, only: dgesv
@@ -53,6 +53,7 @@ module rom_eddy_viscosity
           rom_eddy_viscosity_add_operator_contribution
      procedure, public :: energy => rom_eddy_viscosity_energy
      procedure, public :: capabilities => rom_eddy_viscosity_capabilities
+     procedure, public :: validate_configuration => rom_eddy_validate_configuration
   end type rom_eddy_viscosity_closure_t
 
 contains
@@ -127,6 +128,13 @@ contains
     capabilities%streamed_recovery = .true.
     capabilities%overintegrated_quadrature = .true.
   end subroutine rom_eddy_viscosity_capabilities
+
+  subroutine rom_eddy_validate_configuration(this, compatibility, parameters)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+    ! All eddy-specific ranges and mode choices are resolved by configure().
+  end subroutine rom_eddy_validate_configuration
 
   subroutine rom_eddy_viscosity_configure(this, requested_ratio, basis_transform, parameters)
     class(rom_eddy_viscosity_closure_t), intent(inout) :: this

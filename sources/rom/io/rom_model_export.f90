@@ -6,8 +6,8 @@ module rom_model_export
   use vector, only: vector_t
   use matrix, only: matrix_t
   use rom_model, only: rom_model_t
-  use rom_urans_closure, only: rom_urans_closure_t
-  use rom_closure_contract, only: rom_auxiliary_state_closure_t
+  use rom_closure_contract, only: rom_auxiliary_state_closure_t, &
+       rom_time_varying_closure_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
   implicit none
@@ -46,7 +46,7 @@ contains
     real(kind=rp), intent(in) :: dt
     integer, intent(in) :: n_steps
     type(rom_bdf1_export_context_t), intent(in) :: context
-    class(rom_urans_closure_t), intent(in), optional :: closure
+    class(rom_time_varying_closure_t), intent(in), optional :: closure
     class(rom_auxiliary_state_closure_t), intent(in), optional :: auxiliary
     integer :: unit, ios, i, j, k, knot
     integer, allocatable :: memory_indices(:)
