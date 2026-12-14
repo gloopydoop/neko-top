@@ -93,6 +93,20 @@ program rom_urans_closure_owner_diagnostic
        eddy_closure%includes_objective() .or. &
        eddy_closure%requested_scale() /= -1.0_rp) &
        call neko_error('eddy-viscosity closure explicit configuration changed')
+  call closure_parameters%deserialize( &
+       '{"type":"eddy_viscosity","mode":"fixed","ratio":2.0,'// &
+       '"include_in_objective":true}')
+  call eddy_closure%configure_from_json('none',closure_parameters)
+  if (eddy_closure%requested_scale() /= 2.0_rp .or. &
+       .not. eddy_closure%includes_objective()) &
+       call neko_error('fixed eddy viscosity objective inclusion was not retained')
+  call closure_parameters%deserialize( &
+       '{"type":"eddy_viscosity","mode":"fixed","ratio":2.0,'// &
+       '"include_in_objective":false}')
+  call eddy_closure%configure_from_json('none',closure_parameters)
+  if (eddy_closure%requested_scale() /= 2.0_rp .or. &
+       eddy_closure%includes_objective()) &
+       call neko_error('fixed eddy viscosity objective exclusion was not retained')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
   call closure%configure(.false.,parameters)
