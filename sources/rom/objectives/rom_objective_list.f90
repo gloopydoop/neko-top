@@ -3,7 +3,6 @@ module rom_objective_list
   use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use json_file_module, only: json_file
   use problem, only: problem_t
   use objective, only: objective_rom_definition_t
   use rom_objectives, only: rom_objective_values_t
@@ -77,22 +76,31 @@ contains
     end if
   end subroutine rom_objective_wrapper_free
 
-  subroutine rom_objective_list_configure(this, parameters, problem)
+  subroutine rom_objective_list_configure(this, problem)
     class(rom_objective_list_t), intent(inout) :: this
-    type(json_file), intent(inout) :: parameters
     class(problem_t), intent(in) :: problem
     type(objective_rom_definition_t), allocatable :: definitions(:)
-    integer :: n_items, i
+    type(objective_rom_definition_t) :: definition
+    integer :: n_objectives, n_adapters, i, adapter_index
 
-    if (.not. parameters%valid_path('optimization.objectives')) &
-         call neko_error('rom_mma requires a supported objective')
-    call parameters%info('optimization.objectives',n_children=n_items)
-    if (problem%get_n_objectives() < n_items .or. &
-         problem%get_n_objectives() > n_items+1) &
-         call neko_error('ROM objective count differs from initialized objective list')
-    allocate(definitions(n_items))
-    do i = 1,n_items
-       call problem%get_rom_objective_definition(i,definitions(i))
+    n_objectives = problem%get_n_objectives()
+    n_adapters = 0
+    do i = 1,n_objectives
+       call problem%get_rom_objective_definition(i,definition)
+       if (definition%auxiliary) cycle
+       if (.not. definition%supported) call neko_error( &
+            'FOM objective has no ROM adapter: '//trim(definition%name))
+       n_adapters = n_adapters+1
+    end do
+    if (n_adapters < 1) &
+         call neko_error('rom_mma requires an initialized supported objective')
+    allocate(definitions(n_adapters))
+    adapter_index = 0
+    do i = 1,n_objectives
+       call problem%get_rom_objective_definition(i,definition)
+       if (definition%auxiliary) cycle
+       adapter_index = adapter_index+1
+       definitions(adapter_index) = definition
     end do
     call this%configure_definitions(definitions)
   end subroutine rom_objective_list_configure

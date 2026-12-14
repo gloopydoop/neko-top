@@ -4915,3 +4915,22 @@ representations and basis provenance remain owned for inner candidates. A
  result. The host/device matrix lifecycle was checked against linked Neko's
  `matrix_t%free` implementation, which unmaps device storage and releases host
  storage; this change releases host dictionary matrices only.
+
+
+## Objective list constructed from initialized Neko-TOP definitions
+
+Removed the ROM objective list's separate read of `optimization.objectives`.
+It now reads the initialized `problem_t` definitions directly. Neko-TOP adds
+an internal augmented-Lagrangian functional after the configured CASE
+objectives, so `objective_rom_definition_t` now explicitly marks auxiliary
+functionals; the ROM list skips that auxiliary term and still rejects any
+unsupported CASE objective. This preserves the three initialized physical
+objectives and the existing design-only constraint path.
+
+`cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+ROM_low_Re_mini -j4` passed. The CASE-backed objective definition diagnostic
+reported `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; objective-weight,
+test-only polymorphism, basis/cache lifecycle, and canonical CASE schema
+diagnostics passed. An initial run before the auxiliary marker was added
+failed because it attempted to adapt Neko-TOP's internally appended
+augmented-Lagrangian term; the explicit descriptor contract fixed that case.

@@ -465,7 +465,7 @@ contains
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call this%objectives%configure(parameters, problem)
+    call this%objectives%configure(problem)
   end subroutine rom_problem_init_from_json
 
   !> Initialise the ROM time grid and problem-dependent physical metadata.

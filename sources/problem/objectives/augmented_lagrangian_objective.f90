@@ -38,7 +38,8 @@ module augmented_lagrangian_objective
   use field, only: field_t
   use field_math, only: field_col3, field_addcol3, field_cmult
   use scratch_registry, only: neko_scratch_registry, scratch_registry_t
-  use objective, only: objective_t
+  use objective, only: objective_t, objective_rom_definition_t, &
+       objective_rom_definition_base
   use simulation_m, only: simulation_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use math, only: copy, col2, invcol2
@@ -111,10 +112,21 @@ module augmented_lagrangian_objective
      !> Get values for log entries
      procedure, public, pass(this) :: get_log_values => &
           augmented_lagrangian_get_log_values
+     procedure, public, pass(this) :: get_rom_definition => &
+          augmented_lagrangian_get_rom_definition
 
   end type augmented_lagrangian_objective_t
 
 contains
+
+  !> Identify the internally added augmented-Lagrangian functional so reduced
+  !! objective adapters can distinguish it from unsupported CASE objectives.
+  subroutine augmented_lagrangian_get_rom_definition(this, definition)
+    class(augmented_lagrangian_objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(out) :: definition
+    call objective_rom_definition_base(this, definition)
+    definition%auxiliary = .true.
+  end subroutine augmented_lagrangian_get_rom_definition
 
   !> The common constructor using a JSON object.
   !! @param this the objective.

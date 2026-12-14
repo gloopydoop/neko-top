@@ -52,6 +52,9 @@ module objective
   !! including the current continuation-controlled objective weight.
   type, public :: objective_rom_definition_t
      logical :: supported = .false.
+     !> The functional is an internal auxiliary term, not a CASE objective
+     !! represented in the reduced objective sum.
+     logical :: auxiliary = .false.
      character(len=:), allocatable :: name
      character(len=:), allocatable :: kind
      character(len=:), allocatable :: mask_name
@@ -266,6 +269,7 @@ contains
     type(objective_rom_definition_t), intent(out) :: definition
 
     definition%supported = .false.
+    definition%auxiliary = .false.
     definition%name = this%get_name()
     definition%kind = ''
     definition%mask_name = ''
