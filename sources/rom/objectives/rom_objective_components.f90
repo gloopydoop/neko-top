@@ -28,6 +28,8 @@ module rom_objective_components
      private
      type(rom_objective_config_t) :: functional
      character(len=80) :: instance_name = ''
+     real(kind=rp) :: weight = 0.0_rp, window_start = 0.0_rp
+     real(kind=rp) :: window_end = huge(0.0_rp)
      type(rom_objective_values_t) :: values
      type(rom_objective_pullback_moments_t) :: basis_moments
      real(kind=rp) :: direct_cost_total = 0.0_rp
@@ -271,6 +273,9 @@ contains
          'unsupported FOM objective in ROM: '//trim(definition%kind))
     call this%invalidate_cache()
     this%instance_name = definition%kind
+    this%weight = definition%weight
+    this%window_start = real(definition%start_time,rp)
+    this%window_end = real(definition%end_time,rp)
     if (allocated(definition%name)) then
        if (len_trim(definition%name) > 0) this%instance_name = definition%name
     end if
@@ -365,7 +370,8 @@ contains
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_viscous_trajectory(states,time_start,time_end, &
-         dt,n_steps,eddy_viscosity,enriched,running_gradient,terminal_gradient, &
+         dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
+         eddy_viscosity,enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_viscous_evaluate_trajectory
@@ -386,7 +392,8 @@ contains
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_brinkman_trajectory(states,time_start,time_end, &
-         dt,n_steps,enriched,running_gradient,terminal_gradient, &
+         dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
+         enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_brinkman_evaluate_trajectory
@@ -407,7 +414,8 @@ contains
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_scalar_trajectory(states,time_start,time_end, &
-         dt,n_steps,enriched,running_gradient,terminal_gradient, &
+         dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
+         enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_scalar_evaluate_trajectory
@@ -463,13 +471,14 @@ contains
   subroutine rom_objective_set_weight(this, weight)
     class(rom_objective_t), intent(inout) :: this
     real(kind=rp), intent(in) :: weight
-    call this%functional%set_weight(this%kind(),weight)
+    this%weight = weight
   end subroutine rom_objective_set_weight
 
   subroutine rom_objective_set_window(this, start_time, end_time)
     class(rom_objective_t), intent(inout) :: this
     real(kind=rp), intent(in) :: start_time, end_time
-    call this%functional%configure_window(this%kind(),start_time,end_time)
+    this%window_start = start_time
+    this%window_end = end_time
   end subroutine rom_objective_set_window
 
   subroutine rom_objective_set_prepared_mask(this, mask, domain)
@@ -490,7 +499,14 @@ contains
     class(rom_objective_t), intent(in) :: this
     real(kind=rp), intent(in) :: time_start, time_end
     real(kind=rp), intent(out) :: fit_start, fit_end
-    call this%functional%fit_window(time_start,time_end,fit_start,fit_end)
+    fit_start = this%window_start
+    fit_end = this%window_end
+    if (fit_end <= fit_start) then
+       fit_start = time_start
+       fit_end = time_end
+    end if
+    fit_start = max(fit_start,time_start)
+    fit_end = min(fit_end,time_end)
   end subroutine rom_objective_fit_window
 
   subroutine rom_objective_reset_scalar_cache_hit(this)
@@ -546,13 +562,12 @@ contains
 
   real(kind=rp) function rom_objective_get_weight(this)
     class(rom_objective_t), intent(in) :: this
-    rom_objective_get_weight = this%functional%weight_value(this%kind())
+    rom_objective_get_weight = this%weight
   end function rom_objective_get_weight
 
   real(kind=rp) function rom_objective_get_window_start(this)
     class(rom_objective_t), intent(in) :: this
-    rom_objective_get_window_start = &
-         this%functional%window_start(this%kind())
+    rom_objective_get_window_start = this%window_start
   end function rom_objective_get_window_start
 
 
@@ -783,7 +798,8 @@ contains
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
     call this%functional%prepare_viscous_moments(states,time_start,dt,n_steps, &
-         viscosity,this%basis_moments)
+         viscosity,this%get_weight(),this%window_start,this%window_end, &
+         this%basis_moments)
   end subroutine rom_viscous_prepare_basis_cotangents
 
   subroutine rom_brinkman_prepare_basis_cotangents(this,states,time_start,dt, &
@@ -793,6 +809,7 @@ contains
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
     call this%functional%prepare_brinkman_moments(states,time_start,dt,n_steps, &
+         this%get_weight(),this%window_start,this%window_end, &
          this%basis_moments)
   end subroutine rom_brinkman_prepare_basis_cotangents
 

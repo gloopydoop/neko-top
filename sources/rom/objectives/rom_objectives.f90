@@ -67,16 +67,11 @@ module rom_objectives
           rom_objective_pullback_moments_allocated_arrays
   end type rom_objective_pullback_moments_t
 
-  !> Supported ROM objective switches and their native-space windows.
+  !> Native-space objective kernels and lazily allocated reduced data.
   type :: rom_objective_config_t
      logical, private :: has_viscous = .false.
      logical, private :: has_brinkman = .false.
      logical, private :: has_scalar_mixing = .false.
-     real(kind=rp), private :: viscous_weight = 0.0_rp, brinkman_weight = 0.0_rp
-     real(kind=rp), private :: scalar_mixing_weight = 0.0_rp
-     real(kind=rp), private :: viscous_start = 0.0_rp, viscous_end = huge(0.0_rp)
-     real(kind=rp), private :: brinkman_start = 0.0_rp, brinkman_end = huge(0.0_rp)
-     real(kind=rp), private :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
      character(len=80), private :: viscous_mask_name = '', brinkman_mask_name = ''
      character(len=80), private :: scalar_mixing_mask_name = ''
      type(vector_t), private :: viscous_mask, brinkman_mask, scalar_mixing_mask
@@ -104,18 +99,12 @@ module rom_objectives
           rom_objective_configure_brinkman_definition
      procedure :: configure_scalar_mixing_definition => &
           rom_objective_configure_scalar_definition
-     procedure :: set_weight => rom_objective_set_weight
      procedure, public :: configure_presence => rom_objective_configure_presence
-     procedure, public :: configure_weights => rom_objective_configure_weights
-     procedure, public :: configure_window => rom_objective_configure_window
-     procedure, public :: weight_value => rom_objective_weight_value
-     procedure, public :: window_start => rom_objective_window_start
      procedure, public :: set_prepared_mask => rom_objective_set_prepared_mask
      procedure, public :: apply_viscous_mask => rom_objective_apply_viscous_mask
      procedure, public :: apply_brinkman_mask => rom_objective_apply_brinkman_mask
      procedure, public :: mask_size => rom_objective_mask_size
      procedure, public :: domain_value => rom_objective_domain_value
-     procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: includes_viscous => rom_objective_includes_viscous
      procedure, public :: includes_brinkman => rom_objective_includes_brinkman
      procedure, public :: includes_scalar_mixing => rom_objective_includes_scalar_mixing
@@ -200,36 +189,6 @@ contains
     if (allocated(this%values)) deallocate(this%values)
   end subroutine rom_objective_values_reset
 
-  !> Update the three objective coefficients as one owned configuration value.
-  !! This operation is also useful to isolate weighted contributions in tests.
-  subroutine rom_objective_configure_weights(this, viscous, brinkman, scalar_mixing)
-    class(rom_objective_config_t), intent(inout) :: this
-    real(kind=rp), intent(in) :: viscous, brinkman, scalar_mixing
-    this%viscous_weight = viscous
-    this%brinkman_weight = brinkman
-    this%scalar_mixing_weight = scalar_mixing
-  end subroutine rom_objective_configure_weights
-
-  !> Configure a native objective interval through its owning functional.
-  subroutine rom_objective_configure_window(this, kind, start_time, end_time)
-    class(rom_objective_config_t), intent(inout) :: this
-    character(len=*), intent(in) :: kind
-    real(kind=rp), intent(in) :: start_time, end_time
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       this%viscous_start = start_time
-       this%viscous_end = end_time
-    case ('brinkman_dissipation')
-       this%brinkman_start = start_time
-       this%brinkman_end = end_time
-    case ('scalar_mixing')
-       this%scalar_mixing_start = start_time
-       this%scalar_mixing_end = end_time
-    case default
-       call neko_error('unsupported ROM objective window: '//trim(kind))
-    end select
-  end subroutine rom_objective_configure_window
-
   !> Ensure reduced storage for this rank and clear it for a fresh contraction.
   subroutine rom_objective_pullback_moments_prepare(this, rank, active)
     class(rom_objective_pullback_moments_t), intent(inout) :: this
@@ -272,40 +231,6 @@ contains
          rom_objective_pullback_moments_allocated_arrays = &
          rom_objective_pullback_moments_allocated_arrays+1
   end function rom_objective_pullback_moments_allocated_arrays
-
-  !> Return one configured optimization coefficient without exposing storage.
-  real(kind=rp) function rom_objective_weight_value(this, kind)
-    class(rom_objective_config_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       rom_objective_weight_value = this%viscous_weight
-    case ('brinkman_dissipation')
-       rom_objective_weight_value = this%brinkman_weight
-    case ('scalar_mixing')
-       rom_objective_weight_value = this%scalar_mixing_weight
-    case default
-       call neko_error('unsupported ROM objective weight: '//trim(kind))
-       rom_objective_weight_value = 0.0_rp
-    end select
-  end function rom_objective_weight_value
-
-  !> Return the start of one configured objective window for diagnostics.
-  real(kind=rp) function rom_objective_window_start(this, kind)
-    class(rom_objective_config_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       rom_objective_window_start = this%viscous_start
-    case ('brinkman_dissipation')
-       rom_objective_window_start = this%brinkman_start
-    case ('scalar_mixing')
-       rom_objective_window_start = this%scalar_mixing_start
-    case default
-       call neko_error('unsupported ROM objective window: '//trim(kind))
-       rom_objective_window_start = 0.0_rp
-    end select
-  end function rom_objective_window_start
 
   !> Install a pre-materialized mask and measure, primarily for synthetic adapters.
   !! Production configuration obtains both values together in prepare_masks.
@@ -415,34 +340,6 @@ contains
     this%has_brinkman = brinkman
     this%has_scalar_mixing = scalar_mixing
   end subroutine rom_objective_configure_presence
-
-  !> Select the objective-covered reference fit interval within a trajectory.
-  !! An empty selection retains the historical full-trajectory fallback.
-  subroutine rom_objective_fit_window(this, time_start, time_end, fit_start, fit_end)
-    class(rom_objective_config_t), intent(in) :: this
-    real(kind=rp), intent(in) :: time_start, time_end
-    real(kind=rp), intent(out) :: fit_start, fit_end
-    fit_start = time_end
-    fit_end = time_start
-    if (this%has_scalar_mixing) then
-       fit_start = min(fit_start,this%scalar_mixing_start)
-       fit_end = max(fit_end,this%scalar_mixing_end)
-    end if
-    if (this%has_viscous) then
-       fit_start = min(fit_start,this%viscous_start)
-       fit_end = max(fit_end,this%viscous_end)
-    end if
-    if (this%has_brinkman) then
-       fit_start = min(fit_start,this%brinkman_start)
-       fit_end = max(fit_end,this%brinkman_end)
-    end if
-    if (fit_end <= fit_start) then
-       fit_start = time_start
-       fit_end = time_end
-    end if
-    fit_start = max(fit_start,time_start)
-    fit_end = min(fit_end,time_end)
-  end subroutine rom_objective_fit_window
 
   !> Assemble only the viscous objective's reduced coefficients.
   subroutine rom_objective_assemble_viscous_operators(this, operators, basis, &
@@ -570,15 +467,6 @@ contains
     this%has_viscous = .false.
     this%has_brinkman = .false.
     this%has_scalar_mixing = .false.
-    this%viscous_weight = 0.0_rp
-    this%brinkman_weight = 0.0_rp
-    this%scalar_mixing_weight = 0.0_rp
-    this%viscous_start = 0.0_rp
-    this%viscous_end = huge(0.0_rp)
-    this%brinkman_start = 0.0_rp
-    this%brinkman_end = huge(0.0_rp)
-    this%scalar_mixing_start = 0.0_rp
-    this%scalar_mixing_end = huge(0.0_rp)
     this%viscous_mask_name = ''
     this%brinkman_mask_name = ''
     this%scalar_mixing_mask_name = ''
@@ -592,9 +480,6 @@ contains
          'viscous ROM adapter received an unsupported FOM objective definition')
     call rom_objective_reset_definition_state(this)
     this%has_viscous = .true.
-    this%viscous_weight = definition%weight
-    this%viscous_start = real(definition%start_time,rp)
-    this%viscous_end = real(definition%end_time,rp)
     this%viscous_mask_name = definition%mask_name
   end subroutine rom_objective_configure_viscous_definition
 
@@ -609,9 +494,6 @@ contains
          'native-GLL dealias_sensitivity=false and dealias_forcing=false')
     call rom_objective_reset_definition_state(this)
     this%has_brinkman = .true.
-    this%brinkman_weight = definition%weight
-    this%brinkman_start = real(definition%start_time,rp)
-    this%brinkman_end = real(definition%end_time,rp)
     this%brinkman_mask_name = definition%mask_name
   end subroutine rom_objective_configure_brinkman_definition
 
@@ -623,27 +505,8 @@ contains
          'scalar-mixing ROM adapter received an unsupported FOM objective definition')
     call rom_objective_reset_definition_state(this)
     this%has_scalar_mixing = .true.
-    this%scalar_mixing_weight = definition%weight
-    this%scalar_mixing_start = real(definition%start_time,rp)
-    this%scalar_mixing_end = real(definition%end_time,rp)
     this%scalar_mixing_mask_name = definition%mask_name
   end subroutine rom_objective_configure_scalar_definition
-
-  subroutine rom_objective_set_weight(this, kind, weight)
-    class(rom_objective_config_t), intent(inout) :: this
-    character(len=*), intent(in) :: kind
-    real(kind=rp), intent(in) :: weight
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       this%viscous_weight = weight
-    case ('brinkman_dissipation')
-       this%brinkman_weight = weight
-    case ('scalar_mixing')
-       this%scalar_mixing_weight = weight
-    case default
-       call neko_error('unsupported ROM objective weight: '//trim(kind))
-    end select
-  end subroutine rom_objective_set_weight
 
   !> Materialize objective masks and their globally reduced mesh measures.
   subroutine rom_objective_prepare_masks(this, weights, n)
@@ -872,28 +735,30 @@ contains
   end subroutine rom_objective_free_masks
 
   subroutine rom_objective_prepare_viscous_moments(this,states,time_start,dt, &
-       n_steps,viscosity,moments)
+       n_steps,viscosity,objective_weight,window_start,window_end,moments)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
+    real(kind=rp), intent(in) :: objective_weight,window_start,window_end
     integer, intent(in) :: n_steps
     type(rom_objective_pullback_moments_t), intent(inout) :: moments
     call rom_objective_accumulate_moments(states,time_start,dt,n_steps, &
-         this%viscous_start,this%viscous_end, &
-         this%viscous_weight*viscosity/max(this%viscous_domain,tiny(1.0_rp)), &
+         window_start,window_end, &
+         objective_weight*viscosity/max(this%viscous_domain,tiny(1.0_rp)), &
          moments)
   end subroutine rom_objective_prepare_viscous_moments
 
   subroutine rom_objective_prepare_brinkman_moments(this,states,time_start,dt, &
-       n_steps,moments)
+       n_steps,objective_weight,window_start,window_end,moments)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt
+    real(kind=rp), intent(in) :: objective_weight,window_start,window_end
     integer, intent(in) :: n_steps
     type(rom_objective_pullback_moments_t), intent(inout) :: moments
     call rom_objective_accumulate_moments(states,time_start,dt,n_steps, &
-         this%brinkman_start,this%brinkman_end, &
-         this%brinkman_weight/max(this%brinkman_domain,tiny(1.0_rp)),moments)
+         window_start,window_end, &
+         objective_weight/max(this%brinkman_domain,tiny(1.0_rp)),moments)
   end subroutine rom_objective_prepare_brinkman_moments
 
   subroutine rom_objective_clear_basis_moments(this,rank,moments)
@@ -935,12 +800,14 @@ contains
 
   !> Evaluate the viscous functional and its trial/test state derivatives.
   subroutine rom_objective_evaluate_viscous_trajectory(this, states, time_start, &
-       time_end, dt, n_steps, eddy_viscosity, enriched, running_gradient, &
+       time_end, dt, n_steps, objective_weight, window_start, window_end, &
+       eddy_viscosity, enriched, running_gradient, &
        terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
        cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
+    real(kind=rp), intent(in) :: objective_weight,window_start,window_end
     integer, intent(in) :: n_steps
     class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
     logical, intent(in) :: enriched
@@ -961,8 +828,8 @@ contains
     call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
          enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
          enriched_gradient_index)
-    measure = functional_window_measure(this%viscous_start, &
-         min(this%viscous_end,time_end),time_start,dt,n_steps)
+    measure = functional_window_measure(window_start, &
+         min(window_end,time_end),time_start,dt,n_steps)
     if (measure <= 0.0_rp) call neko_error( &
          'ROM viscous objective time window contains no timestep')
     call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
@@ -975,9 +842,9 @@ contains
     do step = 1,n_steps
        state%x = states%x(:,step+1)
        time_value = time_start+real(step,rp)*dt
-       time_weight = rom_objective_time_weight(this%viscous_start, &
-            this%viscous_end,time_value,measure,dt)
-       weight = time_weight*this%viscous_weight
+       time_weight = rom_objective_time_weight(window_start, &
+            window_end,time_value,measure,dt)
+       weight = time_weight*objective_weight
        molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
             this%viscous_linear,this%viscous_quadratic,this%viscous_domain)
        closure_cost = 0.0_rp
@@ -1011,12 +878,14 @@ contains
 
   !> Evaluate Brinkman dissipation, retaining its direct-design moments.
   subroutine rom_objective_evaluate_brinkman_trajectory(this, states, time_start, &
-       time_end, dt, n_steps, enriched, running_gradient, terminal_gradient, &
+       time_end, dt, n_steps, objective_weight, window_start, window_end, &
+       enriched, running_gradient, terminal_gradient, &
        enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
        cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
+    real(kind=rp), intent(in) :: objective_weight,window_start,window_end
     integer, intent(in) :: n_steps
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
@@ -1035,8 +904,8 @@ contains
     call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
          enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
          enriched_gradient_index)
-    measure = functional_window_measure(this%brinkman_start, &
-         min(this%brinkman_end,time_end),time_start,dt,n_steps)
+    measure = functional_window_measure(window_start, &
+         min(window_end,time_end),time_start,dt,n_steps)
     if (measure <= 0.0_rp) call neko_error( &
          'ROM Brinkman objective time window contains no timestep')
     call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
@@ -1046,9 +915,9 @@ contains
     do step = 1,n_steps
        state%x = states%x(:,step+1)
        time_value = time_start+real(step,rp)*dt
-       time_weight = rom_objective_time_weight(this%brinkman_start, &
-            this%brinkman_end,time_value,measure,dt)
-       weight = time_weight*this%brinkman_weight
+       time_weight = rom_objective_time_weight(window_start, &
+            window_end,time_value,measure,dt)
+       weight = time_weight*objective_weight
        state_cost = rom_quadratic_value(state,this%brinkman_constant, &
             this%brinkman_linear,this%brinkman_quadratic,this%brinkman_domain)
        call values%add('brinkman_dissipation',dt*time_weight*state_cost)
@@ -1074,13 +943,15 @@ contains
 
   !> Evaluate scalar mixing and its trial/test state derivatives.
   subroutine rom_objective_evaluate_scalar_trajectory(this, states, time_start, &
-       time_end, dt, n_steps, enriched, running_gradient, &
+       time_end, dt, n_steps, objective_weight, window_start, window_end, &
+       enriched, running_gradient, &
        terminal_gradient, &
        enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
        cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
+    real(kind=rp), intent(in) :: objective_weight,window_start,window_end
     integer, intent(in) :: n_steps
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
@@ -1099,8 +970,8 @@ contains
     call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
          enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
          enriched_gradient_index)
-    measure = functional_window_measure(this%scalar_mixing_start, &
-         min(this%scalar_mixing_end,time_end),time_start,dt,n_steps)
+    measure = functional_window_measure(window_start, &
+         min(window_end,time_end),time_start,dt,n_steps)
     if (measure <= 0.0_rp) call neko_error( &
          'ROM scalar mixing objective time window contains no timestep')
     call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
@@ -1110,9 +981,9 @@ contains
     do step = 1,n_steps
        state%x = states%x(:,step+1)
        time_value = time_start+real(step,rp)*dt
-       time_weight = rom_objective_time_weight(this%scalar_mixing_start, &
-            this%scalar_mixing_end,time_value,measure,dt)
-       weight = time_weight*this%scalar_mixing_weight
+       time_weight = rom_objective_time_weight(window_start, &
+            window_end,time_value,measure,dt)
+       weight = time_weight*objective_weight
        state_cost = rom_quadratic_value(state,this%scalar_mixing_constant%x(1), &
             this%scalar_mixing_linear,this%scalar_mixing_quadratic, &
             this%scalar_mixing_domain)
