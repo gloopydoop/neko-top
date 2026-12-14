@@ -8,7 +8,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 - [ ] §4: active polymorphic closure list/factory and compatibility by instance capabilities. `rom_problem_t` still owns concrete closure members and CASE selection branches. **OPEN**
 - [ ] §5: `rom_model_t` no longer owns memory closure state; BDF1 and exact adjoint consume generic auxiliary-state and time-varying-linear-closure contracts, and trajectory storage is generic. The memory forward/update/adjoint and URANS time-varying derivative diagnostics pass. Problem ownership/factory are still concrete and memory plus URANS remain mutually exclusive. **PARTIAL**
 - [x] §5: linearised adjoint represents absent quadratic terms without cubic zero storage; model residual/Jacobian and exporter handle absence. CPU build and operator/cache diagnostic pass on this source. **COMPLETE**
-- [ ] §§6–7: transformations own their complete operations without concrete branching in basis/general routines; spatial representation ownership, sharing and invalidation are evidenced. **OPEN**
+- [ ] §§6–7: transformation dispatch is type-bound, and identical trial/test GL modes and gradients now share storage under the basis owner's equal-space decision; CASE-backed alias/separation/lifecycle diagnostic passes. Full transformation-local preparation/derivative ownership and remaining spatial staging/provenance/copy review are still open. **PARTIAL**
 - [ ] §§11–13: canonical configuration ownership and listed defects corrected; optimizer, diagnostics and output are component-driven and generic; public interfaces are cohesive. The always-false `petrov_galerkin` problem/configuration flag, regular-forward branches and Petrov basis reader are removed; the distinct constrained-enriched test-space path remains. Canonical schema/parser diagnostics pass. **OPEN**
 - [ ] §14: host-local/device-global packed assembly behavior is now named and documented accurately; strict backend-uniform local/global contracts remain open because linked Neko exposes only globally reducing device vector contractions. Rename compiles; numerical assembly run stalled before diagnostic output and is UNVERIFIED. **OPEN**
 - [ ] §§16–17: each architectural acceptance test is demonstrated on final source; preserved numerical contracts pass focused and integrated verification. **OPEN**
@@ -37,9 +37,10 @@ Objective result storage now represents named functional values through a generi
 Obsolete Petrov formulation cleanup: remove the always-false `petrov_galerkin` field and its branches from the problem coordinator, basis-sharing decision, and regular forward operator API; remove the corresponding tolerance from canonical Fortran/Python parsing and the config reference. Keep rectangular constrained-enriched test assembly and generic Petrov contraction kernels used for unequal test/trial blocks. CPU mini-app and diagnostics aggregate build pass. Operator-cache lifecycle, sensitivity correlation/rectangular-adjoint, and basis-transform pairing diagnostics pass. Canonical schema/parser diagnostics pass; formulation diagnostic is UNVERIFIED because the environment's `mpi4py` has no importable `MPI`. Final MPMD equivalence remains open.
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
-source implementation: `98fda93` (residual sensitivity layout no longer depends
-on the Brinkman objective mask); latest verified working-tree package is generic
-auxiliary-state/time-varying BDF1 closure dispatch, not yet committed.
+source implementation: `3fd244c` (identical trial/test GL basis representations
+share storage); latest verification is the GL ownership diagnostic and
+aggregate diagnostics build. No tracked implementation changes remain
+uncommitted.
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
 sensitivity-owned adaptive pullback dispatch, and encapsulated basis-owned enriched test rank);
 latest architecture commit recorded in `.agents/DECISIONS.md`. Frozen baseline:
