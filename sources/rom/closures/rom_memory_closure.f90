@@ -12,6 +12,7 @@ module rom_memory_closure
   use lapack_interfaces, only: dgesvd, dgesv
   use logger, only: neko_log
   use utils, only: neko_error
+  use rom_model_export, only: rom_model_write_matrix_csv, rom_model_write_vector_csv
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_history_operator_closure_t, &
        rom_closure_capabilities_t, &
@@ -55,7 +56,7 @@ module rom_memory_closure
      procedure, public :: clear_runtime => rom_memory_closure_clear_runtime
      procedure, public :: has_runtime => rom_memory_closure_has_runtime
      procedure, public :: runtime_size => rom_memory_closure_runtime_size
-     procedure, public :: copy_runtime => rom_memory_closure_copy_runtime
+     procedure, public :: write_runtime_export => rom_memory_closure_write_runtime_export
      procedure, public :: is_fitted => rom_memory_closure_is_fitted
      procedure, public :: has_history_operator => rom_memory_closure_has_history_operator
      procedure, public :: copy_history_operator => rom_memory_closure_copy_history_operator
@@ -294,19 +295,30 @@ contains
     explicit_linear%x = explicit_linear%x + this%explicit_operator
   end subroutine rom_memory_closure_add_operator_contribution
 
-  subroutine rom_memory_closure_copy_runtime(this, indices, operator, tau)
+  subroutine rom_memory_closure_write_runtime_export(this, directory)
     class(rom_memory_closure_t), intent(in) :: this
-    integer, allocatable, intent(out) :: indices(:)
-    real(kind=rp), allocatable, intent(out) :: operator(:,:)
-    real(kind=rp), intent(out) :: tau
-    if (.not. this%runtime_enabled) then
-       tau = 0.0_rp
-       return
-    end if
-    indices = this%runtime_indices
-    operator = this%runtime_operator
-    tau = this%runtime_tau
-  end subroutine rom_memory_closure_copy_runtime
+    character(len=*), intent(in) :: directory
+    integer :: unit, ios
+    character(len=1024) :: filename
+
+    if (.not. this%runtime_enabled) return
+    call rom_model_write_matrix_csv(trim(directory)//'/memory_D.csv', &
+         this%runtime_operator)
+    call rom_model_write_vector_csv(trim(directory)//'/memory_indices.csv', &
+         real(this%runtime_indices,rp))
+    filename = trim(directory)//'/auxiliary_state.json'
+    open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
+    if (ios /= 0) call neko_error('could not open memory auxiliary-state export')
+    write(unit, '(A)') '{'
+    write(unit, '(A)') '  "closure_type": "memory",'
+    write(unit, '(A,ES27.16E3,A)') '  "timescale": ', this%runtime_tau, ','
+    write(unit, '(A)') '  "initialization": "z0=S*a0",'
+    write(unit, '(A)') '  "update": "explicit D*(z-S*a), backward Euler z",'
+    write(unit, '(A)') '  "operator_file": "memory_D.csv",'
+    write(unit, '(A)') '  "state_indices_file": "memory_indices.csv"'
+    write(unit, '(A)') '}'
+    close(unit)
+  end subroutine rom_memory_closure_write_runtime_export
 
   real(kind=rp) function rom_memory_closure_alpha(this, dt) result(alpha)
     class(rom_memory_closure_t), intent(in) :: this

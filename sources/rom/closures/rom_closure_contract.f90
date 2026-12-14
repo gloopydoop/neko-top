@@ -56,7 +56,7 @@ module rom_closure_contract
    contains
      procedure(rom_auxiliary_runtime_active), deferred, public :: has_runtime
      procedure(rom_auxiliary_runtime_size), deferred, public :: runtime_size
-     procedure(rom_auxiliary_copy_runtime), deferred, public :: copy_runtime
+     procedure(rom_auxiliary_write_export), deferred, public :: write_runtime_export
      procedure(rom_auxiliary_init_state), deferred, public :: init_state
      procedure(rom_auxiliary_add_residual), deferred, public :: add_explicit_residual
      procedure(rom_auxiliary_advance_state), deferred, public :: advance_state
@@ -203,13 +203,11 @@ module rom_closure_contract
        import :: rom_auxiliary_state_closure_t
        class(rom_auxiliary_state_closure_t), intent(in) :: this
      end function rom_auxiliary_runtime_size
-     subroutine rom_auxiliary_copy_runtime(this, indices, operator, tau)
-       import :: rom_auxiliary_state_closure_t, rp
+     subroutine rom_auxiliary_write_export(this, directory)
+       import :: rom_auxiliary_state_closure_t
        class(rom_auxiliary_state_closure_t), intent(in) :: this
-       integer, allocatable, intent(out) :: indices(:)
-       real(kind=rp), allocatable, intent(out) :: operator(:,:)
-       real(kind=rp), intent(out) :: tau
-     end subroutine rom_auxiliary_copy_runtime
+       character(len=*), intent(in) :: directory
+     end subroutine rom_auxiliary_write_export
      subroutine rom_auxiliary_init_state(this, initial, state)
        import :: rom_auxiliary_state_closure_t, rp
        class(rom_auxiliary_state_closure_t), intent(in) :: this

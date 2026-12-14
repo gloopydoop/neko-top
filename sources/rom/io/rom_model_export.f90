@@ -15,6 +15,7 @@ module rom_model_export
 
   public :: rom_bdf1_export_context_t
   public :: rom_model_export_bdf1_system
+  public :: rom_model_write_matrix_csv, rom_model_write_vector_csv
 
   !> Optional pre-integration export metadata for one candidate BDF1 system.
   !! `directory` is the final, candidate-specific output directory.
@@ -49,11 +50,9 @@ contains
     class(rom_time_varying_closure_t), intent(in), optional :: closure
     class(rom_auxiliary_state_closure_t), intent(in), optional :: auxiliary
     integer :: unit, ios, i, j, k, knot
-    integer, allocatable :: memory_indices(:)
-    real(kind=rp), allocatable :: memory_operator(:,:)
     real(kind=rp), allocatable :: closure_times(:), closure_operators(:,:,:), closure_lifts(:,:)
-    real(kind=rp) :: memory_tau
     character(len=1024) :: filename
+    logical :: has_auxiliary_runtime
 
     if (pe_rank /= 0) return
     if (len_trim(context%directory) == 0) &
@@ -109,14 +108,11 @@ contains
        deallocate(closure_times,closure_operators,closure_lifts)
     end if
 
+    has_auxiliary_runtime = .false.
     if (present(auxiliary)) then
-       if (auxiliary%has_runtime()) then
-          call auxiliary%copy_runtime(memory_indices,memory_operator,memory_tau)
-          call rom_model_write_matrix_csv(trim(context%directory)//'/memory_D.csv', &
-               memory_operator)
-          call rom_model_write_vector_csv(trim(context%directory)//'/memory_indices.csv', &
-               real(memory_indices,rp))
-       end if
+       has_auxiliary_runtime = auxiliary%has_runtime()
+       if (has_auxiliary_runtime) &
+            call auxiliary%write_runtime_export(trim(context%directory))
     end if
     filename = trim(context%directory)//'/Q.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
@@ -164,15 +160,10 @@ contains
     write(unit, '(A)') '  "linear_implicit_definition": "implicit BDF1 residual matrix",'
     write(unit, '(A)') '  "time_varying_closure": '// &
          trim(rom_model_json_logical(present(closure)))//','
-    if (present(auxiliary)) then
-       if (auxiliary%has_runtime()) then
-          write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', memory_tau, ','
-          write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
-          write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
-          write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
-          write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
-       end if
-    end if
+    write(unit, '(A)') '  "auxiliary_state_runtime": '// &
+         trim(rom_model_json_logical(has_auxiliary_runtime))//','
+    if (has_auxiliary_runtime) &
+         write(unit, '(A)') '  "auxiliary_state_file": "auxiliary_state.json",'
     write(unit, '(A)') '  "files": {'
     write(unit, '(A)') '    "H": "H.csv", "b": "b.csv",'
     write(unit, '(A)') '    "linear_explicit": "linear_explicit.csv",'
@@ -181,9 +172,19 @@ contains
        write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv",'
        write(unit, '(A)') '    "closure_times": "closure_times.csv",'
        write(unit, '(A)') '    "closure_operators": "closure_operators.csv",'
-       write(unit, '(A)') '    "closure_lifts": "closure_lifts.csv"'
+       if (has_auxiliary_runtime) then
+          write(unit, '(A)') '    "closure_lifts": "closure_lifts.csv",'
+          write(unit, '(A)') '    "auxiliary_state": "auxiliary_state.json"'
+       else
+          write(unit, '(A)') '    "closure_lifts": "closure_lifts.csv"'
+       end if
     else
-       write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv"'
+       if (has_auxiliary_runtime) then
+          write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv",'
+          write(unit, '(A)') '    "auxiliary_state": "auxiliary_state.json"'
+       else
+          write(unit, '(A)') '    "Q": "Q.csv", "a0": "a0.csv"'
+       end if
     end if
     write(unit, '(A)') '  }'
     write(unit, '(A)') '}'

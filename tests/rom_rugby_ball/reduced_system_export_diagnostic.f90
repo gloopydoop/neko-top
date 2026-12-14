@@ -8,14 +8,18 @@ program rom_reduced_system_export_diagnostic
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_urans_closure, only: rom_urans_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
   use utils, only: neko_error
   implicit none
 
   integer, parameter :: n = 2, n_steps = 6
   real(kind=rp), parameter :: dt = 0.05_rp
   real(kind=rp) :: closure_times(2), closure_operators(2,2,2), closure_lifts(2,2)
+  real(kind=rp) :: memory_operator(2,1)
+  integer :: memory_indices(1)
   type(rom_model_t) :: model
   type(rom_urans_closure_t) :: urans_closure
+  type(rom_memory_closure_t) :: memory_closure
   type(rom_bdf1_export_context_t) :: export_context
   type(matrix_t) :: mass, linear, implicit_linear, states
   type(matrix_t), allocatable :: quadratic(:)
@@ -62,14 +66,21 @@ program rom_reduced_system_export_diagnostic
   closure_operators(:,:,2) = 2.0_rp*closure_operators(:,:,1)
   closure_lifts = reshape([0.3_rp,-0.2_rp,0.1_rp,0.4_rp],[2,2])
   call urans_closure%init_reduced(0.0_rp,closure_times,closure_operators,closure_lifts)
+  memory_indices = [1]
+  memory_operator(:,1) = [0.2_rp,0.3_rp]
+  call memory_closure%set_runtime(memory_indices,memory_operator,0.4_rp)
   call model%init(mass, constant, linear, quadratic, implicit_linear)
   call states%init(n, n_steps + 1)
   call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context, &
-       urans_closure)
+       urans_closure,memory_closure)
+  call verify_auxiliary_export(trim(output_directory))
+  export_context%directory = trim(output_directory)//'/no_closures'
+  call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context)
+  call verify_no_auxiliary_export(trim(export_context%directory))
   call integrate_model(model, initial_state, dt, states)
   write(*,'(A,2(1X,ES16.8))') 'export diagnostic final state:', states%x(:,n_steps+1)
 
-  call urans_closure%free()
+  call urans_closure%free(); call memory_closure%free()
   call model%free(); call states%free()
   call mass%free(); call linear%free(); call implicit_linear%free()
   call constant%free(); call initial_state%free()
@@ -80,6 +91,62 @@ program rom_reduced_system_export_diagnostic
   call neko_finalize()
 
 contains
+
+  subroutine verify_auxiliary_export(directory)
+    character(len=*), intent(in) :: directory
+    character(len=1024) :: filename, line
+    logical :: has_runtime, has_runtime_file, has_legacy_memory_key
+    integer :: unit, ios
+    filename = trim(directory)//'/metadata.json'
+    open(newunit=unit,file=trim(filename),status='old',action='read',iostat=ios)
+    if (ios /= 0) call neko_error('reduced exporter omitted metadata.json')
+    has_runtime = .false.
+    has_runtime_file = .false.
+    has_legacy_memory_key = .false.
+    do
+       read(unit,'(A)',iostat=ios) line
+       if (ios /= 0) exit
+       if (index(line,'"auxiliary_state_runtime": true') > 0) has_runtime = .true.
+       if (index(line,'"auxiliary_state_file": "auxiliary_state.json"') > 0) &
+            has_runtime_file = .true.
+       if (index(line,'memory_tau') > 0) has_legacy_memory_key = .true.
+    end do
+    close(unit)
+    if (.not. has_runtime .or. .not. has_runtime_file .or. has_legacy_memory_key) &
+         call neko_error('general exporter still owns closure-specific metadata')
+    filename = trim(directory)//'/auxiliary_state.json'
+    open(newunit=unit,file=trim(filename),status='old',action='read',iostat=ios)
+    if (ios /= 0) call neko_error('memory closure omitted its auxiliary-state metadata')
+    close(unit)
+    filename = trim(directory)//'/memory_D.csv'
+    inquire(file=trim(filename),exist=has_runtime)
+    if (.not. has_runtime) call neko_error('memory closure omitted its operator export')
+  end subroutine verify_auxiliary_export
+
+  subroutine verify_no_auxiliary_export(directory)
+    character(len=*), intent(in) :: directory
+    character(len=1024) :: filename, line
+    logical :: has_runtime, has_auxiliary_file
+    integer :: unit, ios
+    filename = trim(directory)//'/metadata.json'
+    open(newunit=unit,file=trim(filename),status='old',action='read',iostat=ios)
+    if (ios /= 0) call neko_error('reduced exporter omitted no-closure metadata')
+    has_runtime = .true.
+    has_auxiliary_file = .false.
+    do
+       read(unit,'(A)',iostat=ios) line
+       if (ios /= 0) exit
+       if (index(line,'"auxiliary_state_runtime": false') > 0) has_runtime = .false.
+       if (index(line,'auxiliary_state.json') > 0) has_auxiliary_file = .true.
+    end do
+    close(unit)
+    if (has_runtime .or. has_auxiliary_file) &
+         call neko_error('no-closure export retained auxiliary-state output')
+    filename = trim(directory)//'/auxiliary_state.json'
+    inquire(file=trim(filename),exist=has_auxiliary_file)
+    if (has_auxiliary_file) &
+         call neko_error('no-closure export allocated an auxiliary-state file')
+  end subroutine verify_no_auxiliary_export
 
   subroutine integrate_model(local_model, initial_state, timestep, output_states, &
        success, state_limit)
