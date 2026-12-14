@@ -4837,3 +4837,20 @@ returned a combined window. Active numerical paths already consume the window
 from each individual objective; only the per-instance accessor remains.
 `cmake --build build --target neko-top ROM_rugby_ball_diagnostics
 ROM_low_Re_mini -j4` passed after this removal.
+
+
+## Closure capability-owned history default
+
+Removed the `rom_config` scan that recognized `urans`, `memory`, and `spatial`
+by concrete type name to select `basis.history.depth`. Active closures now
+report a required default through the capability aggregate; the ROM problem
+applies it only when the user has not supplied an explicit depth. The prior
+default remains 1 when those active closure capabilities require it and 3
+when none does.
+
+`cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini
+-j4` passed. Memory closure owner, URANS closure owner, spatial closure owner,
+canonical Python CASE schema, and native objective-definition/design-only
+constraint reuse diagnostics passed on CPU. The native objective diagnostic
+confirmed three FOM objective definitions and unchanged constraint values and
+mapped raw gradients across ROM initialization.

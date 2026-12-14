@@ -331,6 +331,7 @@ contains
     class(problem_t), intent(in) :: problem
     type(rom_config_t) :: config
     type(rom_closure_compatibility_t) :: closure_compatibility
+    type(rom_closure_capabilities_t) :: closure_capabilities
     type(json_file) :: numerics_parameters
     logical :: variable_dt
     integer :: time_order, polynomial_order
@@ -342,6 +343,12 @@ contains
 
     call this%free()
     call config%init(parameters)
+    call this%closures%configure(parameters, config%basis_transform)
+    call this%closures%capabilities(closure_capabilities)
+    if (.not. config%history_depth_explicit .and. &
+         closure_capabilities%required_history_outer_iterations > 0) &
+         config%history_outer_iterations = &
+         closure_capabilities%required_history_outer_iterations
     this%basis%basis_forward = trim(config%basis_forward)
     this%basis%basis_adjoint = trim(config%basis_adjoint)
     this%basis%basis_forward_modes = config%basis_forward_modes
@@ -350,7 +357,6 @@ contains
     this%sensitivity_source = trim(config%sensitivity_source)
     this%inner_iterations = config%inner_iterations
     this%history_outer_iterations = config%history_outer_iterations
-    call this%closures%configure(parameters, config%basis_transform)
     call this%closures%objective_contribution(this%objective_closure)
     call this%closures%auxiliary_state(this%auxiliary_closure)
     call this%closures%time_varying(this%time_varying_closure)

@@ -2,7 +2,7 @@
 !! @brief Canonical ROM configuration resolution.
 module rom_config
   use json_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default, json_extract_item
+  use json_utils, only: json_get, json_get_or_default
   use num_types, only: rp
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -28,6 +28,7 @@ module rom_config
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      integer :: inner_iterations = 3
      integer :: history_outer_iterations = 3
+     logical :: history_depth_explicit = .false.
      integer :: substeps = 1
      real(kind=rp) :: scalar_metric_weight = 1.0_rp
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
@@ -82,15 +83,13 @@ contains
     class(rom_config_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
-    logical :: found, dealias_fallback, has_single_history_closure
+    logical :: found, dealias_fallback
     logical :: has_transform_tau, has_transform_differentiate
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, lift_source
     character(len=:), allocatable :: basis_transform
-    character(len=:), allocatable :: history_type, closure_type
-    type(json_file) :: closure_parameters
-    integer :: history_default, n_closures, i_closure
+    character(len=:), allocatable :: history_type
     integer :: stream_forward_rank, stream_adjoint_rank
 
     call rom_config_get_json(parameters, rom_parameters, found)
@@ -182,20 +181,9 @@ contains
     call rom_config_derive_formulation(this)
     call json_get_or_default(rom_parameters, 'inner_iterations', &
          this%inner_iterations, 3)
-    history_default = 3
-    has_single_history_closure = .false.
-    n_closures = 0
-    if (rom_parameters%valid_path('closures')) &
-         call rom_parameters%info('closures', n_children=n_closures)
-    do i_closure = 1, n_closures
-       call json_extract_item(rom_parameters, 'closures', i_closure, closure_parameters)
-       call json_get_or_default(closure_parameters, 'type', closure_type, '')
-       if (trim(closure_type) == 'urans' .or. trim(closure_type) == 'memory' .or. &
-            trim(closure_type) == 'spatial') has_single_history_closure = .true.
-    end do
-    if (has_single_history_closure) history_default = 1
+    this%history_depth_explicit = rom_parameters%valid_path('basis.history.depth')
     call json_get_or_default(rom_parameters, 'basis.history.depth', &
-         this%history_outer_iterations, history_default)
+         this%history_outer_iterations, 3)
     call json_get_or_default(rom_parameters, 'basis.history.type', history_type, &
          'fixed_depth')
     if (trim(history_type) /= 'fixed_depth' .and. trim(history_type) /= 'exponential') &

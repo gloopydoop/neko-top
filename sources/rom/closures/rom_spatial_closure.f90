@@ -130,6 +130,7 @@ contains
     capabilities%diagnostic_fit_only = .true.
     capabilities%frozen_basis_only = .true.
     capabilities%directional_fd_check = this%fd_check
+    capabilities%required_history_outer_iterations = 1
   end subroutine rom_spatial_closure_capabilities
 
   subroutine rom_spatial_closure_configure(this, enabled, fd_check, relative_cutoff)

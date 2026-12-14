@@ -150,6 +150,7 @@ contains
     capabilities%exact_discrete_adjoint = .true.
     capabilities%streamed_recovery = .true.
     capabilities%overintegrated_quadrature = .true.
+    capabilities%required_history_outer_iterations = 1
   end subroutine rom_urans_closure_capabilities
 
   !> Project the streamed closure using the active basis/lift representation.

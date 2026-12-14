@@ -128,6 +128,7 @@ module rom_closure_contract
      logical :: diagnostic_fit_only = .false.
      logical :: frozen_basis_only = .false.
      logical :: directional_fd_check = .false.
+     integer :: required_history_outer_iterations = 0
    contains
      procedure, public :: merge => rom_closure_capabilities_merge
   end type rom_closure_capabilities_t
