@@ -15,7 +15,6 @@ module manufactured_rom_objective
      real(kind=rp) :: scale = 1.0_rp
    contains
      procedure :: kind => manufactured_kind
-     procedure :: get_name => manufactured_name
      procedure :: get_weight => manufactured_weight
      procedure :: evaluate_trajectory => manufactured_evaluate
      procedure :: accumulate_direct_density => manufactured_direct
@@ -29,12 +28,6 @@ contains
     character(len=32) :: kind
     kind = 'manufactured_test'
   end function manufactured_kind
-
-  function manufactured_name(this) result(name)
-    class(manufactured_objective_t), intent(in) :: this
-    character(len=:), allocatable :: name
-    name = 'manufactured_test'
-  end function manufactured_name
 
   real(kind=rp) function manufactured_weight(this)
     class(manufactured_objective_t), intent(in) :: this

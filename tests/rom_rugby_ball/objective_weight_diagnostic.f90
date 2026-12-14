@@ -164,9 +164,15 @@ program rom_objective_weight_diagnostic
        call neko_error('signed ROM objective weight failed linear superposition')
   call problem%get_evaluation_result(evaluation)
   if (abs(evaluation%objective - objective) > 1.0e-14_rp .or. &
-       abs(evaluation%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
-       abs(evaluation%objective_weights%get('viscous_dissipation') - 240.0_rp) > 1.0e-14_rp) &
-       call neko_error('named ROM objective evaluation result changed its values or weights')
+       abs(evaluation%objective_values%get('viscous_dissipation') - &
+       problem%objectives%value(1)) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_values%get('viscous_dissipation [4]') - &
+       problem%objectives%value(4)) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_weights%get('viscous_dissipation') - 120.0_rp) > &
+       1.0e-14_rp .or. &
+       abs(evaluation%objective_weights%get('viscous_dissipation [4]') - &
+       120.0_rp) > 1.0e-14_rp) &
+       call neko_error('named ROM objective evaluation result merged duplicate instances')
 
   if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
        abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &

@@ -62,9 +62,11 @@ program objective_polymorphism_diagnostic
        abs(log_values(4)-2.5_rp) > 1.0e-14_rp) &
        call neko_error('polymorphic ROM objective logging lost per-instance identity')
   call objectives%get_evaluation_result(result_values,result_weights)
-  if (abs(result_values%get('manufactured_test')-8.0_rp) > 1.0e-14_rp .or. &
-       abs(result_weights%get('manufactured_test')-3.5_rp) > 1.0e-14_rp) &
-       call neko_error('polymorphic ROM objective summary lost duplicate instances')
+  if (abs(result_values%get('manufactured_test')-4.0_rp) > 1.0e-14_rp .or. &
+       abs(result_values%get('manufactured_test [2]')-4.0_rp) > 1.0e-14_rp .or. &
+       abs(result_weights%get('manufactured_test')-1.0_rp) > 1.0e-14_rp .or. &
+       abs(result_weights%get('manufactured_test [2]')-2.5_rp) > 1.0e-14_rp) &
+       call neko_error('polymorphic ROM objective summary merged duplicate instances')
 
   call objectives%free()
   call states%free(); call running%free(); call terminal%free()

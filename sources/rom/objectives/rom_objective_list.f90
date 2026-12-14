@@ -34,7 +34,7 @@ module rom_objective_list
      procedure(rom_objective_kind_if), deferred :: kind
      procedure :: initialize => rom_objective_initialize
      procedure :: free => rom_objective_free
-     procedure :: get_name => rom_objective_get_name
+     procedure, non_overridable :: get_instance_name => rom_objective_get_name
      procedure :: get_log_size => rom_objective_get_log_size
      procedure :: get_log_headers => rom_objective_get_log_headers
      procedure :: get_log_values => rom_objective_get_log_values
@@ -423,8 +423,8 @@ contains
        if (i > 1) then
           duplicate_name = .false.
           do j = 1,i-1
-             if (trim(this%items(j)%objective%get_name()) == &
-                  trim(this%items(i)%objective%get_name())) duplicate_name = .true.
+             if (trim(this%items(j)%objective%get_instance_name()) == &
+                  trim(this%items(i)%objective%get_instance_name())) duplicate_name = .true.
           end do
           if (duplicate_name) then
              write(suffix,'(" [",I0,"]")') i
@@ -457,12 +457,12 @@ contains
     if (allocated(this%items)) deallocate(this%items)
     call move_alloc(expanded,this%items)
     call move_alloc(objective,this%items(n+1)%objective)
-    name = this%items(n+1)%objective%get_name()
     if (len_trim(this%items(n+1)%objective%instance_name) == 0) &
-         this%items(n+1)%objective%instance_name = name
+         this%items(n+1)%objective%instance_name = &
+         this%items(n+1)%objective%kind()
     do i = 1,n
-       if (trim(this%items(i)%objective%get_name()) /= &
-            trim(this%items(n+1)%objective%get_name())) cycle
+       if (trim(this%items(i)%objective%get_instance_name()) /= &
+            trim(this%items(n+1)%objective%get_instance_name())) cycle
        write(suffix,'(" [",I0,"]")') n+1
        this%items(n+1)%objective%instance_name = &
             trim(this%items(n+1)%objective%instance_name)//trim(suffix)
@@ -545,14 +545,15 @@ contains
     class(rom_objective_list_t), intent(in) :: this
     type(rom_objective_values_t), intent(out) :: values, weights
     integer :: i
-    character(len=32) :: kind
+    character(len=:), allocatable :: name
     call values%reset()
     call weights%reset()
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       kind = this%items(i)%objective%kind()
-       call values%add(trim(kind),this%items(i)%objective%values%get(kind))
-       call weights%add(trim(kind),this%items(i)%objective%get_weight())
+       name = this%items(i)%objective%get_instance_name()
+       call values%add(name,this%items(i)%objective%values%get( &
+            this%items(i)%objective%kind()))
+       call weights%add(name,this%items(i)%objective%get_weight())
     end do
   end subroutine rom_objective_list_get_evaluation_result
 
