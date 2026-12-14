@@ -16,6 +16,10 @@ module rom_closure_list
        rom_linear_operator_closure_t, rom_auxiliary_state_closure_t, &
        rom_time_varying_closure_t, rom_objective_contribution_closure_t, &
        rom_closure_capabilities_t, rom_closure_compatibility_t
+  use rom_closure_factory, only: rom_create_closure
+  ! Specialized calibration and recovery operations below intentionally remain
+  ! owned by their mathematical closure adapters; factory construction itself
+  ! is isolated in rom_closure_factory.
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
@@ -90,35 +94,8 @@ contains
        closure_type = trim(adjustl(closure_type))
        if (this%has_type(closure_type)) call neko_error( &
             'duplicate ROM closure type '//closure_type)
-       select case (closure_type)
-       case ('eddy_viscosity')
-          allocate(rom_eddy_viscosity_closure_t::this%items(i)%instance)
-          select type (closure => this%items(i)%instance)
-          type is (rom_eddy_viscosity_closure_t)
-             call closure%configure_from_json(basis_transform,item_parameters)
-          end select
-       case ('memory')
-          allocate(rom_memory_closure_t::this%items(i)%instance)
-          select type (closure => this%items(i)%instance)
-          type is (rom_memory_closure_t)
-             call closure%configure_from_json(item_parameters)
-          end select
-       case ('spatial')
-          allocate(rom_spatial_closure_t::this%items(i)%instance)
-          select type (closure => this%items(i)%instance)
-          type is (rom_spatial_closure_t)
-             call closure%configure_from_json(item_parameters)
-          end select
-       case ('urans')
-          allocate(rom_urans_closure_t::this%items(i)%instance)
-          select type (closure => this%items(i)%instance)
-          type is (rom_urans_closure_t)
-             call closure%configure_from_json(item_parameters,parameters)
-          end select
-       case default
-          call neko_error('unsupported ROM closure type '//closure_type// &
-               '; supported types are eddy_viscosity, memory, spatial and urans')
-       end select
+       call rom_create_closure(this%items(i)%instance,closure_type, &
+            basis_transform,item_parameters,parameters)
     end do
   end subroutine rom_closure_list_configure
 
