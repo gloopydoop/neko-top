@@ -108,7 +108,7 @@ module rom_objective_list
      procedure :: assemble_enriched_brinkman => &
           rom_objective_list_assemble_enriched_brinkman
      procedure :: evaluate_trajectory => rom_objective_list_evaluate_trajectory
-     procedure :: pullback_moments => rom_objective_list_pullback_moments
+     procedure :: prepare_basis_cotangents => rom_objective_list_prepare_basis_cotangents
      procedure :: accumulate_direct_design_density => &
           rom_objective_list_accumulate_direct_density
      procedure :: accumulate_adaptive_basis_cotangent => &
@@ -747,17 +747,15 @@ contains
     call item_cost_aa%free()
   end subroutine rom_objective_list_evaluate_trajectory
 
-  subroutine rom_objective_list_pullback_moments(this, states, time_start, dt, &
-       n_steps, viscous_domain, brinkman_domain, viscosity, moments)
+  subroutine rom_objective_list_prepare_basis_cotangents(this, states, time_start, &
+       dt, n_steps, viscosity)
     class(rom_objective_list_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states
-    real(kind=rp), intent(in) :: time_start, dt, viscous_domain, brinkman_domain
+    real(kind=rp), intent(in) :: time_start, dt
     real(kind=rp), intent(in) :: viscosity
     integer, intent(in) :: n_steps
-    type(rom_objective_pullback_moments_t), intent(inout) :: moments
     integer :: i, r
     r = states%get_nrows()
-    call moments%prepare(r)
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        call this%items(i)%objective%basis_moments%prepare(r)
@@ -766,16 +764,8 @@ contains
             this%items(i)%objective%functional%domain_value('viscous_dissipation'), &
             this%items(i)%objective%functional%domain_value('brinkman_dissipation'), &
             viscosity,this%items(i)%objective%basis_moments)
-       moments%viscous_first = moments%viscous_first+ &
-            this%items(i)%objective%basis_moments%viscous_first
-       moments%viscous_second = moments%viscous_second+ &
-            this%items(i)%objective%basis_moments%viscous_second
-       moments%brinkman_first = moments%brinkman_first+ &
-            this%items(i)%objective%basis_moments%brinkman_first
-       moments%brinkman_second = moments%brinkman_second+ &
-            this%items(i)%objective%basis_moments%brinkman_second
     end do
-  end subroutine rom_objective_list_pullback_moments
+  end subroutine rom_objective_list_prepare_basis_cotangents
 
   subroutine rom_objective_list_accumulate_direct_density(this, basis, lift, &
        cost_total, cost_sum_a, cost_sum_aa, density)
@@ -795,14 +785,11 @@ contains
   end subroutine rom_objective_list_accumulate_direct_density
 
   subroutine rom_objective_list_accumulate_basis_cotangent(this, basis, lift, &
-       chi, viscous_first, viscous_second, brinkman_first, brinkman_second, &
-       mode_value, mode_gradient, product, product_two)
+       chi, mode_value, mode_gradient, product, product_two)
     class(rom_objective_list_t), intent(in) :: this
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(vector_t), intent(in) :: chi
-    real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
-    real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
     type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
     type(vector_t), intent(inout) :: product, product_two
     integer :: i

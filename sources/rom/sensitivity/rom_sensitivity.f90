@@ -8,7 +8,6 @@ module rom_sensitivity
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_model, only: rom_model_t
-  use rom_objectives, only: rom_objective_pullback_moments_t
   use rom_objective_list, only: rom_objective_list_t
   use matrix, only: matrix_t
   use vector, only: vector_t
@@ -64,7 +63,6 @@ module rom_sensitivity
      type(vector_t), pointer :: gradients(:, :, :) => null()
      type(vector_t) :: transform_cotangent(3)
      type(rom_adaptive_bdf1_moments_t), private :: temporal_moments
-     type(rom_objective_pullback_moments_t), private :: objective_moments
      integer :: local_points = 0
      integer :: rank = 0
    contains
@@ -211,7 +209,6 @@ contains
        call this%transform_cotangent(c)%free()
     end do
     call this%temporal_moments%free()
-    call this%objective_moments%free()
     if (associated(this%values)) then
        do i = 1,size(this%values,2)
           do c = 1,size(this%values,1)
@@ -397,10 +394,8 @@ contains
          basis,initial_state,fluid,lift%velocity,initial_cotangent,field_work,mode_value)
 
     timing = rom_adaptive_sensitivity_timing_t()
-    call objectives%pullback_moments(states,options%time_start,options%dt, &
-         options%n_steps,objectives%domain_value('viscous_dissipation'), &
-         objectives%domain_value('brinkman_dissipation'),options%viscosity, &
-         workspace%objective_moments)
+    call objectives%prepare_basis_cotangents(states,options%time_start,options%dt, &
+         options%n_steps,options%viscosity)
     call rom_sensitivity_adaptive_bdf1_moments(states,lambda_history, &
          options%n_steps,workspace%temporal_moments)
     call rom_sensitivity_accumulate_bdf1_linear_mode_cotangents(basis,lift, &
@@ -414,10 +409,6 @@ contains
          basis,lift,workspace%temporal_moments,options%dt,options%nu,current_chi, &
          mode_value,mode_gradient,product)
     call objectives%accumulate_adaptive_basis_cotangent(basis,lift,current_chi, &
-         workspace%objective_moments%viscous_first, &
-         workspace%objective_moments%viscous_second, &
-         workspace%objective_moments%brinkman_first, &
-         workspace%objective_moments%brinkman_second, &
          mode_value,mode_gradient,product,product_two)
     if (options%has_scalar) then
        started = real(MPI_WTIME(),rp)
