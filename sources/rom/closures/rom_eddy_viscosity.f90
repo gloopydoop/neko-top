@@ -54,9 +54,35 @@ module rom_eddy_viscosity
      procedure, public :: energy => rom_eddy_viscosity_energy
      procedure, public :: capabilities => rom_eddy_viscosity_capabilities
      procedure, public :: validate_configuration => rom_eddy_validate_configuration
+     procedure, public :: diagnostic_size => rom_eddy_diagnostic_size
+     procedure, public :: diagnostic_headers => rom_eddy_diagnostic_headers
+     procedure, public :: diagnostic_values => rom_eddy_diagnostic_values
   end type rom_eddy_viscosity_closure_t
 
 contains
+  integer function rom_eddy_diagnostic_size(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_diagnostic_size = 4
+  end function rom_eddy_diagnostic_size
+
+  subroutine rom_eddy_diagnostic_headers(this, headers)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+    if (size(headers) > 0) headers(1) = 'eddy_viscosity.requested_scale'
+    if (size(headers) > 1) headers(2) = 'eddy_viscosity.effective_scale'
+    if (size(headers) > 2) headers(3) = 'eddy_viscosity.calibration_error'
+    if (size(headers) > 3) headers(4) = 'eddy_viscosity.include_in_objective'
+  end subroutine rom_eddy_diagnostic_headers
+
+  subroutine rom_eddy_diagnostic_values(this, values)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+    if (size(values) > 0) values(1) = this%requested_ratio
+    if (size(values) > 1) values(2) = this%ratio
+    if (size(values) > 2) values(3) = this%fit_error
+    if (size(values) > 3) values(4) = merge(1.0_rp,0.0_rp,this%contributes_to_objective)
+  end subroutine rom_eddy_diagnostic_values
+
   function rom_eddy_closure_type(this) result(name)
     class(rom_eddy_viscosity_closure_t), intent(in) :: this
     character(len=32) :: name

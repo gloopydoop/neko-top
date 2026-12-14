@@ -64,6 +64,9 @@ module rom_closure_list
      procedure :: prepare_memory_runtime => rom_closure_list_prepare_memory_runtime
      procedure :: copy_memory_history_operator => rom_closure_list_copy_memory_history
      procedure :: summary => rom_closure_list_summary
+     procedure :: diagnostic_size => rom_closure_list_diagnostic_size
+     procedure :: diagnostic_headers => rom_closure_list_diagnostic_headers
+     procedure :: diagnostic_values => rom_closure_list_diagnostic_values
      procedure :: receive_reference => rom_closure_list_receive_reference
      procedure :: time_varying_ready => rom_closure_list_time_varying_ready
      procedure :: molecular_full_stress => rom_closure_list_molecular_full_stress
@@ -507,6 +510,52 @@ contains
        end if
     end do
   end function rom_closure_list_summary
+
+  integer function rom_closure_list_diagnostic_size(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_diagnostic_size = 0
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       rom_closure_list_diagnostic_size = rom_closure_list_diagnostic_size + &
+            this%items(i)%instance%diagnostic_size()
+    end do
+  end function rom_closure_list_diagnostic_size
+
+  subroutine rom_closure_list_diagnostic_headers(this, headers)
+    class(rom_closure_list_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+    integer :: i, first, n
+    if (size(headers) /= this%diagnostic_size()) call neko_error( &
+         'ROM closure diagnostic header storage has the wrong size')
+    first = 1
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       n = this%items(i)%instance%diagnostic_size()
+       if (n < 1) cycle
+       call this%items(i)%instance%diagnostic_headers(headers(first:first+n-1))
+       first = first+n
+    end do
+  end subroutine rom_closure_list_diagnostic_headers
+
+  subroutine rom_closure_list_diagnostic_values(this, values)
+    class(rom_closure_list_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+    integer :: i, first, n
+    if (size(values) /= this%diagnostic_size()) call neko_error( &
+         'ROM closure diagnostic value storage has the wrong size')
+    first = 1
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       n = this%items(i)%instance%diagnostic_size()
+       if (n < 1) cycle
+       call this%items(i)%instance%diagnostic_values(values(first:first+n-1))
+       first = first+n
+    end do
+  end subroutine rom_closure_list_diagnostic_values
 
   subroutine rom_closure_list_receive_reference(this, recovery, expected_outer, &
        has_scalar)

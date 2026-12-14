@@ -57,11 +57,13 @@ program rom_urans_closure_owner_diagnostic
   real(kind=rp) :: full_stress_policy_error
   real(kind=rp) :: cache_hit
   real(kind=rp) :: nu_value
+  real(kind=rp) :: closure_diagnostic_values(4)
   real(kind=rp) :: expected_times(n_knots), times_error, operator_error, lift_error
   real(kind=rp), allocatable :: point_factor(:)
   real(kind=rp), allocatable :: projected_times(:), projected_operators(:,:,:), projected_lifts(:,:)
   integer :: n, i, j, c, d, k, p, nranks, ierr
   logical :: found
+  character(len=64) :: closure_diagnostic_headers(4)
   character(len=1024) :: case_file
 
   if (trim(closure%closure_type()) /= 'urans' .or. closure%is_active()) &
@@ -107,6 +109,15 @@ program rom_urans_closure_owner_diagnostic
   if (eddy_closure%requested_scale() /= 2.0_rp .or. &
        eddy_closure%includes_objective()) &
        call neko_error('fixed eddy viscosity objective exclusion was not retained')
+  if (eddy_closure%diagnostic_size() /= 4) &
+       call neko_error('eddy-viscosity calibration diagnostics are not exposed')
+  call eddy_closure%diagnostic_headers(closure_diagnostic_headers)
+  call eddy_closure%diagnostic_values(closure_diagnostic_values)
+  if (trim(closure_diagnostic_headers(1)) /= &
+       'eddy_viscosity.requested_scale' .or. &
+       closure_diagnostic_values(1) /= 2.0_rp .or. &
+       closure_diagnostic_values(4) /= 0.0_rp) &
+       call neko_error('eddy-viscosity component diagnostics are incorrect')
   call user_setup(simulation%neko_case%user)
   call simulation%init(parameters)
   call closure%configure(.false.,parameters)

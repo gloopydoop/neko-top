@@ -2078,21 +2078,23 @@ contains
     real(kind=rp), intent(in) :: rom_forward_seconds, rom_adjoint_seconds
     real(kind=rp), intent(in) :: mma_seconds
     type(rom_output_diagnostics_t) :: diagnostics
+    integer :: objective_log_size, closure_diagnostic_size
 
-    diagnostics%scalar_mixing = this%objective_values%get('scalar_mixing')
-    diagnostics%viscous = this%objective_values%get('viscous_dissipation')
-    diagnostics%brinkman = this%objective_values%get('brinkman_dissipation')
+    objective_log_size = this%objectives%get_log_size()
+    allocate(diagnostics%objective_headers(objective_log_size), &
+         diagnostics%objective_values(objective_log_size))
+    call this%objectives%get_log_headers(diagnostics%objective_headers)
+    call this%objectives%get_log_values(diagnostics%objective_values)
+    closure_diagnostic_size = this%closures%diagnostic_size()
+    allocate(diagnostics%closure_headers(closure_diagnostic_size), &
+         diagnostics%closure_values(closure_diagnostic_size))
+    call this%closures%diagnostic_headers(diagnostics%closure_headers)
+    call this%closures%diagnostic_values(diagnostics%closure_values)
     diagnostics%adaptive_strong_divergence = this%adaptive_strong_divergence
     diagnostics%adaptive_weak_continuity = this%adaptive_weak_continuity
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
     diagnostics%adaptive_mass_condition = this%adaptive_mass_condition
     diagnostics%sensitivity_source = this%sensitivity_source
-    call this%closures%eddy_scales(diagnostics%eddy_viscosity_requested, &
-         diagnostics%eddy_viscosity_ratio,diagnostics%eddy_viscosity_fit_error)
-    diagnostics%viscous_molecular_value = &
-         this%objective_values%get('viscous_dissipation_molecular')
-    diagnostics%viscous_closure_value = &
-         this%objective_values%get('viscous_dissipation_closure')
     call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
          rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
   end subroutine rom_problem_write_inner_diagnostics

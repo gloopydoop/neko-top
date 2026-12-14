@@ -29,17 +29,15 @@ module rom_output
   end type rom_output_metadata_t
 
   type, public :: rom_output_diagnostics_t
-     real(kind=rp) :: scalar_mixing = 0.0_rp, viscous = 0.0_rp, brinkman = 0.0_rp
+     character(len=128), allocatable :: objective_headers(:)
+     real(kind=rp), allocatable :: objective_values(:)
+     character(len=128), allocatable :: closure_headers(:)
+     real(kind=rp), allocatable :: closure_values(:)
      real(kind=rp) :: adaptive_strong_divergence = 0.0_rp
      real(kind=rp) :: adaptive_weak_continuity = 0.0_rp
      real(kind=rp) :: adaptive_boundary_residual = 0.0_rp
      real(kind=rp) :: adaptive_mass_condition = 0.0_rp
      character(len=32) :: sensitivity_source = ''
-     real(kind=rp) :: eddy_viscosity_requested = 0.0_rp
-     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
-     real(kind=rp) :: eddy_viscosity_fit_error = 0.0_rp
-     real(kind=rp) :: viscous_molecular_value = 0.0_rp
-     real(kind=rp) :: viscous_closure_value = 0.0_rp
   end type rom_output_diagnostics_t
 
   type, public :: rom_output_t
@@ -222,7 +220,7 @@ contains
   subroutine rom_output_write_outer_metadata(this, metadata)
     class(rom_output_t), intent(in) :: this
     type(rom_output_metadata_t), intent(in) :: metadata
-    integer :: unit, ios
+    integer :: unit, ios, i
     character(len=1024) :: filename
     character(len=8) :: logical_string
 
@@ -361,7 +359,7 @@ contains
     real(kind=rp), intent(in) :: objective, constraint
     real(kind=rp), intent(in) :: rom_forward_seconds, rom_adjoint_seconds, mma_seconds
     type(rom_output_diagnostics_t), intent(in) :: diagnostics
-    integer :: unit, ios
+    integer :: unit, ios, i
     character(len=1024) :: filename
     character(len=128) :: diagnostics_file, design_file
     character(len=128) :: forward_file, adjoint_coeff_file
@@ -374,34 +372,41 @@ contains
     write(design_file, '("design0.f",I5.5)') inner
     write(forward_file, '("forward_coefficients_inner_",I3.3,".csv")') inner
     write(adjoint_coeff_file, '("adjoint_coefficients_inner_",I3.3,".csv")') inner
-    write(unit, '(A)') 'outer_iteration,inner_iteration,objective,'// &
-         'scalar_mixing,viscous_dissipation,brinkman_dissipation,'// &
-         'volume_constraint,rom_forward_seconds,rom_adjoint_seconds,'// &
+    write(unit, '(A)', advance='no') &
+         'outer_iteration,inner_iteration,objective'
+    if (allocated(diagnostics%objective_headers)) then
+       do i = 1,size(diagnostics%objective_headers)
+          write(unit, '(A)', advance='no') ','//trim(diagnostics%objective_headers(i))
+       end do
+    end if
+    if (allocated(diagnostics%closure_headers)) then
+       do i = 1,size(diagnostics%closure_headers)
+          write(unit, '(A)', advance='no') ','//trim(diagnostics%closure_headers(i))
+       end do
+    end if
+    write(unit, '(A)') ',volume_constraint,rom_forward_seconds,rom_adjoint_seconds,'// &
          'mma_seconds,adaptive_strong_divergence,adaptive_weak_continuity,'// &
          'adaptive_boundary_residual,adaptive_mass_condition,'// &
          'sensitivity_source,design_file,'// &
          'forward_coefficients,adjoint_coefficients,update_status'
-    write(unit, '(I0,",",I0,12(",",ES24.16),",",A,",",A,",",A,",",A,",",A)') &
-         outer, inner, objective, diagnostics%scalar_mixing, diagnostics%viscous, &
-         diagnostics%brinkman, constraint, rom_forward_seconds, rom_adjoint_seconds, &
+    write(unit, '(I0,",",I0,",",ES24.16)', advance='no') outer, inner, objective
+    if (allocated(diagnostics%objective_values)) then
+       do i = 1,size(diagnostics%objective_values)
+          write(unit, '(",",ES24.16)', advance='no') diagnostics%objective_values(i)
+       end do
+    end if
+    if (allocated(diagnostics%closure_values)) then
+       do i = 1,size(diagnostics%closure_values)
+          write(unit, '(",",ES24.16)', advance='no') diagnostics%closure_values(i)
+       end do
+    end if
+    write(unit, '(8(",",ES24.16),",",A,",",A,",",A,",",A,",",A)') &
+         constraint, rom_forward_seconds, rom_adjoint_seconds, &
          mma_seconds, diagnostics%adaptive_strong_divergence, &
          diagnostics%adaptive_weak_continuity, diagnostics%adaptive_boundary_residual, &
          diagnostics%adaptive_mass_condition, trim(diagnostics%sensitivity_source), &
          trim(design_file), trim(forward_file), trim(adjoint_coeff_file), 'accepted'
     close(unit)
-    if (diagnostics%eddy_viscosity_requested /= 0.0_rp) then
-       write(diagnostics_file, '("eddy_viscosity_inner_",I3.3,".csv")') inner
-       filename = trim(this%inner_directory)//trim(diagnostics_file)
-       open(newunit=unit, file=trim(filename), status='replace',action='write',iostat=ios)
-       if (ios /= 0) call neko_error('could not open ROM eddy viscosity objective diagnostics')
-       write(unit,'(A)') 'outer,inner,ratio,fit_error,molecular,modelled,effective,used_in_objective'
-       write(unit,'(*(G0,:,","))') outer, inner, diagnostics%eddy_viscosity_ratio, &
-            diagnostics%eddy_viscosity_fit_error, diagnostics%viscous_molecular_value, &
-            diagnostics%viscous_closure_value, &
-            diagnostics%viscous_molecular_value+diagnostics%viscous_closure_value, &
-            diagnostics%viscous
-       close(unit)
-    end if
   end subroutine rom_output_write_inner_diagnostics
 
   subroutine rom_output_free(this)

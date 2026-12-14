@@ -14,6 +14,9 @@ module rom_closure_contract
      procedure(rom_closure_capability_query), deferred, public :: capabilities
      procedure(rom_closure_validation), deferred, public :: validate_configuration
      procedure(rom_closure_free), deferred, public :: free
+     procedure, public :: diagnostic_size => rom_closure_diagnostic_size
+     procedure, public :: diagnostic_headers => rom_closure_diagnostic_headers
+     procedure, public :: diagnostic_values => rom_closure_diagnostic_values
   end type rom_closure_t
 
   !> Common fixed-linear contribution contract for closures represented by
@@ -217,6 +220,23 @@ module rom_closure_contract
   end interface
 
 contains
+  !> Optional component-owned diagnostics for generic output. A closure with
+  !! no calibration or runtime diagnostics needs no boilerplate override.
+  integer function rom_closure_diagnostic_size(this)
+    class(rom_closure_t), intent(in) :: this
+    rom_closure_diagnostic_size = 0
+  end function rom_closure_diagnostic_size
+
+  subroutine rom_closure_diagnostic_headers(this, headers)
+    class(rom_closure_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+  end subroutine rom_closure_diagnostic_headers
+
+  subroutine rom_closure_diagnostic_values(this, values)
+    class(rom_closure_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+  end subroutine rom_closure_diagnostic_values
+
   subroutine rom_closure_capabilities_merge(this, item)
     class(rom_closure_capabilities_t), intent(inout) :: this
     type(rom_closure_capabilities_t), intent(in) :: item
