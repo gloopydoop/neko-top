@@ -16,10 +16,6 @@ module rom_objectives
   use point_zone_registry, only: neko_point_zone_registry
   use rom_assembly, only: rom_glsc2_assembly_contribution, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
-  use json_file_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default
-  use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use rom_operators, only: rom_operators_t
