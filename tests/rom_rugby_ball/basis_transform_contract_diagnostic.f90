@@ -1,3 +1,40 @@
+!> Test-only transform in a separate module to check local extensibility.
+module rom_test_squared_basis_transform
+  use num_types, only: rp
+  use vector, only: vector_t
+  use rom_basis_transform, only: rom_basis_transform_t
+  implicit none
+  type, extends(rom_basis_transform_t) :: rom_test_squared_basis_transform_t
+     real(kind=rp) :: tau = 1.0_rp
+   contains
+     procedure :: apply => rom_test_squared_apply
+     procedure :: pullback => rom_test_squared_pullback
+  end type rom_test_squared_basis_transform_t
+contains
+  subroutine rom_test_squared_apply(this, reference_mode, factor, active_mode)
+    class(rom_test_squared_basis_transform_t), intent(in) :: this
+    type(vector_t), intent(in) :: reference_mode, factor
+    type(vector_t), intent(inout) :: active_mode
+    active_mode%x = reference_mode%x*factor%x**2
+  end subroutine rom_test_squared_apply
+
+  subroutine rom_test_squared_pullback(this, reference_mode, mode_cotangent, &
+       inverse_candidate_D2, weights, work_a, work_b, total, density, &
+       unweight_density)
+    class(rom_test_squared_basis_transform_t), intent(in) :: this
+    type(vector_t), intent(in) :: reference_mode, mode_cotangent
+    type(vector_t), intent(in) :: inverse_candidate_D2, weights
+    type(vector_t), intent(inout) :: work_a, work_b, total, density
+    logical, intent(in) :: unweight_density
+    real(kind=rp) :: factor(size(reference_mode%x))
+    factor = this%reference_D%x*sqrt(inverse_candidate_D2%x/this%tau)
+    total%x = -2.0_rp*mode_cotangent%x*reference_mode%x*factor**2* &
+         sqrt(this%tau*inverse_candidate_D2%x)
+    density%x = total%x
+    if (unweight_density) density%x = density%x/max(weights%x,tiny(1.0_rp))
+  end subroutine rom_test_squared_pullback
+end module rom_test_squared_basis_transform
+
 !> Manufactured contract check for the pointwise algebraic ROM transform.
 program basis_transform_contract_diagnostic
   use neko, only: neko_init, neko_finalize
@@ -6,6 +43,7 @@ program basis_transform_contract_diagnostic
   use rom_basis_transform, only: rom_basis_transform_t
   use rom_basis_transform_factory, only: rom_create_basis_transform
   use utils, only: neko_error
+  use rom_test_squared_basis_transform, only: rom_test_squared_basis_transform_t
   implicit none
 
   integer, parameter :: n = 7
@@ -16,7 +54,7 @@ program basis_transform_contract_diagnostic
   type(vector_t) :: mapped, ratio, reference_difference
   type(vector_t) :: vector_potential_factor
   real(kind=rp) :: frozen_reference(n)
-  real(kind=rp) :: tau, lhs, rhs, scale, error_value
+  real(kind=rp) :: tau, lhs, rhs, scale, error_value, extensibility_error
   integer :: i
   logical :: project_candidate
 
@@ -90,6 +128,29 @@ program basis_transform_contract_diagnostic
 
   call transform%free_reference_design()
   deallocate(transform)
+
+  ! A new transform can be implemented in a separate module by overriding the
+  ! abstract mathematical actions; no existing concrete transform changes.
+  allocate(rom_test_squared_basis_transform_t :: transform)
+  select type (test_transform => transform)
+  type is (rom_test_squared_basis_transform_t)
+     test_transform%tau = tau
+  end select
+  call transform%set_reference_design_vector(reference_D)
+  call transform%apply(reference_mode,ratio,active)
+  if (maxval(abs(active%x-reference_mode%x*ratio%x**2)) > &
+       10.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Test-only transform did not dispatch its own forward map')
+  lhs = sum(cotangent%x*(-2.0_rp*reference_mode%x*ratio%x**2* &
+       sqrt(tau*inverse_D2%x)*direction%x))
+  call transform%pullback(reference_mode,cotangent,inverse_D2,weights, &
+       work_a,work_b,total,density,.true.)
+  rhs = sum(weights%x*density%x*direction%x)
+  extensibility_error = abs(lhs-rhs)/max(1.0_rp,abs(lhs),abs(rhs))
+  if (extensibility_error > 100.0_rp*epsilon(1.0_rp)) &
+       call neko_error('Separate-module transform JVP/VJP pairing failed')
+  call transform%free_reference_design()
+  deallocate(transform)
   call rom_create_basis_transform('none', transform)
   if (transform%requires_transform_factor() .or. &
        transform%requires_velocity_diagnostics()) &
@@ -125,5 +186,6 @@ program basis_transform_contract_diagnostic
   call mapped%free(); call ratio%free(); call reference_difference%free()
   call vector_potential_factor%free()
   call neko_finalize()
-  write(*,'(A,ES12.4)') 'Algebraic transform JVP/VJP relative error=', error_value
+  write(*,'(A,ES12.4,A,ES12.4)') 'Algebraic transform JVP/VJP relative error=', &
+       error_value, ' ; separate-module transform error=', extensibility_error
 end program basis_transform_contract_diagnostic

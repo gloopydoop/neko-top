@@ -4852,3 +4852,17 @@ when none does.
 -j4` passed. Memory closure owner, URANS closure owner, spatial closure owner, test-only closure-list polymorphism, canonical Python CASE schema, and native objective-definition/design-only constraint reuse diagnostics passed on CPU. Objective-weighting, objective polymorphism, rectangular sensitivity correlation, exact BDF1 adjoint (`1.0598e-12`), time-varying closure FD (`6.9215e-11`), and algebraic transform pairing (`3.4694e-18`) also passed. The native objective diagnostic
 confirmed three FOM objective definitions and unchanged constraint values and
 mapped raw gradients across ROM initialization.
+
+
+## Separate-module basis transform extensibility
+
+Extended the transform contract diagnostic with a manufactured transform type
+in its own test module. It is allocated through the abstract
+`rom_basis_transform_t` interface and dispatches its own forward map and
+transpose, without modifying production concrete transformations. The
+separate-module JVP/VJP relative error is `6.9389e-18`; the existing
+algebraic-transform pairing remains `3.4694e-18`. The contract diagnostic
+build and run pass on CPU. This verifies local implementation against the
+base mathematical actions; registration of a production transform remains a
+factory edit, as intended. Projected and vector-potential full candidate
+runtime remains unverified.
