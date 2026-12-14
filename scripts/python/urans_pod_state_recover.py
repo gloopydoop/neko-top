@@ -51,6 +51,7 @@ from window_statistics import (
 from urans_pod_state_recover_tools import write_modes_to_disk
 from urans_pod_state_recover_tools import write_singular_values
 from urans_pod_state_recover_tools import write_time_coefficients
+from pod_state_recover_tools import spatial_layout_fingerprint
 from urans_window_rolling import PiecewiseWindowRoller
 from statistical_closure import (
     coefficient_only_diagnostics,
@@ -499,6 +500,10 @@ def main() -> None:
         ds, mesh, coef, pod, ioh, initial_fields, lift_fields, transport_bytes = init_runtime(
             comm, cfg
         )
+        local_layout_fingerprint = spatial_layout_fingerprint(
+            mesh.x, mesh.y, mesh.z
+        )
+        rank_layout_fingerprints = comm.allgather(local_layout_fingerprint)
         if (cfg.rom_mean_enabled or cfg.averaging_method == "piecewise_linear") and \
                 np.dtype(cfg.dtype).itemsize != transport_bytes:
             raise ValueError(
@@ -916,6 +921,14 @@ def main() -> None:
                                 "mesh": {
                                     "lx": int(mesh.lx), "ly": int(mesh.ly),
                                     "lz": int(mesh.lz), "nelv": int(mesh.nelv),
+                                },
+                                "mesh_layout_identity": {
+                                    "algorithm": "sha256_x_y_z_shape_and_float64_bytes",
+                                    "scope": "python_rank_local_ordering",
+                                    "partition_independent": False,
+                                    "bound_to_live_adios_stream": True,
+                                    "python_rank_count": int(comm.Get_size()),
+                                    "rank_fingerprints": rank_layout_fingerprints,
                                 },
                                 "field_mapping": [
                                     ("temporal_knot_mean_u" if cfg.averaging_method == "piecewise_linear" else "window_mean_u"),

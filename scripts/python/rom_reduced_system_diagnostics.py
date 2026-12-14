@@ -52,6 +52,11 @@ def load_system(directory: Path) -> dict[str, Any]:
     n = int(metadata["n_state"])
     if n < 1:
         raise ValueError("n_state must be positive")
+    if metadata.get("memory_tau") is not None or metadata.get("memory_D_file"):
+        raise ValueError(
+            "memory-closure exports require an internal memory-state replay, which "
+            "rom_reduced_system_diagnostics does not implement"
+        )
     required = ("H", "b", "linear_explicit", "linear_implicit", "Q", "a0")
     files = metadata.get("files", {})
     missing = [key for key in required if key not in files or not (directory / files[key]).is_file()]
@@ -83,6 +88,28 @@ def load_system(directory: Path) -> dict[str, Any]:
             Q[i, j, k] += float(row["value"])
     if not all(np.all(np.isfinite(x)) for x in (H, b, Le, Li, Q, a0)):
         raise ValueError("reduced system contains non-finite data")
+    closure_times = closure_operators = closure_lifts = None
+    if bool(metadata.get("time_varying_closure", False)):
+        closure_keys = ("closure_times", "closure_operators", "closure_lifts")
+        absent = [key for key in closure_keys if key not in files]
+        if absent:
+            raise ValueError(
+                "time-varying closure metadata is missing file entries: "
+                + ", ".join(absent)
+            )
+        closure_times = np.asarray(
+            np.loadtxt(directory / files["closure_times"], delimiter=","),
+            dtype=np.float64,
+        ).reshape(-1)
+        if closure_times.size < 1 or np.any(~np.isfinite(closure_times)) or \
+                np.any(np.diff(closure_times) <= 0.0):
+            raise ValueError("closure_times must be finite and strictly increasing")
+        closure_operators = _load_knot_matrices(
+            directory / files["closure_operators"], n, closure_times.size
+        )
+        closure_lifts = _load_knot_vectors(
+            directory / files["closure_lifts"], n, closure_times.size
+        )
     return {
         "directory": directory,
         "metadata": metadata,
@@ -93,7 +120,70 @@ def load_system(directory: Path) -> dict[str, Any]:
         "Li": Li,
         "Q": Q,
         "a0": a0,
+        "closure_times": closure_times,
+        "closure_operators": closure_operators,
+        "closure_lifts": closure_lifts,
     }
+
+
+def _load_knot_matrices(path: Path, n: int, n_knots: int) -> np.ndarray:
+    knots = np.full((n_knots, n, n), np.nan, dtype=np.float64)
+    seen = np.zeros((n_knots, n, n), dtype=bool)
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream, skipinitialspace=True)
+        if not reader.fieldnames or not {"knot", "i", "j", "value"}.issubset(reader.fieldnames):
+            raise ValueError("closure_operators.csv must have knot,i,j,value columns")
+        for row in reader:
+            knot, i, j = int(row["knot"]) - 1, int(row["i"]) - 1, int(row["j"]) - 1
+            if not (0 <= knot < n_knots and 0 <= i < n and 0 <= j < n):
+                raise ValueError("closure operator index lies outside its declared shape")
+            if seen[knot, i, j]:
+                raise ValueError("closure_operators.csv contains a duplicate entry")
+            knots[knot, i, j] = float(row["value"])
+            seen[knot, i, j] = True
+    if not np.all(seen) or not np.all(np.isfinite(knots)):
+        raise ValueError("closure_operators.csv has missing or non-finite entries")
+    return knots
+
+
+def _load_knot_vectors(path: Path, n: int, n_knots: int) -> np.ndarray:
+    knots = np.full((n_knots, n), np.nan, dtype=np.float64)
+    seen = np.zeros((n_knots, n), dtype=bool)
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream, skipinitialspace=True)
+        if not reader.fieldnames or not {"knot", "i", "value"}.issubset(reader.fieldnames):
+            raise ValueError("closure_lifts.csv must have knot,i,value columns")
+        for row in reader:
+            knot, i = int(row["knot"]) - 1, int(row["i"]) - 1
+            if not (0 <= knot < n_knots and 0 <= i < n):
+                raise ValueError("closure lift index lies outside its declared shape")
+            if seen[knot, i]:
+                raise ValueError("closure_lifts.csv contains a duplicate entry")
+            knots[knot, i] = float(row["value"])
+            seen[knot, i] = True
+    if not np.all(seen) or not np.all(np.isfinite(knots)):
+        raise ValueError("closure_lifts.csv has missing or non-finite entries")
+    return knots
+
+
+def _closure_at(system: dict[str, Any], time: float) -> tuple[np.ndarray, np.ndarray]:
+    times = system["closure_times"]
+    operators = system["closure_operators"]
+    lifts = system["closure_lifts"]
+    if times is None:
+        n = system["a0"].size
+        return np.zeros((n, n)), np.zeros(n)
+    if times.size == 1 or time <= times[0]:
+        return operators[0], lifts[0]
+    if time >= times[-1]:
+        return operators[-1], lifts[-1]
+    right = int(np.searchsorted(times, time, side="right"))
+    left = right - 1
+    alpha = (time - times[left]) / (times[right] - times[left])
+    return (
+        operators[left] + alpha * (operators[right] - operators[left]),
+        lifts[left] + alpha * (lifts[right] - lifts[left]),
+    )
 
 
 def _q_value(Q: np.ndarray, a: np.ndarray) -> np.ndarray:
@@ -135,20 +225,34 @@ def integrate_bdf1(system: dict[str, Any], refinement: int = 1) -> tuple[np.ndar
     n_steps = int(meta["n_steps"])
     dt = base_dt / refinement
     H, b, Le, Li, Q = (system[key] for key in ("H", "b", "Le", "Li", "Q"))
-    step_matrix = H - dt * Li
-    lu = None
+    has_closure = system["closure_times"] is not None
+    fixed_step_matrix = H - dt * Li
     try:
         from scipy.linalg import lu_factor, lu_solve
-        lu = lu_factor(step_matrix)
-        solve = lambda rhs: lu_solve(lu, rhs)
+        if has_closure:
+            def solve_matrix(matrix, rhs):
+                return lu_solve(lu_factor(matrix), rhs)
+        else:
+            fixed_lu = lu_factor(fixed_step_matrix)
+
+            def solve_matrix(matrix, rhs):
+                return lu_solve(fixed_lu, rhs)
     except ImportError:
-        solve = lambda rhs: np.linalg.solve(step_matrix, rhs)
+        def solve_matrix(matrix, rhs):
+            return np.linalg.solve(matrix, rhs)
     states = np.empty((n_steps * refinement + 1, system["a0"].size), dtype=np.float64)
     states[0] = system["a0"]
     for k in range(1, states.shape[0]):
         a = states[k - 1]
         rhs = H @ a + dt * (b + Le @ a + _q_value(Q, a))
-        states[k] = solve(rhs)
+        if has_closure:
+            time = float(meta["time_start"]) + k * dt
+            closure_operator, closure_lift = _closure_at(system, time)
+            step_matrix = H - dt * Li + dt * closure_operator
+            rhs -= dt * closure_lift
+            states[k] = solve_matrix(step_matrix, rhs)
+        else:
+            states[k] = solve_matrix(fixed_step_matrix, rhs)
         if not np.all(np.isfinite(states[k])):
             raise FloatingPointError(f"non-finite reduced state at step {k}")
     times = float(meta["time_start"]) + np.arange(states.shape[0]) * dt
@@ -166,8 +270,13 @@ def integrate_scipy(system: dict[str, Any], method: str, rtol: float, atol: floa
     H, b, Le, Li, Q = (system[key] for key in ("H", "b", "Le", "Li", "Q"))
     linear = Le + Li
 
-    def rhs(_time, a):
-        return np.linalg.solve(H, b + linear @ a + _q_value(Q, a))
+    def rhs(time, a):
+        closure_operator, closure_lift = _closure_at(system, time)
+        return np.linalg.solve(
+            H,
+            b + linear @ a + _q_value(Q, a)
+            - closure_operator @ a - closure_lift,
+        )
 
     times = t0 + np.arange(n_steps + 1) * dt
     result = solve_ivp(rhs, (t0, t1), system["a0"], method=method,
@@ -346,10 +455,14 @@ def _trajectory_summary(system, times, states, reference):
     energy = 0.5 * np.einsum("ti,ij,tj->t", states, H, states)
     energy_rate = np.empty(states.shape[0])
     nonlinear_production = np.empty(states.shape[0])
+    closure_production = np.empty(states.shape[0])
     for index, a in enumerate(states):
         q = _q_value(Q, a)
-        energy_rate[index] = a @ (b + linear @ a + q)
+        closure_operator, closure_lift = _closure_at(system, times[index])
+        closure_rhs = -(closure_operator @ a) - closure_lift
+        energy_rate[index] = a @ (b + linear @ a + q + closure_rhs)
         nonlinear_production[index] = a @ q
+        closure_production[index] = a @ closure_rhs
     report = {
         "steps": int(states.shape[0] - 1),
         "time_start": float(times[0]),
@@ -368,6 +481,12 @@ def _trajectory_summary(system, times, states, reference):
         ),
         "nonlinear_energy_production_min": float(np.min(nonlinear_production)),
         "nonlinear_energy_production_max": float(np.max(nonlinear_production)),
+        "closure_energy_rate_min": float(np.min(closure_production)),
+        "closure_energy_rate_max": float(np.max(closure_production)),
+        "closure_energy_rate_semantics": (
+            "a^T(-K(t)a-g(t)) evaluated at the replay states; includes both "
+            "time-varying closure damping and its lift forcing."
+        ),
     }
     if reference is not None:
         ref_times, ref_states = reference
@@ -386,17 +505,34 @@ def _trajectory_summary(system, times, states, reference):
             }
     else:
         report["reference_trajectory_comparison"] = None
-    eigenvalues = np.linalg.eigvals(np.linalg.solve(H, linear))
+    initial_closure, _ = _closure_at(system, times[0])
+    eigenvalues = np.linalg.eigvals(np.linalg.solve(H, linear - initial_closure))
     report["linearized_eigenvalues"] = [
         {"real": float(value.real), "imag": float(value.imag)}
         for value in sorted(eigenvalues, key=lambda z: (z.real, z.imag), reverse=True)
     ]
-    report["max_linear_growth_rate"] = float(np.max(eigenvalues.real))
+    report["linearized_eigenvalues_time"] = float(times[0])
+    report["linearized_eigenvalues_semantics"] = (
+        "Eigenvalues of H^-1(Le+Li-K(t)) at the first replay time; excludes "
+        "the state-dependent quadratic Jacobian."
+    )
+    growth = []
+    for time in times:
+        closure_operator, _ = _closure_at(system, time)
+        growth.append(
+            np.max(np.linalg.eigvals(np.linalg.solve(H, linear - closure_operator)).real)
+        )
+    report["max_linear_growth_rate"] = float(np.max(growth))
+    report["max_linear_growth_rate_semantics"] = (
+        "Maximum real eigenvalue of H^-1(Le+Li-K(t)) sampled at replay times; "
+        "excludes the state-dependent quadratic Jacobian and is not a transient-growth bound."
+    )
     report["reduced_mass_matrix"] = _symmetric_mass_summary(H)
     if states.shape[0] > 1:
         growth = []
         for a in states:
-            jac = linear + _q_jacobian(Q, a)
+            closure_operator, _ = _closure_at(system, times[len(growth)])
+            jac = linear - closure_operator + _q_jacobian(Q, a)
             growth.append(np.max(np.linalg.eigvals(np.linalg.solve(H, jac)).real))
         sampled_abscissa = float(np.max(growth))
         report["max_sampled_frozen_jacobian_spectral_abscissa"] = sampled_abscissa
@@ -427,6 +563,14 @@ def diagnose(directory: Path, method: str = "bdf1", refinement: int = 1,
         "directory": str(system["directory"]),
         "method": method,
         "refinement": refinement,
+        "closure_replay": {
+            "mode": "time_varying_knots"
+            if system["closure_times"] is not None else "none",
+            "knot_count": 0 if system["closure_times"] is None
+            else int(system["closure_times"].size),
+            "interpolation": "piecewise_linear_with_endpoint_holds"
+            if system["closure_times"] is not None else None,
+        },
         "basis_pair": [system["metadata"].get("basis_forward"), system["metadata"].get("basis_adjoint")],
         "candidate_rank": int(system["metadata"].get("trial_basis_rank", states.shape[1])),
         "metadata_warnings": system["metadata_warnings"],
