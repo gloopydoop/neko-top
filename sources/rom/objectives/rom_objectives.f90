@@ -146,8 +146,6 @@ module rom_objectives
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
-     procedure :: accumulate_direct_design_density => &
-          rom_objective_accumulate_direct_design_density
      procedure :: accumulate_viscous_basis_cotangent => &
           rom_objective_accumulate_viscous_basis_cotangent
      procedure :: accumulate_brinkman_basis_cotangent => &
@@ -523,67 +521,6 @@ contains
             this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
     end if
   end subroutine rom_objective_assemble_scalar_operators
-
-  !> Add the direct design derivative of this functional to the spatial density.
-  !! The current Brinkman functional is the only supported design-dependent
-  !! objective; the generic sensitivity driver invokes this capability without
-  !! inspecting objective kinds.
-  subroutine rom_objective_accumulate_direct_design_density(this, basis, lift, &
-       cost_total, cost_sum_a, cost_sum_aa, density)
-    class(rom_objective_config_t), intent(in) :: this
-    type(rom_basis_t), intent(in) :: basis
-    type(rom_lift_t), intent(in) :: lift
-    real(kind=rp), intent(in) :: cost_total
-    type(vector_t), intent(in) :: cost_sum_a
-    type(vector_t), intent(inout) :: density
-    type(matrix_t), intent(in) :: cost_sum_aa
-    type(vector_t), pointer :: lift_square, direct, masked_direct, mode_sum
-    type(vector_t), pointer :: product, component_sum
-    integer :: n, r, lift_square_index, direct_index, masked_index
-    integer :: mode_sum_index, product_index, component_sum_index
-    integer :: i, j, c
-
-    if (.not. this%has_brinkman) return
-    n = density%size(); r = size(basis%velocity_modes,2)
-    if (n /= lift%velocity_vectors(1)%size() .or. cost_sum_a%size() /= r .or. &
-         cost_sum_aa%get_nrows() /= r .or. cost_sum_aa%get_ncols() /= r) &
-         call neko_error('Brinkman direct design derivative shape mismatch')
-    call neko_scratch_registry%request_vector(lift_square,lift_square_index,n,.true.)
-    call neko_scratch_registry%request_vector(direct,direct_index,n,.true.)
-    call neko_scratch_registry%request_vector(masked_direct,masked_index,n,.true.)
-    call neko_scratch_registry%request_vector(mode_sum,mode_sum_index,n,.true.)
-    call neko_scratch_registry%request_vector(product,product_index,n,.true.)
-    call neko_scratch_registry%request_vector(component_sum,component_sum_index,n,.true.)
-    call vector_vdot3(lift_square,lift%velocity_vectors(1),lift%velocity_vectors(2), &
-         lift%velocity_vectors(3),lift%velocity_vectors(1),lift%velocity_vectors(2), &
-         lift%velocity_vectors(3))
-    call vector_cmult2(direct,lift_square,cost_total)
-    do c = 1,3
-       mode_sum = 0.0_rp
-       do j = 1,r
-          call vector_add2s2(mode_sum,basis%velocity_modes(c,j),cost_sum_a%x(j))
-       end do
-       call vector_col3(component_sum,lift%velocity_vectors(c),mode_sum)
-       call vector_add2s2(direct,component_sum,2.0_rp)
-    end do
-    do j = 1,r
-       do c = 1,r
-          component_sum = 0.0_rp
-          call vector_col3(component_sum,basis%velocity_modes(1,j),basis%velocity_modes(1,c))
-          call vector_col3(product,basis%velocity_modes(2,j),basis%velocity_modes(2,c))
-          call vector_add2(component_sum,product)
-          call vector_col3(product,basis%velocity_modes(3,j),basis%velocity_modes(3,c))
-          call vector_add2(component_sum,product)
-          call vector_add2s2(direct,component_sum,cost_sum_aa%x(j,c))
-       end do
-    end do
-    call this%apply_brinkman_mask(direct,masked_direct)
-    call vector_cmult(masked_direct,0.5_rp/max(this%brinkman_domain,tiny(1.0_rp)))
-    call vector_add2(density,masked_direct)
-    call neko_scratch_registry%relinquish_vector([lift_square_index,direct_index, &
-         masked_index,mode_sum_index,product_index,component_sum_index])
-    nullify(lift_square,direct,masked_direct,mode_sum,product,component_sum)
-  end subroutine rom_objective_accumulate_direct_design_density
 
   !> Add viscous terms to the adaptive velocity-basis cotangent.
   subroutine rom_objective_accumulate_viscous_basis_cotangent(this,basis,lift, &

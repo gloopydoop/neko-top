@@ -3,6 +3,9 @@ module rom_objective_components
   use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
+  use vector_math, only: vector_vdot3, vector_add2s2, vector_col3, &
+       vector_add2, vector_cmult, vector_cmult2
+  use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
   use problem, only: problem_t
   use objective, only: objective_rom_definition_t
@@ -561,14 +564,75 @@ contains
     type(matrix_t), intent(in) :: cost_sum_aa
     type(vector_t), intent(inout) :: density
     if (this%has_direct_moments) then
-       call this%functional%accumulate_direct_design_density(basis,lift, &
+       call rom_brinkman_direct_design_density(this,basis,lift, &
             this%direct_cost_total,this%direct_cost_sum_a, &
             this%direct_cost_sum_aa,density)
     else
-       call this%functional%accumulate_direct_design_density(basis,lift, &
+       call rom_brinkman_direct_design_density(this,basis,lift, &
             cost_total,cost_sum_a,cost_sum_aa,density)
     end if
   end subroutine rom_quadratic_direct_density
+
+  !> Brinkman objective's direct derivative with respect to the design field.
+  !! Its temporal quadratic moments are supplied by the common functional
+  !! accumulator; this adapter owns the objective-specific spatial contraction.
+  subroutine rom_brinkman_direct_design_density(this, basis, lift, cost_total, &
+       cost_sum_a, cost_sum_aa, density)
+    class(rom_brinkman_objective_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: cost_total
+    type(vector_t), intent(in) :: cost_sum_a
+    type(matrix_t), intent(in) :: cost_sum_aa
+    type(vector_t), intent(inout) :: density
+    type(vector_t), pointer :: lift_square, direct, masked_direct, mode_sum
+    type(vector_t), pointer :: product, component_sum
+    integer :: n, r, lift_square_index, direct_index, masked_index
+    integer :: mode_sum_index, product_index, component_sum_index
+    integer :: j, c
+
+    n = density%size(); r = size(basis%velocity_modes,2)
+    if (n /= lift%velocity_vectors(1)%size() .or. cost_sum_a%size() /= r .or. &
+         cost_sum_aa%get_nrows() /= r .or. cost_sum_aa%get_ncols() /= r) &
+         call neko_error('Brinkman direct design derivative shape mismatch')
+    call neko_scratch_registry%request_vector(lift_square,lift_square_index,n,.true.)
+    call neko_scratch_registry%request_vector(direct,direct_index,n,.true.)
+    call neko_scratch_registry%request_vector(masked_direct,masked_index,n,.true.)
+    call neko_scratch_registry%request_vector(mode_sum,mode_sum_index,n,.true.)
+    call neko_scratch_registry%request_vector(product,product_index,n,.true.)
+    call neko_scratch_registry%request_vector(component_sum,component_sum_index,n,.true.)
+    call vector_vdot3(lift_square,lift%velocity_vectors(1),lift%velocity_vectors(2), &
+         lift%velocity_vectors(3),lift%velocity_vectors(1),lift%velocity_vectors(2), &
+         lift%velocity_vectors(3))
+    call vector_cmult2(direct,lift_square,cost_total)
+    do c = 1,3
+       mode_sum = 0.0_rp
+       do j = 1,r
+          call vector_add2s2(mode_sum,basis%velocity_modes(c,j),cost_sum_a%x(j))
+       end do
+       call vector_col3(component_sum,lift%velocity_vectors(c),mode_sum)
+       call vector_add2s2(direct,component_sum,2.0_rp)
+    end do
+    do j = 1,r
+       do c = 1,r
+          component_sum = 0.0_rp
+          call vector_col3(component_sum,basis%velocity_modes(1,j), &
+               basis%velocity_modes(1,c))
+          call vector_col3(product,basis%velocity_modes(2,j),basis%velocity_modes(2,c))
+          call vector_add2(component_sum,product)
+          call vector_col3(product,basis%velocity_modes(3,j),basis%velocity_modes(3,c))
+          call vector_add2(component_sum,product)
+          call vector_add2s2(direct,component_sum,cost_sum_aa%x(j,c))
+       end do
+    end do
+    call this%functional%apply_brinkman_mask(direct,masked_direct)
+    call vector_cmult(masked_direct,0.5_rp/max( &
+         this%functional%domain_value('brinkman_dissipation'),tiny(1.0_rp)))
+    call vector_add2(density,masked_direct)
+    call neko_scratch_registry%relinquish_vector([lift_square_index,direct_index, &
+         masked_index,mode_sum_index,product_index,component_sum_index])
+    nullify(lift_square,direct,masked_direct,mode_sum,product,component_sum)
+  end subroutine rom_brinkman_direct_design_density
 
   subroutine rom_viscous_no_direct_density(this,basis,lift,cost_total, &
        cost_sum_a,cost_sum_aa,density)
