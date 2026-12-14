@@ -52,12 +52,13 @@ module rom_objectives
   !> Integrated objective values and the Brinkman trajectory moments.
   type :: rom_objective_values_t
      real(kind=rp) :: objective = 0.0_rp
-     real(kind=rp) :: viscous = 0.0_rp
-     real(kind=rp) :: viscous_molecular = 0.0_rp
-     real(kind=rp) :: viscous_closure = 0.0_rp
-     real(kind=rp) :: brinkman = 0.0_rp
-     real(kind=rp) :: scalar_mixing = 0.0_rp
      real(kind=rp) :: cost_total = 0.0_rp
+     character(len=80), allocatable :: names(:)
+     real(kind=rp), allocatable :: values(:)
+   contains
+     procedure :: add => rom_objective_values_add
+     procedure :: get => rom_objective_values_get
+     procedure :: reset => rom_objective_values_reset
   end type rom_objective_values_t
 
   !> Reduced first and second moments for objective design pullbacks.
@@ -175,6 +176,57 @@ module rom_objectives
   end type rom_volume_constraint_t
 
 contains
+
+  subroutine rom_objective_values_add(this, name, value)
+    class(rom_objective_values_t), intent(inout) :: this
+    character(len=*), intent(in) :: name
+    real(kind=rp), intent(in) :: value
+    character(len=80), allocatable :: names(:)
+    real(kind=rp), allocatable :: values(:)
+    integer :: i, n
+    if (allocated(this%names)) then
+       do i = 1, size(this%names)
+          if (trim(this%names(i)) == trim(name)) then
+             this%values(i) = this%values(i)+value
+             return
+          end if
+       end do
+       n = size(this%names)
+    else
+       n = 0
+    end if
+    allocate(names(n+1),values(n+1))
+    if (n > 0) then
+       names(1:n) = this%names
+       values(1:n) = this%values
+    end if
+    names(n+1) = name
+    values(n+1) = value
+    call move_alloc(names,this%names)
+    call move_alloc(values,this%values)
+  end subroutine rom_objective_values_add
+
+  real(kind=rp) function rom_objective_values_get(this, name) result(value)
+    class(rom_objective_values_t), intent(in) :: this
+    character(len=*), intent(in) :: name
+    integer :: i
+    value = 0.0_rp
+    if (.not. allocated(this%names)) return
+    do i = 1, size(this%names)
+       if (trim(this%names(i)) == trim(name)) then
+          value = this%values(i)
+          return
+       end if
+    end do
+  end function rom_objective_values_get
+
+  subroutine rom_objective_values_reset(this)
+    class(rom_objective_values_t), intent(inout) :: this
+    this%objective = 0.0_rp
+    this%cost_total = 0.0_rp
+    if (allocated(this%names)) deallocate(this%names)
+    if (allocated(this%values)) deallocate(this%values)
+  end subroutine rom_objective_values_reset
 
   !> Update the three objective coefficients as one owned configuration value.
   !! This operation is also useful to isolate weighted contributions in tests.
@@ -1125,7 +1177,7 @@ contains
     if (this%has_scalar_mixing .and. scalar_measure <= 0.0_rp) &
          call neko_error('ROM scalar mixing objective time window contains no timestep')
 
-    values = rom_objective_values_t()
+    call values%reset()
     viscous_quadratic_scale = eddy_viscosity%objective_quadratic_scale()
     running_gradient%x = 0.0_rp
     terminal_gradient%x = 0.0_rp
@@ -1159,11 +1211,11 @@ contains
           state_cost = molecular_cost
           if (eddy_viscosity%includes_objective()) &
                state_cost = state_cost+closure_cost
-          values%viscous_molecular = values%viscous_molecular+ &
-               dt*viscous_time_weight*molecular_cost
-          values%viscous_closure = values%viscous_closure+ &
-               dt*viscous_time_weight*closure_cost
-          values%viscous = values%viscous+dt*viscous_time_weight*state_cost
+          call values%add('viscous_dissipation_molecular', &
+               dt*viscous_time_weight*molecular_cost)
+          call values%add('viscous_dissipation_closure', &
+               dt*viscous_time_weight*closure_cost)
+          call values%add('viscous_dissipation',dt*viscous_time_weight*state_cost)
           values%objective = values%objective+dt*wv*state_cost
           call rom_quadratic_gradient(state%x,this%viscous_linear%x, &
                this%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
@@ -1187,7 +1239,8 @@ contains
           state_cost = rom_quadratic_value(state,this%brinkman_constant, &
                this%brinkman_linear,this%brinkman_quadratic, &
                this%brinkman_domain)
-          values%brinkman = values%brinkman+dt*brinkman_time_weight*state_cost
+          call values%add('brinkman_dissipation', &
+               dt*brinkman_time_weight*state_cost)
           values%objective = values%objective+dt*wb*state_cost
           call rom_quadratic_gradient(state%x,this%brinkman_linear%x, &
                this%brinkman_quadratic%x,this%brinkman_domain,state_gradient%x)
@@ -1217,7 +1270,7 @@ contains
           state_cost = rom_quadratic_value(state, &
                this%scalar_mixing_constant%x(1),this%scalar_mixing_linear, &
                this%scalar_mixing_quadratic,this%scalar_mixing_domain)
-          values%scalar_mixing = values%scalar_mixing+dt*scalar_time_weight*state_cost
+          call values%add('scalar_mixing',dt*scalar_time_weight*state_cost)
           values%objective = values%objective+dt*ws*state_cost
           call rom_quadratic_gradient(state%x,this%scalar_mixing_linear%x, &
                this%scalar_mixing_quadratic%x, &

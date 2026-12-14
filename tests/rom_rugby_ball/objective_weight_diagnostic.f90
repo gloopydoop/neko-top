@@ -96,9 +96,9 @@ program rom_objective_weight_diagnostic
   ! total and state forcing must be exactly zero.
   call problem%objective_config%configure_weights(0.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
-  raw_v = problem%objective_values%viscous
-  raw_b = problem%objective_values%brinkman
-  raw_s = problem%objective_values%scalar_mixing
+  raw_v = problem%objective_values%get('viscous_dissipation')
+  raw_b = problem%objective_values%get('brinkman_dissipation')
+  raw_s = problem%objective_values%get('scalar_mixing')
   if (min(raw_v, raw_b, raw_s) <= 0.0_rp) call neko_error( &
        'zero-weight objective did not retain a raw physical value')
   if (abs(objective) > 1.0e-14_rp) call neko_error( &
@@ -147,9 +147,9 @@ program rom_objective_weight_diagnostic
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('signed ROM objective weight failed linear superposition')
 
-  if (abs(problem%objective_values%viscous - raw_v) > 1.0e-14_rp .or. &
-       abs(problem%objective_values%brinkman - raw_b) > 1.0e-14_rp .or. &
-       abs(problem%objective_values%scalar_mixing - raw_s) > 1.0e-14_rp) call neko_error( &
+  if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
+       abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
+       abs(problem%objective_values%get('scalar_mixing') - raw_s) > 1.0e-14_rp) call neko_error( &
        'raw ROM objective accumulator was retained across evaluations')
 
   write(*,'(A,3(ES14.6,1X),A,ES14.6)') &

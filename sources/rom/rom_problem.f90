@@ -756,9 +756,9 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_evaluation_result_t), intent(out) :: result
     result%objective = this%objective_values%objective
-    result%scalar_mixing = this%objective_values%scalar_mixing
-    result%viscous = this%objective_values%viscous
-    result%brinkman = this%objective_values%brinkman
+    result%scalar_mixing = this%objective_values%get('scalar_mixing')
+    result%viscous = this%objective_values%get('viscous_dissipation')
+    result%brinkman = this%objective_values%get('brinkman_dissipation')
     result%scalar_mixing_weight = &
          this%objective_config%weight_value('scalar_mixing')
     result%viscous_weight = &
@@ -2221,9 +2221,9 @@ contains
     real(kind=rp), intent(in) :: mma_seconds
     type(rom_output_diagnostics_t) :: diagnostics
 
-    diagnostics%scalar_mixing = this%objective_values%scalar_mixing
-    diagnostics%viscous = this%objective_values%viscous
-    diagnostics%brinkman = this%objective_values%brinkman
+    diagnostics%scalar_mixing = this%objective_values%get('scalar_mixing')
+    diagnostics%viscous = this%objective_values%get('viscous_dissipation')
+    diagnostics%brinkman = this%objective_values%get('brinkman_dissipation')
     diagnostics%adaptive_strong_divergence = this%adaptive_strong_divergence
     diagnostics%adaptive_weak_continuity = this%adaptive_weak_continuity
     diagnostics%adaptive_boundary_residual = this%adaptive_boundary_residual
@@ -2232,8 +2232,10 @@ contains
     diagnostics%eddy_viscosity_requested = this%eddy_viscosity%requested_scale()
     diagnostics%eddy_viscosity_ratio = this%eddy_viscosity%effective_scale()
     diagnostics%eddy_viscosity_fit_error = this%eddy_viscosity%calibration_error()
-    diagnostics%viscous_molecular_value = this%objective_values%viscous_molecular
-    diagnostics%viscous_closure_value = this%objective_values%viscous_closure
+    diagnostics%viscous_molecular_value = &
+         this%objective_values%get('viscous_dissipation_molecular')
+    diagnostics%viscous_closure_value = &
+         this%objective_values%get('viscous_dissipation_closure')
     call this%output%write_inner_diagnostics(outer, inner, objective, constraint, &
          rom_forward_seconds, rom_adjoint_seconds, mma_seconds, diagnostics)
   end subroutine rom_problem_write_inner_diagnostics
