@@ -563,7 +563,7 @@ contains
           call neko_error('rom_mma supports exactly one passive scalar')
        end if
     end if
-    if (this%objectives%has_kind('scalar_mixing') .and. .not. this%has_scalar) then
+    if (this%objectives%requires_scalar_state() .and. .not. this%has_scalar) then
        call neko_error('scalar_mixing objective requires one passive scalar')
     end if
     ! Reset Neko before constructing the lift so its retained reference fields
@@ -743,17 +743,9 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_evaluation_result_t), intent(out) :: result
     result%objective = this%objective_values%objective
-    result%objective_values = this%objective_values
-    call result%objective_weights%reset()
-    if (this%objectives%has_kind('scalar_mixing')) &
-         call result%objective_weights%add('scalar_mixing', &
-         this%objectives%weight_value('scalar_mixing'))
-    if (this%objectives%has_kind('viscous_dissipation')) &
-         call result%objective_weights%add('viscous_dissipation', &
-         this%objectives%weight_value('viscous_dissipation'))
-    if (this%objectives%has_kind('brinkman_dissipation')) &
-         call result%objective_weights%add('brinkman_dissipation', &
-         this%objectives%weight_value('brinkman_dissipation'))
+    call this%objectives%get_evaluation_result( &
+         result%objective_values,result%objective_weights)
+    result%objective_values%objective = result%objective
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
 

@@ -38,6 +38,7 @@ module rom_objective_list
      procedure :: get_log_size => rom_objective_get_log_size
      procedure :: get_log_headers => rom_objective_get_log_headers
      procedure :: get_log_values => rom_objective_get_log_values
+     procedure :: requires_scalar_state => rom_objective_requires_scalar_state
      procedure :: get_weight => rom_objective_get_weight
      procedure :: get_window_start => rom_objective_get_window_start
      procedure :: prepare_masks => rom_objective_prepare_masks
@@ -75,6 +76,7 @@ module rom_objective_list
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
    contains
      procedure :: kind => rom_scalar_mixing_kind
+     procedure :: requires_scalar_state => rom_scalar_requires_state
   end type rom_scalar_mixing_objective_t
 
   type :: rom_objective_wrapper_t
@@ -94,6 +96,8 @@ module rom_objective_list
      procedure :: get_log_size => rom_objective_list_get_log_size
      procedure :: get_log_headers => rom_objective_list_get_log_headers
      procedure :: get_log_values => rom_objective_list_get_log_values
+     procedure :: requires_scalar_state => rom_objective_list_requires_scalar_state
+     procedure :: get_evaluation_result => rom_objective_list_get_evaluation_result
      procedure :: weight => rom_objective_list_weight
      procedure :: value => rom_objective_list_value
      procedure :: domain => rom_objective_list_domain
@@ -250,6 +254,16 @@ contains
     if (size(values) > 0) values(1) = this%values%get(this%kind())
     if (size(values) > 1) values(2) = this%get_weight()
   end subroutine rom_objective_get_log_values
+
+  logical function rom_objective_requires_scalar_state(this)
+    class(rom_objective_t), intent(in) :: this
+    rom_objective_requires_scalar_state = .false.
+  end function rom_objective_requires_scalar_state
+
+  logical function rom_scalar_requires_state(this)
+    class(rom_scalar_mixing_objective_t), intent(in) :: this
+    rom_scalar_requires_state = .true.
+  end function rom_scalar_requires_state
 
   real(kind=rp) function rom_objective_get_weight(this)
     class(rom_objective_t), intent(in) :: this
@@ -476,6 +490,33 @@ contains
        first = last+1
     end do
   end subroutine rom_objective_list_get_log_values
+
+  logical function rom_objective_list_requires_scalar_state(this)
+    class(rom_objective_list_t), intent(in) :: this
+    integer :: i
+    rom_objective_list_requires_scalar_state = .false.
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       rom_objective_list_requires_scalar_state = &
+            rom_objective_list_requires_scalar_state .or. &
+            this%items(i)%objective%requires_scalar_state()
+    end do
+  end function rom_objective_list_requires_scalar_state
+
+  subroutine rom_objective_list_get_evaluation_result(this, values, weights)
+    class(rom_objective_list_t), intent(in) :: this
+    type(rom_objective_values_t), intent(out) :: values, weights
+    integer :: i
+    character(len=32) :: kind
+    call values%reset()
+    call weights%reset()
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       kind = this%items(i)%objective%kind()
+       call values%add(trim(kind),this%items(i)%objective%values%get(kind))
+       call weights%add(trim(kind),this%items(i)%objective%get_weight())
+    end do
+  end subroutine rom_objective_list_get_evaluation_result
 
   real(kind=rp) function rom_objective_list_weight(this, index)
     class(rom_objective_list_t), intent(in) :: this
