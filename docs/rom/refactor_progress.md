@@ -1,5 +1,19 @@
 # ROM refactor progress ledger
 
+## Active specification checklist
+
+Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTURAL_REFACTOR.md). Status reflects the actual live source; items remain open until the architectural outcome and required verification are both demonstrated.
+
+- [ ] §§2–3, 8–10: polymorphic objective instances reuse initialized FOM definitions; objective assembly/sensitivity is instance-owned; general problem, operators, optimizer and sensitivity are objective-agnostic; duplicate production constraints removed. **OPEN**
+- [ ] §§4–5: active polymorphic closure list/factory; residual, BDF1 and adjoint consume generic closure terms/auxiliary state; absent quadratic terms use no cubic zero storage. **OPEN**
+- [ ] §§6–7: transformations own their complete operations without concrete branching in basis/general routines; spatial representation ownership, sharing and invalidation are evidenced. **OPEN**
+- [ ] §§11–13: canonical configuration ownership and listed defects corrected; optimizer, diagnostics and output are component-driven and generic; public interfaces are cohesive. **OPEN**
+- [ ] §14: local/global/replicated contraction and MPI contracts are explicit and consistent across backends. **OPEN**
+- [ ] §§16–17: each architectural acceptance test is demonstrated on final source; preserved numerical contracts pass focused and integrated verification. **OPEN**
+- [ ] §19: final design-review questions answered against final source with exact limitations, source references and test evidence. **OPEN**
+
+First implementation package: objective abstraction and functional ownership, including removal of general objective-specific dependencies and reuse of existing constraint machinery. The working tree began with user-provided untracked assets; these are to be preserved. Specification and instruction updates are committed separately before implementation.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
