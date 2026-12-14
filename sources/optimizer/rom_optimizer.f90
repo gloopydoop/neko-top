@@ -75,7 +75,7 @@ module rom_optimizer
      real(kind=rp) :: full_order_seconds = 0.0_rp
      real(kind=rp) :: design_mapping_seconds = 0.0_rp
      real(kind=rp) :: reconstruction_output_seconds = 0.0_rp
-     real(kind=rp) :: performance_values(34) = 0.0_rp
+     real(kind=rp) :: performance_values(33) = 0.0_rp
    contains
      procedure, pass(this) :: init_from_json => rom_optimizer_init_from_json
      procedure, pass(this) :: free => rom_optimizer_free
@@ -163,7 +163,7 @@ contains
     call design%get_values(this%base_x)
     call this%mma%init(this%base_x, design%size(), problem%get_n_constraints(), &
          solver_parameters, this%mma_scale, this%mma_auto_scale)
-    if (this%enable_output) call rom_optimizer_init_log(this)
+    if (this%enable_output) call rom_optimizer_init_log(this, problem)
     call this%init_base('ROM_MMA', max_iterations)
   end subroutine rom_optimizer_init_from_json
 
@@ -272,9 +272,11 @@ contains
     type(vector_t) :: d, probe, directional_gradient, exact_density
     type(rom_evaluation_result_t) :: evaluation
     type(rom_optimizer_policy_t) :: rom_policy
-    real(kind=rp) :: steps(4), values(4,2), base(4), deriv(4), dot, true_dot
+    real(kind=rp) :: steps(4), dot, true_dot
     real(kind=rp) :: exact_dot, t, value, taylor_remainder
+    real(kind=rp), allocatable :: values(:,:), base(:), deriv(:), objective_logs(:)
     real(kind=rp), allocatable :: state(:)
+    character(len=256), allocatable :: objective_headers(:)
     integer :: mode, mode_count, level, sample, unit, ios
     logical :: exists, saved_frozen
     character(len=:), allocatable :: path, directory
@@ -319,8 +321,11 @@ contains
        call design%map_backward(density)
     end if
     call this%rom_problem%get_evaluation_result(evaluation)
-    base = [f0, evaluation%objective_values%get('scalar_mixing'), &
-         evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation')]
+    call rom_optimizer_get_rom_objectives(this%rom_problem, &
+         objective_headers, objective_logs)
+    allocate(base(size(objective_logs)+1), values(size(objective_logs)+1,2), &
+         deriv(size(objective_logs)+1))
+    base = [f0, objective_logs]
     directory = trim(this%rom_problem%get_output_root())//'/diagnostic_audit'
     if (pe_rank == 0) then
        call mkdir(trim(this%rom_problem%get_output_root()))
@@ -332,15 +337,20 @@ contains
        open(newunit=unit, file=path, status='unknown', position='append', &
             action='write', iostat=ios)
        if (ios /= 0) call neko_error('cannot open MMA directional audit')
-       if (.not. exists) write(unit,'(A)') &
-            'outer,sensitivity_source,mode,h,total_fd,mixing_fd,viscous_fd,brinkman_fd,'// &
-            'selected_mma_gradient_dot_step,'// &
-            'selected_directional_dot_step,exact_algebraic_audit_enabled,'// &
-            'exact_algebraic_unverified_dot_step,'// &
-            'total_at_0,mixing_at_0,viscous_at_0,brinkman_at_0,'// &
-            'total_at_h,mixing_at_h,viscous_at_h,brinkman_at_h,'// &
-            'total_at_2h,mixing_at_2h,viscous_at_2h,brinkman_at_2h,'// &
-            'taylor_remainder_at_h'
+       if (.not. exists) then
+          write(unit,'(A)',advance='no') &
+               'outer,sensitivity_source,mode,h,total_fd'
+          call rom_optimizer_append_objective_headers(unit, objective_headers, '_fd')
+          write(unit,'(A)',advance='no') &
+               ',selected_mma_gradient_dot_step,selected_directional_dot_step,'// &
+               'exact_algebraic_audit_enabled,exact_algebraic_unverified_dot_step,total_at_0'
+          call rom_optimizer_append_objective_headers(unit, objective_headers, '_at_0')
+          write(unit,'(A)',advance='no') ',total_at_h'
+          call rom_optimizer_append_objective_headers(unit, objective_headers, '_at_h')
+          write(unit,'(A)',advance='no') ',total_at_2h'
+          call rom_optimizer_append_objective_headers(unit, objective_headers, '_at_2h')
+          write(unit,'(A)') ',taylor_remainder_at_h'
+       end if
        close(unit)
     end if
     call this%rom_problem%begin_basis_fd_diagnostic(saved_frozen)
@@ -370,9 +380,12 @@ contains
              call design%update_design(probe)
              call this%rom_problem%compute(design, value, final_state=state)
              call this%rom_problem%get_evaluation_result(evaluation)
+             call rom_optimizer_get_rom_objectives(this%rom_problem, &
+                  objective_headers, objective_logs)
              if (allocated(state)) deallocate(state)
-             values(:,sample) = [value, evaluation%objective_values%get('scalar_mixing'), &
-                  evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation')]
+             if (size(objective_logs)+1 /= size(values,1)) &
+                  call neko_error('ROM objective log size changed during directional audit')
+             values(:,sample) = [value, objective_logs]
           end do
           deriv = (-3.0_rp*base + 4.0_rp*values(:,1) - values(:,2))/(2.0_rp*t)
           taylor_remainder = values(1,1) - base(1) - t*true_dot
@@ -380,8 +393,10 @@ contains
              open(newunit=unit, file=path, status='old', position='append', action='write', iostat=ios)
              if (ios /= 0) call neko_error('cannot append MMA directional audit')
              write(unit,'(*(G0,:,","))') outer, trim(evaluation%sensitivity_source), &
-                  trim(mode_name), t, deriv, dot, true_dot, this%audit_exact_algebraic, &
-                  exact_dot, base, values, taylor_remainder
+                  trim(mode_name), t, deriv(1), deriv(2:), dot, true_dot, &
+                  this%audit_exact_algebraic, exact_dot, base(1), base(2:), &
+                  values(1,1), values(2:,1), values(1,2), values(2:,2), &
+                  taylor_remainder
              close(unit)
           end if
        end do
@@ -389,6 +404,7 @@ contains
     call this%rom_problem%end_basis_fd_diagnostic(saved_frozen)
     ! The caller updates to x1 and recomputes the forward/adjoint cache next.
     call design%update_design(x1)
+    deallocate(objective_headers, objective_logs, base, values, deriv)
     call d%free(); call probe%free(); call directional_gradient%free()
   end subroutine rom_optimizer_lagged_fd
 
@@ -425,12 +441,7 @@ contains
     real(kind=rp) :: exact_gradient_error, projected_gradient_error
     real(kind=rp) :: reference_objective, rom_reference_objective
     real(kind=rp) :: predicted_improvement, actual_improvement
-    real(kind=rp) :: rom_scalar_before, rom_scalar_after
-    real(kind=rp) :: rom_viscous_before, rom_viscous_after
-    real(kind=rp) :: rom_brinkman_before, rom_brinkman_after
     real(kind=rp) :: rom_objective_before
-    real(kind=rp) :: fom_initial_scalar, fom_initial_viscous, fom_initial_brinkman
-    real(kind=rp) :: fom_candidate_scalar, fom_candidate_viscous, fom_candidate_brinkman
     real(kind=rp) :: selected_gradient_device_error
     real(kind=rp) :: selected_gradient_device_error_before
     real(kind=rp) :: initial_full_objective
@@ -442,6 +453,11 @@ contains
     real(kind=rp), allocatable :: initial_constraints(:)
     real(kind=rp), allocatable :: constraint_before(:)
     real(kind=rp), allocatable :: reference_log_values(:)
+    character(len=256), allocatable :: objective_log_headers(:)
+    real(kind=rp), allocatable :: objective_log_values(:)
+    real(kind=rp), allocatable :: objective_log_values_before(:)
+    real(kind=rp), allocatable :: fom_initial_objective_values(:)
+    real(kind=rp), allocatable :: fom_candidate_objective_values(:)
     integer :: reference_log_size
     logical :: reference_available
     type(rom_validation_metrics_t) :: validation_metrics
@@ -582,17 +598,13 @@ contains
        call fom_initial_raw%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_initial_constraint_gradient%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_initial_constraint_raw%copy_from(DEVICE_TO_HOST, sync=.true.)
-       fom_initial_scalar = 0.0_rp
-       fom_initial_viscous = 0.0_rp
-       fom_initial_brinkman = 0.0_rp
-       if (reference_available) then
-          fom_initial_scalar = rom_optimizer_log_value(reference_log_values, &
-               problem%get_log_header(.true.), 'scalar_mixing')
-          fom_initial_viscous = rom_optimizer_log_value(reference_log_values, &
-               problem%get_log_header(.true.), 'viscous_dissipation')
-          fom_initial_brinkman = rom_optimizer_log_value(reference_log_values, &
-               problem%get_log_header(.true.), 'brinkman_dissipation')
-       end if
+       call rom_optimizer_get_rom_objectives(this%rom_problem, &
+            objective_log_headers, objective_log_values)
+       allocate(fom_initial_objective_values(size(objective_log_headers)))
+       fom_initial_objective_values = 0.0_rp
+       if (reference_available .and. size(fom_initial_objective_values) > 0) &
+            fom_initial_objective_values = reference_log_values(2: &
+            1+size(fom_initial_objective_values))
     end if
 
     ! Evaluate the current design once before the first MMA update.  The
@@ -604,6 +616,8 @@ contains
     timer_start = real(MPI_WTIME(), rp)
     call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
     call this%rom_problem%get_evaluation_result(evaluation)
+    call rom_optimizer_get_rom_objectives(this%rom_problem, &
+         objective_log_headers, objective_log_values)
     this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
     rom_reference_objective = rom_objective
     call rom_optimizer_check_finite_scalar('initial ROM objective', rom_objective)
@@ -681,17 +695,13 @@ contains
             projected_gradient, fom_initial_gradient)
        call this%audit%write_objective_comparison('reference', rom_outer, 0, &
             trim(audit_design_file), &
-            rom_objective, evaluation%objective_values%get('scalar_mixing'), &
-            evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
-            initial_full_objective, fom_initial_scalar, fom_initial_viscous, &
-            fom_initial_brinkman)
+            rom_objective, objective_log_headers, objective_log_values, &
+            initial_full_objective, fom_initial_objective_values)
        call this%mma%KKT(x, df0dx, fval, dfdx)
        constraint_before = fval%x
        call this%audit%write_step(rom_outer, 0, x, x, exact_gradient, projected_gradient, &
-            df0dx, rom_objective, rom_objective, evaluation%objective_values%get('scalar_mixing'), &
-            evaluation%objective_values%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
-            evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
-            evaluation%objective_values%get('brinkman_dissipation'), constraint_before, constraint_before, &
+            df0dx, rom_objective, rom_objective, objective_log_headers, &
+            objective_log_values, objective_log_values, constraint_before, constraint_before, &
             this%mma%get_residumax(), this%mma%get_residunorm(), &
             selected_gradient_device_error)
     end if
@@ -767,6 +777,12 @@ contains
        if (.not. audit_active) call fom_initial_gradient%free()
        if (allocated(initial_constraints)) deallocate(initial_constraints)
        if (allocated(constraint_before)) deallocate(constraint_before)
+       if (allocated(objective_log_headers)) deallocate(objective_log_headers)
+       if (allocated(objective_log_values)) deallocate(objective_log_values)
+       if (allocated(objective_log_values_before)) deallocate(objective_log_values_before)
+       if (allocated(fom_initial_objective_values)) deallocate(fom_initial_objective_values)
+       if (allocated(fom_candidate_objective_values)) deallocate(fom_candidate_objective_values)
+       if (allocated(reference_log_values)) deallocate(reference_log_values)
        return
     end if
 
@@ -780,9 +796,7 @@ contains
           call vector_copy(projected_density_before, projected_density)
           call vector_copy(exact_gradient_before, exact_gradient)
           call vector_copy(projected_gradient_before, projected_gradient)
-          rom_scalar_before = evaluation%objective_values%get('scalar_mixing')
-          rom_viscous_before = evaluation%objective_values%get('viscous_dissipation')
-          rom_brinkman_before = evaluation%objective_values%get('brinkman_dissipation')
+          objective_log_values_before = objective_log_values
           rom_objective_before = rom_objective
           selected_gradient_device_error_before = selected_gradient_device_error
           constraint_before = fval%x
@@ -813,6 +827,8 @@ contains
        timer_start = real(MPI_WTIME(), rp)
        call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
        call this%rom_problem%get_evaluation_result(evaluation)
+       call rom_optimizer_get_rom_objectives(this%rom_problem, &
+            objective_log_headers, objective_log_values)
        this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
        call rom_optimizer_check_finite_scalar('ROM objective', rom_objective)
        if (allocated(rom_state)) call rom_optimizer_check_finite_vector( &
@@ -864,10 +880,8 @@ contains
                exact_gradient, projected_density, projected_gradient, fval%x, dfdx)
           call this%audit%write_step(rom_outer, inner, xold, x, exact_gradient_before, &
                projected_gradient_before, selected_gradient_before, &
-               rom_objective_before, rom_objective, rom_scalar_before, &
-               evaluation%objective_values%get('scalar_mixing'), rom_viscous_before, &
-               evaluation%objective_values%get('viscous_dissipation'), rom_brinkman_before, &
-               evaluation%objective_values%get('brinkman_dissipation'), constraint_before, fval%x, &
+               rom_objective_before, rom_objective, objective_log_headers, &
+               objective_log_values_before, objective_log_values, constraint_before, fval%x, &
                this%mma%get_residumax(), this%mma%get_residunorm(), &
                selected_gradient_device_error_before)
           selected_gradient_device_error_before = selected_gradient_device_error
@@ -992,13 +1006,13 @@ contains
        call fom_candidate_gradient%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_candidate_constraint_raw%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_candidate_constraint_gradient%copy_from(DEVICE_TO_HOST, sync=.true.)
-       call problem%get_log_values(reference_log_values, .true.)
-       fom_candidate_scalar = rom_optimizer_log_value(reference_log_values, &
-            problem%get_log_header(.true.), 'scalar_mixing')
-       fom_candidate_viscous = rom_optimizer_log_value(reference_log_values, &
-            problem%get_log_header(.true.), 'viscous_dissipation')
-       fom_candidate_brinkman = rom_optimizer_log_value(reference_log_values, &
-            problem%get_log_header(.true.), 'brinkman_dissipation')
+       call problem%get_log_values(reference_log_values, .false.)
+       if (allocated(fom_candidate_objective_values)) &
+            deallocate(fom_candidate_objective_values)
+       allocate(fom_candidate_objective_values(size(objective_log_headers)))
+       if (size(fom_candidate_objective_values) > 0) &
+            fom_candidate_objective_values = reference_log_values(2: &
+            1+size(fom_candidate_objective_values))
        call fom_candidate_constraints%copy_from(DEVICE_TO_HOST, sync=.true.)
        fom_candidate_constraints%x = actual_constraints
        call this%audit%write_full_evaluation(rom_outer, this%inner_iterations, x, &
@@ -1011,9 +1025,8 @@ contains
             rom_outer, this%inner_iterations
        call this%audit%write_objective_comparison('candidate', rom_outer, &
             this%inner_iterations, trim(audit_design_file), rom_objective, &
-            evaluation%objective_values%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
-            evaluation%objective_values%get('brinkman_dissipation'), actual_objective, fom_candidate_scalar, &
-            fom_candidate_viscous, fom_candidate_brinkman)
+            objective_log_headers, objective_log_values, actual_objective, &
+            fom_candidate_objective_values)
        call this%audit%finite_difference(rom_outer, this%rom_problem, design, old_design, &
             x, exact_gradient_reference, projected_gradient_reference, first_update)
     end if
@@ -1088,6 +1101,11 @@ contains
     if (allocated(predicted_constraints)) deallocate(predicted_constraints)
     if (allocated(actual_constraints)) deallocate(actual_constraints)
     if (allocated(reference_log_values)) deallocate(reference_log_values)
+    if (allocated(objective_log_headers)) deallocate(objective_log_headers)
+    if (allocated(objective_log_values)) deallocate(objective_log_values)
+    if (allocated(objective_log_values_before)) deallocate(objective_log_values_before)
+    if (allocated(fom_initial_objective_values)) deallocate(fom_initial_objective_values)
+    if (allocated(fom_candidate_objective_values)) deallocate(fom_candidate_objective_values)
   end function rom_optimizer_step
 
 
@@ -1110,34 +1128,59 @@ contains
   !! invoked only once before the outer loop and once after each outer step.
   !! ROM inner iterations are evaluated inside `rom_optimizer_step`, so they
   !! need an explicitly ordered record stream of their own.
-  subroutine rom_optimizer_init_log(this)
+  subroutine rom_optimizer_init_log(this, problem)
     class(rom_optimizer_t), intent(inout) :: this
+    class(problem_t), intent(in) :: problem
     integer :: ios, header_unit, version
     logical :: exists
     integer(kind=8) :: file_size
     character(len=4096) :: performance_header, expected_performance_header
     character(len=64) :: performance_filename
+    character(len=256), allocatable :: objective_headers(:)
+    character(len=:), allocatable :: history_header
+    character(len=4096) :: saved_history_header
+    integer :: i
 
     if (pe_rank /= 0) return
     file_size = 0
     inquire(file='optimization_data.csv', exist=exists, size=file_size, iostat=ios)
     if (ios /= 0) call neko_error('could not inspect ROM optimization_data.csv')
+    allocate(objective_headers(this%rom_problem%objectives%get_log_size()))
+    call this%rom_problem%objectives%get_log_headers(objective_headers)
+    if (problem%get_log_size(.false.) /= size(objective_headers)+1) &
+         call neko_error('FOM and ROM objective log sizes do not match')
+    call rom_optimizer_validate_objective_headers(problem, objective_headers)
+    history_header = 'phase,outer_iteration,inner_iteration,source,total_objective'
+    do i = 1, size(objective_headers)
+       history_header = history_header//','//trim(objective_headers(i))
+    end do
+    history_header = history_header// &
+         ',constraint_value,normalised_design_volume,max_design_change,'// &
+         'norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
+         'mma_seconds,full_order_seconds,status'
     open(newunit=header_unit, file='optimization_data.csv', &
          status='unknown', position='append', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM optimization_data.csv')
     if (.not. exists .or. file_size == 0) then
-       write(header_unit, '(A)', iostat=ios) &
-            'phase,outer_iteration,inner_iteration,source,total_objective,'// &
-            'scalar_mixing,scalar_mixing.weight,'// &
-            'viscous_dissipation,viscous_dissipation.weight,'// &
-            'brinkman_dissipation,brinkman_dissipation.weight,'// &
-            'volume_constraint,volume_constraint.volume,max_design_change,'// &
-            'norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
-            'mma_seconds,full_order_seconds,status'
+       write(header_unit, '(A)', iostat=ios) history_header
        if (ios /= 0) call neko_error('could not write ROM optimization_data.csv header')
+    else
+       close(header_unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
+       open(newunit=header_unit, file='optimization_data.csv', &
+            status='old', action='read', iostat=ios)
+       if (ios /= 0) call neko_error('could not inspect ROM optimization_data.csv header')
+       read(header_unit, '(A)', iostat=ios) saved_history_header
+       close(header_unit)
+       if (ios /= 0 .or. trim(saved_history_header) /= trim(history_header)) &
+            call neko_error('incompatible ROM optimization_data.csv header')
+       open(newunit=header_unit, file='optimization_data.csv', &
+            status='old', position='append', action='write', iostat=ios)
+       if (ios /= 0) call neko_error('could not reopen ROM optimization_data.csv')
     end if
     close(header_unit, iostat=ios)
     if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
+    deallocate(objective_headers)
     this%rom_log_initialized = .true.
     expected_performance_header = &
          'outer_iteration,inner_iteration,basis_adaptation_seconds,'// &
@@ -1152,7 +1195,7 @@ contains
          'device_global_contraction_bytes,host_collective_seconds,'// &
          'device_global_contraction_seconds,velocity_mode_cotangent_seconds,'// &
          'scalar_mode_cotangent_seconds,derivative_transpose_seconds,'// &
-         'basis_transform_pullback_seconds,projected_tensor_cache_hit,scalar_mixing_cache_hit,'// &
+         'basis_transform_pullback_seconds,projected_tensor_cache_hit,'// &
          'scalar_transport_cache_hit,scalar_transport_cache_build_outer_seconds,'// &
          'potential_construction_outer_seconds,potential_poisson_solves_outer,'// &
          'potential_transform_seconds,potential_transpose_seconds'
@@ -1205,37 +1248,29 @@ contains
     integer, intent(in) :: iter
     class(problem_t), intent(inout) :: problem
     real(kind=rp), allocatable :: values(:)
-    real(kind=rp) :: total, scalar_mixing, scalar_mixing_weight
-    real(kind=rp) :: viscous, viscous_weight, brinkman, brinkman_weight
+    real(kind=rp) :: total
     real(kind=rp) :: constraint, volume
-    integer :: n
-    character(len=:), allocatable :: header
+    integer :: n, objective_log_size
 
     if (.not. this%rom_log_initialized) return
     n = problem%get_log_size(.true.)
+    objective_log_size = problem%get_log_size(.false.)
     allocate(values(n))
     call problem%get_log_values(values, .true.)
 
     total = values(1)
-    header = problem%get_log_header(.true.)
-    scalar_mixing = rom_optimizer_log_value(values, header, 'scalar_mixing')
-    scalar_mixing_weight = rom_optimizer_log_value(values, header, 'scalar_mixing.weight')
-    viscous = rom_optimizer_log_value(values, header, 'viscous_dissipation')
-    viscous_weight = rom_optimizer_log_value(values, header, 'viscous_dissipation.weight')
-    brinkman = rom_optimizer_log_value(values, header, 'brinkman_dissipation')
-    brinkman_weight = rom_optimizer_log_value(values, header, 'brinkman_dissipation.weight')
-    constraint = rom_optimizer_log_value(values, header, 'volume_constraint')
-    volume = rom_optimizer_log_value(values, header, 'volume_constraint.volume')
+    constraint = rom_optimizer_log_value(values, &
+         problem%get_log_header(.true.), 'volume_constraint')
+    volume = rom_optimizer_log_value(values, &
+         problem%get_log_header(.true.), 'volume_constraint.volume')
     if (this%unconstrained_problem) then
        constraint = -1.0_rp
        volume = 0.0_rp
     end if
     call rom_optimizer_write_record(this, 'outer', iter, 0, 'full_order', &
-         total, scalar_mixing, scalar_mixing_weight, viscous, viscous_weight, &
-         brinkman, brinkman_weight, constraint, volume, 0.0_rp, 0.0_rp, &
+         total, values(2:objective_log_size), constraint, volume, 0.0_rp, 0.0_rp, &
          0.0_rp, this%full_order_seconds, this%last_validation_status)
     deallocate(values)
-    deallocate(header)
   end subroutine rom_optimizer_write_outer
 
   !> Write one reduced inner-MMA record after its ROM objective evaluation.
@@ -1250,11 +1285,11 @@ contains
     real(kind=rp), intent(in) :: objective
     real(kind=rp), intent(in) :: constraints(:)
     real(kind=rp) :: constraint, volume
-    type(rom_evaluation_result_t) :: evaluation
     type(rom_optimizer_policy_t) :: rom_policy
+    character(len=256), allocatable :: objective_headers(:)
+    real(kind=rp), allocatable :: objective_values(:)
 
     if (.not. this%rom_log_initialized) return
-    call this%rom_problem%get_evaluation_result(evaluation)
     call this%rom_problem%get_optimizer_policy(rom_policy)
     ! Inner records must describe the reduced candidate that was just
     ! evaluated.  The full-order problem is deliberately not queried here:
@@ -1267,23 +1302,21 @@ contains
     else
        volume = rom_policy%volume_limit - constraint
     end if
+    call rom_optimizer_get_rom_objectives(this%rom_problem, &
+         objective_headers, objective_values)
     if (inner == 0) then
        call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-            objective, evaluation%objective_values%get('scalar_mixing'), &
-            evaluation%objective_weights%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
-            evaluation%objective_weights%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
-            evaluation%objective_weights%get('brinkman_dissipation'), constraint, volume, &
+            objective, objective_values, constraint, volume, &
             this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
             0.0_rp, 'reference')
+       deallocate(objective_headers, objective_values)
        return
     end if
     call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-         objective, evaluation%objective_values%get('scalar_mixing'), &
-         evaluation%objective_weights%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
-         evaluation%objective_weights%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
-         evaluation%objective_weights%get('brinkman_dissipation'), constraint, volume, &
+         objective, objective_values, constraint, volume, &
          this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
          0.0_rp, 'not_validated')
+    deallocate(objective_headers, objective_values)
   end subroutine rom_optimizer_write_inner
 
   !> Record phase timings and assembly communication counters for one candidate.
@@ -1323,7 +1356,6 @@ contains
          rom_metrics%derivative_transpose_seconds, &
          rom_metrics%basis_transform_pullback_seconds, &
          rom_metrics%projected_tensor_cache_hit, &
-         rom_metrics%scalar_mixing_cache_hit, &
          rom_metrics%scalar_transport_cache_hit, &
          rom_metrics%scalar_transport_cache_build_seconds, &
          rom_metrics%potential_construction_seconds, &
@@ -1361,39 +1393,35 @@ contains
   !! @param inner Inner reduced iteration, or zero for an outer record.
   !! @param source Objective source (`full_order` or `rom`).
   !! @param total Weighted total objective.
-  !! @param scalar_mixing Unweighted scalar-mixing objective value.
-  !! @param scalar_mixing_weight Scalar-mixing objective weight.
-  !! @param viscous Unweighted viscous objective value.
-  !! @param viscous_weight Viscous objective weight.
-  !! @param brinkman Unweighted Brinkman objective value.
-  !! @param brinkman_weight Brinkman objective weight.
+  !! @param objective_values Ordered objective log entries, from the functional list.
   !! @param constraint Volume constraint value.
   !! @param volume Normalised design volume.
   !! @param status Validation status for the outer record.
   subroutine rom_optimizer_write_record(this, phase, outer, inner, source, &
-       total, scalar_mixing, scalar_mixing_weight, viscous, viscous_weight, &
-       brinkman, brinkman_weight, constraint, volume, rom_forward_seconds, &
+       total, objective_values, constraint, volume, rom_forward_seconds, &
        rom_adjoint_seconds, mma_seconds, full_order_seconds, status)
     class(rom_optimizer_t), intent(inout) :: this
     character(len=*), intent(in) :: phase, source, status
     integer, intent(in) :: outer, inner
-    real(kind=rp), intent(in) :: total, scalar_mixing, scalar_mixing_weight
-    real(kind=rp), intent(in) :: viscous, viscous_weight, brinkman, brinkman_weight
+    real(kind=rp), intent(in) :: total, objective_values(:)
     real(kind=rp), intent(in) :: constraint, volume, rom_forward_seconds
     real(kind=rp), intent(in) :: rom_adjoint_seconds, mma_seconds, full_order_seconds
-    integer :: ios, log_unit
+    integer :: ios, log_unit, i
 
     if (.not. this%rom_log_initialized) return
     open(newunit=log_unit, file='optimization_data.csv', status='old', &
          position='append', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM optimization_data.csv for append')
-    write(log_unit, &
-         '(A,",",I0,",",I0,",",A,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
-         'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
-         'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
-         'ES24.16,",",ES24.16,",",A)', iostat=ios) phase, outer, inner, &
-         source, total, scalar_mixing, scalar_mixing_weight, viscous, viscous_weight, &
-         brinkman, brinkman_weight, constraint, volume, this%max_design_change, &
+    write(log_unit, '(A,",",I0,",",I0,",",A,",",ES24.16)', &
+         advance='no', iostat=ios) phase, outer, inner, source, total
+    if (ios /= 0) call neko_error('could not write ROM optimization_data.csv')
+    do i = 1, size(objective_values)
+       write(log_unit, '(",",ES24.16)', advance='no', iostat=ios) objective_values(i)
+       if (ios /= 0) call neko_error('could not write ROM optimization_data.csv')
+    end do
+    write(log_unit, '(",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
+         'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",A)', &
+         iostat=ios) constraint, volume, this%max_design_change, &
          this%norm2_design_change, rom_forward_seconds, rom_adjoint_seconds, &
          mma_seconds, full_order_seconds, status
     if (ios /= 0) call neko_error('could not write ROM optimization_data.csv')
@@ -1406,9 +1434,9 @@ contains
     if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
   end subroutine rom_optimizer_write_record
 
-  !> Return one value from Neko's comma-separated objective/constraint log.
-  !! The full-order problem owns the ordering; searching its header avoids
-  !! assuming that a scalar objective is present or comes first.
+  !> Return one value from Neko's comma-separated functional log.
+  !! The full-order problem owns the ordering; this is used only for the
+  !! existing constraint summary columns, never to identify objective types.
   function rom_optimizer_log_value(values, header, label) result(value)
     real(kind=rp), intent(in) :: values(:)
     character(len=*), intent(in) :: header, label
@@ -1438,6 +1466,68 @@ contains
     end do
     if (column <= size(values)) value = values(column)
   end function rom_optimizer_log_value
+
+  !> Collect objective log data in polymorphic list order.
+  !! Each instance supplies its own headers and values, including its weight.
+  subroutine rom_optimizer_get_rom_objectives(rom, headers, values)
+    type(rom_problem_t), intent(in) :: rom
+    character(len=256), allocatable, intent(out) :: headers(:)
+    real(kind=rp), allocatable, intent(out) :: values(:)
+    integer :: n
+    n = rom%objectives%get_log_size()
+    allocate(headers(n), values(n))
+    call rom%objectives%get_log_headers(headers)
+    call rom%objectives%get_log_values(values)
+  end subroutine rom_optimizer_get_rom_objectives
+
+  !> Append functional log field names to an already open CSV header.
+  subroutine rom_optimizer_append_objective_headers(unit, headers, suffix)
+    integer, intent(in) :: unit
+    character(len=*), intent(in) :: headers(:), suffix
+    integer :: i, ios
+    do i = 1, size(headers)
+       write(unit, '(",",A)', advance='no', iostat=ios) &
+            trim(headers(i))//trim(suffix)
+       if (ios /= 0) call neko_error('could not write ROM objective audit header')
+    end do
+  end subroutine rom_optimizer_append_objective_headers
+
+  !> Ensure ROM instance logs align with the authoritative FOM list ordering.
+  subroutine rom_optimizer_validate_objective_headers(problem, rom_headers)
+    class(problem_t), intent(in) :: problem
+    character(len=*), intent(in) :: rom_headers(:)
+    character(len=:), allocatable :: fom_header
+    character(len=256) :: fom_name
+    integer :: i, first, comma, n
+    fom_header = problem%get_log_header(.false.)
+    first = index(fom_header, ',')
+    if (size(rom_headers) == 0) then
+       if (first /= 0) call neko_error('unexpected FOM objective log fields')
+       return
+    end if
+    if (first == 0) call neko_error('FOM objective log headers are missing')
+    first = first+1
+    do i = 1, size(rom_headers)
+       comma = index(fom_header(first:), ',')
+       if (i < size(rom_headers) .and. comma == 0) &
+            call neko_error('FOM objective log header count is too small')
+       if (comma == 0) then
+          n = len(fom_header)-first+1
+       else
+          n = comma-1
+       end if
+       if (n > len(fom_name)) call neko_error('FOM objective log header is too long')
+       fom_name = adjustl(fom_header(first:first+n-1))
+       if (trim(fom_name) /= trim(rom_headers(i))) &
+            call neko_error('FOM and ROM objective log ordering differs')
+       first = first+n
+       if (comma > 0) first = first+1
+    end do
+    if (first <= len(fom_header)) then
+       if (len_trim(fom_header(first:)) > 0) &
+            call neko_error('FOM objective log header has extra entries')
+    end if
+  end subroutine rom_optimizer_validate_objective_headers
 
   !> Write the ordered ROM/full-order history for one outer callback.
   subroutine rom_optimizer_write(this, iter, problem)

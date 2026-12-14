@@ -151,18 +151,6 @@ contains
        write(unit, '(A,I0,A)') '  "substeps": ', rom%substeps, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
             rom%basis%scalar_metric_weight, ','
-       write(unit, '(A,ES24.16,A)') '  "scalar_mixing_weight": ', &
-            rom%objectives%weight_value('scalar_mixing'), ','
-       write(unit, '(A,ES24.16,A)') '  "viscous_weight": ', &
-            rom%objectives%weight_value('viscous_dissipation'), ','
-       write(unit, '(A,ES24.16,A)') '  "brinkman_weight": ', &
-            rom%objectives%weight_value('brinkman_dissipation'), ','
-       write(unit, '(A,ES24.16,A)') '  "scalar_mixing_start": ', &
-            rom%objectives%window_start('scalar_mixing'), ','
-       write(unit, '(A,ES24.16,A)') '  "viscous_start": ', &
-            rom%objectives%window_start('viscous_dissipation'), ','
-       write(unit, '(A,ES24.16,A)') '  "brinkman_start": ', &
-            rom%objectives%window_start('brinkman_dissipation'), ','
        write(unit, '(A,I0,A)') '  "outer_max_iterations": ', &
             this%outer_max_iterations, ','
        write(unit, '(A,I0,A)') '  "inner_iterations": ', this%inner_iterations, ','
@@ -213,8 +201,6 @@ contains
             'gradient_projected_after,raw_density_before,raw_density_after,'// &
             'constraint_gradient_before,constraint_gradient_after,'// &
             'rom_objective_before,rom_objective_after,rom_objective_change,'// &
-            'rom_scalar_before,rom_scalar_after,rom_viscous_before,'// &
-            'rom_viscous_after,rom_brinkman_before,rom_brinkman_after,'// &
             'constraint_before,constraint_after,update_max,update_l2,'// &
             'g_exact_dot_update,g_projected_dot_update,g_mma_dot_update,'// &
             'kkt_max,kkt_l2,gradient_source,formulation,trial_rank,test_rank,'// &
@@ -254,11 +240,19 @@ contains
             status='replace', action='write', iostat=ios)
        if (ios /= 0) call neko_error('could not open ROM audit objective CSV')
        write(unit, '(A)') &
-            'point,outer_iteration,inner_iteration,design_file,rom_total,'// &
-            'rom_scalar_mixing,rom_viscous,rom_brinkman,full_order_total,'// &
-            'full_scalar_mixing,full_viscous,full_brinkman,rom_minus_full'
+            'point,outer_iteration,inner_iteration,design_file,objective,'// &
+            'rom_value,full_order_value,rom_minus_full'
        close(unit, iostat=ios)
        if (ios /= 0) call neko_error('could not close ROM audit CSV')
+
+       open(newunit=unit, &
+            file=trim(this%directory)//'/objective_transition.csv', &
+            status='replace', action='write', iostat=ios)
+       if (ios /= 0) call neko_error('could not open ROM objective transition CSV')
+       write(unit, '(A)') &
+            'outer_iteration,inner_iteration,objective,rom_before,rom_after,change'
+       close(unit, iostat=ios)
+       if (ios /= 0) call neko_error('could not close ROM objective transition CSV')
     end if
     call MPI_Barrier(NEKO_COMM)
   end subroutine rom_audit_init
@@ -341,9 +335,8 @@ contains
   !> Record one MMA transition, using gradients at the pre-update design.
   subroutine rom_audit_write_step(this, outer, inner, x_before, x_after, &
        gradient_exact_before, gradient_projected_before, gradient_mma_before, &
-       rom_objective_before, rom_objective_after, rom_scalar_before, &
-       rom_scalar_after, rom_viscous_before, rom_viscous_after, &
-       rom_brinkman_before, rom_brinkman_after, constraints_before, &
+       rom_objective_before, rom_objective_after, objective_headers, &
+       objective_before, objective_after, constraints_before, &
        constraints_after, kkt_max, kkt_l2, selected_gradient_device_error)
     class(rom_diagnostic_audit_t), intent(inout) :: this
     integer, intent(in) :: outer, inner
@@ -352,9 +345,8 @@ contains
     type(vector_t), intent(inout) :: gradient_projected_before
     type(vector_t), intent(inout) :: gradient_mma_before
     real(kind=rp), intent(in) :: rom_objective_before, rom_objective_after
-    real(kind=rp), intent(in) :: rom_scalar_before, rom_scalar_after
-    real(kind=rp), intent(in) :: rom_viscous_before, rom_viscous_after
-    real(kind=rp), intent(in) :: rom_brinkman_before, rom_brinkman_after
+    character(len=*), intent(in) :: objective_headers(:)
+    real(kind=rp), intent(in) :: objective_before(:), objective_after(:)
     real(kind=rp), intent(in) :: constraints_before(:), constraints_after(:)
     real(kind=rp), intent(in) :: kkt_max, kkt_l2, selected_gradient_device_error
     type(vector_t) :: delta, abs_delta
@@ -394,13 +386,14 @@ contains
          trim(tag_before)//'_raw_density_selected.bin', trim(tag)//'_raw_density_selected.bin', &
          trim(tag_before)//'_constraint_gradient.bin', trim(tag)//'_constraint_gradient.bin', &
          rom_objective_before, rom_objective_after, rom_objective_after-rom_objective_before, &
-         rom_scalar_before, rom_scalar_after, rom_viscous_before, rom_viscous_after, &
-         rom_brinkman_before, rom_brinkman_after, constraints_before(1), constraints_after(1), &
+         constraints_before(1), constraints_after(1), &
          update_max, update_l2, dot_exact, dot_projected, dot_mma, kkt_max, kkt_l2, &
          trim(this%gradient_source), trim(this%formulation), this%trial_rank, &
          this%test_rank, this%enriched_rank, this%dt, this%n_steps, &
          selected_gradient_device_error
     close(unit)
+    call rom_audit_write_objective_transition(this, outer, inner, &
+         objective_headers, objective_before, objective_after)
     call delta%free(); call abs_delta%free()
     call rom_audit_write_transition_barrier()
   end subroutine rom_audit_write_step
@@ -458,25 +451,51 @@ contains
     call rom_audit_write_transition_barrier()
   end subroutine rom_audit_write_gradient_comparison
 
-  !> Record matched ROM/full-order objective values and weighted components.
+  !> Record matched totals and each objective instance's functional log fields.
   subroutine rom_audit_write_objective_comparison(this, point, outer, inner, &
-       design_file, rom_total, rom_scalar, rom_viscous, rom_brinkman, full_total, &
-       full_scalar, full_viscous, full_brinkman)
+       design_file, rom_total, objective_headers, rom_values, full_total, full_values)
     class(rom_diagnostic_audit_t), intent(inout) :: this
     character(len=*), intent(in) :: point, design_file
     integer, intent(in) :: outer, inner
-    real(kind=rp), intent(in) :: rom_total, rom_scalar, rom_viscous, rom_brinkman
-    real(kind=rp), intent(in) :: full_total, full_scalar, full_viscous, full_brinkman
-    integer :: unit, ios
+    character(len=*), intent(in) :: objective_headers(:)
+    real(kind=rp), intent(in) :: rom_total, rom_values(:), full_total, full_values(:)
+    integer :: unit, ios, i
     if (.not. this%enabled .or. pe_rank /= 0) return
+    if (size(objective_headers) /= size(rom_values) .or. &
+         size(objective_headers) /= size(full_values)) &
+         call neko_error('ROM objective comparison log sizes differ')
     open(newunit=unit, file=trim(this%directory)//'/objective_comparison.csv', &
          status='old', position='append', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not append ROM audit objective CSV')
-    write(unit, '(*(G0,:,","))') trim(point), outer, inner, &
-         trim(design_file), rom_total, rom_scalar, rom_viscous, rom_brinkman, &
-         full_total, full_scalar, full_viscous, full_brinkman, rom_total-full_total
+    write(unit, '(*(G0,:,","))') trim(point), outer, inner, trim(design_file), &
+         'total_objective', rom_total, full_total, rom_total-full_total
+    do i = 1, size(objective_headers)
+       write(unit, '(*(G0,:,","))') trim(point), outer, inner, &
+            trim(design_file), trim(objective_headers(i)), rom_values(i), &
+            full_values(i), rom_values(i)-full_values(i)
+    end do
     close(unit)
   end subroutine rom_audit_write_objective_comparison
+
+  !> Write per-instance objective values without naming concrete functionals.
+  subroutine rom_audit_write_objective_transition(this, outer, inner, headers, before, after)
+    class(rom_diagnostic_audit_t), intent(in) :: this
+    integer, intent(in) :: outer, inner
+    character(len=*), intent(in) :: headers(:)
+    real(kind=rp), intent(in) :: before(:), after(:)
+    integer :: unit, ios, i
+    if (.not. this%enabled .or. pe_rank /= 0) return
+    if (size(headers) /= size(before) .or. size(headers) /= size(after)) &
+         call neko_error('ROM objective transition log sizes differ')
+    open(newunit=unit, file=trim(this%directory)//'/objective_transition.csv', &
+         status='old', position='append', action='write', iostat=ios)
+    if (ios /= 0) call neko_error('could not append ROM objective transition CSV')
+    do i = 1, size(headers)
+       write(unit, '(*(G0,:,","))') outer, inner, trim(headers(i)), &
+            before(i), after(i), after(i)-before(i)
+    end do
+    close(unit)
+  end subroutine rom_audit_write_objective_transition
 
   !> Run ROM-only central finite differences at the outer reference design.
   subroutine rom_audit_finite_difference(this, outer, rom, design, x_reference, &
