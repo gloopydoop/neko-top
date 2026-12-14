@@ -1,6 +1,6 @@
 !> Abstract ROM objective contracts and shared reduced quadratic adapter code.
 module rom_objective_components
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
   use json_file_module, only: json_file
@@ -12,12 +12,13 @@ module rom_objective_components
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
+  use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
   implicit none
   private
   public :: rom_objective_t, rom_quadratic_objective_t
   public :: rom_viscous_objective_t, rom_brinkman_objective_t
-  public :: rom_scalar_mixing_objective_t
+  public :: rom_scalar_mixing_objective_t, rom_scalar_objective_cache_t
   public :: rom_objective_values_t
 
   type, abstract :: rom_objective_t
@@ -78,6 +79,26 @@ module rom_objective_components
    contains
   end type rom_quadratic_objective_t
 
+  !> Revision key for the scalar-mixing functional's reduced coefficient cache.
+  !! The concrete scalar objective owns this state; governing operators have a
+  !! separate cache with its own lifetime and key.
+  type :: rom_scalar_objective_cache_t
+     private
+     logical :: valid = .false.
+     integer :: forward_rank = 0, test_rank = 0
+     integer(i8) :: basis_value_revision = -1_i8
+     integer(i8) :: basis_storage_revision = -1_i8
+     integer(i8) :: lift_revision = -1_i8
+     real(kind=rp) :: hit = 0.0_rp
+   contains
+     procedure, public :: can_reuse => rom_scalar_cache_can_reuse
+     procedure, public :: retain => rom_scalar_cache_retain
+     procedure, public :: invalidate => rom_scalar_cache_invalidate
+     procedure, public :: record_hit => rom_scalar_cache_record_hit
+     procedure, public :: get_hit => rom_scalar_cache_get_hit
+     procedure, public :: reset_hit => rom_scalar_cache_reset_hit
+  end type rom_scalar_objective_cache_t
+
   type, extends(rom_quadratic_objective_t) :: rom_viscous_objective_t
    contains
      procedure :: kind => rom_viscous_kind
@@ -103,6 +124,8 @@ module rom_objective_components
   end type rom_brinkman_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
+     private
+     type(rom_scalar_objective_cache_t) :: reduced_cache
    contains
      procedure :: kind => rom_scalar_mixing_kind
      procedure :: initialize => rom_scalar_mixing_initialize
@@ -113,6 +136,8 @@ module rom_objective_components
      procedure :: prepare_basis_cotangents => rom_scalar_prepare_basis_cotangents
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
+     procedure :: reset_scalar_cache_hit => rom_scalar_reset_cache_hit
+     procedure :: invalidate_cache => rom_scalar_invalidate_cache
   end type rom_scalar_mixing_objective_t
 
   abstract interface
@@ -181,6 +206,58 @@ module rom_objective_components
 
 contains
 
+  logical function rom_scalar_cache_can_reuse(this, forward_rank, test_rank, &
+       value_revision, storage_revision, lift_revision) result(reusable)
+    class(rom_scalar_objective_cache_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, test_rank
+    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
+    reusable = this%valid .and. this%forward_rank == forward_rank .and. &
+         this%test_rank == test_rank .and. &
+         this%basis_value_revision == value_revision .and. &
+         this%basis_storage_revision == storage_revision .and. &
+         this%lift_revision == lift_revision
+  end function rom_scalar_cache_can_reuse
+
+  subroutine rom_scalar_cache_retain(this, forward_rank, test_rank, eligible, &
+       value_revision, storage_revision, lift_revision)
+    class(rom_scalar_objective_cache_t), intent(inout) :: this
+    integer, intent(in) :: forward_rank, test_rank
+    logical, intent(in) :: eligible
+    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
+    this%valid = eligible
+    this%forward_rank = forward_rank
+    this%test_rank = test_rank
+    this%basis_value_revision = value_revision
+    this%basis_storage_revision = storage_revision
+    this%lift_revision = lift_revision
+  end subroutine rom_scalar_cache_retain
+
+  subroutine rom_scalar_cache_invalidate(this)
+    class(rom_scalar_objective_cache_t), intent(inout) :: this
+    this%valid = .false.
+    this%forward_rank = 0
+    this%test_rank = 0
+    this%basis_value_revision = -1_i8
+    this%basis_storage_revision = -1_i8
+    this%lift_revision = -1_i8
+  end subroutine rom_scalar_cache_invalidate
+
+  subroutine rom_scalar_cache_record_hit(this, hit)
+    class(rom_scalar_objective_cache_t), intent(inout) :: this
+    logical, intent(in) :: hit
+    this%hit = merge(1.0_rp,0.0_rp,hit)
+  end subroutine rom_scalar_cache_record_hit
+
+  real(kind=rp) function rom_scalar_cache_get_hit(this)
+    class(rom_scalar_objective_cache_t), intent(in) :: this
+    rom_scalar_cache_get_hit = this%hit
+  end function rom_scalar_cache_get_hit
+
+  subroutine rom_scalar_cache_reset_hit(this)
+    class(rom_scalar_objective_cache_t), intent(inout) :: this
+    this%hit = 0.0_rp
+  end subroutine rom_scalar_cache_reset_hit
+
   subroutine rom_objective_initialize_identity(this, definition)
     class(rom_objective_t), intent(inout) :: this
     type(objective_rom_definition_t), intent(in) :: definition
@@ -188,6 +265,7 @@ contains
          call neko_error('ROM objective factory returned a mismatched adapter')
     if (.not. definition%supported) call neko_error( &
          'unsupported FOM objective in ROM: '//trim(definition%kind))
+    call this%invalidate_cache()
     this%instance_name = definition%kind
     if (allocated(definition%name)) then
        if (len_trim(definition%name) > 0) this%instance_name = definition%name
@@ -250,8 +328,20 @@ contains
     type(rom_lift_t), intent(in) :: lift
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: constrained_enriched
+    integer :: forward_rank, test_rank
+    logical :: reuse_scalar, cache_eligible
+    forward_rank = operators%mass%get_nrows()
+    test_rank = merge(basis%test_rank(),0,constrained_enriched)
+    cache_eligible = NEKO_BCKND_DEVICE .eq. 0
+    reuse_scalar = cache_eligible .and. this%reduced_cache%can_reuse( &
+         forward_rank,test_rank,basis%scalar_value_revision, &
+         basis%scalar_storage_revision,lift%scalar_staging_revision)
+    call this%reduced_cache%record_hit(reuse_scalar)
     call this%functional%assemble_scalar_operators(operators,basis,weights, &
-         lift,constrained_enriched)
+         lift,constrained_enriched,reuse_scalar)
+    call this%reduced_cache%retain(forward_rank,test_rank,cache_eligible, &
+         basis%scalar_value_revision,basis%scalar_storage_revision, &
+         lift%scalar_staging_revision)
   end subroutine rom_scalar_assemble_operators
 
   subroutine rom_viscous_evaluate_trajectory(this, states, time_start, time_end, &
@@ -319,10 +409,10 @@ contains
 
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this
+    call this%invalidate_cache()
     call this%functional%free_masks()
     call this%functional%configure_presence(.false.,.false.,.false.)
     call this%functional%prepare_reduced_data(1,1,.false.)
-    call this%functional%invalidate_cache()
     call this%direct_cost_sum_a%free()
     call this%direct_cost_sum_aa%free()
     call this%basis_moments%free()
@@ -400,7 +490,6 @@ contains
 
   subroutine rom_objective_reset_scalar_cache_hit(this)
     class(rom_objective_t), intent(inout) :: this
-    call this%functional%reset_scalar_cache_hit()
   end subroutine rom_objective_reset_scalar_cache_hit
 
   subroutine rom_objective_record_evaluation(this, values, cost_sum_a, cost_sum_aa)
@@ -547,12 +636,12 @@ contains
 
   subroutine rom_objective_free_masks(this)
     class(rom_objective_t), intent(inout) :: this
+    call this%invalidate_cache()
     call this%functional%free_masks()
   end subroutine rom_objective_free_masks
 
   subroutine rom_objective_invalidate_cache(this)
     class(rom_objective_t), intent(inout) :: this
-    call this%functional%invalidate_cache()
   end subroutine rom_objective_invalidate_cache
 
   subroutine rom_objective_prepare_basis_cotangents(this, states, time_start, &
@@ -570,8 +659,18 @@ contains
 
   real(kind=rp) function rom_scalar_get_cache_hit(this)
     class(rom_scalar_mixing_objective_t), intent(in) :: this
-    rom_scalar_get_cache_hit = this%functional%get_scalar_cache_hit()
+    rom_scalar_get_cache_hit = this%reduced_cache%get_hit()
   end function rom_scalar_get_cache_hit
+
+  subroutine rom_scalar_reset_cache_hit(this)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    call this%reduced_cache%reset_hit()
+  end subroutine rom_scalar_reset_cache_hit
+
+  subroutine rom_scalar_invalidate_cache(this)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    call this%reduced_cache%invalidate()
+  end subroutine rom_scalar_invalidate_cache
 
   subroutine rom_viscous_prepare_basis_cotangents(this,states,time_start,dt, &
        n_steps,viscosity)

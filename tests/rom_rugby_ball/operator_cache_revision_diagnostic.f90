@@ -6,6 +6,7 @@ program rom_operator_cache_revision_diagnostic
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
   use rom_objectives, only: rom_objective_config_t
+  use rom_objective_components, only: rom_scalar_objective_cache_t
   use rom_assembly, only: rom_assemble_brinkman_petrov
   use rom_model, only: rom_model_t
   use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
@@ -14,6 +15,7 @@ program rom_operator_cache_revision_diagnostic
 
   type(rom_operators_t) :: operators
   type(rom_objective_config_t) :: objective_config
+  type(rom_scalar_objective_cache_t) :: scalar_objective_cache
   type(rom_model_t) :: model
   type(rom_adaptive_mode_cotangent_workspace_t) :: mode_cotangent_workspace
   type(rom_basis_t) :: basis
@@ -81,27 +83,27 @@ program rom_operator_cache_revision_diagnostic
        operators%can_reuse_scalar_transport(1,2,.true.,10_i8,20_i8,30_i8)) &
        error stop 'ROM scalar transport cache revision ownership check failed'
   call operators%invalidate_scalar_transport_cache()
-  call objective_config%retain_scalar_cache(2,3,.true.,10_i8,20_i8,30_i8)
-  if (.not. objective_config%can_reuse_scalar(2,3,10_i8,20_i8,30_i8) .or. &
-       objective_config%can_reuse_scalar(2,2,10_i8,20_i8,30_i8) .or. &
-       objective_config%can_reuse_scalar(1,3,10_i8,20_i8,30_i8) .or. &
-       objective_config%can_reuse_scalar(2,3,11_i8,20_i8,30_i8) .or. &
-       objective_config%can_reuse_scalar(2,3,10_i8,21_i8,30_i8) .or. &
-       objective_config%can_reuse_scalar(2,3,10_i8,20_i8,31_i8)) &
+  call scalar_objective_cache%retain(2,3,.true.,10_i8,20_i8,30_i8)
+  if (.not. scalar_objective_cache%can_reuse(2,3,10_i8,20_i8,30_i8) .or. &
+       scalar_objective_cache%can_reuse(2,2,10_i8,20_i8,30_i8) .or. &
+       scalar_objective_cache%can_reuse(1,3,10_i8,20_i8,30_i8) .or. &
+       scalar_objective_cache%can_reuse(2,3,11_i8,20_i8,30_i8) .or. &
+       scalar_objective_cache%can_reuse(2,3,10_i8,21_i8,30_i8) .or. &
+       scalar_objective_cache%can_reuse(2,3,10_i8,20_i8,31_i8)) &
        error stop 'ROM scalar mixing cache rank ownership check failed'
-  call objective_config%invalidate_cache()
-  if (objective_config%can_reuse_scalar(2,3,10_i8,20_i8,30_i8)) &
+  call scalar_objective_cache%invalidate()
+  if (scalar_objective_cache%can_reuse(2,3,10_i8,20_i8,30_i8)) &
        error stop 'ROM scalar mixing cache invalidation failed'
   call operators%record_projected_tensor_cache_hit(.true.)
-  call objective_config%record_scalar_cache_hit(.true.)
+  call scalar_objective_cache%record_hit(.true.)
   call operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
-  scalar_mixing_hit = objective_config%get_scalar_cache_hit()
+  scalar_mixing_hit = scalar_objective_cache%get_hit()
   if (projected_hit /= 1.0_rp .or. scalar_mixing_hit /= 1.0_rp) &
        error stop 'ROM operator cache hit metric recording failed'
   call operators%reset_cache_hit_metrics()
-  call objective_config%reset_scalar_cache_hit()
+  call scalar_objective_cache%reset_hit()
   call operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
-  scalar_mixing_hit = objective_config%get_scalar_cache_hit()
+  scalar_mixing_hit = scalar_objective_cache%get_hit()
   if (projected_hit /= 0.0_rp .or. scalar_mixing_hit /= 0.0_rp .or. &
        scalar_transport_hit /= 0.0_rp) &
        error stop 'ROM operator cache hit metric reset failed'

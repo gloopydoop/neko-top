@@ -3,7 +3,7 @@
 !! Pointwise data use vector_t and all pointwise products/contractions go
 !! through vector_math.  The reduced quadratic forms use matrix_t/vector_t.
 module rom_objectives
-  use num_types, only: rp, i8
+  use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
@@ -98,12 +98,6 @@ module rom_objectives
      type(matrix_t), private :: brinkman_quadratic, enriched_brinkman_cross
      type(vector_t), private :: brinkman_linear, enriched_brinkman_linear
      real(kind=rp), private :: brinkman_constant = 0.0_rp
-     logical, private :: scalar_cache_valid = .false.
-     integer, private :: scalar_cache_forward_rank = 0, scalar_cache_test_rank = 0
-     integer(i8), private :: scalar_cache_basis_value_revision = -1_i8
-     integer(i8), private :: scalar_cache_basis_storage_revision = -1_i8
-     integer(i8), private :: scalar_cache_lift_revision = -1_i8
-     real(kind=rp), private :: scalar_cache_hit = 0.0_rp
    contains
      procedure :: configure_viscous_definition => &
           rom_objective_configure_viscous_definition
@@ -152,12 +146,6 @@ module rom_objectives
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
-     procedure :: invalidate_cache => rom_objective_invalidate_cache
-     procedure :: can_reuse_scalar => rom_objective_can_reuse_scalar
-     procedure :: retain_scalar_cache => rom_objective_retain_scalar_cache
-     procedure :: record_scalar_cache_hit => rom_objective_record_scalar_cache_hit
-     procedure :: get_scalar_cache_hit => rom_objective_get_scalar_cache_hit
-     procedure :: reset_scalar_cache_hit => rom_objective_reset_scalar_cache_hit
      procedure :: accumulate_direct_design_density => &
           rom_objective_accumulate_direct_design_density
      procedure :: accumulate_viscous_basis_cotangent => &
@@ -509,23 +497,17 @@ contains
 
   !> Assemble scalar reduced coefficients and retain a revision-keyed cache.
   subroutine rom_objective_assemble_scalar_operators(this, operators, basis, &
-       weights, lift, forward_constrained_enriched)
+       weights, lift, forward_constrained_enriched, reuse_scalar)
     class(rom_objective_config_t), intent(inout) :: this
     type(rom_operators_t), intent(inout) :: operators
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights
     type(rom_lift_t), intent(in) :: lift
     logical, intent(in) :: forward_constrained_enriched
+    logical, intent(in) :: reuse_scalar
     integer :: r
-    logical :: reuse_scalar
 
     r = operators%mass%get_nrows()
-    reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         this%can_reuse_scalar(r, &
-         merge(basis%test_rank(),0,forward_constrained_enriched), &
-         basis%scalar_value_revision,basis%scalar_storage_revision, &
-         lift%scalar_staging_revision)
-    call this%record_scalar_cache_hit(reuse_scalar)
     call this%prepare_reduced_data(r, &
          merge(basis%test_rank(),0,forward_constrained_enriched), &
          forward_constrained_enriched,reuse_scalar)
@@ -540,64 +522,7 @@ contains
             basis%test_scalar_modes,this%scalar_reference_value, &
             this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
     end if
-    call this%retain_scalar_cache(r, &
-         merge(basis%test_rank(),0,forward_constrained_enriched), &
-         NEKO_BCKND_DEVICE .eq. 0,basis%scalar_value_revision, &
-         basis%scalar_storage_revision,lift%scalar_staging_revision)
   end subroutine rom_objective_assemble_scalar_operators
-
-  subroutine rom_objective_invalidate_cache(this)
-    class(rom_objective_config_t), intent(inout) :: this
-    this%scalar_cache_valid = .false.
-    this%scalar_cache_forward_rank = 0
-    this%scalar_cache_test_rank = 0
-    this%scalar_cache_basis_value_revision = -1_i8
-    this%scalar_cache_basis_storage_revision = -1_i8
-    this%scalar_cache_lift_revision = -1_i8
-  end subroutine rom_objective_invalidate_cache
-
-  logical function rom_objective_can_reuse_scalar(this, forward_rank, test_rank, &
-       value_revision, storage_revision, lift_revision) result(reusable)
-    class(rom_objective_config_t), intent(in) :: this
-    integer, intent(in) :: forward_rank, test_rank
-    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
-    reusable = this%scalar_cache_valid .and. &
-         this%scalar_cache_forward_rank == forward_rank .and. &
-         this%scalar_cache_test_rank == test_rank .and. &
-         this%scalar_cache_basis_value_revision == value_revision .and. &
-         this%scalar_cache_basis_storage_revision == storage_revision .and. &
-         this%scalar_cache_lift_revision == lift_revision
-  end function rom_objective_can_reuse_scalar
-
-  subroutine rom_objective_retain_scalar_cache(this, forward_rank, test_rank, eligible, &
-       value_revision, storage_revision, lift_revision)
-    class(rom_objective_config_t), intent(inout) :: this
-    integer, intent(in) :: forward_rank, test_rank
-    logical, intent(in) :: eligible
-    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
-    this%scalar_cache_valid = eligible
-    this%scalar_cache_forward_rank = forward_rank
-    this%scalar_cache_test_rank = test_rank
-    this%scalar_cache_basis_value_revision = value_revision
-    this%scalar_cache_basis_storage_revision = storage_revision
-    this%scalar_cache_lift_revision = lift_revision
-  end subroutine rom_objective_retain_scalar_cache
-
-  subroutine rom_objective_record_scalar_cache_hit(this, hit)
-    class(rom_objective_config_t), intent(inout) :: this
-    logical, intent(in) :: hit
-    this%scalar_cache_hit = merge(1.0_rp,0.0_rp,hit)
-  end subroutine rom_objective_record_scalar_cache_hit
-
-  real(kind=rp) function rom_objective_get_scalar_cache_hit(this)
-    class(rom_objective_config_t), intent(in) :: this
-    rom_objective_get_scalar_cache_hit = this%scalar_cache_hit
-  end function rom_objective_get_scalar_cache_hit
-
-  subroutine rom_objective_reset_scalar_cache_hit(this)
-    class(rom_objective_config_t), intent(inout) :: this
-    this%scalar_cache_hit = 0.0_rp
-  end subroutine rom_objective_reset_scalar_cache_hit
 
   !> Add the direct design derivative of this functional to the spatial density.
   !! The current Brinkman functional is the only supported design-dependent
@@ -770,7 +695,6 @@ contains
   subroutine rom_objective_reset_definition_state(this)
     class(rom_objective_config_t), intent(inout) :: this
     call this%free_masks()
-    call this%invalidate_cache()
     this%has_viscous = .false.
     this%has_brinkman = .false.
     this%has_scalar_mixing = .false.
@@ -1054,7 +978,6 @@ contains
 
   subroutine rom_objective_free_masks(this)
     class(rom_objective_config_t), intent(inout) :: this
-    call this%invalidate_cache()
     call this%viscous_mask%free()
     call this%brinkman_mask%free()
     call this%scalar_mixing_mask%free()
