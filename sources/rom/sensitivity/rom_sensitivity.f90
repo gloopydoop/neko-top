@@ -936,7 +936,9 @@ contains
          basis_transform_adaptive,basis_transform_tau,source_name)
 
     r = size(basis%velocity_modes, 2)
-    n = objectives%mask_size('brinkman_dissipation')
+    ! Residual sensitivities are defined on the physical velocity layout
+    ! whether or not a Brinkman objective is active.
+    n = lift%velocity_vectors(1)%size()
     e = basis%get_enriched_adjoint_rank()
     if (use_projected) then
        if (enriched_lambda_sum%size() /= e .or. &

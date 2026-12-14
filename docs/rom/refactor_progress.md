@@ -28,6 +28,8 @@ Transformation work in progress (§6): candidate velocity application and pullba
 
 Closure capability aggregation no longer uses fixed `items(4)`/`active(4)` storage. It merges capabilities from each active current closure owner incrementally. This removes the fixed-size capability array only; concrete problem members, CASE selection branches, and closure-specific integrator/adjoint coupling remain open.
 
+Sensitivity correction: residual density spatial size now comes from the lift velocity layout, independent of active objective masks. A manufactured sensitivity diagnostic with all objectives disabled verifies the physical vector shape and residual-only value while existing masked Brinkman exact/projected-adjoint checks still pass.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,

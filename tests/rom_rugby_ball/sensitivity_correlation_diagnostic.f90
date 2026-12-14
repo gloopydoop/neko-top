@@ -162,6 +162,18 @@ program rom_sensitivity_correlation_diagnostic
        'zero-tau projected sensitivity requested adaptive mode pullback')
   if (maxval(abs(density%x - expected_density)) > 1.0e-13_rp) &
        call neko_error('projected ROM physical sensitivity density diagnostic failed')
+
+  ! Governing-equation density assembly must not obtain its spatial layout
+  ! from the Brinkman objective mask.
+  call objectives%configure_presence(.false.,.false.,.false.)
+  call expected_raw_density(.false.,expected_density,.false.)
+  call rom_sensitivity_compute_density(basis,lift,objectives,cost_total, &
+       cost_sum_a,cost_sum_aa,lambda_sum,correlation,enriched_lambda_sum, &
+       enriched_correlation,dt,.false.,.false.,.false.,0.0_rp, &
+       'exact_galerkin',needs_mode_pullback,density)
+  if (density%size() /= 4 .or. &
+       maxval(abs(density%x-expected_density)) > 1.0e-13_rp) &
+       call neko_error('ROM residual sensitivity depended on Brinkman objective mask')
   write(*,'(A)') 'ROM raw density passed: masked Brinkman, exact r x r, projected e x r'
 
   call density%free(); call brinkman_mask%free(); call cost_sum_a%free()
@@ -177,31 +189,40 @@ program rom_sensitivity_correlation_diagnostic
 
 contains
 
-  subroutine expected_raw_density(use_projected, expected)
+  subroutine expected_raw_density(use_projected, expected, include_brinkman)
     logical, intent(in) :: use_projected
+    logical, intent(in), optional :: include_brinkman
     real(kind=rp), intent(out) :: expected(4)
     real(kind=rp) :: direct(4), mode_sum(4), component(4), field_term(4)
     integer :: q, m, nmode, comp
-    direct = cost_total * (lift%velocity_vectors(1)%x**2 + &
-         lift%velocity_vectors(2)%x**2 + lift%velocity_vectors(3)%x**2)
-    do comp = 1, 3
-       mode_sum = 0.0_rp
-       do m = 1, r
-          mode_sum = mode_sum + basis%velocity_modes(comp,m)%x * cost_sum_a%x(m)
-       end do
-       direct = direct + 2.0_rp * lift%velocity_vectors(comp)%x * mode_sum
-    end do
-    do m = 1, r
-       do nmode = 1, r
-          component = 0.0_rp
-          do comp = 1, 3
-             component = component + basis%velocity_modes(comp,m)%x * &
-                  basis%velocity_modes(comp,nmode)%x
+    logical :: add_direct
+    add_direct = .true.
+    if (present(include_brinkman)) add_direct = include_brinkman
+    direct = 0.0_rp
+    if (add_direct) then
+       direct = cost_total * (lift%velocity_vectors(1)%x**2 + &
+            lift%velocity_vectors(2)%x**2 + lift%velocity_vectors(3)%x**2)
+       do comp = 1, 3
+          mode_sum = 0.0_rp
+          do m = 1, r
+             mode_sum = mode_sum + basis%velocity_modes(comp,m)%x * cost_sum_a%x(m)
           end do
-          direct = direct + cost_sum_aa%x(m,nmode) * component
+          direct = direct + 2.0_rp * lift%velocity_vectors(comp)%x * mode_sum
        end do
-    end do
-    expected = 0.5_rp / domain * brinkman_mask%x * direct
+       do m = 1, r
+          do nmode = 1, r
+             component = 0.0_rp
+             do comp = 1, 3
+                component = component + basis%velocity_modes(comp,m)%x * &
+                     basis%velocity_modes(comp,nmode)%x
+             end do
+             direct = direct + cost_sum_aa%x(m,nmode) * component
+          end do
+       end do
+       expected = 0.5_rp / domain * brinkman_mask%x * direct
+    else
+       expected = 0.0_rp
+    end if
     if (use_projected) then
        do q = 1, e
           field_term = 0.0_rp

@@ -25,8 +25,7 @@ module rom_basis
   use num_types, only: rp, i8
   use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use rom_basis_transform, only: rom_basis_transform_t, &
-       rom_vector_potential_basis_transform_t, rom_create_basis_transform
+  use rom_basis_transform, only: rom_basis_transform_t, rom_create_basis_transform
   use fluid_pnpn, only: fluid_pnpn_t
   use simulation_m, only: simulation_t
   use simulation_POD_state_recover, only: POD_state_recover_t

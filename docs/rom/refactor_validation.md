@@ -85,6 +85,18 @@ are unchanged; a polymorphic closure list/factory is still required.
 - `cmake --build build --target ROM_rugby_ball_diagnostics -j2` — exit 0.
 - Closure combination runtime regression — not separately run in this package.
 
+## Residual sensitivity independent of Brinkman objective (2026-12-14)
+
+`rom_sensitivity_compute_density` now sizes its physical work vectors from the
+lift's velocity layout. The residual sensitivity therefore exists with no
+Brinkman objective or objective mask. The sensitivity correlation diagnostic
+now checks this disabled-objective path against the manufactured residual-only
+gradient, while retaining the existing exact and rectangular projected
+Brinkman checks.
+
+- `cmake --build build --target ROM_rugby_ball_sensitivity_correlation_diagnostic -j2` — exit 0.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_sensitivity_correlation_diagnostic` — PASS; reports `r=2`, `e=3`, 3 steps and raw-density checks.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`
