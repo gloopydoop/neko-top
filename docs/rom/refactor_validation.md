@@ -1,5 +1,22 @@
 # ROM refactor validation record
 
+## Fixed eddy-viscosity objective option (2026-12-14)
+
+The canonical CASE validators now permit `include_in_objective` for fixed as
+well as fitted eddy viscosity; this flag is independent of whether the ratio
+is prescribed or fitted. Existing default behavior remains `true`. Added
+Python schema coverage and changed the Fortran objective diagnostic to pass
+canonical fixed-mode JSON through `configure_from_json` for both true and
+false values.
+
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six ROM
+  CASE files; fixed true/false and fit eddy viscosity exercised).
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic -j2` — exit 0.
+- Attempted to run that executable with `ROM_low_Re_mini.case`; it exited
+  during Neko CASE initialization (`mesh_file` resolution), before the
+  diagnostic assertions. The Fortran runtime assertion is therefore
+  UNVERIFIED pending invocation through the supported harness.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

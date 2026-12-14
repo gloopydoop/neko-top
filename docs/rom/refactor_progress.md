@@ -16,6 +16,8 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 
 First implementation package (ACTIVE, partial): native objective descriptors now supply resolved weights/quadrature, continuation weights resync after scheduler updates, and inactive masks are not allocated. Remaining work includes the polymorphic instance list, per-instance reduced data/evaluation/sensitivities, duplicate-kind support, general optimizer/output, and removal of objective-specific dependencies from general modules. Next implement the objective list and migrate evaluation/assembly to instance-owned reduced functionals; keep constraints on existing `problem_t` evaluation. The working tree began with user-provided untracked assets; these are preserved. Specification and instruction updates are committed separately before implementation.
 
+Configuration correction in progress: fixed eddy viscosity now accepts the independent `include_in_objective` option in both Python and Fortran canonical CASE validation, retaining the existing default. Python schema verification passes; the Fortran diagnostic builds but its attempted execution did not reach the checks because Neko CASE initialization rejected the diagnostic invocation's mesh configuration. Record this runtime check as UNVERIFIED until run through the correct test harness.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,

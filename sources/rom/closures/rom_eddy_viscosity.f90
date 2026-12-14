@@ -138,9 +138,8 @@ contains
     mode = trim(adjustl(mode))
     select case (mode)
     case ('fixed')
-       if (parameters%valid_path('max_ratio') .or. &
-            parameters%valid_path('include_in_objective')) call neko_error( &
-            'fixed eddy_viscosity accepts only mode and ratio')
+       if (parameters%valid_path('max_ratio')) call neko_error( &
+            'fixed eddy_viscosity accepts ratio and include_in_objective, not max_ratio')
        call json_get_or_default(parameters, 'ratio', requested_ratio, -1.0_rp)
        if (requested_ratio < 0.0_rp) call neko_error( &
             'closures[].ratio is required and nonnegative for fixed eddy_viscosity')

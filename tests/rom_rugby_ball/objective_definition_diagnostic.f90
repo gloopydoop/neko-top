@@ -123,7 +123,9 @@ program rom_objective_definition_diagnostic
          abs(values_check%viscous-expected_value) > 10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-expected_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM objective trajectory evaluator changed value or gradient')
-    call eddy_closure%configure(2.0_rp,'none',parameters)
+    call closure_parameters%deserialize( &
+         '{"mode":"fixed","ratio":2.0,"include_in_objective":true}')
+    call eddy_closure%configure_from_json('none',closure_parameters)
     call eddy_closure%prepare_calibration(fit_required)
     closure_energy = 0.5_rp*eddy_closure%effective_scale()*1.3_rp*0.7_rp**2/2.0_rp
     closure_gradient = 2.0_rp*(0.4_rp+3.0_rp*1.3_rp*0.7_rp)/2.0_rp
@@ -139,8 +141,9 @@ program rom_objective_definition_diagnostic
          10.0_rp*epsilon(1.0_rp) .or. &
          abs(terminal_check%x(1)-closure_gradient) > 10.0_rp*epsilon(1.0_rp)) &
          call neko_error('Eddy closure energy or derivative contribution changed')
-    call closure_parameters%deserialize('{"include_in_objective":false}')
-    call eddy_closure%configure(2.0_rp,'none',closure_parameters)
+    call closure_parameters%deserialize( &
+         '{"mode":"fixed","ratio":2.0,"include_in_objective":false}')
+    call eddy_closure%configure_from_json('none',closure_parameters)
     call config_check%evaluate_trajectory(operators_check,states_check, &
          0.0_rp,1.0_rp,1.0_rp,1,eddy_closure,.false.,running_check, &
          terminal_check,enriched_running_check,enriched_terminal_check, &

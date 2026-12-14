@@ -62,8 +62,8 @@ def validate_rom_closures(value: object) -> dict[str, dict]:
             if mode not in ("fixed", "fit"):
                 raise ValueError(f"{path}.mode must be fixed or fit")
             if mode == "fixed":
-                if "max_ratio" in item or "include_in_objective" in item:
-                    raise ValueError(f"{path} fixed mode only accepts ratio")
+                if "max_ratio" in item:
+                    raise ValueError(f"{path} fixed mode accepts ratio and include_in_objective")
                 ratio = number(item, path, "ratio")
                 if ratio < 0:
                     raise ValueError(f"{path}.ratio must be nonnegative")
