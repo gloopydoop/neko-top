@@ -4866,3 +4866,25 @@ build and run pass on CPU. This verifies local implementation against the
 base mathematical actions; registration of a production transform remains a
 factory edit, as intended. Projected and vector-potential full candidate
 runtime remains unverified.
+
+
+## Objective-specific sensitivity workspace ownership
+
+Moved basis pullback moments out of the abstract objective base and into the
+viscous and Brinkman adapters. Brinkman-only direct design-density moments
+now live on its adapter and are recorded through a polymorphic hook; scalar
+objectives no longer carry an unused velocity cotangent workspace. Each
+concrete adapter frees its own workspaces while the base owns common value,
+mask, and quadratic-data lifecycle.
+
+The full CPU targets `neko-top`, `ROM_rugby_ball_diagnostics`, and
+`ROM_low_Re_mini` built. Objective algebra, duplicate weighted objective,
+test-only polymorphism, exact/projected rectangular sensitivity correlation,
+operator cache revision, nonorthogonal dictionary trajectory/objective/FD,
+and reduced BDF1 adjoint diagnostics passed. Nonorthogonal errors were
+`1.1102e-16` (trajectory), `1.7347e-18` (objective), `1.0842e-19` (exact
+sensitivity), and `3.0570e-13` (coordinate FD); BDF1 adjoint FD error was
+`1.0598e-12`. The CASE-backed scalar FOM/ROM diagnostic also passed with value
+error `4.857226e-16` and reduced derivative error `1.311363e-09`. Shared
+objective-specific spatial assembly/evaluation procedures remain and overall
+objective extensibility remains open.

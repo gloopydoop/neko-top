@@ -45,7 +45,6 @@ module rom_objectives
   public :: rom_objective_evaluate_scalar_trajectory
   public :: rom_objective_prepare_viscous_moments
   public :: rom_objective_prepare_brinkman_moments
-  public :: rom_objective_clear_basis_moments
   public :: rom_objective_values_t
   public :: rom_objective_pullback_moments_t
   public :: rom_prepare_zone_mask
@@ -354,12 +353,6 @@ contains
          window_start,window_end, &
          objective_weight/max(domain,tiny(1.0_rp)),moments)
   end subroutine rom_objective_prepare_brinkman_moments
-
-  subroutine rom_objective_clear_basis_moments(rank,moments)
-    integer, intent(in) :: rank
-    type(rom_objective_pullback_moments_t), intent(inout) :: moments
-    call moments%prepare(rank,.false.)
-  end subroutine rom_objective_clear_basis_moments
 
   subroutine rom_objective_accumulate_moments(states,time_start,dt,n_steps, &
        window_start,window_end,scale,moments)

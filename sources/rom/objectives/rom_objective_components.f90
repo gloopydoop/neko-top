@@ -18,7 +18,7 @@ module rom_objective_components
        rom_objective_evaluate_brinkman_trajectory, &
        rom_objective_evaluate_scalar_trajectory, &
        rom_objective_prepare_viscous_moments, &
-       rom_objective_prepare_brinkman_moments, rom_objective_clear_basis_moments
+       rom_objective_prepare_brinkman_moments
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
@@ -41,17 +41,13 @@ module rom_objective_components
      real(kind=rp) :: weight = 0.0_rp, window_start = 0.0_rp
      real(kind=rp) :: window_end = huge(0.0_rp)
      type(rom_objective_values_t) :: values
-     type(rom_objective_pullback_moments_t) :: basis_moments
-     real(kind=rp) :: direct_cost_total = 0.0_rp
-     logical :: has_direct_moments = .false.
-     type(vector_t) :: direct_cost_sum_a
-     type(matrix_t) :: direct_cost_sum_aa
    contains
      procedure(rom_objective_kind_if), deferred, public :: kind
      procedure(rom_objective_initialize_if), deferred, public :: initialize
      procedure, non_overridable, public :: initialize_identity => &
           rom_objective_initialize_identity
      procedure, public :: free => rom_objective_free
+     procedure, public :: free_specific => rom_objective_free_specific
      procedure, non_overridable, public :: get_instance_name => rom_objective_get_name
      procedure, public :: set_instance_name => rom_objective_set_name
      procedure, public :: append_instance_suffix => rom_objective_append_name_suffix
@@ -66,6 +62,8 @@ module rom_objective_components
      procedure, public :: set_quadratic_terms => rom_objective_set_quadratic_terms
      procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: record_evaluation => rom_objective_record_evaluation
+     procedure, public :: record_direct_moments => &
+          rom_objective_record_direct_moments
      procedure, public :: reset_scalar_cache_hit => &
           rom_objective_reset_scalar_cache_hit
      procedure, public :: get_log_size => rom_objective_get_log_size
@@ -115,6 +113,8 @@ module rom_objective_components
   end type rom_scalar_objective_cache_t
 
   type, extends(rom_quadratic_objective_t) :: rom_viscous_objective_t
+     private
+     type(rom_objective_pullback_moments_t) :: basis_moments
    contains
      procedure :: kind => rom_viscous_kind
      procedure :: initialize => rom_viscous_initialize
@@ -123,9 +123,17 @@ module rom_objective_components
      procedure :: accumulate_direct_density => rom_viscous_no_direct_density
      procedure :: accumulate_basis_cotangent => rom_viscous_basis_cotangent
      procedure :: prepare_basis_cotangents => rom_viscous_prepare_basis_cotangents
+     procedure :: basis_workspace_arrays => rom_viscous_basis_workspace_arrays
+     procedure :: free_specific => rom_viscous_free_specific
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
+     private
+     type(rom_objective_pullback_moments_t) :: basis_moments
+     real(kind=rp) :: direct_cost_total = 0.0_rp
+     logical :: has_direct_moments = .false.
+     type(vector_t) :: direct_cost_sum_a
+     type(matrix_t) :: direct_cost_sum_aa
    contains
      procedure :: kind => rom_brinkman_kind
      procedure :: initialize => rom_brinkman_initialize
@@ -136,6 +144,9 @@ module rom_objective_components
      procedure :: prepare_basis_cotangents => rom_brinkman_prepare_basis_cotangents
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
+     procedure :: basis_workspace_arrays => rom_brinkman_basis_workspace_arrays
+     procedure :: free_specific => rom_brinkman_free_specific
+     procedure :: record_direct_moments => rom_brinkman_record_direct_moments
   end type rom_brinkman_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
@@ -446,16 +457,24 @@ contains
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this
     call this%invalidate_cache()
+    call this%free_specific()
     call this%free_masks()
     call this%reduced_data%free()
-    call this%direct_cost_sum_a%free()
-    call this%direct_cost_sum_aa%free()
-    call this%basis_moments%free()
     call this%values%reset()
-    this%direct_cost_total = 0.0_rp
-    this%has_direct_moments = .false.
     this%instance_name = ''
   end subroutine rom_objective_free
+
+  subroutine rom_objective_free_specific(this)
+    class(rom_objective_t), intent(inout) :: this
+  end subroutine rom_objective_free_specific
+
+  subroutine rom_objective_record_direct_moments(this, values, cost_sum_a, &
+       cost_sum_aa)
+    class(rom_objective_t), intent(inout) :: this
+    type(rom_objective_values_t), intent(in) :: values
+    type(vector_t), intent(in) :: cost_sum_a
+    type(matrix_t), intent(in) :: cost_sum_aa
+  end subroutine rom_objective_record_direct_moments
 
   function rom_objective_get_name(this) result(name)
     class(rom_objective_t), intent(in) :: this
@@ -487,8 +506,18 @@ contains
 
   integer function rom_objective_basis_workspace_arrays(this)
     class(rom_objective_t), intent(in) :: this
-    rom_objective_basis_workspace_arrays = this%basis_moments%allocated_arrays()
+    rom_objective_basis_workspace_arrays = 0
   end function rom_objective_basis_workspace_arrays
+
+  integer function rom_viscous_basis_workspace_arrays(this)
+    class(rom_viscous_objective_t), intent(in) :: this
+    rom_viscous_basis_workspace_arrays = this%basis_moments%allocated_arrays()
+  end function rom_viscous_basis_workspace_arrays
+
+  integer function rom_brinkman_basis_workspace_arrays(this)
+    class(rom_brinkman_objective_t), intent(in) :: this
+    rom_brinkman_basis_workspace_arrays = this%basis_moments%allocated_arrays()
+  end function rom_brinkman_basis_workspace_arrays
 
   subroutine rom_objective_set_weight(this, weight)
     class(rom_objective_t), intent(inout) :: this
@@ -554,16 +583,7 @@ contains
     type(rom_objective_values_t), intent(in) :: values
     type(vector_t), intent(in) :: cost_sum_a
     type(matrix_t), intent(in) :: cost_sum_aa
-    this%direct_cost_total = values%cost_total
-    this%has_direct_moments = .true.
-    if (this%direct_cost_sum_a%size() /= cost_sum_a%size()) &
-         call this%direct_cost_sum_a%init(cost_sum_a%size())
-    if (this%direct_cost_sum_aa%get_nrows() /= cost_sum_aa%get_nrows() .or. &
-         this%direct_cost_sum_aa%get_ncols() /= cost_sum_aa%get_ncols()) &
-         call this%direct_cost_sum_aa%init( &
-         cost_sum_aa%get_nrows(),cost_sum_aa%get_ncols())
-    this%direct_cost_sum_a%x = cost_sum_a%x
-    this%direct_cost_sum_aa%x = cost_sum_aa%x
+    call this%record_direct_moments(values,cost_sum_a,cost_sum_aa)
     this%values = values
   end subroutine rom_objective_record_evaluation
 
@@ -625,6 +645,38 @@ contains
             cost_total,cost_sum_a,cost_sum_aa,density)
     end if
   end subroutine rom_quadratic_direct_density
+
+  subroutine rom_brinkman_record_direct_moments(this, values, cost_sum_a, &
+       cost_sum_aa)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    type(rom_objective_values_t), intent(in) :: values
+    type(vector_t), intent(in) :: cost_sum_a
+    type(matrix_t), intent(in) :: cost_sum_aa
+    this%direct_cost_total = values%cost_total
+    this%has_direct_moments = .true.
+    if (this%direct_cost_sum_a%size() /= cost_sum_a%size()) &
+         call this%direct_cost_sum_a%init(cost_sum_a%size())
+    if (this%direct_cost_sum_aa%get_nrows() /= cost_sum_aa%get_nrows() .or. &
+         this%direct_cost_sum_aa%get_ncols() /= cost_sum_aa%get_ncols()) &
+         call this%direct_cost_sum_aa%init( &
+         cost_sum_aa%get_nrows(),cost_sum_aa%get_ncols())
+    this%direct_cost_sum_a%x = cost_sum_a%x
+    this%direct_cost_sum_aa%x = cost_sum_aa%x
+  end subroutine rom_brinkman_record_direct_moments
+
+  subroutine rom_viscous_free_specific(this)
+    class(rom_viscous_objective_t), intent(inout) :: this
+    call this%basis_moments%free()
+  end subroutine rom_viscous_free_specific
+
+  subroutine rom_brinkman_free_specific(this)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    call this%basis_moments%free()
+    call this%direct_cost_sum_a%free()
+    call this%direct_cost_sum_aa%free()
+    this%direct_cost_total = 0.0_rp
+    this%has_direct_moments = .false.
+  end subroutine rom_brinkman_free_specific
 
   !> Brinkman objective's direct derivative with respect to the design field.
   !! Its temporal quadratic moments are supplied by the common functional
@@ -860,8 +912,6 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
-    call rom_objective_clear_basis_moments(states%get_nrows(), &
-         this%basis_moments)
   end subroutine rom_scalar_prepare_basis_cotangents
 
 
