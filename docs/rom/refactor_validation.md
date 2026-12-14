@@ -17,6 +17,20 @@ false values.
   diagnostic assertions. The Fortran runtime assertion is therefore
   UNVERIFIED pending invocation through the supported harness.
 
+## Closure-free URANS-POD recovery configuration (2026-12-14)
+
+`rom_state_recover.py` previously rejected `state_recovery.type=urans_pod`
+unless the ROM explicitly requested a URANS closure. The dispatcher now
+selects the window-averaged URANS-POD implementation from the recovery type;
+its existing `direct_closure_enabled` capability controls whether transport
+fields are streamed. A parser regression removes the ROM URANS closure and
+checks that the ROM basis remains enabled, no closure payload is enabled, and
+mean-only averaging retains the configured 0.05 window and constant method.
+
+- `python3 tests/rom_rugby_ball/rom_case_parser_diagnostic.py` — PASS.
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS.
+- Closure-free CPU MPMD handoff/trajectory equivalence — UNVERIFIED.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

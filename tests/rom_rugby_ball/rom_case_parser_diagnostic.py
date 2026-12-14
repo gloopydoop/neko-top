@@ -83,6 +83,19 @@ def main() -> None:
     assert urans.closure_regularisation == 1.0e-8
     assert urans.closure_nut_max == 1.0
 
+    # Window-averaged URANS-POD recovery is independent of whether the ROM
+    # requests turbulent transport closure fields.
+    closure_free_urans = load_case(urans_path)
+    closure_free_urans["optimization"]["solver"]["rom"]["closures"] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "closure_free_urans.case"
+        path.write_text(json.dumps(closure_free_urans), encoding="utf-8")
+        _, cfg = load_urans_config(str(path))
+        assert cfg.rom_basis_enabled and not cfg.rom_closure_enabled
+        assert not cfg.direct_closure_enabled and cfg.rom_mean_enabled
+        assert cfg.rom_objective_statistics == "mean_only"
+        assert cfg.window_duration == 0.05 and cfg.averaging_method == "constant"
+
     invalid_urans = load_case(urans_path)
     invalid_urans["state_recovery"]["turbulent_transport"]["unknown"] = True
     with tempfile.TemporaryDirectory() as tmp:

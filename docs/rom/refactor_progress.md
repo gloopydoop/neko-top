@@ -18,6 +18,8 @@ First implementation package (ACTIVE, partial): native objective descriptors now
 
 Configuration correction in progress: fixed eddy viscosity now accepts the independent `include_in_objective` option in both Python and Fortran canonical CASE validation, retaining the existing default. Python schema verification passes; the Fortran diagnostic builds but its attempted execution did not reach the checks because Neko CASE initialization rejected the diagnostic invocation's mesh configuration. Record this runtime check as UNVERIFIED until run through the correct test harness.
 
+URANS recovery correction: `state_recovery.type=urans_pod` now selects the existing window-averaged URANS-POD algorithm even when the ROM closure list is empty; transport field handoff remains conditional on actual FOM/ROM closure capabilities. Python parser tests verify closure-free mean-only recovery preserves averaging configuration. No MPMD run of this combination has yet been performed.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,

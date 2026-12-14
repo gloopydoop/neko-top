@@ -18,15 +18,11 @@ def main() -> None:
     closures = (rom.get("closures", []) if isinstance(rom, dict) else [])
     has_urans_closure = "urans" in validate_rom_closures(closures)
     recovery_type = case.get("state_recovery", {}).get("type", "pod")
-    if recovery_type == "urans_pod" and not has_urans_closure:
-        message = (
-            "ROM peer with state_recovery.type=urans_pod requires an active "
-            "optimization.solver.rom.closures entry of type urans"
-        )
-        print(message, file=sys.stderr, flush=True)
-        MPI.COMM_WORLD.Abort(2)
-        raise RuntimeError(message)
-    if has_urans_closure:
+    # URANS-POD selects the window-averaged reference recovery algorithm.
+    # Streaming optional turbulent-transport fields is a separate choice made
+    # by the active closure list; the recovery algorithm also supports a
+    # mean-only run with no closure payload.
+    if recovery_type == "urans_pod" or has_urans_closure:
         from urans_pod_state_recover import main as urans_main
 
         urans_main()
