@@ -4641,11 +4641,12 @@ equations and snapshot workflow are unchanged.
 
 ## Component-driven closure export metadata (2026-12-14)
 
-Removed the closure-list eddy-viscosity-specific scale accessors and the
-matching fixed field from the export view. The generic reduced-system
-descriptor now records closure diagnostic headers and values from the closure
-list; the implicit matrix description points to the exported assembled
-operator, which remains numerically unchanged.
+Removed the closure-list eddy-viscosity-specific scale accessors. The generic
+reduced-system descriptor now records closure diagnostic headers and values
+from the closure list. The legacy `eddy_viscosity_ratio` and
+`linear_implicit_definition` JSON keys remain as compatibility aliases, with
+the ratio populated from the component diagnostic value. The exported
+assembled operator remains numerically unchanged.
 
 - `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic -j4` — PASS.
 - `ROM_rugby_ball_reduced_system_export_diagnostic /tmp/rom_export_owner_check_20261214` — PASS; final state `[1.56812111e-1, -2.29023982e-1]`.
