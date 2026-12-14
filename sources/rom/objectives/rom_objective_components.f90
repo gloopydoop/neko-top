@@ -674,8 +674,29 @@ contains
     type(vector_t), intent(in) :: chi
     type(vector_t), intent(inout) :: mode_value(:,:),mode_gradient(:,:,:)
     type(vector_t), intent(inout) :: product,product_two
-    call this%functional%accumulate_viscous_basis_cotangent(basis,lift, &
-         this%basis_moments%first,this%basis_moments%second,mode_gradient,product)
+    integer :: r,i,j,c,d
+    r=size(basis%velocity_modes,2)
+    if (size(mode_gradient,1)/=3 .or. size(mode_gradient,2)/=r .or. &
+         size(mode_gradient,3)/=3 .or. &
+         size(this%basis_moments%first)/=r .or. &
+         any(shape(this%basis_moments%second)/=[r,r])) &
+         call neko_error('viscous adaptive basis cotangent dimensions are inconsistent')
+    do i=1,r
+       do c=1,3
+          do d=1,3
+             call this%functional%apply_viscous_mask( &
+                  lift%gradient_vectors(c,d),product)
+             call vector_add2s2(mode_gradient(c,i,d),product, &
+                  this%basis_moments%first(i))
+             do j=1,r
+                call this%functional%apply_viscous_mask( &
+                     basis%velocity_gradients(c,j,d),product)
+                call vector_add2s2(mode_gradient(c,i,d),product, &
+                     this%basis_moments%second(i,j))
+             end do
+          end do
+       end do
+    end do
   end subroutine rom_viscous_basis_cotangent
 
   subroutine rom_brinkman_basis_cotangent(this,basis,lift,chi,mode_value, &
@@ -686,9 +707,26 @@ contains
     type(vector_t), intent(in) :: chi
     type(vector_t), intent(inout) :: mode_value(:,:),mode_gradient(:,:,:)
     type(vector_t), intent(inout) :: product,product_two
-    call this%functional%accumulate_brinkman_basis_cotangent(basis,lift,chi, &
-         this%basis_moments%first,this%basis_moments%second,mode_value, &
-         product,product_two)
+    integer :: r,i,j,c
+    r=size(basis%velocity_modes,2)
+    if (size(mode_value,1)/=3 .or. size(mode_value,2)/=r .or. &
+         size(this%basis_moments%first)/=r .or. &
+         any(shape(this%basis_moments%second)/=[r,r])) &
+         call neko_error('Brinkman adaptive basis cotangent dimensions are inconsistent')
+    do i=1,r
+       do c=1,3
+          call vector_col3(product,chi,lift%velocity_vectors(c))
+          call this%functional%apply_brinkman_mask(product,product_two)
+          call vector_add2s2(mode_value(c,i),product_two, &
+               this%basis_moments%first(i))
+          do j=1,r
+             call vector_col3(product,chi,basis%velocity_modes(c,j))
+             call this%functional%apply_brinkman_mask(product,product_two)
+             call vector_add2s2(mode_value(c,i),product_two, &
+                  this%basis_moments%second(i,j))
+          end do
+       end do
+    end do
   end subroutine rom_brinkman_basis_cotangent
 
   subroutine rom_objective_prepare_masks(this, weights, n)

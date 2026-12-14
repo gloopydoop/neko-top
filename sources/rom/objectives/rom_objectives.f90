@@ -146,10 +146,6 @@ module rom_objectives
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
-     procedure :: accumulate_viscous_basis_cotangent => &
-          rom_objective_accumulate_viscous_basis_cotangent
-     procedure :: accumulate_brinkman_basis_cotangent => &
-          rom_objective_accumulate_brinkman_basis_cotangent
   end type rom_objective_config_t
 
 
@@ -521,62 +517,6 @@ contains
             this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
     end if
   end subroutine rom_objective_assemble_scalar_operators
-
-  !> Add viscous terms to the adaptive velocity-basis cotangent.
-  subroutine rom_objective_accumulate_viscous_basis_cotangent(this,basis,lift, &
-       first_moment,second_moment,mode_gradient,product)
-    class(rom_objective_config_t), intent(in) :: this
-    type(rom_basis_t), intent(in) :: basis
-    type(rom_lift_t), intent(in) :: lift
-    real(kind=rp), intent(in) :: first_moment(:),second_moment(:,:)
-    type(vector_t), intent(inout) :: mode_gradient(:,:,:),product
-    integer :: r,i,j,c,d
-    r=size(basis%velocity_modes,2)
-    if (size(mode_gradient,1)/=3 .or. size(mode_gradient,2)/=r .or. &
-         size(mode_gradient,3)/=3 .or. size(first_moment)/=r .or. &
-         any(shape(second_moment)/=[r,r])) &
-         call neko_error('viscous adaptive basis cotangent dimensions are inconsistent')
-    do i=1,r
-       do c=1,3
-          do d=1,3
-             call this%apply_viscous_mask(lift%gradient_vectors(c,d),product)
-             call vector_add2s2(mode_gradient(c,i,d),product,first_moment(i))
-             do j=1,r
-                call this%apply_viscous_mask(basis%velocity_gradients(c,j,d),product)
-                call vector_add2s2(mode_gradient(c,i,d),product,second_moment(i,j))
-             end do
-          end do
-       end do
-    end do
-  end subroutine rom_objective_accumulate_viscous_basis_cotangent
-
-  !> Add Brinkman terms to the adaptive velocity-basis cotangent.
-  subroutine rom_objective_accumulate_brinkman_basis_cotangent(this,basis,lift, &
-       chi,first_moment,second_moment,mode_value,product,product_two)
-    class(rom_objective_config_t), intent(in) :: this
-    type(rom_basis_t), intent(in) :: basis
-    type(rom_lift_t), intent(in) :: lift
-    type(vector_t), intent(in) :: chi
-    real(kind=rp), intent(in) :: first_moment(:),second_moment(:,:)
-    type(vector_t), intent(inout) :: mode_value(:,:),product,product_two
-    integer :: r,i,j,c
-    r=size(basis%velocity_modes,2)
-    if (size(mode_value,1)/=3 .or. size(mode_value,2)/=r .or. &
-         size(first_moment)/=r .or. any(shape(second_moment)/=[r,r])) &
-         call neko_error('Brinkman adaptive basis cotangent dimensions are inconsistent')
-    do i=1,r
-       do c=1,3
-          call vector_col3(product,chi,lift%velocity_vectors(c))
-          call this%apply_brinkman_mask(product,product_two)
-          call vector_add2s2(mode_value(c,i),product_two,first_moment(i))
-          do j=1,r
-             call vector_col3(product,chi,basis%velocity_modes(c,j))
-             call this%apply_brinkman_mask(product,product_two)
-             call vector_add2s2(mode_value(c,i),product_two,second_moment(i,j))
-          end do
-       end do
-    end do
-  end subroutine rom_objective_accumulate_brinkman_basis_cotangent
 
   !> Assemble the objective-only Brinkman form for one mapped design.
   subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift)

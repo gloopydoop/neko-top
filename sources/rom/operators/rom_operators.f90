@@ -43,7 +43,8 @@ module rom_operators
      type(vector_t) :: fixed_constant
      type(matrix_t), allocatable :: quadratic(:)
 
-     ! Design-dependent Brinkman blocks and their separate objective forms.
+     ! Design-dependent Brinkman momentum equation blocks. Objective
+     ! dissipation forms are assembled and retained by their objective owners.
      type(matrix_t) :: candidate_brinkman
      type(vector_t) :: candidate_brinkman_lift
      type(matrix_t) :: candidate_enriched_brinkman

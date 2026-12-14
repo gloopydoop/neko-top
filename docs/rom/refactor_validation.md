@@ -4759,3 +4759,6 @@ repository CASE or baseline was changed.
   admissibility or cover other basis/projection configurations. The initial
   shortened-horizon attempts with stride 80 are excluded from the passing
   comparison.
+## Concrete objective cotangent ownership
+
+On the current CPU source, `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` completed successfully. From `examples/ROM_low_Re_mini`, `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` passed and reported `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; `ROM_rugby_ball_sensitivity_correlation_diagnostic` passed exact `r x r` and projected `e x r` raw-density checks. Objective algebra, duplicate-weight, and test-only polymorphism diagnostics also passed. The adaptive sensitivity smoke was not rerun: the recorded `trial_basis.bin` fixture and temporary directory are not present in this checkout. This evidence does not establish adaptive cotangent finite-difference correctness.
