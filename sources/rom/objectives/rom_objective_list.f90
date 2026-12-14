@@ -23,7 +23,7 @@ module rom_objective_list
   type, abstract :: rom_objective_t
      private
      type(rom_objective_config_t) :: functional
-     character(len=80) :: name = ''
+     character(len=80) :: instance_name = ''
      type(rom_objective_values_t) :: values
      type(rom_objective_pullback_moments_t) :: basis_moments
      real(kind=rp) :: direct_cost_total = 0.0_rp
@@ -35,6 +35,9 @@ module rom_objective_list
      procedure :: initialize => rom_objective_initialize
      procedure :: free => rom_objective_free
      procedure :: get_name => rom_objective_get_name
+     procedure :: get_log_size => rom_objective_get_log_size
+     procedure :: get_log_headers => rom_objective_get_log_headers
+     procedure :: get_log_values => rom_objective_get_log_values
      procedure :: get_weight => rom_objective_get_weight
      procedure :: get_window_start => rom_objective_get_window_start
      procedure :: prepare_masks => rom_objective_prepare_masks
@@ -88,6 +91,9 @@ module rom_objective_list
      procedure :: configure_definitions => rom_objective_list_configure_definitions
      procedure :: free => rom_objective_list_free
      procedure :: size => rom_objective_list_size
+     procedure :: get_log_size => rom_objective_list_get_log_size
+     procedure :: get_log_headers => rom_objective_list_get_log_headers
+     procedure :: get_log_values => rom_objective_list_get_log_values
      procedure :: weight => rom_objective_list_weight
      procedure :: value => rom_objective_list_value
      procedure :: domain => rom_objective_list_domain
@@ -198,7 +204,10 @@ contains
     type(objective_rom_definition_t), intent(in) :: definition
     if (trim(definition%kind) /= trim(this%kind())) &
          call neko_error('ROM objective factory returned a mismatched adapter')
-    this%name = definition%kind
+    this%instance_name = definition%kind
+    if (allocated(definition%name)) then
+       if (len_trim(definition%name) > 0) this%instance_name = definition%name
+    end if
     call this%functional%configure_from_definition(definition)
   end subroutine rom_objective_initialize
 
@@ -214,14 +223,33 @@ contains
     call this%values%reset()
     this%direct_cost_total = 0.0_rp
     this%has_direct_moments = .false.
-    this%name = ''
+    this%instance_name = ''
   end subroutine rom_objective_free
 
   function rom_objective_get_name(this) result(name)
     class(rom_objective_t), intent(in) :: this
     character(len=:), allocatable :: name
-    name = trim(this%name)
+    name = trim(this%instance_name)
   end function rom_objective_get_name
+
+  integer function rom_objective_get_log_size(this)
+    class(rom_objective_t), intent(in) :: this
+    rom_objective_get_log_size = 2
+  end function rom_objective_get_log_size
+
+  subroutine rom_objective_get_log_headers(this, headers)
+    class(rom_objective_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+    if (size(headers) > 0) headers(1) = trim(this%instance_name)
+    if (size(headers) > 1) headers(2) = trim(this%instance_name)//'.weight'
+  end subroutine rom_objective_get_log_headers
+
+  subroutine rom_objective_get_log_values(this, values)
+    class(rom_objective_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+    if (size(values) > 0) values(1) = this%values%get(this%kind())
+    if (size(values) > 1) values(2) = this%get_weight()
+  end subroutine rom_objective_get_log_values
 
   real(kind=rp) function rom_objective_get_weight(this)
     class(rom_objective_t), intent(in) :: this
@@ -366,13 +394,27 @@ contains
   subroutine rom_objective_list_configure_definitions(this, definitions)
     class(rom_objective_list_t), intent(inout) :: this
     type(objective_rom_definition_t), intent(in) :: definitions(:)
-    integer :: i
+    integer :: i, j
+    logical :: duplicate_name
+    character(len=24) :: suffix
     call this%free()
     if (size(definitions) < 1) &
          call neko_error('ROM objective list cannot be empty')
     allocate(this%items(size(definitions)))
     do i = 1,size(definitions)
        call rom_objective_factory(this%items(i)%objective,definitions(i))
+       if (i > 1) then
+          duplicate_name = .false.
+          do j = 1,i-1
+             if (trim(this%items(j)%objective%get_name()) == &
+                  trim(this%items(i)%objective%get_name())) duplicate_name = .true.
+          end do
+          if (duplicate_name) then
+             write(suffix,'(" [",I0,"]")') i
+             this%items(i)%objective%instance_name = &
+                  trim(this%items(i)%objective%instance_name)//trim(suffix)
+          end if
+       end if
     end do
   end subroutine rom_objective_list_configure_definitions
 
@@ -391,6 +433,49 @@ contains
     rom_objective_list_size = 0
     if (allocated(this%items)) rom_objective_list_size = size(this%items)
   end function rom_objective_list_size
+
+  integer function rom_objective_list_get_log_size(this)
+    class(rom_objective_list_t), intent(in) :: this
+    integer :: i
+    rom_objective_list_get_log_size = 0
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       rom_objective_list_get_log_size = rom_objective_list_get_log_size+ &
+            this%items(i)%objective%get_log_size()
+    end do
+  end function rom_objective_list_get_log_size
+
+  subroutine rom_objective_list_get_log_headers(this, headers)
+    class(rom_objective_list_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+    integer :: i, first, last, n
+    first = 1
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       n = this%items(i)%objective%get_log_size()
+       last = first+n-1
+       if (last > size(headers)) call neko_error( &
+            'ROM objective log header storage is too small')
+       call this%items(i)%objective%get_log_headers(headers(first:last))
+       first = last+1
+    end do
+  end subroutine rom_objective_list_get_log_headers
+
+  subroutine rom_objective_list_get_log_values(this, values)
+    class(rom_objective_list_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+    integer :: i, first, last, n
+    first = 1
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       n = this%items(i)%objective%get_log_size()
+       last = first+n-1
+       if (last > size(values)) call neko_error( &
+            'ROM objective log value storage is too small')
+       call this%items(i)%objective%get_log_values(values(first:last))
+       first = last+1
+    end do
+  end subroutine rom_objective_list_get_log_values
 
   real(kind=rp) function rom_objective_list_weight(this, index)
     class(rom_objective_list_t), intent(in) :: this

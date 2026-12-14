@@ -52,6 +52,7 @@ module objective
   !! including the current continuation-controlled objective weight.
   type, public :: objective_rom_definition_t
      logical :: supported = .false.
+     character(len=:), allocatable :: name
      character(len=:), allocatable :: kind
      character(len=:), allocatable :: mask_name
      real(kind=rp) :: weight = 1.0_rp
@@ -265,6 +266,7 @@ contains
     type(objective_rom_definition_t), intent(out) :: definition
 
     definition%supported = .false.
+    definition%name = this%get_name()
     definition%kind = ''
     definition%mask_name = ''
     definition%weight = this%weight

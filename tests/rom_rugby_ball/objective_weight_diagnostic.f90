@@ -18,6 +18,8 @@ program rom_objective_weight_diagnostic
   type(rom_evaluation_result_t) :: evaluation
   type(objective_rom_definition_t) :: definitions(4)
   type(vector_t) :: density, duplicate_mask
+  character(len=80) :: objective_headers(8)
+  real(kind=rp) :: objective_log(8)
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
   real(kind=rp) :: dt, tolerance
@@ -177,6 +179,8 @@ program rom_objective_weight_diagnostic
   call problem%objectives%set_weight(1,2.0_rp)
   call problem%objectives%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
+  call problem%objectives%get_log_headers(objective_headers)
+  call problem%objectives%get_log_values(objective_log)
   expected = 2.0_rp*problem%objectives%value(1) + &
        5.0_rp*problem%objectives%value(4)
   if (problem%objectives%value(1) <= 0.0_rp .or. &
@@ -184,6 +188,10 @@ program rom_objective_weight_diagnostic
        abs(problem%objectives%value(1)-problem%objectives%value(4)) < 1.0e-8_rp .or. &
        abs(problem%objectives%domain(1)-2.0_rp) > 1.0e-14_rp .or. &
        abs(problem%objectives%domain(4)-0.6_rp) > 1.0e-14_rp .or. &
+       trim(objective_headers(1)) == trim(objective_headers(7)) .or. &
+       abs(objective_log(1)-problem%objectives%value(1)) > 1.0e-14_rp .or. &
+       abs(objective_log(7)-problem%objectives%value(4)) > 1.0e-14_rp .or. &
+       abs(objective_log(8)-5.0_rp) > 1.0e-14_rp .or. &
        abs(objective-expected) > 1.0e-12_rp*max(1.0_rp,abs(expected))) &
        call neko_error('duplicate ROM objective instances did not retain independent data')
 
