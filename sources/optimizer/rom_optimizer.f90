@@ -344,6 +344,7 @@ contains
     saved_frozen = this%rom_problem%adaptive_modes_frozen
     mode_count = 2
     if (this%rom_problem%spatial_closure_enabled) mode_count = 1
+    if (this%rom_problem%independent_variables) mode_count = 1
     do mode = 1, mode_count
        if (this%rom_problem%spatial_closure_enabled) then
           mode_name = 'closure_frozen'
@@ -790,6 +791,9 @@ contains
             density, df0dx, rom_objective)
        if (this%diagnostic_audit .and. this%rom_problem%experimental_algebraic .and. inner == 1) &
             call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, density, df0dx, rom_objective)
+       if (this%diagnostic_audit .and. this%rom_problem%independent_variables .and. &
+            inner == 1) call rom_optimizer_lagged_fd(this, design, rom_outer, &
+            xold, x, density, df0dx, rom_objective)
        this%design_mapping_seconds = 0.0_rp
        this%reconstruction_output_seconds = 0.0_rp
        timer_start = real(MPI_WTIME(), rp)

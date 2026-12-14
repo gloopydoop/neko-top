@@ -27,6 +27,10 @@ module rom_config
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
+     ! Keep velocity and passive-scalar POD coordinates physically separate.
+     ! The default remains the historical coupled four-field snapshot POD.
+     logical :: independent_variables = .false.
+     logical :: scale_forward_adjoint_modes = .false.
      ! Optional ROM-family truncation after state recovery has received and
      ! retained the full POD stream. Zero preserves the streamed rank.
      integer :: basis_forward_modes = 0
@@ -37,6 +41,7 @@ module rom_config
      real(kind=rp) :: memory_closure_tau = 0.1_rp
      real(kind=rp) :: memory_closure_relative_ridge = 0.01_rp
      logical :: spatial_closure_enabled = .false.
+     logical :: project_adjoint_closure = .false.
      logical :: spatial_closure_fd_check = .false.
      real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
      character(len=64) :: formulation = 'forward_galerkin'
@@ -105,15 +110,18 @@ contains
     type(json_file), intent(inout) :: parameters
     type(json_file) :: rom_parameters
     logical :: found, has_basis_forward, has_basis_adjoint, dealias_fallback
+    logical :: state_fit_eddy_viscosity
     integer :: memory_stream_rank
     character(len=:), allocatable :: basis_forward, basis_adjoint
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, admissibility_projection
     character(len=:), allocatable :: diagnostics_file, lift_source
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: basis_variables
     character(len=:), allocatable :: urans_closure_mode
     character(len=:), allocatable :: urans_closure_representation
     character(len=:), allocatable :: state_recovery_type
+    character(len=:), allocatable :: state_velocity_closure, state_scalar_closure
     character(len=:), allocatable :: urans_objective_statistics
 
     call rom_config_get_json(parameters, rom_parameters, found)
@@ -178,6 +186,21 @@ contains
     call json_get(rom_parameters, 'basis.adjoint', basis_adjoint)
     this%basis_forward = trim(basis_forward)
     this%basis_adjoint = trim(basis_adjoint)
+    call json_get_or_default(rom_parameters, 'basis.scale_forward_adjoint_modes', &
+         this%scale_forward_adjoint_modes, .false.)
+    if (this%scale_forward_adjoint_modes .and. &
+         (this%basis_forward /= 'enriched' .or. this%basis_adjoint /= 'enriched')) &
+         call neko_error('basis.scale_forward_adjoint_modes requires E:E')
+    call json_get_or_default(rom_parameters, 'basis.variables', basis_variables, 'coupled')
+    basis_variables = trim(adjustl(basis_variables))
+    select case (basis_variables)
+    case ('coupled')
+       this%independent_variables = .false.
+    case ('independent')
+       this%independent_variables = .true.
+    case default
+       call neko_error('ROM basis.variables must be coupled or independent')
+    end select
     call json_get_or_default(rom_parameters, 'basis.forward_modes', &
          this%basis_forward_modes, 0)
     call json_get_or_default(rom_parameters, 'basis.adjoint_modes', &
@@ -185,9 +208,32 @@ contains
     if (this%basis_forward_modes < 0 .or. this%basis_adjoint_modes < 0) &
          call neko_error('ROM basis.forward_modes and basis.adjoint_modes must be nonnegative')
     call rom_config_derive_formulation(this)
+    if (this%scale_forward_adjoint_modes) this%sensitivity_source = 'projected_adjoint'
     call json_get_or_default(parameters, 'state_recovery.type', &
          state_recovery_type, 'pod')
+    if (this%independent_variables) then
+       if (this%basis_forward /= 'enriched' .or. this%basis_adjoint /= 'enriched') &
+            call neko_error("independent ROM variables currently require basis.forward='enriched' and basis.adjoint='enriched'")
+       if (trim(state_recovery_type) /= 'pod') call neko_error( &
+            'independent ROM variables currently require state_recovery.type=pod')
+       call json_get_or_default(parameters, 'state_recovery.closure', &
+            state_velocity_closure, 'off')
+       call json_get_or_default(parameters, 'state_recovery.scalar_closure', &
+            state_scalar_closure, 'off')
+       call json_get_or_default(parameters, 'state_recovery.fit_eddy_viscosity', &
+            state_fit_eddy_viscosity, .false.)
+       if (trim(adjustl(state_velocity_closure)) /= 'off' .and. &
+            trim(adjustl(state_velocity_closure)) /= 'none') call neko_error( &
+            'independent ROM variables do not support state_recovery velocity closure')
+       if (trim(adjustl(state_scalar_closure)) /= 'off' .and. &
+            trim(adjustl(state_scalar_closure)) /= 'none') call neko_error( &
+            'independent ROM variables do not support state_recovery scalar closure')
+       if (state_fit_eddy_viscosity) call neko_error( &
+            'independent ROM variables do not support fitted eddy-viscosity closure')
+    end if
     if (this%urans_closure_enabled) then
+       if (this%independent_variables) call neko_error( &
+            'independent ROM variables do not yet support URANS closure')
        if (trim(state_recovery_type) /= 'urans_pod') call neko_error( &
             'URANS ROM closure requires state_recovery.type=urans_pod')
        if (.not. ((this%basis_forward == 'forward' .and. &
@@ -216,6 +262,9 @@ contains
     call json_get_or_default(rom_parameters, 'spatial_closure.enabled', &
          this%spatial_closure_enabled, .false.)
     call json_get_or_default(rom_parameters, &
+         'spatial_closure.project_adjoint_closure', &
+         this%project_adjoint_closure, .false.)
+    call json_get_or_default(rom_parameters, &
          'spatial_closure.frozen_directional_fd_check', &
          this%spatial_closure_fd_check, .false.)
     call json_get_or_default(rom_parameters, 'spatial_closure.relative_cutoff', &
@@ -227,6 +276,16 @@ contains
     call json_get_or_default(rom_parameters, 'substeps', this%substeps, 1)
     call json_get_or_default(rom_parameters, 'scalar_metric_weight', &
          this%scalar_metric_weight, 1.0_rp)
+    if (this%independent_variables) then
+       if (this%scalar_metric_weight /= 1.0_rp) call neko_error( &
+            'independent ROM variables require scalar_metric_weight=1')
+       if (this%basis_forward_modes > 0 .or. this%basis_adjoint_modes > 0) &
+            call neko_error('independent ROM variables do not support packed family rank caps')
+       if (this%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+            'independent ROM variables do not support eddy-viscosity closure')
+       if (this%memory_closure_enabled .or. this%spatial_closure_enabled) &
+            call neko_error('independent ROM variables currently support the unclosed model only')
+    end if
     call json_get_or_default(rom_parameters, 'admissibility_tolerance', &
          this%admissibility_tolerance, 1.0e-8_rp)
     call json_get_or_default(rom_parameters, 'petrov_svd_relative_tolerance', &
@@ -273,6 +332,9 @@ contains
          'ROM eddy viscosity currently requires a fixed basis')
     call json_get_or_default(rom_parameters, 'differentiate_basis', &
          this%differentiate_basis, .false.)
+    if (this%independent_variables .and. &
+         (this%basis_transform /= 'none' .or. this%differentiate_basis)) &
+         call neko_error('independent ROM variables do not support basis transformations')
     if (('basis_transform_model' .in. rom_parameters) .or. &
          ('algebraic_sensitivity' .in. rom_parameters) .or. &
          ('basis_pod_source' .in. rom_parameters)) call neko_error( &
@@ -291,15 +353,34 @@ contains
             memory_stream_rank /= this%basis_forward_modes) call neko_error( &
             'memory_closure requires matching forward recovery and ROM ranks')
        if (.not. ((this%basis_forward == 'forward' .and. this%basis_adjoint == 'forward') .or. &
-            (this%basis_forward == 'enriched' .and. this%basis_adjoint == 'enriched'))) &
-            call neko_error('memory_closure supports only F:F and E:E')
-       if (this%formulation /= 'forward_galerkin' .and. &
-            this%formulation /= 'enriched_galerkin') call neko_error( &
-            'memory_closure requires a square matching Galerkin basis')
+            (this%basis_forward == 'enriched' .and. this%basis_adjoint == 'enriched') .or. &
+            (this%basis_forward == 'forward' .and. &
+             (this%basis_adjoint == 'adjoint' .or. this%basis_adjoint == 'enriched')))) &
+            call neko_error('memory_closure supports F:F, E:E, F:A and F:E')
+       if ((this%basis_forward == 'forward' .and. &
+            (this%basis_adjoint == 'adjoint' .or. this%basis_adjoint == 'enriched')) .or. &
+            this%scale_forward_adjoint_modes) then
+          if (this%project_adjoint_closure .and. this%memory_closure_use_history) &
+               call neko_error('project_adjoint_closure with memory_closure requires use_history=false')
+          if (this%formulation /= 'separate_pod' .and. &
+               this%formulation /= 'forward_enriched_adjoint' .and. &
+               .not. this%scale_forward_adjoint_modes) call neko_error( &
+               'F:A and F:E memory_closure require their matching reduced formulation')
+          if (this%sensitivity_source /= 'projected_adjoint') call neko_error( &
+               'F:A and F:E memory_closure require projected_adjoint sensitivity')
+       else
+          if (this%project_adjoint_closure) call neko_error( &
+               'spatial_closure.project_adjoint_closure is only supported for F:A or F:E')
+          if (this%formulation /= 'forward_galerkin' .and. &
+               this%formulation /= 'enriched_galerkin') call neko_error( &
+               'F:F and E:E memory_closure require a matching Galerkin basis')
+          if (this%sensitivity_source /= 'exact_galerkin') call neko_error( &
+               'F:F and E:E memory_closure require exact_galerkin sensitivity')
+       end if
        if (this%basis_transform /= 'none' .or. this%differentiate_basis .or. &
             this%history_outer_iterations /= 1 .or. this%diagnostic_audit .or. &
-            this%sensitivity_source /= 'exact_galerkin' .or. this%time_scheme /= 'bdf1') &
-            call neko_error('memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
+            this%time_scheme /= 'bdf1') &
+            call neko_error('memory_closure requires fixed basis, history_outer_iterations=1 and BDF1')
        if (this%memory_closure_use_history) then
           if (.not. ieee_is_finite(this%memory_closure_tau) .or. &
                this%memory_closure_tau <= 0.0_rp) &
@@ -310,21 +391,38 @@ contains
             call neko_error('memory_closure requires nonnegative finite ridge')
     end if
     if (this%spatial_closure_enabled) then
+       if (this%scale_forward_adjoint_modes) call neko_error( &
+            'scaled E:E does not support spatial POD closure')
        if (.not. ((this%basis_forward == 'forward' .and. &
             this%basis_adjoint == 'forward') .or. &
             (this%basis_forward == 'enriched' .and. &
-            this%basis_adjoint == 'enriched'))) call neko_error( &
-            'spatial POD closure currently supports only F:F or E:E bases')
+            this%basis_adjoint == 'enriched') .or. &
+            (this%basis_forward == 'forward' .and. &
+            (this%basis_adjoint == 'adjoint' .or. &
+             this%basis_adjoint == 'enriched')))) call neko_error( &
+            'spatial POD closure supports F:F, E:E, F:A and F:E bases')
        if (this%formulation /= 'forward_galerkin' .and. &
-            this%formulation /= 'enriched_galerkin') call neko_error( &
-            'spatial POD closure requires a square Galerkin trial/test family')
+            this%formulation /= 'enriched_galerkin' .and. &
+            this%formulation /= 'separate_pod' .and. &
+            this%formulation /= 'forward_enriched_adjoint') call neko_error( &
+            'spatial POD closure requires a supported Galerkin/Petrov basis pair')
+       if (this%project_adjoint_closure .and. &
+            (this%basis_forward /= 'forward' .or. &
+             (this%basis_adjoint /= 'adjoint' .and. &
+              this%basis_adjoint /= 'enriched'))) call neko_error( &
+            'spatial_closure.project_adjoint_closure is only valid for F:A or F:E')
        if (this%history_outer_iterations /= 1) call neko_error( &
             'spatial POD closure requires history_outer_iterations=1')
        if (this%basis_transform /= 'none' .or. this%differentiate_basis) &
             call neko_error('spatial POD closure requires basis_transform=none and '// &
             'differentiate_basis=false')
-       if (this%sensitivity_source /= 'exact_galerkin') call neko_error( &
-            'spatial POD closure requires sensitivity_source=exact_galerkin')
+       if (this%formulation == 'forward_galerkin' .or. &
+            this%formulation == 'enriched_galerkin') then
+          if (this%sensitivity_source /= 'exact_galerkin') call neko_error( &
+               'F:F and E:E spatial POD closure require exact_galerkin sensitivity')
+       else if (this%sensitivity_source /= 'projected_adjoint') then
+          call neko_error('F:A and F:E spatial POD closure require projected_adjoint sensitivity')
+       end if
        if (this%diagnostic_audit) call neko_error( &
             'spatial POD closure does not support diagnostic_audit; use exact_galerkin sensitivity')
        if (this%time_scheme /= 'bdf1') call neko_error( &
@@ -340,6 +438,8 @@ contains
     else if (this%spatial_closure_fd_check) then
        call neko_error('spatial closure frozen directional FD check requires '// &
             'spatial_closure.enabled=true')
+    else if (this%project_adjoint_closure .and. .not. this%memory_closure_enabled) then
+       call neko_error('spatial_closure.project_adjoint_closure requires spatial_closure.enabled=true')
     end if
     if (this%experimental_algebraic) then
        if (this%differentiate_basis) then
@@ -367,6 +467,10 @@ contains
        ! even when the independently selected adjoint basis is enriched.
        this%sensitivity_source = 'exact_galerkin'
     end if
+    if (this%scale_forward_adjoint_modes .and. &
+         (this%basis_transform /= 'none' .or. this%differentiate_basis .or. &
+          this%urans_closure_enabled)) call neko_error( &
+         'scaled E:E requires fixed POD bases without URANS closure')
     call json_get_or_default(rom_parameters, 'basis_transform_tau', &
          this%basis_transform_tau, 1.0_rp)
 

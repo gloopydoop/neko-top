@@ -30,7 +30,7 @@ module rom_problem
        rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
        rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
        rom_snapshot_projector_t, &
-       rom_assemble_urans_closure, rom_build_symmetric_strains, &
+       rom_assemble_urans_closure, rom_build_deviatoric_strains, &
        rom_glsc3_local, rom_reduce_buffer
   use rom_objectives, only: rom_assemble_viscous_terms, &
        rom_assemble_viscous_cross_terms, rom_assemble_brinkman_objective, &
@@ -62,8 +62,8 @@ module rom_problem
   use neko_ext, only: field_to_vector, vector_to_field
   use registry, only: neko_registry
   use neko_config, only: NEKO_BCKND_DEVICE, NEKO_BCKND_XSMM
-  use comm, only: pe_rank, pe_size, NEKO_COMM
-  use mpi_f08, only: MPI_WTIME, MPI_Barrier
+  use comm, only: pe_rank, pe_size, NEKO_COMM, MPI_REAL_PRECISION
+  use mpi_f08, only: MPI_WTIME, MPI_Barrier, MPI_Allreduce, MPI_SUM
   use point_zone, only: point_zone_t
   use point_zone_registry, only: neko_point_zone_registry
   use utils, only: neko_error, filename_path, mkdir
@@ -90,6 +90,8 @@ module rom_problem
 
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
+     logical :: independent_variables = .false.
+     logical :: scale_forward_adjoint_modes = .false.
      integer :: basis_forward_modes = 0
      integer :: basis_adjoint_modes = 0
      logical :: memory_closure_enabled = .false.
@@ -99,8 +101,10 @@ module rom_problem
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
      real(kind=rp), allocatable :: memory_A(:,:), memory_D(:,:)
      logical :: spatial_closure_enabled = .false.
+     logical :: project_adjoint_closure = .false.
      logical :: spatial_closure_fd_check = .false.
      real(kind=rp) :: spatial_closure_relative_cutoff = 0.0_rp
+     type(matrix_t) :: spatial_closure_operator
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: petrov_galerkin = .false.
@@ -262,8 +266,6 @@ module rom_problem
      real(kind=rp), allocatable :: urans_closure_times(:)
      type(field_t), allocatable :: urans_closure_fields(:)
      type(rom_bdf1_closure_t) :: urans_bdf1_closure
-     type(matrix_t), allocatable :: urans_closure_operator(:)
-     type(vector_t), allocatable :: urans_closure_lift(:)
      integer :: urans_closure_fields_per_knot = 0
      integer :: urans_closure_outer_id = -1
      logical :: urans_closure_ready = .false.
@@ -441,6 +443,8 @@ contains
     call config%init(parameters)
     this%basis_forward = trim(config%basis_forward)
     this%basis_adjoint = trim(config%basis_adjoint)
+    this%independent_variables = config%independent_variables
+    this%scale_forward_adjoint_modes = config%scale_forward_adjoint_modes
     this%basis_forward_modes = config%basis_forward_modes
     this%basis_adjoint_modes = config%basis_adjoint_modes
     this%memory_closure_enabled = config%memory_closure_enabled
@@ -448,6 +452,7 @@ contains
     this%memory_closure_tau = config%memory_closure_tau
     this%memory_closure_relative_ridge = config%memory_closure_relative_ridge
     this%spatial_closure_enabled = config%spatial_closure_enabled
+    this%project_adjoint_closure = config%project_adjoint_closure
     this%spatial_closure_fd_check = config%spatial_closure_fd_check
     this%spatial_closure_relative_cutoff = config%spatial_closure_relative_cutoff
     this%formulation = trim(config%formulation)
@@ -482,7 +487,7 @@ contains
     this%forward_enriched_adjoint = this%formulation == 'forward_enriched_adjoint'
     this%enriched_galerkin = this%formulation == 'enriched_galerkin'
     this%forward_constrained_enriched = this%separate_pod .or. &
-         this%forward_enriched_adjoint
+         this%forward_enriched_adjoint .or. this%scale_forward_adjoint_modes
     this%uses_dual_basis = this%separate_pod .or. &
          this%forward_enriched_adjoint .or. this%enriched_galerkin
     this%basis_transform = trim(config%basis_transform)
@@ -604,18 +609,6 @@ contains
     integer :: i
 
     call this%urans_bdf1_closure%free()
-    if (allocated(this%urans_closure_operator)) then
-       do i = 1, size(this%urans_closure_operator)
-          call this%urans_closure_operator(i)%free()
-       end do
-       deallocate(this%urans_closure_operator)
-    end if
-    if (allocated(this%urans_closure_lift)) then
-       do i = 1, size(this%urans_closure_lift)
-          call this%urans_closure_lift(i)%free()
-       end do
-       deallocate(this%urans_closure_lift)
-    end if
     if (allocated(this%urans_closure_fields)) then
        do i = 1, size(this%urans_closure_fields)
           call this%urans_closure_fields(i)%free()
@@ -1173,6 +1166,11 @@ contains
        predicted_energy = predicted_energy + quadrature(i)* &
             dot_product(coefficients(:,i),predicted(:,i))
     end do
+    ! Store the exact residual-form contribution added to the forward linear
+    ! operator. The F:A/F:E projected adjoint uses this C directly in
+    ! B^T H_F^{-1} C H_F^{-1} B.
+    call this%spatial_closure_operator%init(r,r)
+    this%spatial_closure_operator%x = operator
     linear%x = linear%x+operator
     write(message,'(A,I0,A,I0)') 'Retained SVD rank : ',retained,' / ',rf
     call neko_log%message(trim(message))
@@ -1328,10 +1326,10 @@ contains
     n = simulation%fluid%u%dof%size()
     m = size(high_coefficients,2); nt = size(times); r = this%basis%n_modes
     if (size(high_coefficients,1) /= nt .or. m < 1 .or. nt < r .or. &
-         size(this%test_velocity_modes,2) /= r .or. size(low_q) /= r) &
+         size(this%velocity_modes,2) /= r .or. size(low_q) /= r) &
          call neko_error('spatial POD closure reference and retained basis dimensions are inconsistent')
     if (has_scalar) then
-       if (size(this%test_scalar_modes) /= r) call neko_error('spatial POD closure scalar test rank mismatch')
+       if (size(this%scalar_modes) /= r) call neko_error('spatial POD closure scalar trial rank mismatch')
     end if
     if (any(.not. ieee_is_finite(times)) .or. any(times(2:nt) <= times(1:nt-1))) &
          call neko_error('spatial POD closure reference times must increase strictly')
@@ -1385,19 +1383,19 @@ contains
                high_scalar_gradients(mode,2),high_scalar_gradients(mode,3))
        end do
        if (has_scalar) then
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%test_velocity_modes, &
+          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%velocity_modes, &
                block_overlap,scalar_trial_modes=high_scalar(1:b), &
-               scalar_test_modes=this%test_scalar_modes,scalar_weight=this%scalar_metric_weight)
+               scalar_test_modes=this%scalar_modes,scalar_weight=this%scalar_metric_weight)
        else
-          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%test_velocity_modes,block_overlap)
+          call rom_assemble_cross_mass(this%weights,high_velocity(:,1:b),this%velocity_modes,block_overlap)
        end if
        overlap(:,base:base+b-1) = block_overlap%x
        call rom_assemble_diffusion_petrov(this%weights,this%viscosity/this%density, &
-            this%test_velocity_gradients,high_gradients(:,1:b,:),block_diffusion)
+            this%velocity_gradients,high_gradients(:,1:b,:),block_diffusion)
        high_diffusion(:,base:base+b-1) = block_diffusion%x
        if (has_scalar) then
           call rom_assemble_scalar_diffusion_petrov(this%weights,this%scalar_metric_weight, &
-               this%scalar_diffusivity,this%test_scalar_gradients,high_scalar_gradients(1:b,:), &
+               this%scalar_diffusivity,this%scalar_gradients,high_scalar_gradients(1:b,:), &
                this%scalar_lift_gradients,block_scalar_diffusion,block_scalar_lift)
           high_scalar_diffusion(:,base:base+b-1) = block_scalar_diffusion%x
           call block_scalar_diffusion%free(); call block_scalar_lift%free()
@@ -1432,7 +1430,7 @@ contains
     other_scalar_diffusion = 0.0_rp
     if (has_scalar) then
        call rom_assemble_scalar_diffusion_petrov(this%weights,this%scalar_metric_weight, &
-            this%scalar_diffusivity,this%test_scalar_gradients,this%scalar_gradients, &
+            this%scalar_diffusivity,this%scalar_gradients,this%scalar_gradients, &
             this%scalar_lift_gradients,low_scalar_diffusion,low_scalar_lift)
        other_scalar_diffusion = matmul(high_scalar_diffusion,transpose(high_coefficients))- &
             matmul(low_scalar_diffusion%x,reduced_coefficients)
@@ -1449,14 +1447,14 @@ contains
     if (this%dealias) then
        if (.not. this%convection_gl%initialized) call neko_error('spatial closure GL workspace not initialised')
        state_weights => this%convection_gl%weights
-       test_velocity => this%convection_gl%test_velocity_modes
-       if (has_scalar) test_scalar => this%convection_gl%test_scalar_modes
+       test_velocity => this%convection_gl%velocity_modes
+       if (has_scalar) test_scalar => this%convection_gl%scalar_modes
        state_velocity => gl_velocity
        if (has_scalar) state_scalar => gl_scalar
     else
        state_weights => this%weights
-       test_velocity => this%test_velocity_modes
-       if (has_scalar) test_scalar => this%test_scalar_modes
+       test_velocity => this%velocity_modes
+       if (has_scalar) test_scalar => this%scalar_modes
        state_velocity => snapshot_velocity
        if (has_scalar) state_scalar => snapshot_scalar
     end if
@@ -1569,6 +1567,65 @@ contains
        call neko_error('spatial POD closure requires ordinary instantaneous POD data')
     end select
   end subroutine rom_problem_fit_spatial_closure
+
+  !> Project the forward residual closure into an independent test family.
+  !! With B=V^T M T and H_F=V^T M V, this gives
+  !! C_A=B^T H_F^{-1} C H_F^{-1} B. The discrete adjoint routine
+  !! transposes the resulting residual operator itself.
+  subroutine rom_problem_project_adjoint_residual_operator(this, trial_mass, &
+       residual_operator, adjoint_linear)
+    class(rom_problem_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: trial_mass
+    real(kind=rp), intent(in) :: residual_operator(:,:)
+    type(matrix_t), intent(inout) :: adjoint_linear
+    type(matrix_t) :: overlap
+    real(kind=rp), allocatable :: h(:,:), x(:,:), y(:,:), closure_x(:,:)
+    integer, allocatable :: pivots(:)
+    integer :: r, e, info
+
+    if (.not. this%forward_constrained_enriched) call neko_error( &
+         'projected residual closure requires an F:A or F:E reduced system')
+    r = trial_mass%get_nrows()
+    e = size(this%test_velocity_modes,2)
+    if (r < 1 .or. e < 1 .or. trial_mass%get_ncols() /= r .or. &
+         any(shape(residual_operator) /= [r,r]) .or. &
+         any(.not. ieee_is_finite(residual_operator)) .or. &
+         adjoint_linear%get_nrows() /= e .or. adjoint_linear%get_ncols() /= e) &
+         call neko_error('projected residual closure received inconsistent operator dimensions')
+    if (this%has_scalar) then
+       if (size(this%test_scalar_modes) /= e .or. size(this%scalar_modes) /= r) &
+            call neko_error('projected residual closure scalar family ranks are inconsistent')
+    end if
+
+    ! rom_assemble_cross_mass returns test-by-trial, hence this orientation is
+    ! B=V^T M T (r-by-e), with the coupled scalar mass included when present.
+    if (this%has_scalar) then
+       call rom_assemble_cross_mass(this%weights,this%test_velocity_modes, &
+            this%velocity_modes,overlap,scalar_trial_modes=this%test_scalar_modes, &
+            scalar_test_modes=this%scalar_modes,scalar_weight=this%scalar_metric_weight)
+    else
+       call rom_assemble_cross_mass(this%weights,this%test_velocity_modes, &
+            this%velocity_modes,overlap)
+    end if
+    if (overlap%get_nrows() /= r .or. overlap%get_ncols() /= e) &
+         call neko_error('projected residual closure cross-mass orientation is invalid')
+
+    allocate(h(r,r),x(r,e),y(r,e),closure_x(r,e),pivots(r))
+    h = trial_mass%x
+    x = overlap%x
+    call dgesv(r,e,h,r,pivots,x,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(x))) call neko_error( &
+         'projected residual closure forward mass solve failed')
+    closure_x = matmul(residual_operator,x)
+    h = trial_mass%x
+    y = closure_x
+    call dgesv(r,e,h,r,pivots,y,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(y))) call neko_error( &
+         'projected residual closure second forward mass solve failed')
+    adjoint_linear%x = adjoint_linear%x+matmul(transpose(overlap%x),y)
+    call overlap%free()
+    deallocate(h,x,y,closure_x,pivots)
+  end subroutine rom_problem_project_adjoint_residual_operator
 
   !> Fit the ordinary POD trajectory defect, once per frozen ROM basis/design.
   !! Uses the existing retained forward recovery modes and their time coefficients.
@@ -2792,7 +2849,7 @@ contains
   subroutine rom_problem_run_enriched_backward(this)
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t), allocatable :: convection_jacobian(:)
-    type(matrix_t) :: projected_lambda_history
+    type(matrix_t) :: projected_lambda_history, projected_linear
     type(vector_t), pointer :: lambda, state
     type(vector_t), pointer :: exact_lambda
     integer :: lambda_index, state_index, exact_lambda_index
@@ -2816,16 +2873,19 @@ contains
     need_exact_adjoint = this%urans_closure_enabled .or. this%diagnostic_audit .or. &
          this%sensitivity_source == 'exact_algebraic' .or. &
          this%sensitivity_source == 'exact_galerkin'
-    ! The enriched projected path has no closure term in its discrete
-    ! Jacobian. Avoid producing projected-adjoint outputs for closure-enabled
-    ! runs unless explicitly selected, in which case fail closed above.
+    ! F:F and E:E keep their exact Galerkin adjoints with memory history.
+    ! F:A and F:E use the projected path. Memory history is omitted from this
+    ! approximation; an instantaneous memory_A is included only when the
+    ! explicit project_adjoint_closure option is selected.
     need_projected_adjoint = .not. this%urans_closure_enabled .and. &
-         .not. this%spatial_closure_enabled .and. .not. this%memory_closure_enabled .and. &
+         (.not. this%spatial_closure_enabled .or. this%forward_constrained_enriched) .and. &
+         (.not. this%memory_closure_enabled .or. this%forward_constrained_enriched) .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint' .or. &
          this%write_trajectory_fields .or. this%enable_output)
     need_projected_correlations = .not. this%urans_closure_enabled .and. &
-         .not. this%spatial_closure_enabled .and. .not. this%memory_closure_enabled .and. &
+         (.not. this%spatial_closure_enabled .or. this%forward_constrained_enriched) .and. &
+         (.not. this%memory_closure_enabled .or. this%forward_constrained_enriched) .and. &
          (this%diagnostic_audit .or. &
          this%sensitivity_source == 'projected_adjoint')
     this%exact_adjoint_seconds = 0.0_rp
@@ -2853,6 +2913,16 @@ contains
 
     if (need_projected_adjoint) then
        call this%adjoint%init(e, this%n_steps + 1)
+       call projected_linear%init(e,e)
+       projected_linear%x = this%enriched_fixed_linear%x
+       if (this%memory_closure_enabled .and. this%project_adjoint_closure) then
+          if (this%memory_closure_use_history) call neko_error( &
+               'projected memory closure requires use_history=false')
+          if (.not. allocated(this%memory_A)) call neko_error( &
+               'projected memory closure operator has not been fitted')
+          call rom_problem_project_adjoint_residual_operator( &
+               this, this%trial_mass, this%memory_A, projected_linear)
+       end if
        if (need_projected_correlations) then
           call this%enriched_lambda_sum%init(e)
           call this%enriched_correlation%init(e, r)
@@ -2945,14 +3015,15 @@ contains
        if (need_projected_correlations) then
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
                this%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%enriched_fixed_linear, &
+               this%enriched_terminal_gradient, projected_linear, &
                convection_jacobian, this%adjoint, projected_lambda_history)
        else
           call this%enriched_adjoint_model%discrete_adjoint_bdf1_tensor( &
                this%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%enriched_fixed_linear, &
+               this%enriched_terminal_gradient, projected_linear, &
                convection_jacobian, this%adjoint)
        end if
+       call projected_linear%free()
        this%projected_adjoint_integration_seconds = real(MPI_WTIME(),rp) - timer_start
     end if
 
@@ -4285,6 +4356,11 @@ contains
        if (fields == 4) then
           this%basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
           this%test_basis%modes%x(3*n+1:4*n,:) = enriched_scalar(:,1:enriched_use)
+          if (this%scale_forward_adjoint_modes) &
+               call rom_problem_scale_forward_adjoint_modes(this%basis%modes%x, &
+               trial_modes, adjoint_modes, n, mass)
+       else if (this%scale_forward_adjoint_modes) then
+          call neko_error('scaled E:E requires a passive scalar')
        end if
     else if (this%forward_enriched_adjoint) then
        this%basis%modes%x = trial_basis
@@ -4334,6 +4410,66 @@ contains
     if (allocated(enriched_velocity)) deallocate(enriched_velocity)
     if (allocated(enriched_scalar)) deallocate(enriched_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis
+
+  !> Scale only the scalar parts of adjoint-derived forward columns.
+  !! The unscaled test dictionary and the physical mass metric stay unchanged.
+  subroutine rom_problem_scale_forward_adjoint_modes(basis, nf, na, n, mass)
+    real(kind=rp), intent(inout) :: basis(:,:)
+    integer, intent(in) :: nf, na, n
+    real(kind=rp), intent(in) :: mass(:)
+    real(kind=rp), allocatable :: local_norm(:,:), norms(:,:), ratios(:), sorted(:)
+    real(kind=rp) :: velocity_norm, scalar_norm, median, alpha, key
+    integer :: i, j, c, ierr
+    character(len=256) :: message
+
+    allocate(local_norm(2,nf+na), norms(2,nf+na), ratios(nf+na), sorted(nf))
+    local_norm = 0.0_rp
+    do i = 1, nf+na
+       do c = 1, 3
+          local_norm(1,i) = local_norm(1,i) + &
+               sum(mass * basis((c-1)*n+1:c*n,i)**2)
+       end do
+       local_norm(2,i) = sum(mass * basis(3*n+1:4*n,i)**2)
+    end do
+    call MPI_Allreduce(local_norm,norms,2*(nf+na),MPI_REAL_PRECISION, &
+         MPI_SUM,NEKO_COMM,ierr)
+    do i = 1, nf+na
+       velocity_norm = sqrt(max(0.0_rp,norms(1,i)))
+       scalar_norm = sqrt(max(0.0_rp,norms(2,i)))
+       if (scalar_norm == 0.0_rp) then
+          ratios(i) = 0.0_rp
+       else if (velocity_norm == 0.0_rp .or. &
+            velocity_norm < scalar_norm / huge(1.0_rp)) then
+          ratios(i) = huge(1.0_rp)
+       else
+          ratios(i) = scalar_norm / velocity_norm
+       end if
+    end do
+    sorted = ratios(1:nf)
+    do i = 2, nf
+       key = sorted(i); j = i-1
+       do while (j >= 1)
+          if (sorted(j) <= key) exit
+          sorted(j+1) = sorted(j); j = j-1
+       end do
+       sorted(j+1) = key
+    end do
+    if (mod(nf,2) == 1) then
+       median = sorted((nf+1)/2)
+    else
+       median = 0.5_rp*sorted(nf/2) + 0.5_rp*sorted(nf/2+1)
+    end if
+    write(message,'(A,ES14.6)') 'Scaled E:E forward median scalar/velocity ratio: ', median
+    call neko_log%message(trim(message))
+    do i = 1, na
+       alpha = 1.0_rp
+       if (ratios(nf+i) > median) alpha = median / ratios(nf+i)
+       basis(3*n+1:4*n,nf+i) = alpha * basis(3*n+1:4*n,nf+i)
+       write(message,'(A,I0,A,ES14.6)') 'Scaled E:E adjoint mode ',i,' scalar factor: ',alpha
+       call neko_log%message(trim(message))
+    end do
+    deallocate(local_norm,norms,ratios,sorted)
+  end subroutine rom_problem_scale_forward_adjoint_modes
 
   !> Receive and independently prepare the forward trial and adjoint test
   !! bases used by the Petrov--Galerkin formulation.
@@ -4958,6 +5094,9 @@ contains
     end if
     if (this%spatial_closure_enabled) call rom_problem_fit_spatial_closure( &
          this, simulation, trial_mass_local, linear_local, implicit_local, quad_local)
+    if (this%project_adjoint_closure .and. this%spatial_closure_enabled) &
+         call rom_problem_project_adjoint_residual_operator( &
+         this, trial_mass_local, this%spatial_closure_operator%x, enriched_linear_local)
     call this%mass%init(r,r); call this%trial_mass%init(r,r)
     call this%fixed_linear%init(r,r)
     call this%fixed_implicit%init(r,r); call this%fixed_constant%init(r)
@@ -5098,7 +5237,7 @@ contains
           call strain_modes(c,i)%init(n)
        end do
     end do
-    call rom_build_symmetric_strains(this%velocity_gradients, &
+    call rom_build_deviatoric_strains(this%velocity_gradients, &
          this%lift_gradients, strain_modes, lift_strain)
     call nu_field%init(n)
     call vector_cfill(nu_field, nu)
@@ -5147,12 +5286,10 @@ contains
           call strain_modes(c,i)%init(n)
        end do
     end do
-    call rom_build_symmetric_strains(this%velocity_gradients, &
+    call rom_build_deviatoric_strains(this%velocity_gradients, &
          this%lift_gradients, strain_modes, lift_strain)
 
     allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))
-    allocate(this%urans_closure_operator(n_knots), &
-         this%urans_closure_lift(n_knots))
     call nut%init(n)
     if (this%has_scalar) call kappa%init(n)
     do knot = 1, n_knots
@@ -5174,10 +5311,6 @@ contains
           call rom_assemble_urans_closure(this%weights, nut, strain_modes, &
                lift_strain, closure_operator, closure_lift)
        end if
-       call this%urans_closure_operator(knot)%init(r,r)
-       call this%urans_closure_lift(knot)%init(r)
-       this%urans_closure_operator(knot)%x = closure_operator%x
-       this%urans_closure_lift(knot)%x = closure_lift%x
        reduced_operators(:,:,knot) = closure_operator%x
        reduced_lifts(:,knot) = closure_lift%x
        call closure_operator%free()
@@ -6612,6 +6745,82 @@ contains
     nullify(state_vector); nullify(reconstruction)
   end subroutine rom_problem_write_outputs
 
+  !> Export the actual post-projection field/family coordinate map used by ROM
+  !! forward and adjoint coefficient CSVs.  This is computed from Neko's final
+  !! dictionary after admissibility projection and rank removal.
+  subroutine rom_problem_write_independent_coordinate_map(this)
+    class(rom_problem_t), intent(in) :: this
+    real(kind=rp), allocatable :: local_norm(:, :), global_norm(:, :)
+    real(kind=rp) :: threshold
+    integer :: r, n, i, c, first, last, family_index, ierr, unit
+    character(len=16) :: family, variable
+    character(len=512) :: filename
+
+    if (.not. this%independent_variables .or. .not. this%has_scalar) return
+    if (.not. allocated(this%rom_outer_directory)) return
+    if (this%basis%n_fields /= 4) call neko_error( &
+         'independent coordinate export requires a four-field basis')
+    r = this%basis%n_modes
+    n = this%simulation%fluid%u%dof%size()
+    if (r < 1 .or. size(this%basis%modes%x,1) /= 4*n) call neko_error( &
+         'independent coordinate export received an invalid dictionary')
+    allocate(local_norm(2,r), global_norm(2,r))
+    local_norm = 0.0_rp
+    do i = 1, r
+       do c = 1, 3
+          first = (c-1)*n + 1
+          last = c*n
+          local_norm(1,i) = local_norm(1,i) + sum(this%weights%x * &
+               this%basis%modes%x(first:last,i)**2)
+       end do
+       local_norm(2,i) = sum(this%weights%x * &
+            this%basis%modes%x(3*n+1:4*n,i)**2)
+    end do
+    call MPI_Allreduce(local_norm, global_norm, 2*r, MPI_REAL_PRECISION, &
+         MPI_SUM, NEKO_COMM, ierr)
+    filename = trim(this%rom_outer_directory)//'/independent_rom_coordinate_map.csv'
+    if (pe_rank == 0) then
+       open(newunit=unit, file=trim(filename), status='replace', action='write')
+       write(unit, '(A)') &
+            'dictionary_index,family,family_index,variable,velocity_mass_norm,scalar_mass_norm'
+       do i = 1, r
+          family = 'unknown'; family_index = i
+          if (allocated(this%forward_family_indices)) then
+             do c = 1, size(this%forward_family_indices)
+                if (this%forward_family_indices(c) == i) then
+                   family = 'forward'; family_index = c
+                end if
+             end do
+          end if
+          if (allocated(this%adjoint_family_indices)) then
+             do c = 1, size(this%adjoint_family_indices)
+                if (this%adjoint_family_indices(c) == i) then
+                   family = 'adjoint'; family_index = c
+                end if
+             end do
+          end if
+          threshold = 100.0_rp * epsilon(1.0_rp) * &
+               max(1.0_rp, maxval(global_norm(:,i)))
+          if (global_norm(1,i) > threshold .and. &
+               global_norm(2,i) <= threshold) then
+             variable = 'velocity'
+          else if (global_norm(2,i) > threshold .and. &
+               global_norm(1,i) <= threshold) then
+             variable = 'scalar'
+          else
+             close(unit)
+             call neko_error('independent ROM dictionary contains a mixed or zero coordinate')
+          end if
+          write(unit, '(I0,",",A,",",I0,",",A,",",ES24.16,",",ES24.16)') &
+               i, trim(family), family_index, trim(variable), &
+               sqrt(max(0.0_rp,global_norm(1,i))), &
+               sqrt(max(0.0_rp,global_norm(2,i)))
+       end do
+       close(unit)
+    end if
+    deallocate(local_norm, global_norm)
+  end subroutine rom_problem_write_independent_coordinate_map
+
   !> Write reduced forward and adjoint coefficient histories for one inner step.
   !! The field trajectory is the physical inspection output; these compact CSV
   !! files expose the exact common-basis coordinates used to produce it,
@@ -6625,6 +6834,7 @@ contains
 
     ! The reduced trajectory is replicated on all ranks, but this is one
     ! shared CSV per candidate.  Restrict the write to Neko's root rank.
+    call rom_problem_write_independent_coordinate_map(this)
     if (pe_rank /= 0 .or. .not. allocated(this%rom_inner_directory)) return
     r = this%states%get_nrows()
     if (this%urans_closure_enabled .and. allocated(this%exact_adjoint%x)) then
@@ -7353,6 +7563,7 @@ contains
     call this%enriched_mass%free(); call this%enriched_fixed_linear%free()
     call this%family_cross_mass%free()
     call this%enriched_fixed_implicit%free()
+    call this%spatial_closure_operator%free()
     call this%candidate_enriched_brinkman%free()
     call this%enriched_adjoint_model%free()
     if (allocated(this%quadratic)) then

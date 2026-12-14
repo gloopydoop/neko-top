@@ -92,6 +92,9 @@ module simulation_POD_state_recover
      integer :: i_stream
      integer :: n_modes
      integer :: reconstruction_n_modes
+     integer :: reconstruction_component_modes = 0
+     integer :: recovery_component_width = 0
+     logical :: independent_recovery_layout = .false.
      integer :: n_flds = 3
      integer :: pod_tstep = 0
      integer :: adjoint_tstep = 0
@@ -220,14 +223,18 @@ contains
     integer :: mode_output_precision
     integer :: recon_output_precision
     integer :: adjoint_i_stream
+    integer :: reconstruction_output_integer
     real(kind=rp) :: rom_eddy_ratio
     logical :: stream_adjoint, has_adjoint_stream, spatial_closure_enabled
     logical :: memory_closure_enabled
+    logical :: independent_recovery_layout
+    integer :: recovery_component_width, reconstruction_component_modes
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
     real(kind=rp), allocatable :: forward_lift(:)
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: basis_variables, pod_variables
 
     ! The forward stream is the state-recovery baseline.  The adjoint stream
     ! is optional; its object presence enables adjoint snapshots, and any
@@ -240,6 +247,28 @@ contains
     call json_get(params, 'forward_stream.n_modes', n_modes)
     call json_get_or_default(params, 'reconstruction_n_modes', &
          reconstruction_n_modes, n_modes)
+    independent_recovery_layout = .false.
+    recovery_component_width = 0
+    reconstruction_component_modes = 0
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.basis.variables', basis_variables, 'coupled')
+    ! `pod_variables` controls only the streamed FOM recovery layout.  Keep
+    ! the historical basis.variables behavior as a fallback for old cases.
+    ! `params` is the state_recovery subtree provided by the simulation
+    ! factory, whereas `neko_case%params` is the enclosing case config.
+    call json_get_or_default(params, 'pod_variables', pod_variables, &
+         trim(basis_variables))
+    if (trim(lower_string(pod_variables)) .eq. 'independent') then
+       ! Python retains up to K modes for each physical field.  Use stable
+       ! slots [V_1..V_K,S_1..S_K], regardless of the actual component ranks.
+       ! The FOM coefficients and reconstruction rank use the same per-field
+       ! slot map, so unequal ranks never shift the scalar block.
+       independent_recovery_layout = .true.
+       recovery_component_width = n_modes
+       reconstruction_component_modes = reconstruction_n_modes
+       n_modes = 2 * n_modes
+       reconstruction_n_modes = 2 * reconstruction_n_modes
+    end if
     if (reconstruction_n_modes < 1 .or. reconstruction_n_modes > n_modes) &
          call neko_error('state_recovery.reconstruction_n_modes must be between 1 and forward_stream.n_modes')
     call json_get_or_default(params, 'forward_stream.batch_size', batch_size, 1)
@@ -330,8 +359,14 @@ contains
             output_control, 'org')
        select case (trim(lower_string(output_control)))
        case ('org')
-          call json_get(neko_case%params, 'case.nsamples', output_value)
-       case ('nsamples', 'simulationtime', 'tsteps')
+          call json_get_or_lookup(neko_case%params, 'case.nsamples', &
+               reconstruction_output_integer)
+          output_value = real(reconstruction_output_integer, kind=rp)
+       case ('nsamples', 'tsteps')
+          call json_get_or_lookup(neko_case%params, 'case.fluid.output_value', &
+               reconstruction_output_integer)
+          output_value = real(reconstruction_output_integer, kind=rp)
+       case ('simulationtime')
           call json_get(neko_case%params, 'case.fluid.output_value', &
                output_value)
        case ('never')
@@ -350,6 +385,9 @@ contains
          recon_output_format, recon_file_name, fit_eddy_viscosity, &
          fit_scalar_diffusivity)
     this%reconstruction_n_modes = reconstruction_n_modes
+    this%independent_recovery_layout = independent_recovery_layout
+    this%recovery_component_width = recovery_component_width
+    this%reconstruction_component_modes = reconstruction_component_modes
     ! init_from_components resets optional runtime state; restore the ROM-only
     ! capability parsed from the complete case JSON.
     this%adaptive_basis_transform = trim(lower_string(basis_transform)) /= "none"
@@ -1486,20 +1524,39 @@ contains
 
     ! Retain all streamed modes for closure assembly, but reconstruct only
     ! the leading modes for the regularised full spatial adjoint.
-    do j = 1, this%reconstruction_n_modes
-       call field_add2s2(u, this%u_modes(j), a%x(j))
-       call field_add2s2(v, this%v_modes(j), a%x(j))
-       call field_add2s2(w, this%w_modes(j), a%x(j))
-       if (this%include_scalar) then
-          call field_add2s2(s, this%s_modes(j), a%x(j))
-       end if
-       if (this%include_nut) then
-          call field_add2s2(this%nut, this%nut_modes(j), a%x(j))
-       end if
-       if (this%include_gammat) then
-          call field_add2s2(this%gammat, this%gammat_modes(j), a%x(j))
-       end if
-    end do
+    if (this%independent_recovery_layout) then
+       if (.not. this%include_scalar .or. this%recovery_component_width < 1 .or. &
+            this%reconstruction_component_modes < 1 .or. &
+            this%reconstruction_component_modes > this%recovery_component_width .or. &
+            this%n_modes /= 2 * this%recovery_component_width .or. &
+            size(a%x) /= this%n_modes) call neko_error( &
+            'independent FOM reconstruction has inconsistent component ranks')
+       ! The mode stream is [V slots, S slots], with each block padded to the
+       ! configured per-field width.  Reconstruct each physical field from
+       ! its own coefficient and mode range.
+       do j = 1, this%reconstruction_component_modes
+          call field_add2s2(u, this%u_modes(j), a%x(j))
+          call field_add2s2(v, this%v_modes(j), a%x(j))
+          call field_add2s2(w, this%w_modes(j), a%x(j))
+          call field_add2s2(s, this%s_modes(this%recovery_component_width+j), &
+               a%x(this%recovery_component_width+j))
+       end do
+    else
+       do j = 1, this%reconstruction_n_modes
+          call field_add2s2(u, this%u_modes(j), a%x(j))
+          call field_add2s2(v, this%v_modes(j), a%x(j))
+          call field_add2s2(w, this%w_modes(j), a%x(j))
+          if (this%include_scalar) then
+             call field_add2s2(s, this%s_modes(j), a%x(j))
+          end if
+          if (this%include_nut) then
+             call field_add2s2(this%nut, this%nut_modes(j), a%x(j))
+          end if
+          if (this%include_gammat) then
+             call field_add2s2(this%gammat, this%gammat_modes(j), a%x(j))
+          end if
+       end do
+    end if
   end subroutine reconstruct_from_coeffs
 
 end module simulation_POD_state_recover

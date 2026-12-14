@@ -166,7 +166,7 @@
             "norm_output_value": 100.0,
             "norm_output_file": "adjoint_norm.csv",
             "velocity_solver": {
-                "type": "coupled_cg",
+                "type": "cg",
                 "preconditioner": {
                     "type": "jacobi"
                 },
@@ -282,14 +282,20 @@
         "type": "rom",
         "forward_stream": {
             "batch_size": 200,
-            "n_modes": 4,
+            "n_modes": 16,
             "i_stream": 80,
             "dtype": "double",
             "write_modes": false,
-            "output_reconstruction": false
+            "output_reconstruction": false,
+            "internal_pod_rank": 64
         },
         "adjoint_stream": {
-            "normalization_exponent": 1.0
+            "normalization_exponent": 1.0,
+            "n_modes": 16,
+            "i_stream": 80,
+            "batch_size": 200,
+            "write_modes": false,
+            "internal_pod_rank": 64
         },
         "reconstruction_n_modes": 4
     },
@@ -328,6 +334,7 @@
             "tolerance": 1e-12,
             "rom": {
                 "enabled": true,
+                "dealias": false,
                 "inner_iterations": 3,
                 "basis_transform": "none",
                 "differentiate_basis": false,
@@ -335,12 +342,19 @@
                 "basis": {
                     "forward": "enriched",
                     "adjoint": "enriched",
-                    "forward_modes": 4,
-                    "adjoint_modes": 4
+                    "forward_modes": 16,
+                    "adjoint_modes": 16,
+                    "scale_forward_adjoint_modes": true
                 },
                 "history": {
                     "type": "exponential",
                     "forgetting_factor": 0.7
+                },
+                "memory_closure": {
+                    "enabled": true,
+                    "use_history": false,
+                    "tau": 0.1,
+                    "relative_ridge": 0.01
                 },
                 "substeps": 1,
                 "history_outer_iterations": 1,
@@ -361,7 +375,7 @@
                     "enabled": false
                 },
                 "memory_closure": {
-                    "enabled": true,
+                    "enabled": false,
                     "tau": 0.1,
                     "relative_ridge": 0.01
                 }
@@ -388,12 +402,12 @@
             {
                 "type": "viscous_dissipation",
                 "start_time": 10.0,
-                "weight": 150.0
+                "weight": 15.0
             },
             {
                 "type": "brinkman_dissipation",
                 "start_time": 10.0,
-                "weight": 150.0,
+                "weight": 15.0,
                 "dealias_sensitivity": false,
                 "dealias_forcing": false
             }

@@ -1237,11 +1237,12 @@ def promote_history_state_after_checkpoint(
 def _stream_policy(stream):
     if stream is None:
         return None
+    internal_pod_rank = getattr(stream, "internal_pod_rank", None)
     return {
         "batch_size": int(stream.batch_size),
         "n_modes": int(stream.n_modes),
-        **({"internal_pod_rank": int(stream.internal_pod_rank)}
-           if stream.internal_pod_rank is not None and stream.internal_pod_rank != stream.n_modes else {}),
+        **({"internal_pod_rank": int(internal_pod_rank)}
+           if internal_pod_rank is not None and internal_pod_rank != stream.n_modes else {}),
         "i_stream": int(stream.i_stream),
         "dtype": np.dtype(stream.dtype).name,
         "write_modes": bool(stream.write_modes),
@@ -1347,8 +1348,13 @@ def validate_restart_history(
     state_dir = os.path.join(output_root, "history_state")
     if not os.path.isdir(state_dir):
         raise RuntimeError("bounded optimizer history_state directory is missing")
-    for family in ("forward", "adjoint"):
-        required = family == "forward" or cfg.basis_adjoint != "forward"
+    families = (
+        ("forward_velocity", "forward_scalar", "adjoint_velocity", "adjoint_scalar")
+        if getattr(cfg, "basis_variables", "coupled") == "independent"
+        else ("forward", "adjoint")
+    )
+    for family in families:
+        required = family.startswith("forward") or cfg.basis_adjoint != "forward"
         if not required:
             continue
         for py_rank in range(python_size):
@@ -1407,7 +1413,7 @@ def write_recycled_history_state(
         forgetting_factor=np.asarray(cfg.forgetting_factor, dtype=np.float64),
         history_outer_iterations=np.asarray(cfg.history_outer_iterations, dtype=np.int64),
         history_rank=np.asarray(
-            cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank,
+            cfg.history_forward_rank if family.startswith("forward") else cfg.history_adjoint_rank,
             dtype=np.int64,
         ),
         field_metric_weights=np.asarray(cfg.field_metric_weights, dtype=np.float64),
@@ -1451,7 +1457,10 @@ def restore_factor_history(
             singular = np.asarray(saved["singular_values"], dtype=np.float64)
             counts = np.asarray(saved["mode_counts"], dtype=np.int64)
             iterations = np.asarray(saved["iterations"], dtype=np.int64)
-            expected_rank = cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank
+            expected_rank = (
+                cfg.history_forward_rank if family.startswith("forward")
+                else cfg.history_adjoint_rank
+            )
             if (int(saved["python_rank"]) != comm.Get_rank()
                     or int(saved["python_mpi_ranks"]) != comm.Get_size()
                     or int(saved["n_fields"]) != n_fields
@@ -1466,7 +1475,7 @@ def restore_factor_history(
                         np.asarray(cfg.field_metric_weights, dtype=np.float64),
                     )
                     or float(saved["scalar_metric_weight"]) != float(cfg.scalar_metric_weight)
-                    or (family == "adjoint" and (
+                    or (family.startswith("adjoint") and (
                         ("adjoint_pod_normalization_exponent" not in saved.files
                          and cfg.adjoint_pod_normalization_exponent != 0.0)
                         or ("adjoint_pod_normalization_exponent" in saved.files
@@ -1661,6 +1670,11 @@ class PODConfig:
     history_adjoint_rank: int = 0
     basis_forward: str = "forward"
     basis_adjoint: str = "forward"
+    basis_variables: str = "coupled"
+    pod_variables: str = "coupled"
+    # Internal field selection used to run independent velocity and scalar
+    # streams through the same incremental POD implementation.
+    pod_component: str = "coupled"
     scalar_metric_weight: float = 1.0
     admissibility_projection: str = "velocity_inlet_xmin"
     # These are derived implementation labels retained in the peer metadata;
@@ -1682,10 +1696,18 @@ class PODConfig:
 
     @property
     def n_fields(self) -> int:
+        if self.pod_component == "velocity":
+            return 3
+        if self.pod_component == "scalar":
+            return 1
         return (4 if self.include_scalar else 3) + int(self.closure_enabled) + int(self.scalar_closure_enabled)
 
     @property
     def n_input_fields(self) -> int:
+        if self.pod_component == "velocity":
+            return 3
+        if self.pod_component == "scalar":
+            return 1
         return 4 if self.include_scalar else 3
 
     @property
@@ -1701,6 +1723,8 @@ class PODConfig:
         the user-configured coupled-state weighting.
         """
 
+        if self.pod_component in ("velocity", "scalar"):
+            return [1.0] * self.n_fields
         weights = [1.0, 1.0, 1.0]
         if self.include_scalar:
             weights.append(self.scalar_metric_weight)
@@ -1970,6 +1994,54 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         )
     basis_forward = str(basis_cfg["forward"]).strip().lower()
     basis_adjoint = str(basis_cfg["adjoint"]).strip().lower()
+    basis_variables = str(basis_cfg.get("variables", "coupled")).strip().lower()
+    if basis_variables not in ("coupled", "independent"):
+        raise ValueError("basis.variables must be coupled or independent")
+    if basis_variables == "independent":
+        if not include_scalar:
+            raise ValueError("basis.variables=independent requires one enabled passive scalar")
+        if (basis_forward, basis_adjoint) != ("enriched", "enriched"):
+            raise ValueError("basis.variables=independent currently requires E:E (basis.forward=adjoint=enriched)")
+        if float(rom_cfg.get("scalar_metric_weight", 1.0)) != 1.0:
+            raise ValueError("basis.variables=independent requires scalar_metric_weight=1")
+        if int(basis_cfg.get("forward_modes", 0)) > 0 or int(basis_cfg.get("adjoint_modes", 0)) > 0:
+            raise ValueError("basis.variables=independent does not support packed family rank caps")
+        if str(state_recovery.get("type", "pod")).strip().lower() != "pod":
+            raise ValueError("basis.variables=independent currently supports state_recovery.type=pod only")
+        if str(state_recovery.get("input_mode", "instantaneous")).strip().lower() != "instantaneous":
+            raise ValueError("basis.variables=independent currently supports instantaneous snapshots only")
+        memory_cfg = rom_cfg.get("memory_closure", {})
+        spatial_cfg = rom_cfg.get("spatial_closure", {})
+        if not isinstance(memory_cfg, dict) or not isinstance(spatial_cfg, dict):
+            raise ValueError("ROM closure settings must be objects")
+        velocity_closure = str(state_recovery.get("closure", "off")).strip().lower()
+        scalar_closure = str(state_recovery.get("scalar_closure", "off")).strip().lower()
+        urans_closure = rom_cfg.get("urans_closure", {})
+        eddy_cfg = rom_cfg.get("eddy_viscosity", {})
+        if not isinstance(urans_closure, dict) or not isinstance(eddy_cfg, dict):
+            raise ValueError("URANS and eddy-viscosity settings must be objects")
+        if (as_bool(memory_cfg.get("enabled"))
+                or as_bool(spatial_cfg.get("enabled"))
+                or velocity_closure not in ("off", "none", "false", "0")
+                or as_bool(state_recovery.get("fit_eddy_viscosity"))
+                or scalar_closure not in ("off", "none", "false", "0")
+                or str(urans_closure.get("mode", "off")).strip().lower() != "off"
+                or float(eddy_cfg.get("ratio", 0.0)) != 0.0):
+            raise ValueError("basis.variables=independent currently supports the unclosed Galerkin model only")
+        if str(rom_cfg.get("basis_transform", "none")).strip().lower() != "none":
+            raise ValueError("basis.variables=independent does not support basis transformations")
+    pod_variables = str(
+        state_recovery.get("pod_variables", basis_variables)
+    ).strip().lower()
+    if pod_variables not in ("coupled", "independent"):
+        raise ValueError("state_recovery.pod_variables must be coupled or independent")
+    if pod_variables == "independent":
+        if basis_variables != "independent":
+            raise ValueError(
+                "independent POD collection currently requires basis.variables=independent"
+            )
+        if not include_scalar:
+            raise ValueError("independent POD collection requires one enabled passive scalar")
     formulation, sensitivity_source = derive_rom_basis_pair(
         basis_forward, basis_adjoint
     )
@@ -2059,6 +2131,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         history_adjoint_rank=history_adjoint_rank,
         basis_forward=basis_forward,
         basis_adjoint=basis_adjoint,
+        basis_variables=basis_variables,
+        pod_variables=pod_variables,
         scalar_metric_weight=float(rom_cfg.get("scalar_metric_weight", 1.0)),
         admissibility_projection=str(
             rom_cfg.get(
@@ -2232,7 +2306,11 @@ def make_pod(
     bm: np.ndarray,
     cfg: PODConfig,
 ) -> tuple[POD, IoHelp]:
-    internal_rank = cfg.internal_pod_rank if cfg.internal_pod_rank is not None else cfg.keep_modes
+    configured_internal_rank = getattr(cfg, "internal_pod_rank", None)
+    internal_rank = (
+        configured_internal_rank
+        if configured_internal_rank is not None else cfg.keep_modes
+    )
     if comm.Get_rank() == 0:
         print(f"POD working rank: {internal_rank}; retained rank: {cfg.keep_modes}", flush=True)
     pod = POD(

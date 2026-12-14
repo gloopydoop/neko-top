@@ -20,7 +20,8 @@ module rom_basis_handoff
   use json_file_module, only: json_file
   use json_utils, only: json_get, json_get_or_default
   use num_types, only: rp
-  use comm, only: pe_rank
+  use comm, only: pe_rank, NEKO_COMM, MPI_REAL_PRECISION
+  use mpi_f08, only: MPI_Allreduce, MPI_SUM
   use, intrinsic :: iso_c_binding, only: c_ptr, C_NULL_PTR
   use logger, only: neko_log
   use utils, only: neko_error, mkdir
@@ -388,6 +389,7 @@ contains
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
     character(len=:), allocatable :: projection
+    character(len=:), allocatable :: basis_variables
     character(len=16) :: family
     type(json_file) :: rom_parameters
 
@@ -396,6 +398,15 @@ contains
     call rom_get_parameters(simulation, rom_parameters)
     call json_get_or_default(rom_parameters, 'admissibility_projection', &
          projection, 'pressure')
+    call json_get_or_default(rom_parameters, 'basis.variables', &
+         basis_variables, 'coupled')
+    if (trim(basis_variables) == 'independent') then
+       family = 'forward'
+       if (present(basis_family)) family = trim(basis_family)
+       call rom_project_basis_independent(simulation, basis, n_modes, n_fields, &
+            velocity_projector, family, trim(projection))
+       return
+    end if
     select case (trim(projection))
     case ('direct_pod', 'direct', 'none')
        call rom_direct_pod_basis(simulation, basis, n_modes, n_fields, &
@@ -407,6 +418,84 @@ contains
        call neko_error('ROM admissibility_projection must be direct_pod or pressure')
     end select
   end subroutine rom_project_basis_with_projector
+
+  !> Project velocity and scalar basis columns in their independent spaces.
+  !! The Python handoff zero pads each component in the other physical field.
+  !! Global mass norms validate and separate those columns before native
+  !! velocity admissibility and scalar boundary restriction are applied.
+  subroutine rom_project_basis_independent(simulation, basis, n_modes, n_fields, &
+       velocity_projector, basis_family, projection)
+    type(simulation_t), intent(inout) :: simulation
+    real(kind=rp), allocatable, intent(inout) :: basis(:, :)
+    integer, intent(inout) :: n_modes
+    integer, intent(in), optional :: n_fields
+    class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
+    character(len=*), intent(in) :: basis_family, projection
+    real(kind=rp), allocatable :: velocity(:, :), scalar(:, :), mass(:), packed(:, :)
+    real(kind=rp) :: local_norm(2), global_norm(2), threshold
+    integer, allocatable :: velocity_indices(:), scalar_indices(:)
+    integer :: fields, n, i, rv, rs, ierr
+
+    fields = 4
+    if (present(n_fields)) fields = n_fields
+    if (fields /= 4) call neko_error( &
+         'independent variable projection requires velocity plus one scalar')
+    if (.not. associated(simulation%scalars)) call neko_error( &
+         'independent variable projection requires an enabled scalar')
+    n = simulation%fluid%u%dof%size()
+    if (n_modes < 1 .or. size(basis,1) /= 4*n .or. size(basis,2) /= n_modes) &
+         call neko_error('independent variable basis has inconsistent dimensions')
+    allocate(mass(n), velocity_indices(n_modes), scalar_indices(n_modes))
+    mass = reshape(simulation%fluid%c_Xh%B, [n])
+    rv = 0; rs = 0
+    do i = 1, n_modes
+       local_norm(1) = sum(mass * basis(1:n,i)**2) + &
+            sum(mass * basis(n+1:2*n,i)**2) + &
+            sum(mass * basis(2*n+1:3*n,i)**2)
+       local_norm(2) = sum(mass * basis(3*n+1:4*n,i)**2)
+       call MPI_Allreduce(local_norm, global_norm, 2, MPI_REAL_PRECISION, &
+            MPI_SUM, NEKO_COMM, ierr)
+       threshold = 100.0_rp * epsilon(1.0_rp) * max(1.0_rp, maxval(global_norm))
+       if (global_norm(1) > threshold .and. global_norm(2) > threshold) &
+            call neko_error('independent variable basis column has both velocity and scalar support')
+       if (global_norm(1) > threshold) then
+          rv = rv + 1; velocity_indices(rv) = i
+       else if (global_norm(2) > threshold) then
+          rs = rs + 1; scalar_indices(rs) = i
+       else
+          call neko_error('independent variable basis contains a zero physical column')
+       end if
+    end do
+    if (rv < 1 .or. rs < 1) call neko_error( &
+         'independent variable basis requires nonempty velocity and scalar ranks')
+    allocate(velocity(3*n,rv), scalar(n,rs))
+    do i = 1, rv
+       velocity(:,i) = basis(1:3*n,velocity_indices(i))
+    end do
+    do i = 1, rs
+       scalar(:,i) = basis(3*n+1:4*n,scalar_indices(i))
+    end do
+    select case (trim(projection))
+    case ('direct_pod', 'direct', 'none')
+       call rom_direct_pod_basis(simulation, velocity, rv, 3, &
+            velocity_projector, basis_family)
+    case ('pressure', 'legacy', 'velocity_inlet_xmin')
+       call rom_project_basis_pressure(simulation, velocity, rv, 3, &
+            velocity_projector, basis_family)
+    case default
+       call neko_error('ROM admissibility_projection must be direct_pod or pressure')
+    end select
+    call rom_restrict_scalar_basis(simulation, scalar, rs)
+    if (rv < 1 .or. rs < 1) call neko_error( &
+         'independent variable projection removed an entire physical space')
+    allocate(packed(4*n,rv+rs))
+    packed = 0.0_rp
+    packed(1:3*n,1:rv) = velocity(:,1:rv)
+    packed(3*n+1:4*n,rv+1:rv+rs) = scalar(:,1:rs)
+    call move_alloc(packed,basis)
+    n_modes = rv + rs
+    deallocate(velocity, scalar, mass, velocity_indices, scalar_indices)
+  end subroutine rom_project_basis_independent
 
   !> Handoff DNS-derived POD columns without a pressure correction.
   !!
