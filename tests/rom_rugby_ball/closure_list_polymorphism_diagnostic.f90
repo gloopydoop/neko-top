@@ -19,6 +19,7 @@ module rom_test_closure_component
   real(kind=rp), public :: calibrated_fit_start = -1.0_rp, calibrated_fit_end = -1.0_rp
 
   type, extends(rom_objective_contribution_closure_t) :: manufactured_closure_t
+     logical :: active = .true.
    contains
      procedure :: closure_type => manufactured_type
      procedure :: is_active => manufactured_active
@@ -28,6 +29,7 @@ module rom_test_closure_component
      procedure :: objective_quadratic_scale => manufactured_objective_scale
      procedure :: objective_energy => manufactured_objective_energy
      procedure :: includes_objective => manufactured_includes_objective
+     procedure :: set_active => manufactured_set_active
      procedure :: prepare_reference => manufactured_prepare_reference
      procedure :: calibrate_reference => manufactured_calibrate_reference
      procedure :: free => manufactured_free
@@ -41,8 +43,14 @@ contains
 
   logical function manufactured_active(this)
     class(manufactured_closure_t), intent(in) :: this
-    manufactured_active = .true.
+    manufactured_active = this%active
   end function manufactured_active
+
+  subroutine manufactured_set_active(this, active)
+    class(manufactured_closure_t), intent(inout) :: this
+    logical, intent(in) :: active
+    this%active = active
+  end subroutine manufactured_set_active
 
   subroutine manufactured_capabilities(this, capabilities)
     class(manufactured_closure_t), intent(in) :: this
@@ -133,7 +141,8 @@ program rom_closure_list_polymorphism_diagnostic
   use json_utils_ext, only: json_read_file
   use matrix, only: matrix_t
   use num_types, only: rp
-  use rom_closure_contract, only: rom_closure_t, rom_closure_capabilities_t
+  use rom_closure_contract, only: rom_closure_t, &
+       rom_closure_capabilities_t, rom_objective_contribution_closure_t
   use rom_closure_list, only: rom_closure_list_t
   use rom_objective_list, only: rom_objective_list_t
   use rom_test_closure_component, only: manufactured_closure_t
@@ -145,9 +154,11 @@ program rom_closure_list_polymorphism_diagnostic
   use vector, only: vector_t
   implicit none
 
-  type(rom_closure_list_t) :: closures
+  type(rom_closure_list_t) :: closures, inactive_closures
   type(rom_objective_list_t) :: objectives
   class(rom_closure_t), allocatable :: closure
+  class(rom_closure_t), allocatable :: inactive_closure
+  class(rom_objective_contribution_closure_t), pointer :: objective_closure
   type(rom_closure_capabilities_t) :: capabilities
   type(json_file) :: parameters
   type(matrix_t) :: molecular, explicit_linear, implicit_closure
@@ -212,6 +223,19 @@ program rom_closure_list_polymorphism_diagnostic
   call closures%append(closure)
   if (closures%capability_cardinality_valid()) error stop &
        'multiple objective-capable closures must not be silently reduced to one'
+  call closures%free()
+  allocate(manufactured_closure_t::inactive_closure)
+  select type (item => inactive_closure)
+  type is (manufactured_closure_t)
+     call item%set_active(.false.)
+  end select
+  call inactive_closures%append(inactive_closure)
+  if (.not. inactive_closures%capability_cardinality_valid()) error stop &
+       'inactive closure must not count as a required active capability'
+  call inactive_closures%objective_contribution(objective_closure)
+  if (associated(objective_closure)) error stop &
+       'inactive closure must not provide an objective contribution'
+  call inactive_closures%free()
   call molecular%free()
   call explicit_linear%free()
   call implicit_closure%free()
