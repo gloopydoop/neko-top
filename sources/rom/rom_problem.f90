@@ -267,7 +267,6 @@ module rom_problem
      procedure, pass(this), public :: get_performance_metrics => &
           rom_problem_get_performance_metrics
      procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
-     procedure, pass(this), public :: set_output_enabled => rom_problem_set_output_enabled
      procedure, pass(this), public :: get_outer_output_directory => &
           rom_problem_get_outer_output_directory
      procedure, pass(this), public :: begin_basis_fd_diagnostic => &
@@ -311,13 +310,6 @@ contains
     character(len=:), allocatable :: path
     path = this%output%get_output_root()
   end function rom_problem_get_output_root
-
-  !> Set whether this ROM problem writes iteration output.
-  subroutine rom_problem_set_output_enabled(this, enabled)
-    class(rom_problem_t), intent(inout) :: this
-    logical, intent(in) :: enabled
-    this%enable_output = enabled
-  end subroutine rom_problem_set_output_enabled
 
   function rom_problem_get_outer_output_directory(this) result(path)
     class(rom_problem_t), intent(in) :: this
@@ -381,9 +373,11 @@ contains
     this%basis%scalar_metric_weight = config%scalar_metric_weight
     this%admissibility_tolerance = config%admissibility_tolerance
     this%enable_output = config%enable_output
-    this%write_trajectory_fields = config%write_trajectory_fields
+    this%write_trajectory_fields = config%enable_output .and. &
+         config%write_trajectory_fields
     this%trajectory_output_interval = config%trajectory_output_interval
-    this%export_reduced_system = config%export_reduced_system
+    this%export_reduced_system = config%enable_output .and. &
+         config%export_reduced_system
     this%reduced_system_export_directory = config%reduced_system_export_directory
     this%forward_galerkin = this%formulation == 'forward_galerkin'
     this%separate_pod = this%formulation == 'separate_pod'
@@ -1942,6 +1936,7 @@ contains
     this%reduced_system_export_count = 0
     this%reduced_system_exported = .false.
     this%reference_trajectory_exported = .false.
+    if (.not. this%enable_output) return
     metadata%dealias = this%dealias
     metadata%dealias_gl_order = this%dealias_gl_order
     metadata%basis_forward = this%basis%basis_forward
