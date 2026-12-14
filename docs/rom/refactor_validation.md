@@ -4651,3 +4651,15 @@ assembled operator remains numerically unchanged.
 - `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic -j4` — PASS.
 - `ROM_rugby_ball_reduced_system_export_diagnostic /tmp/rom_export_owner_check_20261214` — PASS; final state `[1.56812111e-1, -2.29023982e-1]`.
 - First invocation omitted an existing output directory and failed to open the matrix export; rerun with the directory created passed. This diagnostic exercises the reduced model exporter, not the higher-level `rom_problem` JSON descriptor path; that end-to-end metadata path remains UNVERIFIED.
+
+## Remove the unused duplicate ROM volume constraint (2026-12-14)
+
+The production ROM already evaluates design-only constraints through
+Neko-TOP's `problem%evaluate_constraints` and its mapped constraint list. Removed
+the remaining unused `rom_volume_constraint_t`, CASE parser, masked value
+evaluation and gradient implementation from `rom_objectives`; no production
+ROM-specific volume-constraint implementation remains.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_production_rom_gradient_diagnostic -j4` — PASS.
+- From `examples/ROM_low_Re_mini`: objective polymorphism, weighted objective and exact/projected sensitivity-correlation diagnostics — PASS; weighted raw values `1.523875`, `0.252875`, `0.15285`, total `6.51575`.
+- Native mapped constraint value/gradient end-to-end and non-ROM runtime comparisons remain UNVERIFIED. `ctest` has no registered tests in this build.

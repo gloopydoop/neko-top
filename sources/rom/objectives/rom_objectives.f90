@@ -17,11 +17,9 @@ module rom_objectives
   use rom_assembly, only: rom_glsc2_assembly_contribution, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
-  use json_utils, only: json_get, json_get_or_default, json_extract_item
+  use json_utils, only: json_get, json_get_or_default
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
-  use volume_constraint, only: volume_constraint_inequality_value, &
-       volume_constraint_density_sign, volume_constraint_read_parameters
   use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
   use rom_operators, only: rom_operators_t
@@ -43,7 +41,6 @@ module rom_objectives
   public :: rom_quadratic_gradient
   public :: rom_objective_time_weight
   public :: rom_brinkman_density
-  public :: rom_volume_constraint_t
   public :: rom_objective_config_t
   public :: rom_objective_values_t
   public :: rom_objective_pullback_moments_t
@@ -153,32 +150,6 @@ module rom_objectives
           rom_objective_accumulate_adaptive_basis_cotangent
   end type rom_objective_config_t
 
-  !> Supported unmapped design-volume constraint definition and algebra.
-  type :: rom_volume_constraint_t
-     character(len=80), private :: mask_name = ''
-     logical, private :: enabled = .false.
-     logical, private :: is_max = .false.
-     real(kind=rp), private :: limit = 0.0_rp
-     type(vector_t), private :: mask
-     real(kind=rp), private :: domain = 0.0_rp
-   contains
-     procedure :: configure => rom_volume_constraint_configure
-     procedure :: configure_policy => rom_volume_constraint_configure_policy
-     procedure :: is_enabled => rom_volume_constraint_is_enabled
-     procedure :: is_maximum => rom_volume_constraint_is_maximum
-     procedure :: limit_value => rom_volume_constraint_limit_value
-     procedure :: prepare_mask => rom_volume_constraint_prepare_mask
-     procedure :: set_prepared_mask => rom_volume_constraint_set_prepared_mask
-     procedure :: domain_measure => rom_volume_constraint_domain_measure
-     procedure :: free_mask => rom_volume_constraint_free_mask
-     procedure :: value => rom_volume_constraint_value
-     procedure :: evaluate => rom_volume_constraint_evaluate
-     procedure :: evaluate_design => rom_volume_constraint_evaluate_design
-     procedure :: gradient_sign => rom_volume_constraint_gradient_sign
-     procedure :: gradient_scale => rom_volume_constraint_gradient_scale
-     procedure :: write_gradient => rom_volume_constraint_write_gradient
-     procedure :: write_gradient_array => rom_volume_constraint_write_gradient_array
-  end type rom_volume_constraint_t
 
 contains
 
@@ -1309,214 +1280,6 @@ contains
     if (enriched) call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
     nullify(state, state_gradient, enriched_state_gradient)
   end subroutine rom_objective_evaluate_trajectory
-
-  !> Read the one supported ROM constraint from the common case JSON.
-  subroutine rom_volume_constraint_configure(this, parameters)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    type(json_file), intent(inout) :: parameters
-    type(json_file) :: item
-    character(len=:), allocatable :: typ, name, mask_name
-    integer :: n_items
-    logical :: has_mapping, is_max
-    real(kind=rp) :: limit
-
-    call this%free_mask()
-    this%mask_name = ''
-    call this%configure_policy(.false.,.false.,0.0_rp)
-    if (.not. parameters%valid_path('optimization.constraints')) return
-    call parameters%info('optimization.constraints', n_children=n_items)
-    if (n_items == 0) return
-    if (n_items /= 1) call neko_error('rom_mma requires one volume constraint')
-    call json_extract_item(parameters, 'optimization.constraints', 1, item)
-    call json_get(item, 'type', typ)
-    if (trim(typ) /= 'volume') call neko_error('rom_mma only supports a volume constraint')
-    call volume_constraint_read_parameters(item,name,mask_name,is_max, &
-         limit,has_mapping)
-    if (has_mapping) call neko_error( &
-         'ROM volume constraint does not support a separate mapping')
-    this%mask_name = trim(mask_name)
-    call this%configure_policy(.true.,is_max,limit)
-  end subroutine rom_volume_constraint_configure
-
-  subroutine rom_volume_constraint_configure_policy(this, enabled, is_max, limit)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    logical, intent(in) :: enabled, is_max
-    real(kind=rp), intent(in) :: limit
-    if (.not. enabled .or. (this%enabled .neqv. enabled)) call this%free_mask()
-    this%enabled = enabled
-    this%is_max = is_max
-    this%limit = limit
-  end subroutine rom_volume_constraint_configure_policy
-
-  logical function rom_volume_constraint_is_enabled(this)
-    class(rom_volume_constraint_t), intent(in) :: this
-    rom_volume_constraint_is_enabled = this%enabled
-  end function rom_volume_constraint_is_enabled
-
-  logical function rom_volume_constraint_is_maximum(this)
-    class(rom_volume_constraint_t), intent(in) :: this
-    rom_volume_constraint_is_maximum = this%is_max
-  end function rom_volume_constraint_is_maximum
-
-  real(kind=rp) function rom_volume_constraint_limit_value(this)
-    class(rom_volume_constraint_t), intent(in) :: this
-    rom_volume_constraint_limit_value = this%limit
-  end function rom_volume_constraint_limit_value
-
-  subroutine rom_volume_constraint_prepare_mask(this, weights, n)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    type(vector_t), intent(in) :: weights
-    integer, intent(in) :: n
-    if (.not. this%enabled) then
-       call this%free_mask()
-       return
-    end if
-    call rom_prepare_zone_mask(this%mask_name,n,this%mask)
-    this%domain = vector_glsc2(weights,this%mask)
-    if (this%domain <= 0.0_rp) call neko_error('ROM volume mask has zero measure')
-  end subroutine rom_volume_constraint_prepare_mask
-
-  subroutine rom_volume_constraint_free_mask(this)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    call this%mask%free()
-    this%domain = 0.0_rp
-  end subroutine rom_volume_constraint_free_mask
-
-  !> Install a prepared mask and its SEM measure for a synthetic adapter.
-  !! Production configuration prepares both together from the registered zone.
-  subroutine rom_volume_constraint_set_prepared_mask(this, mask, domain)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    type(vector_t), intent(in) :: mask
-    real(kind=rp), intent(in) :: domain
-    call this%free_mask()
-    call this%mask%init(mask%size())
-    call vector_copy(this%mask,mask)
-    this%domain = domain
-  end subroutine rom_volume_constraint_set_prepared_mask
-
-  real(kind=rp) function rom_volume_constraint_domain_measure(this)
-    class(rom_volume_constraint_t), intent(in) :: this
-    rom_volume_constraint_domain_measure = this%domain
-  end function rom_volume_constraint_domain_measure
-
-  !> Evaluate the configured inequality using the production sign convention.
-  function rom_volume_constraint_value(this, volume) result(value)
-    class(rom_volume_constraint_t), intent(in) :: this
-    real(kind=rp), intent(in) :: volume
-    real(kind=rp) :: value
-    if (.not. this%enabled) then
-       value = -1.0_rp
-    else
-       value = volume_constraint_inequality_value(volume,this%domain, &
-            this%limit,this%is_max)
-    end if
-  end function rom_volume_constraint_value
-
-  !> Integrate the raw design over the configured mask and apply its inequality.
-  !! vector_glsc3 owns the backend-global reduction; callers must not reduce
-  !! this result a second time.
-  function rom_volume_constraint_evaluate(this, weights, raw_design) result(value)
-    class(rom_volume_constraint_t), intent(in) :: this
-    type(vector_t), intent(in) :: weights, raw_design
-    real(kind=rp) :: value
-    if (.not. this%enabled) then
-       value = -1.0_rp
-       return
-    end if
-    if (weights%size() /= this%mask%size() .or. &
-         weights%size() /= raw_design%size() .or. this%domain <= 0.0_rp) &
-         call neko_error('ROM volume constraint vectors have inconsistent sizes')
-    value = this%value(vector_glsc3(weights,this%mask,raw_design))
-  end function rom_volume_constraint_evaluate
-
-  !> Fetch and integrate the unfiltered design through this constraint owner.
-  function rom_volume_constraint_evaluate_design(this, weights, design) result(value)
-    class(rom_volume_constraint_t), intent(in) :: this
-    type(vector_t), intent(in) :: weights
-    class(design_t), intent(in) :: design
-    real(kind=rp) :: value
-    type(vector_t), pointer :: raw_design
-    integer :: raw_index
-
-    if (.not. this%enabled) then
-       value = this%value(0.0_rp)
-       return
-    end if
-    select type (design)
-    type is (brinkman_design_t)
-       call neko_scratch_registry%request_vector(raw_design,raw_index, &
-            weights%size(),.true.)
-       call design%get_values(raw_design)
-    class default
-       call neko_error('ROM volume constraint requires a Brinkman design')
-    end select
-    value = this%evaluate(weights,raw_design)
-    call neko_scratch_registry%relinquish_vector(raw_index)
-    nullify(raw_design)
-  end function rom_volume_constraint_evaluate_design
-
-  !> Return the raw constant MMA density scale before design projection.
-  function rom_volume_constraint_gradient_sign(this) result(sign)
-    class(rom_volume_constraint_t), intent(in) :: this
-    real(kind=rp) :: sign
-    sign = 0.0_rp
-    if (.not. this%enabled) return
-    sign = volume_constraint_density_sign(this%is_max)
-  end function rom_volume_constraint_gradient_sign
-
-  !> Return the raw constant MMA density scale for the configured domain.
-  !! The design projection applies its existing avg_B convention afterward.
-  function rom_volume_constraint_gradient_scale(this) result(scale)
-    class(rom_volume_constraint_t), intent(in) :: this
-    real(kind=rp) :: scale
-    if (this%enabled .and. this%domain <= 0.0_rp) &
-         call neko_error('ROM volume constraint has a nonpositive domain measure')
-    scale = 0.0_rp
-    if (this%enabled) scale = this%gradient_sign()/this%domain
-  end function rom_volume_constraint_gradient_scale
-
-  !> Write the production MMA constant-average volume derivative row.
-  subroutine rom_volume_constraint_write_gradient(this, sensitivity)
-    class(rom_volume_constraint_t), intent(in) :: this
-    type(matrix_t), intent(inout) :: sensitivity
-    type(vector_t), pointer :: derivative
-    integer :: derivative_index, n
-
-    n = sensitivity%get_ncols()
-    if (sensitivity%get_nrows() /= 1) &
-         call neko_error('ROM volume constraint sensitivity must have one row')
-    if (this%enabled .and. this%mask%size() /= n) &
-         call neko_error('ROM volume constraint gradient mask has wrong size')
-    call neko_scratch_registry%request_vector(derivative,derivative_index,n,.true.)
-    if (this%enabled) then
-       if (this%domain <= 0.0_rp) &
-            call neko_error('ROM volume constraint has a nonpositive domain measure')
-       call vector_copy(derivative,this%mask)
-       call vector_cmult(derivative,this%gradient_scale())
-    end if
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call device_copy(sensitivity%x_d,derivative%x_d,n)
-    else
-       sensitivity%x(1,:) = derivative%x
-    end if
-    call neko_scratch_registry%relinquish_vector(derivative_index)
-    nullify(derivative)
-  end subroutine rom_volume_constraint_write_gradient
-
-  !> Materialize the legacy host-array gradient using the same owner policy.
-  subroutine rom_volume_constraint_write_gradient_array(this, gradient)
-    class(rom_volume_constraint_t), intent(inout) :: this
-    real(kind=rp), intent(out) :: gradient(:)
-    if (.not. this%enabled) then
-       gradient = 0.0_rp
-       return
-    end if
-    if (size(gradient) /= this%mask%size()) &
-         call neko_error('ROM volume gradient array has inconsistent size')
-    if (NEKO_BCKND_DEVICE .eq. 1) &
-         call this%mask%copy_from(DEVICE_TO_HOST,sync=.true.)
-    gradient = this%mask%x*this%gradient_scale()
-  end subroutine rom_volume_constraint_write_gradient_array
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!
