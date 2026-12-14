@@ -9,11 +9,12 @@ program rom_objective_weight_diagnostic
   use vector, only: vector_t
   use base_functional, only: functional_window_contains, &
        functional_window_contains_mixed, functional_window_measure
-  use rom_problem, only: rom_problem_t
+  use rom_problem, only: rom_problem_t, rom_evaluation_result_t
   use utils, only: neko_error
   implicit none
 
   type(rom_problem_t) :: problem
+  type(rom_evaluation_result_t) :: evaluation
   type(vector_t) :: density
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
@@ -146,6 +147,11 @@ program rom_objective_weight_diagnostic
   expected = 120.0_rp * raw_v - 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('signed ROM objective weight failed linear superposition')
+  call problem%get_evaluation_result(evaluation)
+  if (abs(evaluation%objective - objective) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_weights%get('viscous_dissipation') - 120.0_rp) > 1.0e-14_rp) &
+       call neko_error('named ROM objective evaluation result changed its values or weights')
 
   if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
        abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
