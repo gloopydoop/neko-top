@@ -4716,3 +4716,45 @@ The focused checks below were then run from the rebuilt diagnostics directory:
 
 These are focused CPU checks, not a demonstration of all listed objective
 windows, adaptive basis cotangents, mapped production constraints or GPU paths.
+
+## Frozen-source CPU MPMD comparison (2026-12-14)
+
+Rebuilt the frozen source at
+`ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` in the isolated worktree
+`/tmp/rom_refactor_frozen_ca42fea`, using a separate build directory and the
+same installed Neko 1.99.9, OpenMPI 5, ADIOS2, HDF5 and JSON-Fortran
+dependencies as the candidate build. Both executables then ran in separate
+directories with the corresponding CASE file, `box.nmsh`, the existing
+`urans_pod_state_recover.py` peer and `NEKO_RANKS=2 PY_RANKS=2
+OMP_NUM_THREADS=1`. The frozen CASE was expressed in its supported legacy
+syntax; the candidate CASE used the current canonical syntax. The two had the
+same 0.05-second horizon, ten-step forward and adjoint windows, direct-POD
+projection, enriched forward/adjoint selections, three objective definitions
+with the same masks and weights, and one outer/five inner optimizer iterations.
+The archived CASE defaults requested adjoint stream 80 and produced no E:E
+snapshots; setting that stream index to 1 in both isolated CASE copies made
+them match the known working MPMD protocol. No repository CASE or baseline was
+changed.
+
+- Frozen build: clean CMake configuration in the detached worktree followed
+  by `cmake --build build --target ROM_low_Re_mini -j4` — PASS. All language
+  wrappers were set to the same OpenMPI 5 installation.
+- Frozen run: the worktree's existing `examples/ROM_low_Re_mini/run.sh` with
+  `NEKO_BIN` set to its isolated executable — PASS, exit code 0, four Neko
+  `Normal end.` markers, optimizer `STOP` after one outer iteration.
+- Candidate run: the current checkout's already clean-built executable and
+  existing `examples/ROM_low_Re_mini/run.sh` — PASS, exit code 0, four Neko
+  `Normal end.` markers, optimizer `STOP` after one outer iteration.
+- FOM reference objective and validated first-candidate objective match
+  exactly. The reference ROM objective differs by `1.07e-14`; each of five
+  inner objective totals differs by at most `7.11e-15`, and the three raw
+  objective values differ by at most `1.39e-17`.
+- 73 matching reduced-system CSV files were compared. Maximum absolute
+  difference: `4.45e-16`. H, Q, trial mass, fixed constant/linear/implicit,
+  explicit/implicit, Brinkman operator and Brinkman lift files match exactly;
+  reference trajectory maximum absolute difference is `1.94e-16`.
+- The direct-POD basis reports its existing nonzero continuity-residual
+  admissibility warning in both runs. These results establish parity for the
+  controlled engineering fixture; they do not establish scientific
+  admissibility or cover other basis/projection configurations. The initial
+  stream-80 attempts are excluded from the passing comparison.
