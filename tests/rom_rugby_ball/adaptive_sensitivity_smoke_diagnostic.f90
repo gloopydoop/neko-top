@@ -34,7 +34,6 @@ program adaptive_sensitivity_smoke_diagnostic
   type(vector_t) :: density
   type(rom_performance_metrics_t) :: performance_metrics
   real(kind=rp), allocatable :: basis(:, :), final_state(:)
-  real(kind=rp), allocatable :: constraints(:)
   real(kind=rp) :: objective
   integer :: argc, n, nranks, ierr, unit, file_bytes, expected_bytes
   logical :: found
@@ -126,8 +125,7 @@ program adaptive_sensitivity_smoke_diagnostic
   if (ierr /= 0) call neko_error('Could not read trial basis binary')
 
   call optimizer%initialize_from_basis(basis, basis_rank, basis_fields, simulation)
-  allocate(constraints(1))
-  call optimizer%rom_problem%compute(design, objective, constraints, final_state)
+  call optimizer%rom_problem%compute(design, objective, final_state)
   call optimizer%rom_problem%get_performance_metrics(performance_metrics)
   if (performance_metrics%scalar_transport_cache_hit /= 1.0_rp) &
        call neko_error('Adaptive smoke did not use the scalar transport cache')
@@ -142,7 +140,7 @@ program adaptive_sensitivity_smoke_diagnostic
        ', objective=', objective
 
   call density%free()
-  deallocate(final_state, constraints, basis)
+  deallocate(final_state, basis)
   call optimizer%free()
   call problem%free()
   deallocate(design)

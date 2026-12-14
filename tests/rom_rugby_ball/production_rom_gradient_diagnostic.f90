@@ -223,7 +223,7 @@ program production_rom_gradient_diagnostic
   allocate(gradient(design%size()), chi_gradient(design%size()), &
        chi_plus(design%size()), chi_minus(design%size()))
   call optimizer%evaluate_fixed_basis(design, objective, gradient, constraint, &
-       final_state, chi_gradient)
+       final_state, chi_gradient, problem)
   deallocate(final_state)
   call get_mapped_design(design, chi_plus)
   allocate(epsilons(5), source = [2.0e-3_rp, 1.0e-3_rp, 1.0e-4_rp, &
@@ -242,19 +242,19 @@ program production_rom_gradient_diagnostic
      xminus%x = x0%x - epsilons(k) * direction%x
      call design%update_design(xplus)
      call optimizer%evaluate_fixed_basis(design, objective_plus, gradient, &
-          constraint_plus, final_state)
+          constraint_plus, final_state, problem=problem)
      deallocate(final_state)
      call get_mapped_design(design, chi_plus)
      call design%update_design(xminus)
      call optimizer%evaluate_fixed_basis(design, objective_minus, gradient, &
-          constraint_minus, final_state)
+          constraint_minus, final_state, problem=problem)
      deallocate(final_state)
      call get_mapped_design(design, chi_minus)
      fd = (objective_plus - objective_minus) / (2.0_rp * epsilons(k))
 
      call design%update_design(x0)
      call optimizer%evaluate_fixed_basis(design, objective, gradient, constraint, &
-          final_state)
+          final_state, problem=problem)
      deallocate(final_state)
      mapped_density%x = chi_gradient
      call design%map_backward(mapped_density)

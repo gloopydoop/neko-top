@@ -40,8 +40,7 @@ module rom_problem
        rom_assemble_convection, rom_assemble_cross_mass, &
        rom_assemble_linearized_convection_tensor, rom_assemble_scalar_mass, &
        rom_snapshot_projector_t
-  use rom_objectives, only: rom_volume_constraint_t, &
-       rom_objective_values_t
+  use rom_objectives, only: rom_objective_values_t
   use rom_objective_list, only: rom_objective_list_t
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_constrained_bases
   use rom_initial_projection, only: rom_project_simulation_initial_state
@@ -102,8 +101,6 @@ module rom_problem
      logical :: audit_exact_algebraic = .false.
      real(kind=rp) :: validation_tolerance = 5.0e-2_rp
      real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
-     logical :: volume_is_max = .false.
-     real(kind=rp) :: volume_limit = 0.0_rp
   end type rom_optimizer_policy_t
 
   !> Scalar timings, cache indicators and solve counts reported per candidate.
@@ -203,7 +200,6 @@ module rom_problem
 
      logical :: has_scalar = .false.
      type(rom_objective_list_t) :: objectives
-     type(rom_volume_constraint_t) :: volume_constraint
 
      type(rom_overintegration_t) :: convection_gl
      type(vector_t) :: weights
@@ -218,7 +214,6 @@ module rom_problem
      type(vector_t) :: initial_state
      class(rom_time_varying_closure_t), pointer, private :: time_varying_closure => null()
 
-     real(kind=rp) :: candidate_volume = 0.0_rp
      ! Diagnostics for the explicitly selected algebraic experimental ROM.
      real(kind=rp) :: adaptive_strong_divergence = 0.0_rp
      real(kind=rp) :: adaptive_weak_continuity = 0.0_rp
@@ -305,8 +300,6 @@ module rom_problem
      procedure, pass(this), public :: sync_objective_weights => &
           rom_problem_sync_objective_weights
      procedure, pass(this), public :: compute_density => rom_problem_compute_density
-     procedure, pass(this), public :: compute_volume_constraint => &
-          rom_problem_compute_volume_constraint
      procedure, pass(this), public :: verify_dirichlet_reconstruction => &
           rom_problem_verify_dirichlet_reconstruction
   end type rom_problem_t
@@ -474,7 +467,6 @@ contains
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
     call this%objectives%configure(parameters, problem)
-    call this%volume_constraint%configure(parameters)
   end subroutine rom_problem_init_from_json
 
   !> Initialise the ROM time grid and problem-dependent physical metadata.
@@ -625,14 +617,10 @@ contains
   end subroutine rom_problem_initialize_from_basis
 
   !> Run the ROM forward/adjoint lifecycle and return objective data.
-  !! The optional constraint output is retained for standalone ROM diagnostics.
-  !! The production ROM-MMA path omits it and obtains the design-only volume
-  !! constraint from the live full-order problem_t.
-  subroutine rom_problem_compute(this, design, objective, constraints, final_state)
+  subroutine rom_problem_compute(this, design, objective, final_state)
     class(rom_problem_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
     real(kind=rp), intent(out) :: objective
-    real(kind=rp), intent(out), optional :: constraints(:)
     real(kind=rp), allocatable, intent(out) :: final_state(:)
     integer :: r
     this%basis_adaptation_seconds = 0.0_rp
@@ -655,16 +643,8 @@ contains
     this%potential_transpose_seconds = 0.0_rp
     call this%operators%reset_cache_hit_metrics()
     call this%objectives%reset_scalar_cache_hit()
-    if (present(constraints)) then
-       call this%run_forward_unsteady(design, .true.)
-    else
-       call this%run_forward_unsteady(design, .false.)
-    end if
-    if (present(constraints)) then
-       call this%compute_objectives(objective, constraints)
-    else
-       call this%compute_objectives(objective)
-    end if
+    call this%run_forward_unsteady(design)
+    call this%compute_objectives(objective)
     call this%run_backward_unsteady()
     r = this%trajectory%states%get_nrows()
     allocate(final_state(r))
@@ -710,8 +690,6 @@ contains
     policy%audit_exact_algebraic = this%audit_exact_algebraic
     policy%validation_tolerance = this%validation_tolerance
     policy%validation_gradient_tolerance = this%validation_gradient_tolerance
-    policy%volume_is_max = this%volume_constraint%is_maximum()
-    policy%volume_limit = this%volume_constraint%limit_value()
   end subroutine rom_problem_get_optimizer_policy
 
   !> Copy the scalar performance values currently owned by this ROM problem.
@@ -773,52 +751,21 @@ contains
   end subroutine rom_problem_end_basis_fd_diagnostic
 
   !> Form the full-dimensional ROM objective design sensitivity.
-  !! The optional constraint density is retained only for standalone reduced
-  !! diagnostics; production ROM-MMA obtains it from problem_t.
-  subroutine rom_problem_compute_sensitivity(this, density, constraint_density)
+  subroutine rom_problem_compute_sensitivity(this, density)
     class(rom_problem_t), intent(inout) :: this
     type(vector_t), intent(inout) :: density
-    real(kind=rp), intent(out), optional :: constraint_density(:, :)
     real(kind=rp) :: timer_start
     if (.not. this%backward_ready) call neko_error( &
          'ROM sensitivity requested before run_backward_unsteady')
     timer_start = real(MPI_WTIME(),rp)
     call this%compute_density(density)
     this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp) - timer_start
-    if (present(constraint_density)) then
-       ! The legacy array output is a standalone diagnostic adapter. Keep its
-       ! host readback and raw-gradient policy with the constraint owner.
-       call this%volume_constraint%write_gradient_array(constraint_density(1,:))
-    end if
   end subroutine rom_problem_compute_sensitivity
 
-  !> Evaluate the design-only volume constraint and its MMA derivative.
-  !!
-  !! The full-order volume constraint is defined on the unfiltered design
-  !! variable returned by `design%get_values`.  The mapped Brinkman amplitude
-  !! is used by the flow operators, but it is not the volume constraint unless
-  !! a separate constraint mapping is explicitly configured.  The ROM
-  !! implementation currently supports the same unmapped volume constraint as
-  !! the production ROM case.  The returned derivative is the raw constant
-  !! sensitivity (with the optimization-domain mask).  The ROM optimizer then
-  !! applies brinkman_design_t%project_sensitivity, matching the production
-  !! MMA convention that uses the constant average SEM weight avg_B.
-  !! @param[in] this The ROM problem.
-  !! @param[in] design The current unfiltered design.
-  !! @param[out] value The volume constraint value.
-  !! @param[inout] sensitivity The one-row MMA constraint derivative.
-  subroutine rom_problem_compute_volume_constraint(this, design, value, &
-       sensitivity)
-    class(rom_problem_t), intent(in) :: this
-    class(design_t), intent(in) :: design
-    real(kind=rp), intent(out) :: value
-    type(matrix_t), intent(inout) :: sensitivity
-    value = this%volume_constraint%evaluate_design(this%weights,design)
-    call this%volume_constraint%write_gradient(sensitivity)
-  end subroutine rom_problem_compute_volume_constraint
+
 
   !> Integrate the reduced forward equations through the configured time grid.
-  subroutine rom_problem_run_forward_unsteady(this, design, compute_constraint)
+  subroutine rom_problem_run_forward_unsteady(this, design)
     class(rom_problem_t), intent(inout), target :: this
     type(vector_t), pointer :: candidate_constant
     type(matrix_t), pointer :: candidate_linear
@@ -833,24 +780,16 @@ contains
     character(len=32) :: export_inner_name
     character(len=32) :: export_eval_name
     class(design_t), intent(inout) :: design
-    logical, intent(in), optional :: compute_constraint
     integer :: r, e
     real(kind=rp) :: timer_start
     real(kind=rp) :: export_cross_mass_condition
-    logical :: need_constraint
-    need_constraint = .false.
-    if (present(compute_constraint)) need_constraint = compute_constraint
     call rom_problem_free_trajectories(this)
     r = this%operators%mass%get_nrows()
     e = r
     if (this%forward_constrained_enriched) e = this%basis%get_enriched_adjoint_rank()
     call this%operators%prepare_candidate_blocks(r,e, &
          this%forward_constrained_enriched)
-    if (need_constraint) then
-       call rom_problem_assemble_candidate(this,design,volume=this%candidate_volume)
-    else
-       call rom_problem_assemble_candidate(this,design)
-    end if
+    call rom_problem_assemble_candidate(this,design)
     call neko_scratch_registry%request_vector(candidate_constant, candidate_constant_index, &
          r, .true.)
     call neko_scratch_registry%request_matrix(candidate_linear, candidate_linear_index, &
@@ -1150,10 +1089,9 @@ contains
 
 
   !> Evaluate time-integrated ROM objectives and their state derivatives.
-  subroutine rom_problem_compute_objectives(this, objective, constraints)
+  subroutine rom_problem_compute_objectives(this, objective)
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp), intent(out) :: objective
-    real(kind=rp), intent(out), optional :: constraints(:)
 
     if (.not. this%forward_ready) call neko_error( &
          'ROM objectives requested before run_forward_unsteady')
@@ -1179,8 +1117,6 @@ contains
          cost_sum_a=this%cost_sum_a, cost_sum_aa=this%cost_sum_aa, &
          values=this%objective_values)
     end if
-    if (present(constraints)) constraints(1) = this%volume_constraint%value( &
-         this%candidate_volume)
     objective = this%objective_values%objective
     this%objectives_ready = .true.
   end subroutine rom_problem_compute_objectives
@@ -1725,7 +1661,6 @@ contains
     call this%objectives%invalidate_cache()
     n = simulation%fluid%u%dof%size()
     call this%objectives%prepare_masks(this%weights,n)
-    call this%volume_constraint%prepare_mask(this%weights,n)
   end subroutine rom_problem_setup_masks
 
   !> Assemble reduced viscous and design-dependent objective operators.
@@ -1845,10 +1780,9 @@ contains
   end subroutine rom_problem_verify_dirichlet_reconstruction
 
   !> Map one design and assemble its reduced Brinkman operators.
-  subroutine rom_problem_assemble_candidate(this, design, volume)
+  subroutine rom_problem_assemble_candidate(this, design)
     class(rom_problem_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
-    real(kind=rp), intent(out), optional :: volume
     type(vector_t), pointer :: mapped
     integer :: mapped_index
     integer :: n
@@ -1883,15 +1817,6 @@ contains
          this%basis,this%lift,this%forward_constrained_enriched)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    if (present(volume)) then
-       ! The production volume constraint integrates the unfiltered design
-       ! variable, not the mapped Brinkman coefficient used by the PDE.
-       if (this%volume_constraint%is_enabled()) then
-          volume = this%volume_constraint%evaluate_design(this%weights,design)
-       else
-          volume = 0.0_rp
-       end if
-    end if
     call neko_scratch_registry%relinquish_vector(mapped_index)
     nullify(mapped)
   end subroutine rom_problem_assemble_candidate
@@ -2352,7 +2277,6 @@ contains
     call this%adaptive_mode_cotangents%free()
     call this%weights%free()
     call this%objectives%free()
-    call this%volume_constraint%free_mask()
     call this%basis%free_working_velocity()
     call this%lift%free_velocity_staging()
     call this%basis%free_working_scalar()

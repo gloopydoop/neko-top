@@ -206,7 +206,7 @@ program vector_potential_rom_directional_diagnostic
   call design%get_values(x0)
   call design%update_design(x0)
   call optimizer%evaluate_fixed_basis(design, objective, objective_gradient%x, &
-       constraint, final_state)
+       constraint, final_state, problem=problem)
   if (.not. ieee_is_finite(objective) .or. &
        .not. ieee_is_finite(constraint) .or. &
        .not. all(ieee_is_finite(final_state))) &
@@ -222,7 +222,7 @@ program vector_potential_rom_directional_diagnostic
   call design%get_values(x0)
   call get_mapped_design(design, mapped0)
   call optimizer%evaluate_fixed_basis(design, objective, objective_gradient%x, &
-       constraint, final_state, mapped_density%x)
+       constraint, final_state, mapped_density%x, problem)
   call design%map_backward(mapped_density)
   select type (des => design)
   type is (brinkman_design_t)
@@ -275,7 +275,7 @@ program vector_potential_rom_directional_diagnostic
      xminus%x = x0%x - epsilons(k)*direction%x
      call design%update_design(xplus)
      call optimizer%evaluate_fixed_basis(design, objective_plus, &
-          objective_gradient%x, constraint_plus, final_state)
+          objective_gradient%x, constraint_plus, final_state, problem=problem)
      if (.not. ieee_is_finite(objective_plus) .or. &
           .not. all(ieee_is_finite(final_state))) &
           call neko_error('Nonfinite positive ROM directional evaluation')
@@ -289,7 +289,7 @@ program vector_potential_rom_directional_diagnostic
 
      call design%update_design(xminus)
      call optimizer%evaluate_fixed_basis(design, objective_minus, &
-          objective_gradient%x, constraint_minus, final_state)
+          objective_gradient%x, constraint_minus, final_state, problem=problem)
      if (.not. ieee_is_finite(objective_minus) .or. &
           .not. all(ieee_is_finite(final_state))) &
           call neko_error('Nonfinite negative ROM directional evaluation')

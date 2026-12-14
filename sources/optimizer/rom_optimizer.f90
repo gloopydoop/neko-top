@@ -209,25 +209,32 @@ contains
 
   !> Evaluate a fixed-basis ROM and return physical objective sensitivities.
   subroutine rom_optimizer_evaluate_fixed_basis(this, design, objective, &
-       gradient, constraint, final_state, chi_gradient)
+       gradient, constraint, final_state, chi_gradient, problem)
     class(rom_optimizer_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
     real(kind=rp), intent(out) :: objective, gradient(:), constraint
     real(kind=rp), allocatable, intent(out) :: final_state(:)
     real(kind=rp), intent(out), optional :: chi_gradient(:)
-    type(vector_t) :: density, projected_gradient
-    real(kind=rp), allocatable :: constraints(:)
-    integer :: n, m
+    class(problem_t), intent(inout) :: problem
+    type(vector_t) :: density, projected_gradient, constraint_values
+    type(matrix_t) :: constraint_sensitivities
+    integer :: n
 
     n = design%size()
-    m = 1
     if (size(gradient) /= n) call neko_error('ROM diagnostic gradient size mismatch')
     call density%init(n)
     call projected_gradient%init(n)
-    allocate(constraints(m))
-    call this%rom_problem%compute(design, objective, constraints, final_state)
-    constraint = constraints(1)
+    call this%rom_problem%compute(design, objective, final_state)
     call this%rom_problem%compute_sensitivity(density)
+    call constraint_values%init(problem%get_n_constraints())
+    call constraint_sensitivities%init(problem%get_n_constraints(),n)
+    call problem%evaluate_constraints(design,constraint_values, &
+         constraint_sensitivities)
+    if (constraint_values%size() > 0) then
+       constraint = constraint_values%x(1)
+    else
+       constraint = -1.0_rp
+    end if
     if (present(chi_gradient)) then
        if (size(chi_gradient) /= n) call neko_error( &
             'ROM diagnostic chi-gradient size mismatch')
@@ -240,7 +247,8 @@ contains
     gradient = projected_gradient%x
     call density%free()
     call projected_gradient%free()
-    deallocate(constraints)
+    call constraint_values%free()
+    call constraint_sensitivities%free()
   end subroutine rom_optimizer_evaluate_fixed_basis
 
   !> Run one MMA step using a basis supplied by the caller.
@@ -708,7 +716,7 @@ contains
     ! Record the reference ROM lifecycle before the first MMA update.  This is
     ! the reduced counterpart of the full-order outer record and is essential
     ! for comparing the first ROM trajectory against the unchanged design.
-    call rom_optimizer_write_inner(this, rom_outer, 0, rom_objective, fval%x)
+    call rom_optimizer_write_inner(this, rom_outer, 0, rom_objective, fval%x, problem)
     ! Stamp the complete initial ROM state after its adjoint sensitivity has
     ! been formed.  This produces the inner-zero forward, design and
     ! sensitivity fields in the same output lifecycle as later inner steps.
@@ -886,7 +894,7 @@ contains
                selected_gradient_device_error_before)
           selected_gradient_device_error_before = selected_gradient_device_error
        end if
-       call rom_optimizer_write_inner(this, rom_outer, inner, rom_objective, fval%x)
+       call rom_optimizer_write_inner(this, rom_outer, inner, rom_objective, fval%x, problem)
        if (this%enable_output .and. allocated(rom_state)) then
           timer_start = real(MPI_WTIME(), rp)
           call this%rom_problem%write_outputs(design, simulation, inner, rom_state)
@@ -1279,28 +1287,29 @@ contains
   !! @param inner Inner reduced MMA iteration.
   !! @param objective Weighted ROM objective value.
   !! @param constraints Reduced constraint values.
-  subroutine rom_optimizer_write_inner(this, outer, inner, objective, constraints)
+  subroutine rom_optimizer_write_inner(this, outer, inner, objective, constraints, problem)
     class(rom_optimizer_t), intent(inout) :: this
     integer, intent(in) :: outer, inner
     real(kind=rp), intent(in) :: objective
     real(kind=rp), intent(in) :: constraints(:)
+    class(problem_t), intent(inout) :: problem
     real(kind=rp) :: constraint, volume
-    type(rom_optimizer_policy_t) :: rom_policy
+    real(kind=rp), allocatable :: native_log_values(:)
     character(len=256), allocatable :: objective_headers(:)
     real(kind=rp), allocatable :: objective_values(:)
 
     if (.not. this%rom_log_initialized) return
-    call this%rom_problem%get_optimizer_policy(rom_policy)
-    ! Inner records must describe the reduced candidate that was just
-    ! evaluated.  The full-order problem is deliberately not queried here:
-    ! its state and objective are refreshed only at the outer boundary.
+    ! Inner records describe the reduced candidate just evaluated. Constraint
+    ! values and their diagnostics come from the existing Neko-TOP functionals;
+    ! this reads their log snapshot without running the full-order flow.
     constraint = constraints(1)
-    if (this%unconstrained_problem) then
-       volume = 0.0_rp
-    else if (rom_policy%volume_is_max) then
-       volume = rom_policy%volume_limit + constraint
-    else
-       volume = rom_policy%volume_limit - constraint
+    volume = 0.0_rp
+    if (.not. this%unconstrained_problem) then
+       allocate(native_log_values(problem%get_log_size(.true.)))
+       call problem%get_log_values(native_log_values,.true.)
+       volume = rom_optimizer_log_value(native_log_values, &
+            problem%get_log_header(.true.),'volume_constraint.volume')
+       deallocate(native_log_values)
     end if
     call rom_optimizer_get_rom_objectives(this%rom_problem, &
          objective_headers, objective_values)

@@ -115,7 +115,7 @@ program urans_ff_reference_diagnostic
   direction%x = direction%x / sqrt(global_norm)
 
   call optimizer%evaluate_fixed_basis(design, objective, gradient, constraint, &
-       final_state, chi_gradient)
+       final_state, chi_gradient, problem)
   if (.not. ieee_is_finite(objective) .or. .not. ieee_is_finite(constraint) .or. &
        .not. all(ieee_is_finite(gradient)) .or. &
        .not. all(ieee_is_finite(final_state))) call neko_error( &
@@ -169,7 +169,7 @@ program urans_ff_reference_diagnostic
      xpert%x = x0%x + epsilon_fd * direction%x
      call design%update_design(xpert)
      call optimizer%evaluate_fixed_basis(design, objective_plus, gradient, &
-          constraint, final_state)
+          constraint, final_state, problem=problem)
      if (.not. ieee_is_finite(objective_plus) .or. &
           .not. all(ieee_is_finite(final_state))) call neko_error( &
           'URANS positive directional perturbation produced nonfinite outputs')
@@ -180,7 +180,7 @@ program urans_ff_reference_diagnostic
      xpert%x = x0%x - epsilon_fd * direction%x
      call design%update_design(xpert)
      call optimizer%evaluate_fixed_basis(design, objective_minus, gradient, &
-          constraint, final_state)
+          constraint, final_state, problem=problem)
      if (.not. ieee_is_finite(objective_minus) .or. &
           .not. all(ieee_is_finite(final_state))) call neko_error( &
           'URANS negative directional perturbation produced nonfinite outputs')
