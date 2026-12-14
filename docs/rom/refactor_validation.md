@@ -1,5 +1,18 @@
 # ROM refactor validation record
 
+## Linearised adjoint absent-quadratic storage check (2026-12-14)
+
+`rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`
+unallocated instead of constructing and copying `n_state` zero matrices.
+The model's explicit residual, mass-inverted RHS, state Jacobian and BDF1
+system exporter handle the absent term. The ordinary initialized nonlinear
+model still owns and evaluates its quadratic tensor.
+
+- `cmake --build build --target ROM_rugby_ball_operator_cache_revision_diagnostic -j2` — exit 0 (CPU).
+- `OMP_NUM_THREADS=1 /scratch/nobis/POSTDOC/NEKO_TOP/MYFORK/CPU/neko-top/build/tests/rom_rugby_ball/ROM_rugby_ball_operator_cache_revision_diagnostic` — exit 0. Added a 1-state manufactured linear model check: quadratic storage absent, explicit residual 28, mass-inverted RHS `28/11`, residual Jacobian 14. Existing basis/cache lifecycle checks also pass.
+
+This verifies the §5 linear-model storage requirement on CPU. It does not verify broader closure/integrator decoupling or a production linearized-adjoint export case.
+
 ## Baseline identity
 
 - Neko-TOP source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` on

@@ -117,15 +117,17 @@ contains
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM BDF1 quadratic export')
     write(unit, '(A)') 'i,j,k,value'
-    do i = 1, this%n_state
-       do j = 1, this%n_state
-          do k = 1, this%n_state
-             if (this%quadratic(i)%x(j,k) == 0.0_rp) cycle
-             write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') &
-                  i, j, k, this%quadratic(i)%x(j,k)
+    if (allocated(this%quadratic)) then
+       do i = 1, this%n_state
+          do j = 1, this%n_state
+             do k = 1, this%n_state
+                if (this%quadratic(i)%x(j,k) == 0.0_rp) cycle
+                write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') &
+                     i, j, k, this%quadratic(i)%x(j,k)
+             end do
           end do
        end do
-    end do
+    end if
     close(unit)
 
     filename = trim(context%directory)//'/metadata.json'

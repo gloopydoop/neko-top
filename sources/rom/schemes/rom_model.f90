@@ -159,28 +159,25 @@ contains
   subroutine rom_model_init_linearized_adjoint(this, mass, implicit_linear)
     class(rom_model_t), intent(inout) :: this
     type(matrix_t), intent(in) :: mass, implicit_linear
-    type(vector_t) :: zero_constant
-    type(matrix_t), allocatable :: zero_quadratic(:)
-    integer :: n, i
+    integer :: n
 
     n = mass%get_nrows()
     if (n < 1 .or. mass%get_ncols() /= n .or. &
          implicit_linear%get_nrows() /= n .or. implicit_linear%get_ncols() /= n) &
          error stop 'ROM linearized adjoint operator has the wrong shape'
-    call zero_constant%init(n)
-    zero_constant%x = 0.0_rp
-    allocate(zero_quadratic(n))
-    do i = 1, n
-       call zero_quadratic(i)%init(n, n)
-       zero_quadratic(i)%x = 0.0_rp
-    end do
-    call this%init(mass, zero_constant, implicit_linear, zero_quadratic, &
-         implicit_linear)
-    call zero_constant%free()
-    do i = 1, n
-       call zero_quadratic(i)%free()
-    end do
-    deallocate(zero_quadratic)
+    ! A linearised adjoint has no quadratic operator.  Keep it absent instead
+    ! of materialising n zero n-by-n matrices (cubic storage).
+    call this%free()
+    this%n_state = n
+    this%revision = rom_model_next_revision()
+    call this%mass%init(n,n)
+    call this%constant%init(n)
+    call this%linear%init(n,n)
+    call this%implicit_linear%init(n,n)
+    this%mass%x = mass%x
+    this%constant%x = 0.0_rp
+    this%linear%x = implicit_linear%x
+    this%implicit_linear%x = implicit_linear%x
   end subroutine rom_model_init_linearized_adjoint
 
   !> Set frozen memory data after model init. A is already in linear.
@@ -236,10 +233,12 @@ contains
     call neko_scratch_registry%request_vector(residual, residual_index, &
          this%n_state, .true.)
     residual%x = this%constant%x + matmul(this%linear%x, state%x)
-    do i = 1, this%n_state
-       residual%x(i) = residual%x(i) + dot_product(state%x, &
-            matmul(this%quadratic(i)%x, state%x))
-    end do
+    if (allocated(this%quadratic)) then
+       do i = 1, this%n_state
+          residual%x(i) = residual%x(i) + dot_product(state%x, &
+               matmul(this%quadratic(i)%x, state%x))
+       end do
+    end if
     call rom_dense_solve(this%mass, residual, rhs)
     call neko_scratch_registry%relinquish_vector(residual_index)
     nullify(residual)
@@ -273,14 +272,16 @@ contains
     if (any(jacobian%get_dims() /= [this%n_state, this%n_state])) &
          call jacobian%init(this%n_state, this%n_state)
     jacobian%x = this%linear%x
-    do i = 1, this%n_state
-       do j = 1, this%n_state
-          do k = 1, this%n_state
-             jacobian%x(i,j) = jacobian%x(i,j) + &
-                  (this%quadratic(i)%x(j,k) + this%quadratic(i)%x(k,j)) * state%x(k)
+    if (allocated(this%quadratic)) then
+       do i = 1, this%n_state
+          do j = 1, this%n_state
+             do k = 1, this%n_state
+                jacobian%x(i,j) = jacobian%x(i,j) + &
+                     (this%quadratic(i)%x(j,k) + this%quadratic(i)%x(k,j)) * state%x(k)
+             end do
           end do
        end do
-    end do
+    end if
   end subroutine rom_model_jacobian_residual_state
 
   !> Integrate the reduced model with explicit forward Euler steps.
@@ -402,10 +403,12 @@ contains
     integer :: i
     if (residual%size() /= this%n_state) call residual%init(this%n_state)
     residual%x = this%constant%x + matmul(this%linear%x, state%x)
-    do i = 1, this%n_state
-       residual%x(i) = residual%x(i) + dot_product(state%x, &
-            matmul(this%quadratic(i)%x, state%x))
-    end do
+    if (allocated(this%quadratic)) then
+       do i = 1, this%n_state
+          residual%x(i) = residual%x(i) + dot_product(state%x, &
+               matmul(this%quadratic(i)%x, state%x))
+       end do
+    end if
   end subroutine rom_model_explicit_residual
 
 end module rom_model

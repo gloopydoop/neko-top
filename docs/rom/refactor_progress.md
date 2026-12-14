@@ -5,7 +5,9 @@
 Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTURAL_REFACTOR.md). Status reflects the actual live source; items remain open until the architectural outcome and required verification are both demonstrated.
 
 - [ ] §§2–3, 8–10: polymorphic objective instances reuse initialized FOM definitions; objective assembly/sensitivity is instance-owned; general problem, operators, optimizer and sensitivity are objective-agnostic; duplicate production constraints removed. **OPEN**
-- [ ] §§4–5: active polymorphic closure list/factory; residual, BDF1 and adjoint consume generic closure terms/auxiliary state; absent quadratic terms use no cubic zero storage. **OPEN**
+- [ ] §4: active polymorphic closure list/factory and compatibility by instance capabilities. **OPEN**
+- [ ] §5: residual, BDF1 and adjoint consume generic closure terms/auxiliary state. **OPEN**
+- [x] §5: linearised adjoint represents absent quadratic terms without cubic zero storage; model residual/Jacobian and exporter handle absence. CPU build and operator/cache diagnostic pass on this source. **COMPLETE**
 - [ ] §§6–7: transformations own their complete operations without concrete branching in basis/general routines; spatial representation ownership, sharing and invalidation are evidenced. **OPEN**
 - [ ] §§11–13: canonical configuration ownership and listed defects corrected; optimizer, diagnostics and output are component-driven and generic; public interfaces are cohesive. **OPEN**
 - [ ] §14: local/global/replicated contraction and MPI contracts are explicit and consistent across backends. **OPEN**

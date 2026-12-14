@@ -21,6 +21,7 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: changed_quadratic(1)
   type(matrix_t) :: cache_rank_change(1)
   type(matrix_t) :: family_cross
+  type(matrix_t) :: model_jacobian
   type(matrix_t) :: brinkman_reference, enriched_brinkman_reference
   type(vector_t) :: brinkman_weights, brinkman_chi, brinkman_lift(3)
   type(vector_t) :: brinkman_trial_modes(3,2), brinkman_test_modes(3,2)
@@ -28,6 +29,7 @@ program rom_operator_cache_revision_diagnostic
   type(matrix_t) :: cached_scalar_metric, selected_trial_metric, selected_test_metric
   type(vector_t) :: constant_local
   type(vector_t) :: changed_constant
+  type(vector_t) :: model_state, model_rhs
   type(vector_t) :: metric_weights
   type(vector_t) :: scalar_cache_weights, scalar_cache_diffusivity
   type(vector_t) :: scalar_cache_mode(1), scalar_cache_gradient(1,3)
@@ -456,6 +458,19 @@ program rom_operator_cache_revision_diagnostic
        any(model%mass%x /= changed_mass%x) .or. &
        any(model%quadratic(1)%x /= changed_quadratic(1)%x)) &
        error stop 'ROM model rank change did not rebuild storage'
+  call model%init_linearized_adjoint(changed_mass,changed_implicit)
+  if (allocated(model%quadratic)) &
+       error stop 'ROM linearized adjoint allocated absent quadratic storage'
+  call model_state%init(1); model_state%x = 2.0_rp
+  call model_rhs%init(1)
+  call model%explicit_residual(model_state,model_rhs)
+  if (abs(model_rhs%x(1)-28.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
+       error stop 'ROM linear explicit residual is incorrect'
+  call model%rhs(model_state,model_rhs)
+  call model%jacobian_residual_state(model_state,model_jacobian)
+  if (abs(model_rhs%x(1)-28.0_rp/11.0_rp) > 10.0_rp*epsilon(1.0_rp) .or. &
+       abs(model_jacobian%x(1,1)-14.0_rp) > 10.0_rp*epsilon(1.0_rp)) &
+       error stop 'ROM linear model residual or Jacobian is incorrect'
 
   ! Exercise operator-owned Brinkman result and address-table workspaces.
   call brinkman_weights%init(4); call brinkman_chi%init(4)
@@ -537,6 +552,7 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM enriched Brinkman tables were stale after storage revision change'
 
   call model%free()
+  call model_state%free(); call model_rhs%free(); call model_jacobian%free()
   call operators%free()
   call basis%free()
   if (basis%has_reference() .or. basis%has_independent_test_reference()) &
