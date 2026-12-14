@@ -4570,6 +4570,20 @@ eddy-specific scale diagnostics still have concrete list dispatch.
 - From `examples/ROM_low_Re_mini`: memory closure owner diagnostic — PASS; fit residual `3.88345e-16`. Time-varying BDF1/adjoint diagnostic — PASS; finite-difference relative error `6.9215e-11`, state-dot error `1.9003e-11`, zero-closure max error `0`.
 - Isolated short 2+2-rank CPU MPMD attempt with a fitted eddy closure — UNVERIFIED for calibration: FOM and adjoint streaming completed, but ROM setup stopped with `ROM reference projection requires streamed POD state recovery`. The mini CASE selects direct POD recovery, while fitted eddy calibration requires streamed POD snapshots. No calibration result was produced; this is a fixture incompatibility, not a pass.
 
+## Closure-free window-averaged URANS recovery
+
+Ran the mini CASE on the clean CPU executable with a temporary 0.05-time
+configuration, `state_recovery.type=urans_pod`, an empty ROM closure list,
+one MMA iteration, and 2 Python + 2 Neko ranks. The Python peer selected the
+window-averaged URANS-POD path, streamed forward and adjoint POD data without
+closure fields, and the ROM completed its adjoint and optimizer checkpoint.
+The run reported `closures=none` and `ROM outer 0, inner 1: objective=2.1518e+01`.
+This verifies the recovery/closure separation and MPMD protocol only; the short
+E:E fixture is not a frozen-baseline numerical comparison.
+
+- `source prepare.env; export ADIOS2_DIR; NEKO_RANKS=2 PY_RANKS=2 .../examples/ROM_low_Re_mini/run.sh ROM_urans_no_closure.case` from `/tmp/rom_urans_no_closure_check` — PASS; optimizer emitted `Optimizer converged successfully after 1 iterations` and sent `STOP` to the Python peer.
+- Output and temporary CASE are isolated under `/tmp/rom_urans_no_closure_check`.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected

@@ -127,6 +127,8 @@ def main() -> None:
         [{"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0}],
         [{"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0,
           "include_in_objective": False}],
+        [{"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0,
+          "include_in_objective": True}],
         [{"type": "eddy_viscosity", "mode": "fit", "max_ratio": 20.0,
           "include_in_objective": True}],
         [{"type": "memory", "tau": 0.1, "relative_ridge": 0.01,
@@ -135,8 +137,14 @@ def main() -> None:
         [{"type": "urans"}],
     )
     assert [next(iter(validate_rom_closures(value))) for value in closure_examples] == [
-        "eddy_viscosity", "eddy_viscosity", "eddy_viscosity", "memory", "spatial", "urans"
+        "eddy_viscosity", "eddy_viscosity", "eddy_viscosity", "eddy_viscosity",
+        "memory", "spatial", "urans"
     ]
+    fixed_objective = validate_rom_closures([
+        {"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0,
+         "include_in_objective": True}
+    ])["eddy_viscosity"]
+    assert fixed_objective["include_in_objective"] is True
     for invalid, expected_path in (
         ([{"type": "memory", "tau": "0.1"}],
          "optimization.solver.rom.closures[0].tau"),
