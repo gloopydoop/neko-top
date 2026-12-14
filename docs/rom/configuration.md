@@ -93,8 +93,7 @@ their current methods require one reference window.
         "outer_iterations": 1
       }
     },
-    "scalar_metric_weight": 1.0,
-    "petrov_svd_relative_tolerance": 1.0e-8
+    "scalar_metric_weight": 1.0
   },
   "time_integration": {"substeps": 1}
 }

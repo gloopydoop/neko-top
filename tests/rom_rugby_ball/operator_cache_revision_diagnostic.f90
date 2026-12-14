@@ -366,11 +366,10 @@ program rom_operator_cache_revision_diagnostic
        size(basis%pod_overlap_forward,1) /= 2 .or. &
        size(basis%pod_overlap_adjoint,1) /= 2) &
        error stop 'ROM constrained family owner changed independent F/A composition'
-  if (.not. basis%active_modes_can_share(.false.,.false.) .or. &
-       basis%active_modes_can_share(.true.,.false.) .or. &
-       basis%active_modes_can_share(.false.,.true.)) &
+  if (.not. basis%active_modes_can_share(.false.) .or. &
+       basis%active_modes_can_share(.true.)) &
        error stop 'ROM basis active trial/test sharing policy is inconsistent'
-  call basis%materialize_active_modes(2,.false.,.false.,.false.,shared_trial_test_modes)
+  call basis%materialize_active_modes(2,.false.,.false.,shared_trial_test_modes)
   if (.not. shared_trial_test_modes .or. &
        .not. associated(basis%test_velocity_modes,basis%velocity_modes) .or. &
        any(basis%velocity_modes(1,1)%x /= [1.0_rp,0.0_rp]) .or. &
@@ -391,7 +390,7 @@ program rom_operator_cache_revision_diagnostic
   independent_test = independent_trial
   independent_test(5,1) = 1.0_rp
   call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
-  call basis%materialize_active_modes(2,.false.,.false.,.false.,shared_trial_test_modes)
+  call basis%materialize_active_modes(2,.false.,.false.,shared_trial_test_modes)
   if (shared_trial_test_modes) &
        error stop 'ROM independent equal-rank test representation was aliased'
   if (associated(basis%test_velocity_modes,basis%velocity_modes)) &
@@ -411,12 +410,12 @@ program rom_operator_cache_revision_diagnostic
   independent_test(1,1) = 1.0_rp; independent_test(2,2) = 1.0_rp
   independent_test(3,3) = 1.0_rp
   call basis%set_mode_representations(independent_trial,independent_test,3,.false.)
-  call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
+  call basis%materialize_active_modes(2,.false.,.true.,shared_trial_test_modes)
   if (shared_trial_test_modes .or. size(basis%velocity_modes,2) /= 2 .or. &
        size(basis%test_velocity_modes,2) /= 3 .or. &
        basis%get_enriched_adjoint_rank() /= 3) &
        error stop 'ROM basis did not publish the constrained enriched test rank'
-  call basis%materialize_active_modes(2,.false.,.false.,.true.,shared_trial_test_modes)
+  call basis%materialize_active_modes(2,.false.,.true.,shared_trial_test_modes)
   if (size(basis%test_velocity_modes,2) /= 3 .or. &
        basis%get_enriched_adjoint_rank() /= 3) &
        error stop 'ROM basis repeated materialization lost the enriched test rank'
@@ -501,7 +500,7 @@ program rom_operator_cache_revision_diagnostic
   call brinkman_reference%init(2,2); call brinkman_lift_reference%init(2)
   call enriched_brinkman_reference%init(2,2); call enriched_lift_reference%init(2)
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true., &
        71_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
        brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
@@ -518,7 +517,7 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM operator-owned Brinkman workspace changed assembly values'
   brinkman_chi%x = [0.15_rp,0.35_rp,0.65_rp,0.95_rp]
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true., &
        71_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
        brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
@@ -533,7 +532,7 @@ program rom_operator_cache_revision_diagnostic
        error stop 'ROM same-rank design update reused stale Brinkman values'
   brinkman_test_modes(1,1)%x = 2.0_rp*brinkman_test_modes(1,1)%x
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true., &
        71_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
        brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
@@ -547,7 +546,7 @@ program rom_operator_cache_revision_diagnostic
        enriched_brinkman_reference%x)) > 1.0e-12_rp) &
        error stop 'ROM enriched Brinkman tables failed after in-place mode update'
   call operators%assemble_candidate_brinkman(brinkman_weights,brinkman_chi, &
-       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.false.,.true., &
+       brinkman_trial_modes,brinkman_test_modes,brinkman_lift,.true., &
        72_i8,forward_assembly_seconds,test_assembly_seconds)
   call rom_assemble_brinkman_petrov(brinkman_weights,brinkman_chi, &
        brinkman_trial_modes,brinkman_trial_modes,brinkman_lift, &
@@ -743,7 +742,7 @@ contains
     allocate(trial(8,2),test(8,2)); trial = 0.0_rp; test = trial
     call local_basis%set_mode_representations(trial,test,4,.true.)
     do i = 1,2
-       call local_basis%materialize_active_modes(2,.true.,.false.,.false.,shared)
+       call local_basis%materialize_active_modes(2,.true.,.false.,shared)
        if (.not. shared .or. .not. associated(local_basis%test_scalar_modes, &
             local_basis%scalar_modes)) &
             error stop 'ROM scalar equal-space materialization lost shared storage'
@@ -753,7 +752,7 @@ contains
     allocate(test(8,2)); test = 0.0_rp
     test(1,1) = 1.0_rp
     call local_basis%set_mode_representations(trial,test,4,.false.)
-    call local_basis%materialize_active_modes(2,.true.,.false.,.false.,shared)
+    call local_basis%materialize_active_modes(2,.true.,.false.,shared)
     if (shared .or. associated(local_basis%test_scalar_modes, &
          local_basis%scalar_modes)) &
          error stop 'ROM scalar independent materialization aliased storage'
@@ -764,7 +763,7 @@ contains
     ! Scalar-disabled materialization allocates no scalar vectors or gradients.
     allocate(trial(6,2),test(6,2)); trial = 0.0_rp; test = trial
     call local_basis%set_mode_representations(trial,test,3,.true.)
-    call local_basis%materialize_active_modes(2,.false.,.false.,.false.,shared)
+    call local_basis%materialize_active_modes(2,.false.,.false.,shared)
     call local_basis%free_working_scalar()
     if (associated(local_basis%scalar_modes) .or. &
          associated(local_basis%test_scalar_modes) .or. &

@@ -322,12 +322,12 @@ contains
   !! requested, independently constrained test-space equations. Dense local
   !! work storage is reused through Neko's scratch registry.
   subroutine rom_operators_assemble_candidate_brinkman(this, weights, mapped, &
-       trial_modes, test_modes, lift_velocity, petrov, constrained_test, &
+       trial_modes, test_modes, lift_velocity, constrained_test, &
        basis_storage_revision, forward_seconds, test_seconds)
     class(rom_operators_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(vector_t), intent(in) :: trial_modes(:,:), test_modes(:,:), lift_velocity(:)
-    logical, intent(in) :: petrov, constrained_test
+    logical, intent(in) :: constrained_test
     integer(kind=i8), intent(in) :: basis_storage_revision
     real(kind=rp), intent(out) :: forward_seconds, test_seconds
     type(matrix_t), pointer :: local
@@ -338,7 +338,6 @@ contains
     forward_seconds = 0.0_rp
     test_seconds = 0.0_rp
     forward_test_rank = size(trial_modes,2)
-    if (petrov) forward_test_rank = size(test_modes,2)
     required_values = forward_test_rank
     if (constrained_test) required_values = max(required_values,size(test_modes,2))
     if (.not. allocated(this%candidate_brinkman_values)) then
@@ -352,17 +351,10 @@ contains
     call neko_scratch_registry%request_vector(local_lift,local_lift_index, &
          forward_test_rank,.true.)
     started = real(MPI_WTIME(),rp)
-    if (petrov) then
-       call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,test_modes, &
-            lift_velocity,local,local_lift, &
-            this%candidate_brinkman_values(1:forward_test_rank), &
-            this%candidate_forward_brinkman_tables,basis_storage_revision)
-    else
-       call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,trial_modes, &
-            lift_velocity,local,local_lift, &
-            this%candidate_brinkman_values(1:forward_test_rank), &
-            this%candidate_forward_brinkman_tables,basis_storage_revision)
-    end if
+    call rom_assemble_brinkman_petrov(weights,mapped,trial_modes,trial_modes, &
+         lift_velocity,local,local_lift, &
+         this%candidate_brinkman_values(1:forward_test_rank), &
+         this%candidate_forward_brinkman_tables,basis_storage_revision)
     forward_seconds = real(MPI_WTIME(),rp)-started
     if (this%candidate_brinkman%get_nrows() /= local%get_nrows() .or. &
          this%candidate_brinkman%get_ncols() /= local%get_ncols()) &
@@ -567,13 +559,13 @@ contains
     this%enriched_fixed_implicit%x = implicit_linear%x
   end subroutine rom_operators_set_enriched_blocks
 
-  !> Prepare fixed trial/Petrov metrics at the original pre-coefficient point.
-  subroutine rom_operators_prepare_fixed_metrics(this, basis, weights, petrov, &
+  !> Prepare the fixed Galerkin trial metric at the pre-coefficient point.
+  subroutine rom_operators_prepare_fixed_metrics(this, basis, weights, &
        constrained_enriched, tolerance)
     class(rom_operators_t), intent(inout) :: this
     type(rom_basis_t), intent(inout) :: basis
     type(vector_t), intent(in) :: weights
-    logical, intent(in) :: petrov, constrained_enriched
+    logical, intent(in) :: constrained_enriched
     real(kind=rp), intent(in) :: tolerance
     type(matrix_t), pointer :: mass_local, trial_mass_local
     integer :: r, mass_index, trial_mass_index
@@ -583,13 +575,9 @@ contains
     call neko_scratch_registry%request_matrix(mass_local,mass_index,r,r,.true.)
     call neko_scratch_registry%request_matrix(trial_mass_local,trial_mass_index,r,r,.true.)
     call basis%assemble_trial_metric(weights,trial_mass_local)
-    if (petrov) then
-       call basis%assemble_trial_test_metric(weights,mass_local)
-    else
-       mass_local%x = trial_mass_local%x
-    end if
+    mass_local%x = trial_mass_local%x
     call basis%check_active_metric(trial_mass_local,'trial',tolerance, &
-         .not. petrov .and. .not. constrained_enriched)
+         .not. constrained_enriched)
     call rom_operators_ensure_matrix(this%mass,r,r)
     call rom_operators_ensure_matrix(this%trial_mass,r,r)
     this%mass%x = mass_local%x
@@ -663,14 +651,14 @@ contains
   !! enriched-test lifecycles; this owner centralizes the common contraction
   !! call and optional scalar coupling.
   subroutine rom_operators_assemble_forward_blocks(this,basis,weights, &
-       lift_velocity,lift_gradients,nu,petrov,dealias,include_velocity_diffusion, &
+       lift_velocity,lift_gradients,nu,dealias,include_velocity_diffusion, &
        molecular_full_stress,has_scalar,overintegration,scalar_diffusivity,lift_scalar, &
        lift_scalar_gradients,reuse_scalar_cache)
     class(rom_operators_t), intent(inout) :: this
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights,lift_velocity(:),lift_gradients(:,:)
     real(kind=rp), intent(in) :: nu
-    logical, intent(in) :: petrov,dealias,include_velocity_diffusion,molecular_full_stress
+    logical, intent(in) :: dealias,include_velocity_diffusion,molecular_full_stress
     logical, intent(in) :: has_scalar
     type(rom_overintegration_t), intent(in), optional :: overintegration
     type(vector_t), intent(in), optional :: scalar_diffusivity,lift_scalar
@@ -683,7 +671,7 @@ contains
        call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            petrov,dealias,include_velocity_diffusion,this%fixed_linear, &
+            dealias,include_velocity_diffusion,this%fixed_linear, &
             this%fixed_constant,this%fixed_implicit,this%quadratic, &
             this%scalar_diffusion_cache,this%scalar_diffusion_lift_cache, &
             this%scalar_transport_cache_hit, &
@@ -699,7 +687,7 @@ contains
        call rom_operators_assemble_forward_spatial(weights,basis%velocity_modes, &
             basis%velocity_gradients,basis%test_velocity_modes, &
             basis%test_velocity_gradients,lift_velocity,lift_gradients,nu, &
-            petrov,dealias,include_velocity_diffusion,this%fixed_linear, &
+            dealias,include_velocity_diffusion,this%fixed_linear, &
             this%fixed_constant,this%fixed_implicit,this%quadratic, &
             this%scalar_diffusion_cache,this%scalar_diffusion_lift_cache, &
             this%scalar_transport_cache_hit,overintegration=overintegration, &
@@ -745,18 +733,18 @@ contains
     end if
   end subroutine rom_operators_assemble_test_blocks
 
-  !> Assemble and publish the fixed-basis Galerkin/Petrov spatial blocks.
+  !> Assemble and publish fixed-basis Galerkin spatial blocks.
   !! Basis metrics remain evaluated by the basis owner; this routine owns
   !! local dense scratch, shared spatial assembly, and operator publication.
   subroutine rom_operators_assemble_fixed_spatial_blocks(this, basis, weights, &
-       lift_velocity, lift_gradients, nu, petrov, dealias, full_stress, &
+       lift_velocity, lift_gradients, nu, dealias, full_stress, &
        constrained_enriched, tolerance, has_scalar, overintegration, &
        scalar_diffusivity, lift_scalar, lift_scalar_gradients)
     class(rom_operators_t), intent(inout) :: this
     type(rom_basis_t), intent(inout) :: basis
     type(vector_t), intent(in) :: weights, lift_velocity(:), lift_gradients(:,:)
     real(kind=rp), intent(in) :: nu, tolerance
-    logical, intent(in) :: petrov, dealias, full_stress, constrained_enriched, has_scalar
+    logical, intent(in) :: dealias, full_stress, constrained_enriched, has_scalar
     type(rom_overintegration_t), intent(inout) :: overintegration
     type(vector_t), intent(in), optional :: scalar_diffusivity, lift_scalar
     type(vector_t), intent(in), optional :: lift_scalar_gradients(:)
@@ -781,7 +769,7 @@ contains
     end if
 
     call this%assemble_forward_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
-         petrov,dealias,.not. full_stress,full_stress,has_scalar,overintegration, &
+         dealias,.not. full_stress,full_stress,has_scalar,overintegration, &
          scalar_diffusivity,lift_scalar,lift_scalar_gradients)
     if (constrained_enriched) then
        call basis%assemble_test_metric(weights,enriched_mass_local)
@@ -863,7 +851,7 @@ contains
          .not. constrained_enriched,mass_rank,mass_condition)
     if (mass_rank < r) call neko_error('adaptive ROM candidate mass matrix is singular')
     call this%assemble_forward_blocks(basis,weights,lift_velocity,lift_gradients,nu, &
-         .false.,.false.,.true.,.false.,has_scalar, &
+         .false.,.true.,.false.,has_scalar, &
          scalar_diffusivity=scalar_diffusivity, &
          lift_scalar=lift_scalar,lift_scalar_gradients=lift_scalar_gradients, &
          reuse_scalar_cache=reuse_scalar_cache)
@@ -987,7 +975,7 @@ contains
   !! stress and scalar transport in the fixed-path production order.
   subroutine rom_operators_assemble_forward_spatial(weights, velocity_modes, &
        velocity_gradients, test_velocity_modes, test_velocity_gradients, lift_velocity, &
-       lift_gradient, nu, petrov, dealias, include_velocity_diffusion, linear, constant, &
+       lift_gradient, nu, dealias, include_velocity_diffusion, linear, constant, &
        implicit_linear, quadratic, scalar_diffusion_cache, &
        scalar_diffusion_lift_cache, scalar_transport_cache_hit, &
        scalar_metric_weight, scalar_modes, scalar_gradients, &
@@ -998,7 +986,7 @@ contains
     type(vector_t), intent(in) :: test_velocity_modes(:,:), test_velocity_gradients(:,:,:)
     type(vector_t), intent(in) :: lift_velocity(:), lift_gradient(:,:)
     real(kind=rp), intent(in) :: nu
-    logical, intent(in) :: petrov, dealias, include_velocity_diffusion
+    logical, intent(in) :: dealias, include_velocity_diffusion
     type(matrix_t), intent(inout) :: linear, implicit_linear, quadratic(:)
     type(matrix_t), intent(in) :: scalar_diffusion_cache
     type(vector_t), intent(in) :: scalar_diffusion_lift_cache
@@ -1035,14 +1023,6 @@ contains
           call rom_assemble_convection_petrov(overintegration%weights, &
                overintegration%velocity_modes, overintegration%velocity_modes, &
                overintegration%velocity_gradients, quadratic)
-       else if (petrov) then
-          call rom_assemble_lift_convection_petrov(weights, velocity_modes, velocity_gradients, &
-               test_velocity_modes, lift_velocity, lift_gradient, linear, constant)
-          if (include_velocity_diffusion .and. .not. use_full_stress) &
-               call rom_assemble_diffusion_petrov(weights, nu, &
-               test_velocity_gradients, velocity_gradients, implicit_linear, lift_gradient, constant)
-          call rom_assemble_convection_petrov(weights, test_velocity_modes, velocity_modes, &
-               velocity_gradients, quadratic)
        else
           call rom_assemble_lift_convection(weights, velocity_modes, velocity_gradients, &
                lift_velocity, lift_gradient, linear, constant)
@@ -1095,11 +1075,6 @@ contains
        implicit_linear%x = implicit_linear%x + scalar_diffusion_cache%x
        constant%x = constant%x + scalar_diffusion_lift_cache%x
        scalar_transport_cache_hit = 1.0_rp
-    else if (petrov) then
-       call rom_assemble_scalar_transport_petrov(weights, scalar_metric_weight, velocity_modes, &
-            scalar_modes, velocity_gradients, scalar_gradients, test_scalar_modes, &
-            test_scalar_gradients, lift_velocity, lift_scalar, lift_scalar_gradient, &
-            scalar_diffusivity, linear, constant, quadratic, implicit_linear)
     else
        call rom_assemble_scalar_transport(weights, scalar_metric_weight, velocity_modes, &
             scalar_modes, velocity_gradients, scalar_gradients, lift_velocity, lift_scalar, &

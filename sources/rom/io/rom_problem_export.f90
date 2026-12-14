@@ -49,7 +49,7 @@ module rom_problem_export
      logical :: memory_closure_enabled = .false., memory_closure_use_history = .false.
      logical :: forward_galerkin = .false., separate_pod = .false.
      logical :: forward_enriched_adjoint = .false., enriched_galerkin = .false.
-     logical :: differentiate_basis = .false., petrov_galerkin = .false.
+     logical :: differentiate_basis = .false.
      integer :: dealias_gl_order = 0, enriched_adjoint_rank = 0
      integer :: rank_forward = 0, rank_adjoint = 0, rank_enriched = 0
      integer :: dictionary_n_forward = 0, dictionary_n_adjoint = 0
@@ -461,8 +461,6 @@ contains
     write(unit, '(A,A,A)') '  "differentiate_basis": ', trim(logical_string), ','
     write(unit, '(A,ES24.16,A)') '  "basis_transform_tau": ', &
          view%basis_transform_tau, ','
-    logical_string = rom_problem_json_logical(view%petrov_galerkin)
-    write(unit, '(A,A,A)') '  "petrov_galerkin": ', trim(logical_string), ','
     logical_string = rom_problem_json_logical(view%forward_constrained_enriched)
     write(unit, '(A,A,A)') '  "forward_constrained_enriched": ', trim(logical_string), ','
     logical_string = rom_problem_json_logical(view%forward_galerkin)

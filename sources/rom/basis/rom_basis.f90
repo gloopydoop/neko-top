@@ -625,7 +625,7 @@ contains
   !! derivative preparation, optional admissibility diagnostics and revisions.
   subroutine rom_basis_update_from_design(this, fluid, mapped, weights, u, v, w, &
        velocity_dof, velocity_coefs, transform, tau, admissibility_tolerance, &
-       petrov, constrained_test, diagnose, apply_seconds, gradient_seconds, &
+       constrained_test, diagnose, apply_seconds, gradient_seconds, &
        strong_divergence, weak_continuity, boundary_residual, scalar_dof, &
        scalar_coefs)
     class(rom_basis_t), intent(inout) :: this
@@ -636,7 +636,7 @@ contains
     type(coef_t), intent(in) :: velocity_coefs
     character(len=*), intent(in) :: transform
     real(kind=rp), intent(in) :: tau, admissibility_tolerance
-    logical, intent(in) :: petrov, constrained_test, diagnose
+    logical, intent(in) :: constrained_test, diagnose
     real(kind=rp), intent(out) :: apply_seconds, gradient_seconds
     real(kind=rp), intent(out) :: strong_divergence, weak_continuity
     real(kind=rp), intent(out) :: boundary_residual
@@ -655,7 +655,7 @@ contains
          'design-dependent ROM mapped field has the wrong size')
     if (present(scalar_dof) .neqv. present(scalar_coefs)) call neko_error( &
          'adaptive basis update requires both scalar gradient inputs')
-    share_trial_test = this%active_modes_can_share(petrov,constrained_test)
+    share_trial_test = this%active_modes_can_share(constrained_test)
     call neko_scratch_registry%request_vector(ratio,ratio_index,n,.true.)
     call neko_scratch_registry%request_vector(reference_difference, &
          reference_difference_index,n,.true.)
@@ -885,10 +885,10 @@ contains
   !! The basis owns active vector storage, including the equal-space alias
   !! decision and host-to-device publication. Lift staging remains external.
   subroutine rom_basis_materialize_active_modes(this, n, has_scalar, &
-       petrov_galerkin, forward_constrained_enriched, shared_trial_test_modes)
+       forward_constrained_enriched, shared_trial_test_modes)
     class(rom_basis_t), intent(inout) :: this
     integer, intent(in) :: n
-    logical, intent(in) :: has_scalar, petrov_galerkin
+    logical, intent(in) :: has_scalar
     logical, intent(in) :: forward_constrained_enriched
     logical, intent(out) :: shared_trial_test_modes
     integer :: r, e, i, c, offset
@@ -900,8 +900,7 @@ contains
          this%test_basis%n_rows /= this%n_rows) call neko_error( &
          'ROM active mode materialization received inconsistent dictionary dimensions')
     if (forward_constrained_enriched) this%enriched_adjoint_rank = e
-    shared_trial_test_modes = this%active_modes_can_share(petrov_galerkin, &
-         forward_constrained_enriched)
+    shared_trial_test_modes = this%active_modes_can_share(forward_constrained_enriched)
     call this%free_working_velocity()
     call this%free_working_scalar()
     allocate(this%velocity_modes(3,r))
@@ -1005,12 +1004,11 @@ contains
 
   !> Report whether the current trial and test selections may share active
   !! vector storage under the requested operator roles.
-  logical function rom_basis_active_modes_can_share(this, petrov_galerkin, &
-       forward_constrained_enriched) result(can_share)
+  logical function rom_basis_active_modes_can_share(this, forward_constrained_enriched) &
+       result(can_share)
     class(rom_basis_t), intent(in) :: this
-    logical, intent(in) :: petrov_galerkin, forward_constrained_enriched
-    can_share = this%test_basis%aliases_trial .and. .not. petrov_galerkin .and. &
-         .not. forward_constrained_enriched .and. &
+    logical, intent(in) :: forward_constrained_enriched
+    can_share = this%test_basis%aliases_trial .and. .not. forward_constrained_enriched .and. &
          this%n_modes == this%test_basis%n_modes
   end function rom_basis_active_modes_can_share
 

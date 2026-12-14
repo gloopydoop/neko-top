@@ -34,8 +34,7 @@ module rom_problem
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
-       rom_problem_export_reduced_system, rom_problem_export_reference_trajectory, &
-       rom_problem_json_logical
+       rom_problem_export_reduced_system, rom_problem_export_reference_trajectory
   use rom_output, only: rom_output_t, rom_output_metadata_t, &
        rom_output_diagnostics_t
   use rom_basis, only: rom_basis_t
@@ -44,15 +43,11 @@ module rom_problem
   use rom_assembly, only: rom_assemble_scalar_transport, &
        rom_assemble_lift_convection, rom_assemble_diffusion, &
        rom_assemble_convection, rom_assemble_cross_mass, &
-       rom_assemble_lift_convection_petrov, &
-       rom_assemble_diffusion_petrov, rom_assemble_convection_petrov, &
-       rom_assemble_scalar_transport_petrov, rom_assemble_linearized_convection_tensor, &
-       rom_assemble_scalar_mass, rom_assemble_scalar_diffusion_petrov, &
+       rom_assemble_linearized_convection_tensor, rom_assemble_scalar_mass, &
        rom_snapshot_projector_t
   use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
        rom_objective_values_t
-  use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_petrov_basis_spaces, &
-       rom_receive_constrained_bases
+  use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_constrained_bases
   use rom_initial_projection, only: rom_project_simulation_initial_state
   use operators, only: cdtp
   use rom_overintegration, only: rom_overintegration_t
@@ -161,7 +156,6 @@ module rom_problem
      type(rom_spatial_closure_t) :: spatial_closure
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
-     logical :: petrov_galerkin = .false.
      logical :: dealias = .false.
      integer :: dealias_gl_order = 0
      logical :: forward_constrained_enriched = .false.
@@ -227,7 +221,6 @@ module rom_problem
      ! streamed POD families.  These compact matrices preserve coefficient
      ! provenance without reconstructing Neko's distributed spatial layout.
      type(rom_model_t) :: enriched_adjoint_model
-     real(kind=rp) :: petrov_svd_relative_tolerance = 1.0e-8_rp
      type(vector_t) :: initial_state
      ! Direct URANS closure knots received on the same live reverse stream as
      ! the fixed physical ROM basis.  These remain separate from POD modes.
@@ -459,7 +452,6 @@ contains
     this%substeps = config%substeps
     this%basis%scalar_metric_weight = config%scalar_metric_weight
     this%admissibility_tolerance = config%admissibility_tolerance
-    this%petrov_svd_relative_tolerance = config%petrov_svd_relative_tolerance
     this%enable_output = config%enable_output
     this%write_trajectory_fields = config%write_trajectory_fields
     this%trajectory_output_interval = config%trajectory_output_interval
@@ -545,10 +537,8 @@ contains
     call neko_log%message(trim(effective_message))
     call neko_log%message('ROM effective sensitivity source: '// &
          trim(this%sensitivity_source))
-    ! Canonical formulations use Galerkin forward dynamics.  The old flag is
-    ! retained only as a compatibility field for diagnostics; no new case
-    ! silently selects a Petrov forward operator.
-    this%petrov_galerkin = .false.
+    ! Canonical formulations use Galerkin forward dynamics. Independent test
+    ! spaces are handled by the explicit constrained-enriched formulation.
     call json_get_or_lookup(parameters, 'case.numerics.time_order', time_order)
     if (time_order /= 1) call neko_error('rom_mma currently requires case.numerics.time_order=1')
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
@@ -1160,7 +1150,6 @@ contains
     view%forward_enriched_adjoint = this%forward_enriched_adjoint
     view%enriched_galerkin = this%enriched_galerkin
     view%differentiate_basis = this%differentiate_basis
-    view%petrov_galerkin = this%petrov_galerkin
     view%dealias_gl_order = this%dealias_gl_order
     view%enriched_adjoint_rank = this%basis%get_enriched_adjoint_rank()
     view%rank_forward = this%basis%rank_forward
@@ -1506,8 +1495,6 @@ contains
     integer :: r
 
     if (.not. this%basis_transform_adaptive) return
-    if (this%petrov_galerkin) &
-         call neko_error('exact adaptive pullback requires an equal-space Galerkin forward model')
     if (.not. this%basis%has_reference()) call neko_error( &
          'adaptive mode pullback has no immutable reference modes')
     if (.not. associated(this%simulation)) call neko_error( &
@@ -1580,12 +1567,6 @@ contains
             simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
        return
     end if
-    if (this%petrov_galerkin) then
-       call rom_problem_load_local_petrov_basis(this, simulation)
-       if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
-            simulation%state_recover,simulation%current_design_iteration,this%has_scalar)
-       return
-    end if
     call this%operators%invalidate_basis_dependent_caches(.false.)
     call this%objective_config%invalidate_cache()
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
@@ -1617,17 +1598,6 @@ contains
          this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
-  !> Receive and independently prepare the forward trial and adjoint test
-  !! bases used by the Petrov--Galerkin formulation.
-  subroutine rom_problem_load_local_petrov_basis(this, simulation)
-    class(rom_problem_t), intent(inout) :: this
-    type(simulation_t), intent(inout) :: simulation
-    call this%operators%invalidate_basis_dependent_caches(.true.)
-    call this%objective_config%invalidate_cache()
-    call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
-         this%basis,this%admissibility_tolerance,this%has_scalar)
-  end subroutine rom_problem_load_local_petrov_basis
-
   !> Assemble mass, lift, convection and diffusion operators independent of design.
   subroutine rom_problem_assemble_fixed(this, simulation)
     class(rom_problem_t), intent(inout) :: this
@@ -1653,12 +1623,11 @@ contains
     end if
     if (this%has_scalar) call this%lift%refresh_scalar_staging()
     call this%lift%refresh_velocity_staging()
-    call this%basis%materialize_active_modes(n,this%has_scalar,this%petrov_galerkin, &
+    call this%basis%materialize_active_modes(n,this%has_scalar, &
          this%forward_constrained_enriched,shared_trial_test_modes)
 
     ! Diagnose the active cross mass before any gradients or reduced operators
     ! are formed.  The diagnostic preserves the original family coordinates.
-    if (this%petrov_galerkin) call rom_problem_check_cross_mass(this)
     if (allocated(this%basis%forward_family_indices) .and. &
          allocated(this%basis%adjoint_family_indices)) &
          call rom_problem_assemble_family_cross_mass(this)
@@ -1687,7 +1656,7 @@ contains
        end if
     end if
     call this%operators%prepare_fixed_metrics(this%basis,this%weights, &
-         this%petrov_galerkin,this%forward_constrained_enriched, &
+         this%forward_constrained_enriched, &
          this%admissibility_tolerance)
     call this%operators%uniform_coefficient(simulation%fluid%mu,this%weights, &
          'viscosity',this%viscosity)
@@ -1708,7 +1677,7 @@ contains
     if (this%has_scalar) then
        call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
-            this%petrov_galerkin,this%dealias, &
+            this%dealias, &
             this%urans_closure%uses_molecular_full_stress(),this%forward_constrained_enriched, &
             this%admissibility_tolerance,.true.,this%convection_gl, &
             scalar_diffusivity=this%scalar_diffusivity, &
@@ -1717,7 +1686,7 @@ contains
     else
        call this%operators%assemble_fixed_spatial_blocks(this%basis,this%weights, &
             this%lift%velocity_vectors,this%lift%gradient_vectors,nu, &
-            this%petrov_galerkin,this%dealias, &
+            this%dealias, &
             this%urans_closure%uses_molecular_full_stress(),this%forward_constrained_enriched, &
             this%admissibility_tolerance,.false.,this%convection_gl)
     end if
@@ -1786,16 +1755,6 @@ contains
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
   end subroutine rom_problem_assemble_objective_operators
-
-  !> Diagnose the active Petrov cross mass without modifying either family.
-  !! The original selected V and A coordinates are preserved.  If their
-  !! square cross mass is rank deficient, the configuration is rejected
-  !! explicitly instead of rotating or silently truncating family columns.
-  subroutine rom_problem_check_cross_mass(this)
-    class(rom_problem_t), intent(inout) :: this
-    call this%basis%evaluate_cross_metric(this%weights, &
-         this%petrov_svd_relative_tolerance)
-  end subroutine rom_problem_check_cross_mass
 
   !> Assemble C=V^T M A once at the basis-refresh boundary, with one packed
   !! host reduction. Existing vector_glsc3 remains the device-global kernel.
@@ -1927,7 +1886,7 @@ contains
     end if
     call this%operators%assemble_candidate_brinkman(this%weights,mapped, &
          this%basis%velocity_modes,this%basis%test_velocity_modes, &
-         this%lift%velocity_vectors,this%petrov_galerkin, &
+         this%lift%velocity_vectors, &
          this%forward_constrained_enriched,this%basis%active_storage_revision, &
          forward_seconds,test_seconds)
     this%forward_local_operator_assembly_seconds = &
@@ -1973,8 +1932,6 @@ contains
 
     if (.not. associated(this%simulation)) call neko_error( &
          'adaptive ROM operator reassembly has no simulation')
-    if (this%petrov_galerkin) call neko_error( &
-         'adaptive algebraic reassembly does not support Petrov forward dynamics')
     call this%operators%invalidate_projected_tensor()
     nu = this%viscosity / this%density
     call this%operators%assemble_adaptive_spatial_blocks(this%basis,this%weights, &
@@ -2024,7 +1981,7 @@ contains
             this%simulation%fluid%w,this%simulation%fluid%u%dof, &
             this%simulation%fluid%c_Xh,this%basis_transform, &
             this%basis_transform_tau,this%admissibility_tolerance, &
-            this%petrov_galerkin,this%forward_constrained_enriched, &
+            this%forward_constrained_enriched, &
             this%experimental_algebraic .or. &
             this%basis_transform == 'vector_potential',apply_seconds, &
             gradient_seconds,this%adaptive_strong_divergence, &
@@ -2037,7 +1994,7 @@ contains
             this%simulation%fluid%w,this%simulation%fluid%u%dof, &
             this%simulation%fluid%c_Xh,this%basis_transform, &
             this%basis_transform_tau,this%admissibility_tolerance, &
-            this%petrov_galerkin,this%forward_constrained_enriched, &
+            this%forward_constrained_enriched, &
             this%experimental_algebraic .or. &
             this%basis_transform == 'vector_potential',apply_seconds, &
             gradient_seconds,this%adaptive_strong_divergence, &
@@ -2348,7 +2305,7 @@ contains
     if (stride < 1 .or. abs(real(stride, rp) * this%dt - &
          this%trajectory_output_interval) > tolerance) call neko_error( &
          'ROM trajectory output interval is not an integer multiple of dt')
-    use_test = this%petrov_galerkin .or. this%forward_constrained_enriched
+    use_test = this%forward_constrained_enriched
     if (this%urans_closure%is_enabled() .and. allocated(this%exact_adjoint%x)) then
        use_test = .false.
        call rom_problem_physical_adjoint_trajectory(this, this%exact_adjoint%x, &

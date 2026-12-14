@@ -239,7 +239,6 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     basis_allowed = {
         "forward", "adjoint", "forward_modes", "adjoint_modes", "history",
         "transformation", "projection", "scalar_metric_weight",
-        "petrov_svd_relative_tolerance",
     }
     extra = set(basis) - basis_allowed
     if extra:
@@ -383,7 +382,6 @@ def resolve_rom_config(rom_cfg: object) -> dict:
             )
     for key, predicate, description in (
         ("scalar_metric_weight", lambda value: value > 0.0, "finite and positive"),
-        ("petrov_svd_relative_tolerance", lambda value: 0.0 < value <= 1.0, "in (0, 1]"),
     ):
         value = basis.get(key)
         if value is not None and (

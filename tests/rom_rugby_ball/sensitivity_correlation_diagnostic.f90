@@ -119,7 +119,7 @@ program rom_sensitivity_correlation_diagnostic
      end do
   end do
   call basis%set_mode_representations(trial_modes,test_modes,3,.false.)
-  call basis%materialize_active_modes(4,.false.,.false.,.true.,shared_trial_test_modes)
+  call basis%materialize_active_modes(4,.false.,.true.,shared_trial_test_modes)
   if (shared_trial_test_modes .or. basis%get_enriched_adjoint_rank() /= e) &
        call neko_error('ROM sensitivity fixture did not publish its enriched test rank')
   deallocate(trial_modes,test_modes)

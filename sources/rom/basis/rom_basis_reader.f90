@@ -18,7 +18,6 @@ module rom_basis_reader
 
   public :: rom_receive_basis, rom_receive_petrov_bases
   public :: rom_receive_constrained_bases
-  public :: rom_receive_petrov_basis_spaces
   public :: rom_receive_standard_basis
 
 contains
@@ -96,60 +95,6 @@ contains
     call rom_receive_basis(recover, prototype, trial_basis, trial_n_modes, trial_n_fields)
     call rom_receive_basis(recover, prototype, test_basis, test_n_modes, test_n_fields)
   end subroutine rom_receive_petrov_bases
-
-  !> Receive, independently restrict and install Petrov trial/test spaces.
-  !! The stream order, admissibility projections, native adjoint BC check,
-  !! compatible retained rank and representation lifecycle form one basis
-  !! handoff operation. Trial and test coordinates remain independent.
-  subroutine rom_receive_petrov_basis_spaces(recover, simulation, basis, &
-       admissibility_tolerance, has_scalar)
-    class(state_recover_t), intent(inout) :: recover
-    type(simulation_t), intent(inout) :: simulation
-    type(rom_basis_t), intent(inout) :: basis
-    real(kind=rp), intent(in) :: admissibility_tolerance
-    logical, intent(out) :: has_scalar
-    integer :: trial_modes, trial_fields, test_modes, test_fields, common_modes
-    integer :: n
-    real(kind=rp), allocatable :: trial_basis(:, :), test_basis(:, :)
-
-    if (allocated(basis%forward_family_indices)) deallocate(basis%forward_family_indices)
-    if (allocated(basis%adjoint_family_indices)) deallocate(basis%adjoint_family_indices)
-    call rom_receive_petrov_bases(recover, simulation%fluid%u%x, &
-         trial_basis, trial_modes, trial_fields, test_basis, test_modes, test_fields)
-    if (trial_fields /= test_fields .or. (trial_fields /= 3 .and. trial_fields /= 4)) &
-         call neko_error('Petrov trial/test basis field counts do not match')
-    if (trial_modes /= test_modes) call neko_error( &
-         'Petrov trial/test basis ranks must match before admissibility processing')
-    if (trial_fields == 4 .and. .not. associated(simulation%scalars)) &
-         call neko_error('Petrov scalar basis supplied to a scalar-free simulation')
-    call basis%retain_forward_modes(trial_basis,trial_modes)
-    call basis%retain_adjoint_modes(test_basis,test_modes)
-    call basis%project_trial_modes(simulation,trial_basis,trial_modes,trial_fields)
-    call basis%project_test_modes(simulation,test_basis,test_modes,test_fields)
-    call rom_basis_reader_verify_adjoint_bc(simulation,test_basis,test_modes, &
-         admissibility_tolerance)
-    common_modes = min(trial_modes,test_modes)
-    if (common_modes < 1) call neko_error( &
-         'independent Petrov admissibility processing removed every common mode')
-    if (trial_modes /= common_modes) then
-       trial_basis = trial_basis(:,1:common_modes)
-       trial_modes = common_modes
-    end if
-    if (test_modes /= common_modes) then
-       test_basis = test_basis(:,1:common_modes)
-       test_modes = common_modes
-    end if
-    n = simulation%fluid%u%dof%size()
-    if (size(trial_basis,1) /= trial_fields*n .or. &
-         size(test_basis,1) /= test_fields*n) &
-         call neko_error('Petrov basis rows do not match local velocity fields')
-    basis%rank_forward = trial_modes
-    basis%rank_adjoint = test_modes
-    basis%rank_enriched = max(trial_modes,test_modes)
-    call basis%set_mode_representations(trial_basis,test_basis,trial_fields,.false.)
-    has_scalar = trial_fields == 4
-    deallocate(trial_basis,test_basis)
-  end subroutine rom_receive_petrov_basis_spaces
 
   !> Verify test modes against Neko's actual homogeneous adjoint velocity BC.
   subroutine rom_basis_reader_verify_adjoint_bc(simulation, basis, n_modes, tolerance)

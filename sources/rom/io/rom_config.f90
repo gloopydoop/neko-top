@@ -31,7 +31,6 @@ module rom_config
      integer :: substeps = 1
      real(kind=rp) :: scalar_metric_weight = 1.0_rp
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
-     real(kind=rp) :: petrov_svd_relative_tolerance = 1.0e-8_rp
      logical :: enable_output = .true.
      logical :: write_trajectory_fields = .false.
      real(kind=rp) :: trajectory_output_interval = 0.5_rp
@@ -206,8 +205,6 @@ contains
          this%scalar_metric_weight, 1.0_rp)
     call json_get_or_default(rom_parameters, 'basis.projection.tolerance', &
          this%admissibility_tolerance, 1.0e-8_rp)
-    call json_get_or_default(rom_parameters, 'basis.petrov_svd_relative_tolerance', &
-         this%petrov_svd_relative_tolerance, 1.0e-8_rp)
     call json_get_or_default(rom_parameters, 'output.enabled', this%enable_output, .true.)
     call json_get_or_default(rom_parameters, 'output.trajectory.fields', &
          this%write_trajectory_fields, .false.)
@@ -282,9 +279,6 @@ contains
     if (this%scalar_metric_weight <= 0.0_rp .or. &
          this%admissibility_tolerance <= 0.0_rp) call neko_error( &
          'ROM scalar_metric_weight and admissibility_tolerance must be positive')
-    if (this%petrov_svd_relative_tolerance <= 0.0_rp .or. &
-         this%petrov_svd_relative_tolerance > 1.0_rp) call neko_error( &
-         'ROM petrov_svd_relative_tolerance must be in (0,1]')
     if (this%write_trajectory_fields .and. &
          this%trajectory_output_interval <= 0.0_rp) call neko_error( &
          'ROM trajectory_output_interval must be positive when output is enabled')
