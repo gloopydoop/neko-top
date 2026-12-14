@@ -44,7 +44,9 @@ program rom_objective_definition_diagnostic
   class(design_t), allocatable :: design
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: expected_kind, expected_mask
-  real(kind=rp) :: expected_start, expected_end, expected_reference
+  real(kind=rp) :: expected_start, expected_end, expected_reference, expected_weight
+  real(kind=rp) :: expected_viscous_weight, expected_brinkman_weight
+  real(kind=rp) :: expected_scalar_weight
   real(kind=rp) :: constraint_gradient_array(2)
   real(kind=rp) :: fit_start, fit_end
   real(kind=rp) :: state_check(2), linear_check(2), quadratic_check(2,2)
@@ -329,6 +331,9 @@ program rom_objective_definition_diagnostic
   call problem%init(parameters, design, simulation)
 
   call parameters%info('optimization.objectives', n_children=n_objectives)
+  expected_viscous_weight = 0.0_rp
+  expected_brinkman_weight = 0.0_rp
+  expected_scalar_weight = 0.0_rp
   if (n_objectives < 1 .or. problem%get_n_objectives() < n_objectives .or. &
        problem%get_n_objectives() > n_objectives + 1) &
        call neko_error('native objective list size changed unexpectedly')
@@ -338,6 +343,15 @@ program rom_objective_definition_diagnostic
      call json_get_or_default(item, 'mask_name', expected_mask, '')
      call json_get_or_default(item, 'start_time', expected_start, 0.0_rp)
      call json_get_or_default(item, 'end_time', expected_end, huge(0.0_rp))
+     call json_get_or_default(item, 'weight', expected_weight, 1.0_rp)
+     select case (trim(expected_kind))
+     case ('viscous_dissipation')
+        expected_viscous_weight = expected_weight
+     case ('brinkman_dissipation')
+        expected_brinkman_weight = expected_weight
+     case ('scalar_mixing')
+        expected_scalar_weight = expected_weight
+     end select
      expected_reference = 0.5_rp
      if (trim(expected_kind) == 'scalar_mixing') &
           call json_get_or_default(item, 'target_concentration', &
@@ -348,6 +362,7 @@ program rom_objective_definition_diagnostic
           definition%mask_name /= expected_mask .or. &
           real(definition%start_time,rp) /= expected_start .or. &
           real(definition%end_time,rp) /= expected_end .or. &
+          definition%weight /= expected_weight .or. &
           (trim(expected_kind) == 'scalar_mixing' .and. &
           definition%scalar_reference /= expected_reference)) &
           call neko_error('ROM objective definition differs from native objective')
@@ -375,6 +390,14 @@ program rom_objective_definition_diagnostic
        .not. rom_problem%objective_config%includes_scalar_mixing() .or. &
        rom_problem%objective_config%scalar_reference() /= expected_reference) &
        call neko_error('ROM objective adapter did not consume native definitions')
+  call rom_problem%objective_config%configure_weights(-101.0_rp,-102.0_rp,-103.0_rp)
+  call rom_problem%sync_objective_weights(problem)
+  if (rom_problem%objective_config%weight_value('viscous_dissipation') /= &
+       expected_viscous_weight .or. &
+       rom_problem%objective_config%weight_value('brinkman_dissipation') /= &
+       expected_brinkman_weight .or. &
+       rom_problem%objective_config%weight_value('scalar_mixing') /= expected_scalar_weight) &
+       call neko_error('ROM objective weight synchronization ignored native objectives')
   call objective_config%configure_presence(.true.,.false.,.false.)
   call objective_config%configure_window('viscous_dissipation',-1.0_rp,2.0_rp)
   call objective_config%configure_presence(.true.,.true.,.false.)
@@ -393,11 +416,15 @@ program rom_objective_definition_diagnostic
   if (rom_volume%evaluate_design(constraint_weights,design) /= -1.0_rp) &
        call neko_error('disabled ROM volume design evaluation changed its sentinel')
   call constraint_weights%init(2); constraint_weights%x = 1.0_rp
+  call objective_config%configure_presence(.true.,.false.,.false.)
   call objective_config%prepare_masks(constraint_weights,2)
   if (objective_config%domain_value('viscous_dissipation') /= 2.0_rp .or. &
-       objective_config%domain_value('brinkman_dissipation') /= 2.0_rp .or. &
-       objective_config%domain_value('scalar_mixing') /= 2.0_rp) &
-       call neko_error('objective owner mask measures changed')
+       objective_config%domain_value('brinkman_dissipation') /= 0.0_rp .or. &
+       objective_config%domain_value('scalar_mixing') /= 0.0_rp .or. &
+       objective_config%mask_size('viscous_dissipation') /= 2 .or. &
+       objective_config%mask_size('brinkman_dissipation') /= 0 .or. &
+       objective_config%mask_size('scalar_mixing') /= 0) &
+       call neko_error('inactive objective masks were allocated')
   call constraint_mask%init(2); constraint_mask%x = [1.0_rp,0.5_rp]
   call constraint_design%init(2); constraint_design%x = [0.4_rp,0.8_rp]
   call rom_gradient%init(1,2)

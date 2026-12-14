@@ -13,6 +13,23 @@ model still owns and evaluates its quadratic tensor.
 
 This verifies the §5 linear-model storage requirement on CPU. It does not verify broader closure/integrator decoupling or a production linearized-adjoint export case.
 
+## Native objective descriptor and inactive-mask checks (2026-12-14)
+
+Extended `objective_rom_definition_t` with the initialized native objective
+weight and Brinkman quadrature flags. ROM configuration now consumes those
+resolved values instead of parsing each objective's weight/dealias fields a
+second time. `rom_optimizer_step` refreshes ROM weights from the live FOM
+functional list after continuation updates. `rom_objective_prepare_masks`
+allocates a native-space mask only for active objective kinds; inactive
+viscous/Brinkman mask applications produce zero work vectors for sensitivity
+paths.
+
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_operator_cache_revision_diagnostic -j2` — exit 0 (CPU).
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic examples/ROM_low_Re_mini/ROM_low_Re_mini.case` — exit 0; three initialized FOM objective descriptors match CASE weights/masks/windows/scalar reference, synthetic config weight changes are restored from FOM definitions, and inactive mask sizes are zero.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_operator_cache_revision_diagnostic` — exit 0.
+
+The changes do not yet provide per-instance reduced objective ownership: duplicate objective kinds remain rejected, objective-specific matrices and moments remain centralized, and the optimizer still emits fixed objective columns. A multi-iteration CASE with changing objective continuation is not yet a tested integration case.
+
 ## Baseline identity
 
 - Neko-TOP source: `ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` on

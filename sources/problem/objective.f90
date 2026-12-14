@@ -48,15 +48,18 @@ module objective
   public :: objective_rom_definition_t, objective_rom_definition_base
 
   !> Physical inputs shared by a full-order objective and its reduced adapter.
-  !! The ROM continues to obtain optimization weights from its established
-  !! configuration path so continuation behavior remains unchanged.
+  !! The descriptor exposes resolved initialized settings to reduced adapters,
+  !! including the current continuation-controlled objective weight.
   type, public :: objective_rom_definition_t
      logical :: supported = .false.
      character(len=:), allocatable :: kind
      character(len=:), allocatable :: mask_name
+     real(kind=rp) :: weight = 1.0_rp
      real(kind=dp) :: start_time = 0.0_dp
      real(kind=dp) :: end_time = huge(0.0_dp)
      real(kind=rp) :: scalar_reference = 0.5_rp
+     logical :: dealias_forcing = .false.
+     logical :: dealias_sensitivity = .false.
   end type objective_rom_definition_t
 
   !> The abstract objective type.
@@ -264,6 +267,7 @@ contains
     definition%supported = .false.
     definition%kind = ''
     definition%mask_name = ''
+    definition%weight = this%weight
     definition%start_time = this%start_time
     definition%end_time = this%end_time
     if (this%has_mask) definition%mask_name = trim(this%mask%name)

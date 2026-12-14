@@ -14,7 +14,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 - [ ] §§16–17: each architectural acceptance test is demonstrated on final source; preserved numerical contracts pass focused and integrated verification. **OPEN**
 - [ ] §19: final design-review questions answered against final source with exact limitations, source references and test evidence. **OPEN**
 
-First implementation package: objective abstraction and functional ownership, including removal of general objective-specific dependencies and reuse of existing constraint machinery. The working tree began with user-provided untracked assets; these are to be preserved. Specification and instruction updates are committed separately before implementation.
+First implementation package (ACTIVE, partial): native objective descriptors now supply resolved weights/quadrature, continuation weights resync after scheduler updates, and inactive masks are not allocated. Remaining work includes the polymorphic instance list, per-instance reduced data/evaluation/sensitivities, duplicate-kind support, general optimizer/output, and removal of objective-specific dependencies from general modules. Next implement the objective list and migrate evaluation/assembly to instance-owned reduced functionals; keep constraints on existing `problem_t` evaluation. The working tree began with user-provided untracked assets; these are preserved. Specification and instruction updates are committed separately before implementation.
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).

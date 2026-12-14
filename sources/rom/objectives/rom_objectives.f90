@@ -86,6 +86,7 @@ module rom_objectives
      real(kind=rp), private :: scalar_mixing_domain = 0.0_rp
    contains
      procedure :: configure => rom_objective_configure
+     procedure :: sync_weights => rom_objective_sync_weights
      procedure, public :: configure_presence => rom_objective_configure_presence
      procedure, public :: configure_weights => rom_objective_configure_weights
      procedure, public :: configure_window => rom_objective_configure_window
@@ -279,7 +280,12 @@ contains
     class(rom_objective_config_t), intent(in) :: this
     type(vector_t), intent(in) :: values
     type(vector_t), intent(inout) :: masked_values
-    call vector_col3(masked_values,this%viscous_mask,values)
+    if (.not. this%has_viscous .and. this%viscous_mask%size() == 0) then
+       if (masked_values%size() /= values%size()) call masked_values%init(values%size())
+       masked_values%x = 0.0_rp
+    else
+       call vector_col3(masked_values,this%viscous_mask,values)
+    end if
   end subroutine rom_objective_apply_viscous_mask
 
   !> Apply the Brinkman native-space mask without exposing its storage.
@@ -287,7 +293,12 @@ contains
     class(rom_objective_config_t), intent(in) :: this
     type(vector_t), intent(in) :: values
     type(vector_t), intent(inout) :: masked_values
-    call vector_col3(masked_values,this%brinkman_mask,values)
+    if (.not. this%has_brinkman .and. this%brinkman_mask%size() == 0) then
+       if (masked_values%size() /= values%size()) call masked_values%init(values%size())
+       masked_values%x = 0.0_rp
+    else
+       call vector_col3(masked_values,this%brinkman_mask,values)
+    end if
   end subroutine rom_objective_apply_brinkman_mask
 
   integer function rom_objective_mask_size(this, kind)
@@ -488,16 +499,14 @@ contains
          lift%velocity_vectors, objective_cross, objective_lift)
   end subroutine rom_objective_assemble_enriched_brinkman
 
-  !> Build ROM objective settings from native objective definitions plus the
-  !! ROM-only weights and Brinkman dealias overrides in case JSON.
-  subroutine rom_objective_configure(this, parameters, problem, dealias_fallback)
+  !> Build reduced settings from the initialized native objective instances.
+  !! This preserves continuation-updated weights and avoids reparsing their
+  !! physical settings from JSON.
+  subroutine rom_objective_configure(this, parameters, problem)
     class(rom_objective_config_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
     class(problem_t), intent(in) :: problem
-    logical, intent(in) :: dealias_fallback
-    type(json_file) :: item
     character(len=:), allocatable :: typ
-    real(kind=rp) :: weight
     type(objective_rom_definition_t) :: definition
     integer :: n_items, i
 
@@ -513,8 +522,6 @@ contains
          problem%get_n_objectives() > n_items+1) &
          call neko_error('ROM objective count differs from initialized objective list')
     do i = 1, n_items
-       call json_extract_item(parameters, 'optimization.objectives', i, item)
-       call json_get_or_default(item, 'weight', weight, 1.0_rp)
        call problem%get_rom_objective_definition(i, definition)
        if (.not. definition%supported) call neko_error( &
             'unsupported objective in rom_mma: '//trim(definition%kind))
@@ -523,33 +530,25 @@ contains
        case ('viscous_dissipation')
           if (this%has_viscous) call neko_error('duplicate viscous objective')
           this%has_viscous = .true.
-          this%viscous_weight = weight
+          this%viscous_weight = definition%weight
           this%viscous_start = real(definition%start_time,rp)
           this%viscous_end = real(definition%end_time,rp)
           this%viscous_mask_name = definition%mask_name
        case ('brinkman_dissipation')
           if (this%has_brinkman) call neko_error('duplicate Brinkman objective')
           this%has_brinkman = .true.
-          this%brinkman_weight = weight
+          this%brinkman_weight = definition%weight
           this%brinkman_start = real(definition%start_time,rp)
           this%brinkman_end = real(definition%end_time,rp)
           this%brinkman_mask_name = definition%mask_name
-          block
-             logical :: dealias_sensitivity, dealias_forcing
-             call json_get_or_default(item, 'dealias_sensitivity', &
-                  dealias_sensitivity, dealias_fallback)
-             call json_get_or_default(item, 'dealias_forcing', &
-                  dealias_forcing, dealias_fallback)
-             if (dealias_sensitivity .or. dealias_forcing .or. &
-                  dealias_sensitivity .neqv. dealias_forcing) &
-                  call neko_error('ROM Brinkman objective requires identical '// &
-                       'native-GLL dealias_sensitivity=false and '// &
-                       'dealias_forcing=false')
-          end block
+          if (definition%dealias_sensitivity .or. definition%dealias_forcing) &
+               call neko_error('ROM Brinkman objective requires identical '// &
+                    'native-GLL dealias_sensitivity=false and '// &
+                    'dealias_forcing=false')
        case ('scalar_mixing')
           if (this%has_scalar_mixing) call neko_error('duplicate scalar mixing objective')
           this%has_scalar_mixing = .true.
-          this%scalar_mixing_weight = weight
+          this%scalar_mixing_weight = definition%weight
           this%scalar_mixing_start = real(definition%start_time,rp)
           this%scalar_mixing_end = real(definition%end_time,rp)
           this%scalar_mixing_mask_name = definition%mask_name
@@ -563,17 +562,55 @@ contains
          call neko_error('rom_mma found no supported objective')
   end subroutine rom_objective_configure
 
+  !> Refresh active native objective weights after continuation advances.
+  !! The built-in augmented-Lagrangian objective has no ROM adapter and is
+  !! intentionally skipped; all configured physical objectives must resolve.
+  subroutine rom_objective_sync_weights(this, problem)
+    class(rom_objective_config_t), intent(inout) :: this
+    class(problem_t), intent(in) :: problem
+    type(objective_rom_definition_t) :: definition
+    integer :: i
+
+    do i = 1, problem%get_n_objectives()
+       call problem%get_rom_objective_definition(i, definition)
+       if (.not. definition%supported) cycle
+       select case (trim(definition%kind))
+       case ('viscous_dissipation')
+          this%viscous_weight = definition%weight
+       case ('brinkman_dissipation')
+          this%brinkman_weight = definition%weight
+       case ('scalar_mixing')
+          this%scalar_mixing_weight = definition%weight
+       end select
+    end do
+  end subroutine rom_objective_sync_weights
+
   !> Materialize objective masks and their globally reduced mesh measures.
   subroutine rom_objective_prepare_masks(this, weights, n)
     class(rom_objective_config_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights
     integer, intent(in) :: n
-    call rom_prepare_zone_mask(this%viscous_mask_name,n,this%viscous_mask)
-    call rom_prepare_zone_mask(this%brinkman_mask_name,n,this%brinkman_mask)
-    call rom_prepare_zone_mask(this%scalar_mixing_mask_name,n,this%scalar_mixing_mask)
-    this%viscous_domain = vector_glsc2(weights,this%viscous_mask)
-    this%brinkman_domain = vector_glsc2(weights,this%brinkman_mask)
-    this%scalar_mixing_domain = vector_glsc2(weights,this%scalar_mixing_mask)
+    if (this%has_viscous) then
+       call rom_prepare_zone_mask(this%viscous_mask_name,n,this%viscous_mask)
+       this%viscous_domain = vector_glsc2(weights,this%viscous_mask)
+    else
+       call this%viscous_mask%free()
+       this%viscous_domain = 0.0_rp
+    end if
+    if (this%has_brinkman) then
+       call rom_prepare_zone_mask(this%brinkman_mask_name,n,this%brinkman_mask)
+       this%brinkman_domain = vector_glsc2(weights,this%brinkman_mask)
+    else
+       call this%brinkman_mask%free()
+       this%brinkman_domain = 0.0_rp
+    end if
+    if (this%has_scalar_mixing) then
+       call rom_prepare_zone_mask(this%scalar_mixing_mask_name,n,this%scalar_mixing_mask)
+       this%scalar_mixing_domain = vector_glsc2(weights,this%scalar_mixing_mask)
+    else
+       call this%scalar_mixing_mask%free()
+       this%scalar_mixing_domain = 0.0_rp
+    end if
     if (this%has_viscous .and. this%viscous_domain <= 0.0_rp) &
          call neko_error('ROM viscous objective mask has zero measure')
     if (this%has_brinkman .and. this%brinkman_domain <= 0.0_rp) &

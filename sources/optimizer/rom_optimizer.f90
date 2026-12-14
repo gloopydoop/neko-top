@@ -456,6 +456,7 @@ contains
     character(len=32) :: exact_sensitivity_source
 
     if (.not. present(simulation)) call neko_error('rom_mma step requires simulation')
+    call this%rom_problem%sync_objective_weights(problem)
     reference_objective = 0.0_rp
     reference_available = .false.
     reference_log_size = problem%get_log_size(.true.)

@@ -134,6 +134,8 @@ contains
     type(objective_rom_definition_t), intent(out) :: definition
     call objective_rom_definition_base(this, definition)
     definition%kind = 'brinkman_dissipation'
+    definition%dealias_forcing = this%dealias
+    definition%dealias_sensitivity = this%dealias
     definition%supported = .true.
   end subroutine brinkman_dissipation_get_rom_definition
 

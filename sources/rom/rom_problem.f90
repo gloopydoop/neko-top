@@ -317,6 +317,8 @@ module rom_problem
      procedure, pass(this), public :: write_inner_diagnostics => &
           rom_problem_write_inner_diagnostics
      procedure, pass(this), public :: compute_objectives => rom_problem_compute_objectives
+     procedure, pass(this), public :: sync_objective_weights => &
+          rom_problem_sync_objective_weights
      procedure, pass(this), public :: compute_density => rom_problem_compute_density
      procedure, pass(this), public :: compute_volume_constraint => &
           rom_problem_compute_volume_constraint
@@ -371,7 +373,7 @@ contains
     type(rom_config_t) :: config
     type(rom_closure_compatibility_t) :: closure_compatibility
     type(json_file) :: numerics_parameters, closure_parameters
-    logical :: dealias, variable_dt
+    logical :: variable_dt
     logical :: has_eddy, has_memory, has_spatial, has_urans
     integer :: time_order, polynomial_order, n_closures, i_closure
     integer :: stream_forward_rank, stream_adjoint_rank, stream_forward_stride
@@ -537,13 +539,12 @@ contains
     ! retained only as a compatibility field for diagnostics; no new case
     ! silently selects a Petrov forward operator.
     this%petrov_galerkin = .false.
-    call json_get(parameters, 'case.numerics.dealias', dealias)
     call json_get_or_lookup(parameters, 'case.numerics.time_order', time_order)
     if (time_order /= 1) call neko_error('rom_mma currently requires case.numerics.time_order=1')
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call this%objective_config%configure(parameters, problem, dealias)
+    call this%objective_config%configure(parameters, problem)
     call this%volume_constraint%configure(parameters)
   end subroutine rom_problem_init_from_json
 
@@ -755,6 +756,13 @@ contains
          this%objective_config%weight_value('brinkman_dissipation')
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
+
+  !> Pull continuation-updated weights from the authoritative FOM objectives.
+  subroutine rom_problem_sync_objective_weights(this, problem)
+    class(rom_problem_t), intent(inout) :: this
+    class(problem_t), intent(in) :: problem
+    call this%objective_config%sync_weights(problem)
+  end subroutine rom_problem_sync_objective_weights
 
   !> Copy the small configuration-derived control surface for ROM-MMA.
   subroutine rom_problem_get_optimizer_policy(this, policy)
