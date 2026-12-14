@@ -8,7 +8,8 @@ module rom_sensitivity
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_model, only: rom_model_t
-  use rom_objectives, only: rom_objective_config_t, rom_objective_pullback_moments_t
+  use rom_objectives, only: rom_objective_pullback_moments_t
+  use rom_objective_list, only: rom_objective_list_t
   use matrix, only: matrix_t
   use vector, only: vector_t
   use field, only: field_t
@@ -318,7 +319,7 @@ contains
     type(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: workspace
     type(rom_basis_t), intent(inout) :: basis
     type(rom_lift_t), intent(inout) :: lift
-    type(rom_objective_config_t), intent(in) :: objectives
+    type(rom_objective_list_t), intent(inout) :: objectives
     type(rom_model_t), intent(in) :: model
     type(matrix_t), intent(in) :: states, lambda_history, adjoint, exact_adjoint
     type(vector_t), intent(in) :: initial_state, weights
@@ -872,7 +873,7 @@ contains
        needs_adaptive_mode_pullback, density)
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    type(rom_objective_config_t), intent(in) :: objectives
+    type(rom_objective_list_t), intent(in) :: objectives
     logical, intent(in) :: forward_constrained_enriched
     logical, intent(in) :: experimental_algebraic, basis_transform_adaptive
     type(vector_t), intent(in) :: cost_sum_a, lambda_sum

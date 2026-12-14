@@ -45,8 +45,9 @@ module rom_problem
        rom_assemble_convection, rom_assemble_cross_mass, &
        rom_assemble_linearized_convection_tensor, rom_assemble_scalar_mass, &
        rom_snapshot_projector_t
-  use rom_objectives, only: rom_volume_constraint_t, rom_objective_config_t, &
+  use rom_objectives, only: rom_volume_constraint_t, &
        rom_objective_values_t
+  use rom_objective_list, only: rom_objective_list_t
   use rom_basis_reader, only: rom_receive_standard_basis, rom_receive_constrained_bases
   use rom_initial_projection, only: rom_project_simulation_initial_state
   use operators, only: cdtp
@@ -204,7 +205,7 @@ module rom_problem
      real(kind=rp) :: density = 1.0_rp
 
      logical :: has_scalar = .false.
-     type(rom_objective_config_t) :: objective_config
+     type(rom_objective_list_t) :: objectives
      type(rom_volume_constraint_t) :: volume_constraint
 
      type(rom_overintegration_t) :: convection_gl
@@ -540,7 +541,7 @@ contains
     call json_get_or_default(parameters, 'case.time.variable_timestep', &
          variable_dt, .false.)
     if (variable_dt) call neko_error('rom_mma does not support variable timestep yet')
-    call this%objective_config%configure(parameters, problem)
+    call this%objectives%configure(parameters, problem)
     call this%volume_constraint%configure(parameters)
   end subroutine rom_problem_init_from_json
 
@@ -562,7 +563,7 @@ contains
           call neko_error('rom_mma supports exactly one passive scalar')
        end if
     end if
-    if (this%objective_config%includes_scalar_mixing() .and. .not. this%has_scalar) then
+    if (this%objectives%has_kind('scalar_mixing') .and. .not. this%has_scalar) then
        call neko_error('scalar_mixing objective requires one passive scalar')
     end if
     ! Reset Neko before constructing the lift so its retained reference fields
@@ -650,7 +651,7 @@ contains
     type(simulation_t), target, intent(inout) :: simulation
     integer :: expected_rows
     call this%operators%invalidate_projected_tensor()
-    call this%objective_config%invalidate_cache()
+    call this%objectives%invalidate_cache()
     call this%operators%invalidate_scalar_transport_cache()
     this%simulation => simulation
     if (this%uses_dual_basis) call neko_error( &
@@ -719,7 +720,7 @@ contains
     this%potential_transform_seconds = 0.0_rp
     this%potential_transpose_seconds = 0.0_rp
     call this%operators%reset_cache_hit_metrics()
-    call this%objective_config%reset_scalar_cache_hit()
+    call this%objectives%reset_scalar_cache_hit()
     if (present(constraints)) then
        call this%run_forward_unsteady(design, .true.)
     else
@@ -744,15 +745,15 @@ contains
     result%objective = this%objective_values%objective
     result%objective_values = this%objective_values
     call result%objective_weights%reset()
-    if (this%objective_config%includes_scalar_mixing()) &
+    if (this%objectives%has_kind('scalar_mixing')) &
          call result%objective_weights%add('scalar_mixing', &
-         this%objective_config%weight_value('scalar_mixing'))
-    if (this%objective_config%includes_viscous()) &
+         this%objectives%weight_value('scalar_mixing'))
+    if (this%objectives%has_kind('viscous_dissipation')) &
          call result%objective_weights%add('viscous_dissipation', &
-         this%objective_config%weight_value('viscous_dissipation'))
-    if (this%objective_config%includes_brinkman()) &
+         this%objectives%weight_value('viscous_dissipation'))
+    if (this%objectives%has_kind('brinkman_dissipation')) &
          call result%objective_weights%add('brinkman_dissipation', &
-         this%objective_config%weight_value('brinkman_dissipation'))
+         this%objectives%weight_value('brinkman_dissipation'))
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
 
@@ -760,7 +761,7 @@ contains
   subroutine rom_problem_sync_objective_weights(this, problem)
     class(rom_problem_t), intent(inout) :: this
     class(problem_t), intent(in) :: problem
-    call this%objective_config%sync_weights(problem)
+    call this%objectives%sync_weights(problem)
   end subroutine rom_problem_sync_objective_weights
 
   !> Copy the small configuration-derived control surface for ROM-MMA.
@@ -788,7 +789,7 @@ contains
     type(rom_performance_metrics_t), intent(out) :: metrics
     real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
     call this%operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
-    scalar_mixing_hit = this%objective_config%get_scalar_cache_hit()
+    scalar_mixing_hit = this%objectives%get_scalar_cache_hit()
     metrics%basis_adaptation_seconds = this%basis_adaptation_seconds
     metrics%spatial_mode_derivatives_seconds = this%spatial_mode_derivatives_seconds
     metrics%forward_local_operator_assembly_seconds = &
@@ -941,7 +942,7 @@ contains
     ! must not be scaled. Fit once at the reference design, freeze for MMA.
     call rom_eddy_viscosity_calibrate_reference( &
          this%eddy_viscosity,this%simulation,this%basis,this%weights,this%lift, &
-         this%objective_config,this%operators%mass,this%operators%trial_mass, &
+         this%objectives,this%operators%mass,this%operators%trial_mass, &
          candidate_constant,candidate_linear,candidate_implicit, &
          this%operators%fixed_implicit,this%operators%quadratic,this%initial_state, &
          this%dt,this%n_steps,this%time_start,this%time_end, &
@@ -1199,7 +1200,7 @@ contains
     if (.not. this%trajectory%is_current(this%rom%revision, &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
-    call this%objective_config%evaluate_trajectory(this%trajectory%states, &
+    call this%objectives%evaluate_trajectory(this%trajectory%states, &
          this%time_start, this%time_end, this%dt, &
          this%n_steps, this%eddy_viscosity, &
          this%forward_constrained_enriched, this%running_gradient, &
@@ -1459,7 +1460,7 @@ contains
 
     source_name = this%sensitivity_source
     if (present(source)) source_name = trim(source)
-    call rom_sensitivity_compute_density(this%basis, this%lift, this%objective_config, &
+    call rom_sensitivity_compute_density(this%basis, this%lift, this%objectives, &
          this%objective_values%cost_total, this%cost_sum_a, &
          this%cost_sum_aa, this%lambda_sum, this%correlation, &
          this%enriched_lambda_sum, this%enriched_correlation, this%dt, &
@@ -1524,7 +1525,7 @@ contains
     options%forward_constrained_enriched = this%forward_constrained_enriched
     options%has_scalar = this%has_scalar
     call rom_sensitivity_add_adaptive_mode_density( &
-         this%adaptive_mode_cotangents,this%basis,this%lift,this%objective_config, &
+         this%adaptive_mode_cotangents,this%basis,this%lift,this%objectives, &
          this%rom,this%trajectory%states,this%lambda_history,this%adjoint, &
          this%exact_adjoint,this%initial_state,fluid,this%weights,chi_field, &
          options,density,timing)
@@ -1566,7 +1567,7 @@ contains
        return
     end if
     call this%operators%invalidate_basis_dependent_caches(.false.)
-    call this%objective_config%invalidate_cache()
+    call this%objectives%invalidate_cache()
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
          this%basis,this%has_scalar)
     if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
@@ -1590,7 +1591,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_basis_dependent_caches(.true.)
-    call this%objective_config%invalidate_cache()
+    call this%objectives%invalidate_cache()
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
          this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
          this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
@@ -1738,9 +1739,9 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     integer :: n
-    call this%objective_config%invalidate_cache()
+    call this%objectives%invalidate_cache()
     n = simulation%fluid%u%dof%size()
-    call this%objective_config%prepare_masks(this%weights,n)
+    call this%objectives%prepare_masks(this%weights,n)
     call this%volume_constraint%prepare_mask(this%weights,n)
   end subroutine rom_problem_setup_masks
 
@@ -1749,7 +1750,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp) :: timer_start
     timer_start = real(MPI_WTIME(),rp)
-    call this%objective_config%assemble_operators(this%operators, this%basis, &
+    call this%objectives%assemble_operators(this%operators, this%basis, &
          this%weights, this%lift, this%viscosity, &
          this%forward_constrained_enriched)
     this%objective_operator_assembly_seconds = &
@@ -1895,13 +1896,13 @@ contains
          this%adjoint_local_operator_assembly_seconds = &
          this%adjoint_local_operator_assembly_seconds + test_seconds
     timer_start = real(MPI_WTIME(),rp)
-    call this%objective_config%assemble_brinkman(this%weights,mapped, &
+    call this%objectives%assemble_brinkman(this%weights,mapped, &
          this%basis,this%lift)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
-       call this%objective_config%assemble_enriched_brinkman(this%weights, &
+       call this%objectives%assemble_enriched_brinkman(this%weights, &
             mapped,this%basis,this%lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
@@ -2338,7 +2339,7 @@ contains
     integer :: solve_count
 
     call this%operators%invalidate_projected_tensor()
-    call this%objective_config%invalidate_cache()
+    call this%objectives%invalidate_cache()
     if (.not. this%basis_transform_adaptive) return
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
@@ -2379,7 +2380,7 @@ contains
     call this%operators%free()
     call this%adaptive_mode_cotangents%free()
     call this%weights%free()
-    call this%objective_config%free_masks()
+    call this%objectives%free()
     call this%volume_constraint%free_mask()
     call this%basis%free_working_velocity()
     call this%lift%free_velocity_staging()

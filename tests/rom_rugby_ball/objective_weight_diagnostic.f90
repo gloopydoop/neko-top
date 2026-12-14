@@ -9,13 +9,15 @@ program rom_objective_weight_diagnostic
   use vector, only: vector_t
   use base_functional, only: functional_window_contains, &
        functional_window_contains_mixed, functional_window_measure
+  use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t
   use utils, only: neko_error
   implicit none
 
   type(rom_problem_t) :: problem
   type(rom_evaluation_result_t) :: evaluation
-  type(vector_t) :: density
+  type(objective_rom_definition_t) :: definitions(4)
+  type(vector_t) :: density, duplicate_mask
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
   real(kind=rp) :: dt, tolerance
@@ -48,10 +50,20 @@ program rom_objective_weight_diagnostic
   problem%time_start = 0.0_rp
   problem%time_end = 1.0_rp
   problem%forward_ready = .true.
-  call problem%objective_config%configure_presence(.true.,.true.,.true.)
-  call problem%objective_config%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
-  call problem%objective_config%configure_window('brinkman_dissipation',0.0_rp,1.0_rp)
-  call problem%objective_config%configure_window('scalar_mixing',0.0_rp,1.0_rp)
+  definitions(1)%supported = .true.; definitions(1)%kind = 'viscous_dissipation'
+  definitions(1)%weight = 0.0_rp
+  definitions(2)%supported = .true.; definitions(2)%kind = 'brinkman_dissipation'
+  definitions(2)%weight = 0.0_rp
+  definitions(3)%supported = .true.; definitions(3)%kind = 'scalar_mixing'
+  definitions(3)%weight = 0.0_rp
+  definitions(3)%scalar_reference = 0.5_rp
+  definitions(4)%supported = .true.; definitions(4)%kind = 'viscous_dissipation'
+  definitions(4)%weight = 0.0_rp
+  call problem%objectives%configure_definitions(definitions)
+  call problem%objectives%set_window(1,0.0_rp,1.0_rp)
+  call problem%objectives%set_window(2,0.0_rp,1.0_rp)
+  call problem%objectives%set_window(3,0.0_rp,1.0_rp)
+  call problem%objectives%set_window(4,0.0_rp,0.5_rp)
 
   call problem%trajectory%init(2, problem%n_steps, problem%rom%revision, &
        problem%basis%active_value_revision, problem%time_start, problem%dt, &
@@ -63,12 +75,11 @@ program rom_objective_weight_diagnostic
   call problem%cost_sum_a%init(2)
   call problem%cost_sum_aa%init(2, 2)
   call problem%weights%init(2); problem%weights%x = 1.0_rp
-  call problem%objective_config%set_prepared_mask( &
-       'viscous_dissipation',problem%weights,2.0_rp)
-  call problem%objective_config%set_prepared_mask( &
-       'brinkman_dissipation',problem%weights,2.0_rp)
-  call problem%objective_config%set_prepared_mask( &
-       'scalar_mixing',problem%weights,2.0_rp)
+  call problem%objectives%set_prepared_mask(1,problem%weights,2.0_rp)
+  call problem%objectives%set_prepared_mask(2,problem%weights,2.0_rp)
+  call problem%objectives%set_prepared_mask(3,problem%weights,2.0_rp)
+  call duplicate_mask%init(2); duplicate_mask%x = [0.2_rp,0.9_rp]
+  call problem%objectives%set_prepared_mask(4,duplicate_mask,0.6_rp)
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
@@ -82,20 +93,22 @@ program rom_objective_weight_diagnostic
      end do
   end do
 
-  call problem%objective_config%set_quadratic_terms('viscous_dissipation', &
+  call problem%objectives%set_quadratic_terms(1, &
        0.8_rp,[0.2_rp,-0.1_rp],reshape([1.2_rp,0.1_rp,0.1_rp,0.9_rp],[2,2]))
 
-  call problem%objective_config%set_quadratic_terms('brinkman_dissipation', &
+  call problem%objectives%set_quadratic_terms(2, &
        0.6_rp,[0.15_rp,-0.2_rp], &
        reshape([0.7_rp,0.05_rp,0.05_rp,0.5_rp],[2,2]))
 
-  call problem%objective_config%set_quadratic_terms('scalar_mixing', &
+  call problem%objectives%set_quadratic_terms(3, &
        0.4_rp,[-0.1_rp,0.25_rp],reshape([0.8_rp,-0.02_rp,-0.02_rp,0.6_rp],[2,2]))
+  call problem%objectives%set_quadratic_terms(4, &
+       1.1_rp,[0.3_rp,0.1_rp],reshape([0.4_rp,0.03_rp,0.03_rp,0.7_rp],[2,2]))
 
   ! All three objectives are configured, but all have zero optimization
   ! weight.  Raw physical values must still be accumulated and the weighted
   ! total and state forcing must be exactly zero.
-  call problem%objective_config%configure_weights(0.0_rp,0.0_rp,0.0_rp)
+  call problem%objectives%configure_weights(0.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   raw_v = problem%objective_values%get('viscous_dissipation')
   raw_b = problem%objective_values%get('brinkman_dissipation')
@@ -115,34 +128,34 @@ program rom_objective_weight_diagnostic
   ! The weighted total must be a linear combination of the raw, normalized
   ! component values.  Repeating compute_objectives also checks that all
   ! objective accumulators are reset between candidate designs.
-  call problem%objective_config%configure_weights(120.0_rp,0.0_rp,0.0_rp)
+  call problem%objectives%configure_weights(120.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 120.0_rp*raw_v) > 1.0e-13_rp) call neko_error( &
        'viscous-only objective weight failed')
 
-  call problem%objective_config%configure_weights(0.0_rp,15.0_rp,0.0_rp)
+  call problem%objectives%configure_weights(0.0_rp,15.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_b) > 1.0e-13_rp) call neko_error( &
        'Brinkman-only objective weight failed')
 
-  call problem%objective_config%configure_weights(0.0_rp,0.0_rp,15.0_rp)
+  call problem%objectives%configure_weights(0.0_rp,0.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   if (abs(objective - 15.0_rp*raw_s) > 1.0e-13_rp) call neko_error( &
        'scalar-only objective weight failed')
 
-  call problem%objective_config%configure_weights(120.0_rp,15.0_rp,15.0_rp)
+  call problem%objectives%configure_weights(120.0_rp,15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('weighted ROM objective failed linear superposition')
 
-  call problem%objective_config%configure_weights(120.0_rp,150.0_rp,150.0_rp)
+  call problem%objectives%configure_weights(120.0_rp,150.0_rp,150.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v + 150.0_rp * raw_b + 150.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
        call neko_error('high Brinkman/scalar objective weights failed')
 
-  call problem%objective_config%configure_weights(120.0_rp,-15.0_rp,15.0_rp)
+  call problem%objectives%configure_weights(120.0_rp,-15.0_rp,15.0_rp)
   call problem%compute_objectives(objective)
   expected = 120.0_rp * raw_v - 15.0_rp * raw_b + 15.0_rp * raw_s
   if (abs(objective - expected) > 1.0e-13_rp * max(1.0_rp, abs(expected))) &
@@ -150,26 +163,35 @@ program rom_objective_weight_diagnostic
   call problem%get_evaluation_result(evaluation)
   if (abs(evaluation%objective - objective) > 1.0e-14_rp .or. &
        abs(evaluation%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
-       abs(evaluation%objective_weights%get('viscous_dissipation') - 120.0_rp) > 1.0e-14_rp) &
+       abs(evaluation%objective_weights%get('viscous_dissipation') - 240.0_rp) > 1.0e-14_rp) &
        call neko_error('named ROM objective evaluation result changed its values or weights')
-  call problem%objective_config%configure_presence(.true.,.false.,.false.)
-  call problem%get_evaluation_result(evaluation)
-  if (.not. allocated(evaluation%objective_weights%names)) &
-       call neko_error('active ROM objective weight was not returned')
-  if (size(evaluation%objective_weights%names) /= 1 .or. &
-       evaluation%objective_weights%get('scalar_mixing') /= 0.0_rp .or. &
-       evaluation%objective_weights%get('brinkman_dissipation') /= 0.0_rp) &
-       call neko_error('inactive ROM objective weights appeared in evaluation output')
 
   if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
        abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
        abs(problem%objective_values%get('scalar_mixing') - raw_s) > 1.0e-14_rp) call neko_error( &
        'raw ROM objective accumulator was retained across evaluations')
 
+  ! Duplicate instances of one native objective kind retain independent
+  ! weights, masks, windows, reduced coefficients, and values.
+  call problem%objectives%configure_weights(0.0_rp,0.0_rp,0.0_rp)
+  call problem%objectives%set_weight(1,2.0_rp)
+  call problem%objectives%set_weight(4,5.0_rp)
+  call problem%compute_objectives(objective)
+  expected = 2.0_rp*problem%objectives%value(1) + &
+       5.0_rp*problem%objectives%value(4)
+  if (problem%objectives%value(1) <= 0.0_rp .or. &
+       problem%objectives%value(4) <= 0.0_rp .or. &
+       abs(problem%objectives%value(1)-problem%objectives%value(4)) < 1.0e-8_rp .or. &
+       abs(problem%objectives%domain(1)-2.0_rp) > 1.0e-14_rp .or. &
+       abs(problem%objectives%domain(4)-0.6_rp) > 1.0e-14_rp .or. &
+       abs(objective-expected) > 1.0e-12_rp*max(1.0_rp,abs(expected))) &
+       call neko_error('duplicate ROM objective instances did not retain independent data')
+
   write(*,'(A,3(ES14.6,1X),A,ES14.6)') &
        'ROM zero-weight raw values (viscous brinkman scalar) / signed total = ', &
        raw_v, raw_b, raw_s, ' / ', objective
   call problem%free()
   call density%free()
+  call duplicate_mask%free()
   call neko_finalize()
 end program rom_objective_weight_diagnostic

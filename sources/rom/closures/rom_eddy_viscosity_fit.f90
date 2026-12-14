@@ -6,7 +6,7 @@ module rom_eddy_viscosity_fit
   use simulation_m, only: simulation_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_objectives, only: rom_objective_config_t
+  use rom_objective_list, only: rom_objective_list_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   implicit none
   private
@@ -23,7 +23,7 @@ contains
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(inout) :: weights
     type(rom_lift_t), intent(inout) :: lift
-    type(rom_objective_config_t), intent(in) :: objectives
+    type(rom_objective_list_t), intent(in) :: objectives
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, molecular
     type(vector_t), intent(in) :: constant, initial
     type(matrix_t), intent(in) :: quadratic(:)
@@ -48,7 +48,7 @@ contains
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(inout) :: weights
     type(rom_lift_t), intent(inout) :: lift
-    type(rom_objective_config_t), intent(in) :: objectives
+    type(rom_objective_list_t), intent(in) :: objectives
     type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, molecular
     type(vector_t), intent(in) :: constant, initial
     type(matrix_t), intent(in) :: quadratic(:)

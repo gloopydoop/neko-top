@@ -6,7 +6,8 @@ program rom_sensitivity_correlation_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_objectives, only: rom_objective_config_t
+  use objective, only: objective_rom_definition_t
+  use rom_objective_list, only: rom_objective_list_t
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, &
        rom_sensitivity_requires_adaptive_mode_pullback
@@ -21,7 +22,8 @@ program rom_sensitivity_correlation_diagnostic
   type(matrix_t) :: cost_sum_aa, correlation, enriched_correlation
   type(rom_basis_t) :: basis
   type(rom_lift_t) :: lift
-  type(rom_objective_config_t) :: objectives
+  type(rom_objective_list_t) :: objectives
+  type(objective_rom_definition_t) :: brinkman_definition(1)
   real(kind=rp) :: expected_exact(r,r), expected_projected(e,r)
   real(kind=rp) :: expected_exact_sum(r), expected_projected_sum(e)
   real(kind=rp) :: expected_density(4), domain, cost_total, dt
@@ -132,9 +134,12 @@ program rom_sensitivity_correlation_diagnostic
   call cost_sum_aa%init(r,r); call lambda_sum%init(r); call correlation%init(r,r)
   call enriched_lambda_sum%init(e); call enriched_correlation%init(e,r)
   brinkman_mask%x = [1.0_rp, 0.35_rp, 0.0_rp, 0.8_rp]
-  call objectives%configure_presence(.false.,.true.,.false.)
+  brinkman_definition(1)%supported = .true.
+  brinkman_definition(1)%kind = 'brinkman_dissipation'
+  brinkman_definition(1)%weight = 1.0_rp
+  call objectives%configure_definitions(brinkman_definition)
   cost_total = 1.3_rp; domain = 2.4_rp; dt = 0.17_rp
-  call objectives%set_prepared_mask('brinkman_dissipation',brinkman_mask,domain)
+  call objectives%set_prepared_mask(1,brinkman_mask,domain)
   cost_sum_a%x = [0.2_rp, -0.1_rp]
   cost_sum_aa%x = reshape([0.3_rp, -0.08_rp, 0.12_rp, 0.25_rp], [r,r])
   lambda_sum%x = [0.4_rp, -0.2_rp]
@@ -165,7 +170,7 @@ program rom_sensitivity_correlation_diagnostic
 
   ! Governing-equation density assembly must not obtain its spatial layout
   ! from the Brinkman objective mask.
-  call objectives%configure_presence(.false.,.false.,.false.)
+  call objectives%free()
   call expected_raw_density(.false.,expected_density,.false.)
   call rom_sensitivity_compute_density(basis,lift,objectives,cost_total, &
        cost_sum_a,cost_sum_aa,lambda_sum,correlation,enriched_lambda_sum, &
