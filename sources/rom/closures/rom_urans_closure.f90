@@ -16,11 +16,11 @@ module rom_urans_closure
   use rom_lift, only: rom_lift_t
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t, rom_time_varying_closure_t
+       rom_closure_compatibility_t, rom_streamed_reference_closure_t
 
   implicit none
   private
-  type, extends(rom_time_varying_closure_t), public :: rom_urans_closure_t
+  type, extends(rom_streamed_reference_closure_t), public :: rom_urans_closure_t
      logical, private :: enabled = .false.
      logical, private :: molecular_full_stress = .false.
      character(len=16), private :: representation = 'direct'
@@ -60,6 +60,11 @@ module rom_urans_closure
      procedure, public :: adopt_reference_payload => rom_urans_closure_adopt_reference_payload
      procedure, public :: project => rom_urans_closure_project
      procedure, public :: project_basis => rom_urans_closure_project_basis
+     procedure, public :: receive_reference => rom_urans_closure_receive
+     procedure, public :: project_reference_basis => rom_urans_closure_project_basis
+     procedure, public :: has_reference_data => rom_urans_closure_has_reference
+     procedure, public :: reference_is_ready => rom_urans_closure_is_ready
+     procedure, public :: uses_full_stress => rom_urans_closure_uses_molecular_full_stress
      procedure, public :: capabilities => rom_urans_closure_capabilities
   end type rom_urans_closure_t
 

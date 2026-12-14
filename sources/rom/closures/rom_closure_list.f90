@@ -15,7 +15,8 @@ module rom_closure_list
   use rom_closure_contract, only: rom_closure_t, &
        rom_linear_operator_closure_t, rom_auxiliary_state_closure_t, &
        rom_history_operator_closure_t, &
-       rom_time_varying_closure_t, rom_objective_contribution_closure_t, &
+       rom_time_varying_closure_t, rom_streamed_reference_closure_t, &
+       rom_objective_contribution_closure_t, &
        rom_closure_capabilities_t, rom_closure_compatibility_t
   use rom_closure_factory, only: rom_create_closure
   ! Specialized calibration and recovery operations below intentionally remain
@@ -23,7 +24,6 @@ module rom_closure_list
   ! is isolated in rom_closure_factory.
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
-  use rom_urans_closure, only: rom_urans_closure_t
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
@@ -495,8 +495,8 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_urans_closure_t)
-          call closure%receive(recovery,expected_outer,has_scalar)
+       class is (rom_streamed_reference_closure_t)
+          call closure%receive_reference(recovery,expected_outer,has_scalar)
        end select
     end do
   end subroutine rom_closure_list_receive_reference
@@ -509,8 +509,8 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_urans_closure_t)
-          rom_closure_list_time_varying_ready = closure%is_ready()
+       class is (rom_streamed_reference_closure_t)
+          rom_closure_list_time_varying_ready = closure%reference_is_ready()
        end select
     end do
   end function rom_closure_list_time_varying_ready
@@ -523,9 +523,9 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_urans_closure_t)
+       class is (rom_streamed_reference_closure_t)
           rom_closure_list_molecular_full_stress = &
-               closure%uses_molecular_full_stress()
+               closure%uses_full_stress()
        end select
     end do
   end function rom_closure_list_molecular_full_stress
@@ -540,9 +540,9 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_urans_closure_t)
-          if (closure%has_reference()) &
-               call closure%project_basis(weights,basis,lift)
+       class is (rom_streamed_reference_closure_t)
+          if (closure%has_reference_data()) &
+               call closure%project_reference_basis(weights,basis,lift)
        end select
     end do
   end subroutine rom_closure_list_project_reference_basis

@@ -4527,6 +4527,21 @@ reference operations remain in the list.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error `1.0598e-12`.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; FD relative error `6.9215e-11`, zero-closure max error `0`.
 
+## Streamed-reference closure capability dispatch (2026-12-14)
+
+Added `rom_streamed_reference_closure_t` for closures that receive a
+time-varying reference from state recovery, expose readiness/stress policy,
+and project the reference against the active basis. The closure list now calls
+that interface; it no longer imports or selects `rom_urans_closure_t` for
+these operations. URANS remains the only production implementation. Eddy
+calibration and spatial fitting still have concrete list dispatch and are
+explicitly open.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_closure_list_polymorphism_diagnostic -j4` — PASS.
+- `cmake --build build --target ROM_rugby_ball_urans_closure_owner_diagnostic -j4` — PASS.
+- From `examples/ROM_low_Re_mini`: closure-list polymorphism diagnostic — PASS; URANS owner diagnostic — PASS, full-stress-policy error `0`, projection errors `0, 0, 0`.
+- `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; URANS adjoint finite-difference relative error `6.9215022119873648e-11`, state-dot error `1.9003422497858973e-11`, zero-closure max error `0`.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected

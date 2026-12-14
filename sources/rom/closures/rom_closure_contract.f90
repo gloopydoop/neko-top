@@ -7,6 +7,7 @@ module rom_closure_contract
   use simulation_m, only: simulation_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
+  use state_recover, only: state_recover_t
   implicit none
   private
 
@@ -84,6 +85,19 @@ module rom_closure_contract
      procedure(rom_time_varying_interpolate), deferred, public :: interpolate_step
      procedure(rom_time_varying_copy_data), deferred, public :: copy_reduced_data
   end type rom_time_varying_closure_t
+
+  !> Capability for closures whose time-varying reference is streamed from
+  !! state recovery and then projected against the selected ROM basis.
+  !! Consumers depend on these operations rather than the URANS class.
+  type, abstract, extends(rom_time_varying_closure_t), public :: &
+       rom_streamed_reference_closure_t
+   contains
+     procedure(rom_streamed_receive), deferred, public :: receive_reference
+     procedure(rom_streamed_project), deferred, public :: project_reference_basis
+     procedure(rom_streamed_has_reference), deferred, public :: has_reference_data
+     procedure(rom_streamed_is_ready), deferred, public :: reference_is_ready
+     procedure(rom_streamed_full_stress), deferred, public :: uses_full_stress
+  end type rom_streamed_reference_closure_t
 
   type, public :: rom_closure_capabilities_t
      logical :: fits_reference_trajectory = .false.
@@ -260,6 +274,32 @@ module rom_closure_contract
        real(kind=rp), allocatable, intent(out) :: knot_times(:)
        real(kind=rp), allocatable, intent(out) :: reduced_operator(:,:,:), lift(:,:)
      end subroutine rom_time_varying_copy_data
+     subroutine rom_streamed_receive(this, recovery, expected_outer, has_scalar)
+       import :: rom_streamed_reference_closure_t, state_recover_t
+       class(rom_streamed_reference_closure_t), intent(inout) :: this
+       class(state_recover_t), intent(inout) :: recovery
+       integer, intent(in) :: expected_outer
+       logical, intent(in) :: has_scalar
+     end subroutine rom_streamed_receive
+     subroutine rom_streamed_project(this, weights, basis, lift)
+       import :: rom_streamed_reference_closure_t, vector_t, rom_basis_t, rom_lift_t
+       class(rom_streamed_reference_closure_t), intent(inout) :: this
+       type(vector_t), intent(in) :: weights
+       type(rom_basis_t), intent(in) :: basis
+       type(rom_lift_t), intent(in) :: lift
+     end subroutine rom_streamed_project
+     logical function rom_streamed_has_reference(this)
+       import :: rom_streamed_reference_closure_t
+       class(rom_streamed_reference_closure_t), intent(in) :: this
+     end function rom_streamed_has_reference
+     logical function rom_streamed_is_ready(this)
+       import :: rom_streamed_reference_closure_t
+       class(rom_streamed_reference_closure_t), intent(in) :: this
+     end function rom_streamed_is_ready
+     logical function rom_streamed_full_stress(this)
+       import :: rom_streamed_reference_closure_t
+       class(rom_streamed_reference_closure_t), intent(in) :: this
+     end function rom_streamed_full_stress
   end interface
 
 contains
