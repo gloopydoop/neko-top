@@ -129,6 +129,7 @@ module rom_objective_components
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
      private
      type(rom_scalar_objective_cache_t) :: reduced_cache
+     real(kind=rp) :: reference_value = 0.5_rp
    contains
      procedure :: kind => rom_scalar_mixing_kind
      procedure :: initialize => rom_scalar_mixing_initialize
@@ -294,6 +295,7 @@ contains
     type(objective_rom_definition_t), intent(in) :: definition
     call this%initialize_identity(definition)
     call this%functional%configure_scalar_mixing_definition(definition)
+    this%reference_value = definition%scalar_reference
   end subroutine rom_scalar_mixing_initialize
 
   subroutine rom_viscous_assemble_operators(this, operators, basis, weights, &
@@ -341,7 +343,7 @@ contains
          basis%scalar_storage_revision,lift%scalar_staging_revision)
     call this%reduced_cache%record_hit(reuse_scalar)
     call this%functional%assemble_scalar_operators(operators,basis,weights, &
-         lift,constrained_enriched,reuse_scalar)
+         lift,this%reference_value,constrained_enriched,reuse_scalar)
     call this%reduced_cache%retain(forward_rank,test_rank,cache_eligible, &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
          lift%scalar_staging_revision)

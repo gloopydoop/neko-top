@@ -79,7 +79,6 @@ module rom_objectives
      real(kind=rp), private :: scalar_mixing_start = 0.0_rp, scalar_mixing_end = huge(0.0_rp)
      character(len=80), private :: viscous_mask_name = '', brinkman_mask_name = ''
      character(len=80), private :: scalar_mixing_mask_name = ''
-     real(kind=rp), private :: scalar_reference_value = 0.5_rp
      type(vector_t), private :: viscous_mask, brinkman_mask, scalar_mixing_mask
      real(kind=rp), private :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
      real(kind=rp), private :: scalar_mixing_domain = 0.0_rp
@@ -110,7 +109,6 @@ module rom_objectives
      procedure, public :: configure_weights => rom_objective_configure_weights
      procedure, public :: configure_window => rom_objective_configure_window
      procedure, public :: weight_value => rom_objective_weight_value
-     procedure, public :: scalar_reference => rom_objective_scalar_reference
      procedure, public :: window_start => rom_objective_window_start
      procedure, public :: set_prepared_mask => rom_objective_set_prepared_mask
      procedure, public :: apply_viscous_mask => rom_objective_apply_viscous_mask
@@ -291,11 +289,6 @@ contains
        rom_objective_weight_value = 0.0_rp
     end select
   end function rom_objective_weight_value
-
-  real(kind=rp) function rom_objective_scalar_reference(this)
-    class(rom_objective_config_t), intent(in) :: this
-    rom_objective_scalar_reference = this%scalar_reference_value
-  end function rom_objective_scalar_reference
 
   !> Return the start of one configured objective window for diagnostics.
   real(kind=rp) function rom_objective_window_start(this, kind)
@@ -491,12 +484,14 @@ contains
 
   !> Assemble scalar reduced coefficients and retain a revision-keyed cache.
   subroutine rom_objective_assemble_scalar_operators(this, operators, basis, &
-       weights, lift, forward_constrained_enriched, reuse_scalar)
+       weights, lift, scalar_reference, forward_constrained_enriched, &
+       reuse_scalar)
     class(rom_objective_config_t), intent(inout) :: this
     type(rom_operators_t), intent(inout) :: operators
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights
     type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: scalar_reference
     logical, intent(in) :: forward_constrained_enriched
     logical, intent(in) :: reuse_scalar
     integer :: r
@@ -507,13 +502,13 @@ contains
          forward_constrained_enriched,reuse_scalar)
     if (.not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(weights,this%scalar_mixing_mask, &
-            lift%scalar_vector,basis%scalar_modes,this%scalar_reference_value, &
+            lift%scalar_vector,basis%scalar_modes,scalar_reference, &
             this%scalar_mixing_constant,this%scalar_mixing_linear, &
             this%scalar_mixing_quadratic)
        if (forward_constrained_enriched) &
             call rom_assemble_scalar_mixing_cross_terms(weights, &
             this%scalar_mixing_mask,lift%scalar_vector,basis%scalar_modes, &
-            basis%test_scalar_modes,this%scalar_reference_value, &
+            basis%test_scalar_modes,scalar_reference, &
             this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
     end if
   end subroutine rom_objective_assemble_scalar_operators
@@ -587,7 +582,6 @@ contains
     this%viscous_mask_name = ''
     this%brinkman_mask_name = ''
     this%scalar_mixing_mask_name = ''
-    this%scalar_reference_value = 0.5_rp
   end subroutine rom_objective_reset_definition_state
 
   subroutine rom_objective_configure_viscous_definition(this, definition)
@@ -633,7 +627,6 @@ contains
     this%scalar_mixing_start = real(definition%start_time,rp)
     this%scalar_mixing_end = real(definition%end_time,rp)
     this%scalar_mixing_mask_name = definition%mask_name
-    this%scalar_reference_value = definition%scalar_reference
   end subroutine rom_objective_configure_scalar_definition
 
   subroutine rom_objective_set_weight(this, kind, weight)
@@ -1081,7 +1074,8 @@ contains
 
   !> Evaluate scalar mixing and its trial/test state derivatives.
   subroutine rom_objective_evaluate_scalar_trajectory(this, states, time_start, &
-       time_end, dt, n_steps, enriched, running_gradient, terminal_gradient, &
+       time_end, dt, n_steps, enriched, running_gradient, &
+       terminal_gradient, &
        enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
        cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this

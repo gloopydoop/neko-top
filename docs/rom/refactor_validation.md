@@ -4762,3 +4762,6 @@ repository CASE or baseline was changed.
 ## Concrete objective cotangent ownership
 
 On the current CPU source, `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` completed successfully. From `examples/ROM_low_Re_mini`, `ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` passed and reported `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`; `ROM_rugby_ball_sensitivity_correlation_diagnostic` passed exact `r x r` and projected `e x r` raw-density checks. Objective algebra, duplicate-weight, and test-only polymorphism diagnostics also passed. The adaptive sensitivity smoke was not rerun: the recorded `trial_basis.bin` fixture and temporary directory are not present in this checkout. This evidence does not establish adaptive cotangent finite-difference correctness.
+## Scalar objective reference ownership
+
+After moving the scalar reference value into `rom_scalar_mixing_objective_t`, `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` passed. The mini CASE native objective-definition diagnostic passed (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`). The scalar FOM/ROM diagnostic reported objective absolute error `4.857226e-16`, reduced derivative error `1.311363e-09`, and direct mapped-design derivative error `0`. No tolerances or reference values changed.
