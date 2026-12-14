@@ -4947,3 +4947,9 @@ ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` passed, and the focused reduced
 system exporter diagnostic passed with final state
 `[1.56812111e-1, -2.29023982e-1]`. Memory-specific metadata is still emitted
 by the general exporter and remains an open component-ownership item.
+
+## Clean final-source verification after lifecycle and export changes
+
+The fresh 2 Neko + 2 Python rank mini-case MPMD run after dictionary-staging release, native objective-list construction, and generic export cleanup exited with status 0. Both outer steps reached candidate validation; both candidates failed the configured full-order validation and were retained by the existing policy. The optimizer reported nonconvergence at its deliberately limited two-iteration setting. Six Neko `Normal end` markers and the controller STOP were present. This confirms workflow/lifecycle execution only; it is not candidate-validation success or frozen-baseline evidence.
+
+A clean rebuild (`cmake --build build --target clean`, followed by `cmake --build build --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic -j4`) passed. Focused diagnostics run against the rebuilt binaries passed: objective algebra, weighted/duplicate objective values, test-only objective polymorphism, basis/cache revision and staging release, transformation JVP/VJP (algebraic relative error `3.4694e-18`, separate-module implementation `6.9389e-18`), reduced BDF1 adjoint FD (`1.0598e-12`), time-varying closure FD (`6.9215e-11`), rectangular sensitivity correlation/density, native FOM objective-list and design-only constraint definition diagnostic (`NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`), and reduced-system export. Python canonical schema and parser diagnostics passed. Adaptive cotangent end-to-end, mapped constraint end-to-end, final-source frozen comparison, successful candidate validation, and GPU/HIP/OpenCL execution remain unverified.
