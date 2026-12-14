@@ -4785,3 +4785,7 @@ differences were at most `2.09e-17`, total objective differences at most
 change differed by at most `8.89e-16`; timing fields differed and were excluded.
 This verifies the current no-closure URANS-POD plumbing and objective parity on
 that fixture, not the remaining architectural acceptance criteria.
+After also removing unused JSON/design imports from the shared objective
+kernel module, the full `neko-top`, `ROM_rugby_ball_diagnostics`, and
+`ROM_low_Re_mini` build passed; objective-weight, test-only polymorphism, and
+exact/projected sensitivity-correlation diagnostics passed again.
