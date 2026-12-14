@@ -32,7 +32,9 @@ module rom_objective_components
      type(matrix_t) :: direct_cost_sum_aa
    contains
      procedure(rom_objective_kind_if), deferred, public :: kind
-     procedure, public :: initialize => rom_objective_initialize
+     procedure(rom_objective_initialize_if), deferred, public :: initialize
+     procedure, non_overridable, public :: initialize_identity => &
+          rom_objective_initialize_identity
      procedure, public :: free => rom_objective_free
      procedure, non_overridable, public :: get_instance_name => rom_objective_get_name
      procedure, public :: set_instance_name => rom_objective_set_name
@@ -84,11 +86,13 @@ module rom_objective_components
   type, extends(rom_quadratic_objective_t) :: rom_viscous_objective_t
    contains
      procedure :: kind => rom_viscous_kind
+     procedure :: initialize => rom_viscous_initialize
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
    contains
      procedure :: kind => rom_brinkman_kind
+     procedure :: initialize => rom_brinkman_initialize
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
@@ -96,11 +100,17 @@ module rom_objective_components
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
    contains
      procedure :: kind => rom_scalar_mixing_kind
+     procedure :: initialize => rom_scalar_mixing_initialize
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
 
   abstract interface
+     subroutine rom_objective_initialize_if(this, definition)
+       import :: rom_objective_t, objective_rom_definition_t
+       class(rom_objective_t), intent(inout) :: this
+       type(objective_rom_definition_t), intent(in) :: definition
+     end subroutine rom_objective_initialize_if
      subroutine rom_objective_evaluate_if(this, states, time_start, time_end, dt, &
           n_steps, eddy_viscosity, enriched, running_gradient, terminal_gradient, &
           enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
@@ -149,17 +159,39 @@ module rom_objective_components
 
 contains
 
-  subroutine rom_objective_initialize(this, definition)
+  subroutine rom_objective_initialize_identity(this, definition)
     class(rom_objective_t), intent(inout) :: this
     type(objective_rom_definition_t), intent(in) :: definition
     if (trim(definition%kind) /= trim(this%kind())) &
          call neko_error('ROM objective factory returned a mismatched adapter')
+    if (.not. definition%supported) call neko_error( &
+         'unsupported FOM objective in ROM: '//trim(definition%kind))
     this%instance_name = definition%kind
     if (allocated(definition%name)) then
        if (len_trim(definition%name) > 0) this%instance_name = definition%name
     end if
-    call this%functional%configure_from_definition(definition)
-  end subroutine rom_objective_initialize
+  end subroutine rom_objective_initialize_identity
+
+  subroutine rom_viscous_initialize(this, definition)
+    class(rom_viscous_objective_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    call this%initialize_identity(definition)
+    call this%functional%configure_viscous_definition(definition)
+  end subroutine rom_viscous_initialize
+
+  subroutine rom_brinkman_initialize(this, definition)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    call this%initialize_identity(definition)
+    call this%functional%configure_brinkman_definition(definition)
+  end subroutine rom_brinkman_initialize
+
+  subroutine rom_scalar_mixing_initialize(this, definition)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    call this%initialize_identity(definition)
+    call this%functional%configure_scalar_mixing_definition(definition)
+  end subroutine rom_scalar_mixing_initialize
 
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this

@@ -108,8 +108,12 @@ module rom_objectives
      integer(i8), private :: scalar_cache_lift_revision = -1_i8
      real(kind=rp), private :: scalar_cache_hit = 0.0_rp
    contains
-     procedure :: configure_from_definition => &
-          rom_objective_configure_from_definition
+     procedure :: configure_viscous_definition => &
+          rom_objective_configure_viscous_definition
+     procedure :: configure_brinkman_definition => &
+          rom_objective_configure_brinkman_definition
+     procedure :: configure_scalar_mixing_definition => &
+          rom_objective_configure_scalar_definition
      procedure :: set_weight => rom_objective_set_weight
      procedure, public :: configure_presence => rom_objective_configure_presence
      procedure, public :: configure_weights => rom_objective_configure_weights
@@ -761,13 +765,8 @@ contains
   !> Build reduced settings from the initialized native objective instances.
   !! This preserves continuation-updated weights and avoids reparsing their
   !! physical settings from JSON.
-  subroutine rom_objective_configure_from_definition(this, definition)
+  subroutine rom_objective_reset_definition_state(this)
     class(rom_objective_config_t), intent(inout) :: this
-    type(objective_rom_definition_t), intent(in) :: definition
-    character(len=:), allocatable :: kind
-
-    if (.not. definition%supported) call neko_error( &
-         'unsupported FOM objective in ROM: '//trim(definition%kind))
     call this%free_masks()
     call this%invalidate_cache()
     this%has_viscous = .false.
@@ -782,34 +781,57 @@ contains
     this%brinkman_end = huge(0.0_rp)
     this%scalar_mixing_start = 0.0_rp
     this%scalar_mixing_end = huge(0.0_rp)
-    kind = definition%kind
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       this%has_viscous = .true.
-       this%viscous_weight = definition%weight
-       this%viscous_start = real(definition%start_time,rp)
-       this%viscous_end = real(definition%end_time,rp)
-       this%viscous_mask_name = definition%mask_name
-    case ('brinkman_dissipation')
-       this%has_brinkman = .true.
-       this%brinkman_weight = definition%weight
-       this%brinkman_start = real(definition%start_time,rp)
-       this%brinkman_end = real(definition%end_time,rp)
-       this%brinkman_mask_name = definition%mask_name
-       if (definition%dealias_sensitivity .or. definition%dealias_forcing) &
-            call neko_error('ROM Brinkman objective requires identical '// &
-            'native-GLL dealias_sensitivity=false and dealias_forcing=false')
-    case ('scalar_mixing')
-       this%has_scalar_mixing = .true.
-       this%scalar_mixing_weight = definition%weight
-       this%scalar_mixing_start = real(definition%start_time,rp)
-       this%scalar_mixing_end = real(definition%end_time,rp)
-       this%scalar_mixing_mask_name = definition%mask_name
-       this%scalar_reference_value = definition%scalar_reference
-    case default
-       call neko_error('unsupported FOM objective in ROM: '//trim(kind))
-    end select
-  end subroutine rom_objective_configure_from_definition
+    this%viscous_mask_name = ''
+    this%brinkman_mask_name = ''
+    this%scalar_mixing_mask_name = ''
+    this%scalar_reference_value = 0.5_rp
+  end subroutine rom_objective_reset_definition_state
+
+  subroutine rom_objective_configure_viscous_definition(this, definition)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    if (.not. definition%supported .or. trim(definition%kind) /= &
+         'viscous_dissipation') call neko_error( &
+         'viscous ROM adapter received an unsupported FOM objective definition')
+    call rom_objective_reset_definition_state(this)
+    this%has_viscous = .true.
+    this%viscous_weight = definition%weight
+    this%viscous_start = real(definition%start_time,rp)
+    this%viscous_end = real(definition%end_time,rp)
+    this%viscous_mask_name = definition%mask_name
+  end subroutine rom_objective_configure_viscous_definition
+
+  subroutine rom_objective_configure_brinkman_definition(this, definition)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    if (.not. definition%supported .or. trim(definition%kind) /= &
+         'brinkman_dissipation') call neko_error( &
+         'Brinkman ROM adapter received an unsupported FOM objective definition')
+    if (definition%dealias_sensitivity .or. definition%dealias_forcing) &
+         call neko_error('ROM Brinkman objective requires identical '// &
+         'native-GLL dealias_sensitivity=false and dealias_forcing=false')
+    call rom_objective_reset_definition_state(this)
+    this%has_brinkman = .true.
+    this%brinkman_weight = definition%weight
+    this%brinkman_start = real(definition%start_time,rp)
+    this%brinkman_end = real(definition%end_time,rp)
+    this%brinkman_mask_name = definition%mask_name
+  end subroutine rom_objective_configure_brinkman_definition
+
+  subroutine rom_objective_configure_scalar_definition(this, definition)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    if (.not. definition%supported .or. trim(definition%kind) /= &
+         'scalar_mixing') call neko_error( &
+         'scalar-mixing ROM adapter received an unsupported FOM objective definition')
+    call rom_objective_reset_definition_state(this)
+    this%has_scalar_mixing = .true.
+    this%scalar_mixing_weight = definition%weight
+    this%scalar_mixing_start = real(definition%start_time,rp)
+    this%scalar_mixing_end = real(definition%end_time,rp)
+    this%scalar_mixing_mask_name = definition%mask_name
+    this%scalar_reference_value = definition%scalar_reference
+  end subroutine rom_objective_configure_scalar_definition
 
   subroutine rom_objective_set_weight(this, kind, weight)
     class(rom_objective_config_t), intent(inout) :: this

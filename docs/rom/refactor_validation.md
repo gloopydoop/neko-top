@@ -4584,6 +4584,21 @@ E:E fixture is not a frozen-baseline numerical comparison.
 - `source prepare.env; export ADIOS2_DIR; NEKO_RANKS=2 PY_RANKS=2 .../examples/ROM_low_Re_mini/run.sh ROM_urans_no_closure.case` from `/tmp/rom_urans_no_closure_check` — PASS; optimizer emitted `Optimizer converged successfully after 1 iterations` and sent `STOP` to the Python peer.
 - Output and temporary CASE are isolated under `/tmp/rom_urans_no_closure_check`.
 
+## Polymorphic objective definition initialization
+
+The viscous, Brinkman and scalar-mixing reduced adapters now each override
+initialization from Neko-TOP's `objective_rom_definition_t`. The factory still
+selects the adapter, while adapter initialization configures its authoritative
+FOM fields; the shared config's `configure_from_definition` type switch has
+been removed. The shared `rom_objective_config_t` still owns kind-specific
+coefficient/cache state and kind-dependent assembly, so objective
+mathematics is not yet locally implemented.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_objective_polymorphism_diagnostic -j4` — PASS.
+- From `examples/ROM_low_Re_mini`: objective polymorphism diagnostic — PASS; objective weight diagnostic — PASS with raw values `1.523875`, `0.252875`, `0.15285` and weighted total `6.51575`; objective algebra diagnostic — PASS.
+- Scalar objective FOM/ROM value and derivative equivalence diagnostic — PASS; value absolute error `4.857226e-16`, derivative absolute error `1.311363e-09`.
+- The separate `ROM_rugby_ball_objective_definition_diagnostic` target remains stale against removed APIs and fails compilation (`objective_config` and per-kind value fields); it is excluded from the current diagnostic aggregate. No tolerances or baselines were modified.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected

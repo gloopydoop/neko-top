@@ -3,6 +3,7 @@ module manufactured_rom_objective
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_objective_list, only: rom_objective_t
+  use objective, only: objective_rom_definition_t
   use rom_objectives, only: rom_objective_values_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
@@ -15,6 +16,7 @@ module manufactured_rom_objective
      real(kind=rp) :: scale = 1.0_rp
    contains
      procedure :: kind => manufactured_kind
+     procedure :: initialize => manufactured_initialize
      procedure :: get_weight => manufactured_weight
      procedure :: evaluate_trajectory => manufactured_evaluate
      procedure :: accumulate_direct_density => manufactured_direct
@@ -22,6 +24,12 @@ module manufactured_rom_objective
   end type manufactured_objective_t
 
 contains
+
+  subroutine manufactured_initialize(this, definition)
+    class(manufactured_objective_t), intent(inout) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    call this%initialize_identity(definition)
+  end subroutine manufactured_initialize
 
   function manufactured_kind(this) result(kind)
     class(manufactured_objective_t), intent(in) :: this
