@@ -4849,8 +4849,6 @@ default remains 1 when those active closure capabilities require it and 3
 when none does.
 
 `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini
--j4` passed. Memory closure owner, URANS closure owner, spatial closure owner,
-canonical Python CASE schema, and native objective-definition/design-only
-constraint reuse diagnostics passed on CPU. The native objective diagnostic
+-j4` passed. Memory closure owner, URANS closure owner, spatial closure owner, test-only closure-list polymorphism, canonical Python CASE schema, and native objective-definition/design-only constraint reuse diagnostics passed on CPU. Objective-weighting, objective polymorphism, rectangular sensitivity correlation, exact BDF1 adjoint (`1.0598e-12`), time-varying closure FD (`6.9215e-11`), and algebraic transform pairing (`3.4694e-18`) also passed. The native objective diagnostic
 confirmed three FOM objective definitions and unchanged constraint values and
 mapped raw gradients across ROM initialization.
