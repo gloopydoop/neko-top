@@ -37,6 +37,13 @@ module rom_objective_list
      procedure :: get_name => rom_objective_get_name
      procedure :: get_weight => rom_objective_get_weight
      procedure :: get_window_start => rom_objective_get_window_start
+     procedure :: prepare_masks => rom_objective_prepare_masks
+     procedure :: free_masks => rom_objective_free_masks
+     procedure :: invalidate_cache => rom_objective_invalidate_cache
+     procedure :: assemble_operators => rom_objective_assemble_operators
+     procedure :: assemble_brinkman => rom_objective_assemble_brinkman
+     procedure :: assemble_enriched_brinkman => &
+          rom_objective_assemble_enriched_brinkman
      procedure(rom_objective_evaluate_if), deferred :: evaluate_trajectory
      procedure(rom_objective_direct_if), deferred :: accumulate_direct_density
      procedure(rom_objective_basis_if), deferred :: accumulate_basis_cotangent
@@ -280,6 +287,53 @@ contains
          this%basis_moments%brinkman_first,this%basis_moments%brinkman_second, &
          mode_value,mode_gradient,product,product_two)
   end subroutine rom_quadratic_basis_cotangent
+
+  subroutine rom_objective_prepare_masks(this, weights, n)
+    class(rom_objective_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights
+    integer, intent(in) :: n
+    call this%functional%prepare_masks(weights,n)
+  end subroutine rom_objective_prepare_masks
+
+  subroutine rom_objective_free_masks(this)
+    class(rom_objective_t), intent(inout) :: this
+    call this%functional%free_masks()
+  end subroutine rom_objective_free_masks
+
+  subroutine rom_objective_invalidate_cache(this)
+    class(rom_objective_t), intent(inout) :: this
+    call this%functional%invalidate_cache()
+  end subroutine rom_objective_invalidate_cache
+
+  subroutine rom_objective_assemble_operators(this, operators, basis, weights, &
+       lift, viscosity, constrained_enriched)
+    class(rom_objective_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: viscosity
+    logical, intent(in) :: constrained_enriched
+    call this%functional%assemble_operators(operators,basis,weights,lift, &
+         viscosity,constrained_enriched)
+  end subroutine rom_objective_assemble_operators
+
+  subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift)
+    class(rom_objective_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, mapped
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    call this%functional%assemble_brinkman(weights,mapped,basis,lift)
+  end subroutine rom_objective_assemble_brinkman
+
+  subroutine rom_objective_assemble_enriched_brinkman(this, weights, mapped, &
+       basis, lift)
+    class(rom_objective_t), intent(inout) :: this
+    type(vector_t), intent(in) :: weights, mapped
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    call this%functional%assemble_enriched_brinkman(weights,mapped,basis,lift)
+  end subroutine rom_objective_assemble_enriched_brinkman
 
   subroutine rom_objective_wrapper_free(this)
     class(rom_objective_wrapper_t), intent(inout) :: this
@@ -588,7 +642,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%invalidate_cache()
+       call this%items(i)%objective%invalidate_cache()
     end do
   end subroutine rom_objective_list_invalidate_cache
 
@@ -599,7 +653,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%prepare_masks(weights,n)
+       call this%items(i)%objective%prepare_masks(weights,n)
     end do
   end subroutine rom_objective_list_prepare_masks
 
@@ -608,7 +662,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%free_masks()
+       call this%items(i)%objective%free_masks()
     end do
   end subroutine rom_objective_list_free_masks
 
@@ -624,7 +678,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%assemble_operators( &
+       call this%items(i)%objective%assemble_operators( &
             operators,basis,weights,lift,viscosity,constrained_enriched)
     end do
   end subroutine rom_objective_list_assemble_operators
@@ -637,7 +691,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%assemble_brinkman( &
+       call this%items(i)%objective%assemble_brinkman( &
             weights,mapped,basis,lift)
     end do
   end subroutine rom_objective_list_assemble_brinkman
@@ -651,7 +705,7 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%assemble_enriched_brinkman( &
+       call this%items(i)%objective%assemble_enriched_brinkman( &
             weights,mapped,basis,lift)
     end do
   end subroutine rom_objective_list_assemble_enriched_brinkman
