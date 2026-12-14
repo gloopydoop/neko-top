@@ -4663,3 +4663,56 @@ ROM-specific volume-constraint implementation remains.
 - `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_production_rom_gradient_diagnostic -j4` — PASS.
 - From `examples/ROM_low_Re_mini`: objective polymorphism, weighted objective and exact/projected sensitivity-correlation diagnostics — PASS; weighted raw values `1.523875`, `0.252875`, `0.15285`, total `6.51575`.
 - Native mapped constraint value/gradient end-to-end and non-ROM runtime comparisons remain UNVERIFIED. `ctest` has no registered tests in this build.
+
+## Final-linked CPU MPMD check (2026-12-14)
+
+Relinked `ROM_low_Re_mini` after the closure export and duplicate-constraint
+changes, then ran the preserved 0.05-second closure-free URANS-POD CASE with
+2 Python and 2 Neko ranks. The CASE and mesh were isolated under
+`/tmp/rom_final_current_e2e2_20261214`; `prepare.env` and the existing run
+wrapper were used. This confirms the final linked executable and generic
+empty-closure export path, not a frozen-source comparison.
+
+- `cmake --build build --target ROM_low_Re_mini -j4` — PASS.
+- `examples/ROM_low_Re_mini/run.sh ROM_urans_no_closure.case` with
+  `NEKO_RANKS=2 PY_RANKS=2 OMP_NUM_THREADS=1` — execution evidence: four
+  `Normal end.` markers, optimizer convergence after one iteration, objective
+  `2.1518e+01`, `closures=none`, and the peer received `STOP`. The captured
+  launcher exit status was not available after the session closed.
+- Exported `rom_output/outer_000/reduced_system/metadata.json` parses as JSON;
+  `closure_diagnostics` is `{}`, and `eddy_viscosity_ratio` plus
+  `linear_implicit_definition` remain present as legacy aliases.
+- Compared with the preserved earlier run of the identical CASE at
+  `/tmp/rom_urans_no_closure_check`: actual validation objective is identical;
+  objective diagnostic maximum absolute difference is `3.55e-15`; reduced H,
+  Q, fixed-linear and implicit matrices differ by at most `6.43e-13`. This
+  supports repeatability across the last architectural packages, not frozen
+  baseline equivalence. Fresh long-horizon frozen-source MPMD comparison,
+  mapped production constraint execution and GPU/HIP remain open.
+- An initial full 15-second attempt was stopped after inspecting its 3000-step
+  cost. A shortened copy of the ordinary mini CASE then failed because it did
+  not select `state_recovery.type=urans_pod`; neither attempt is counted as a
+  pass. The successful run used the preserved correct URANS-POD CASE.
+
+## Clean integrated CPU build and focused checks (2026-12-14)
+
+After the final source edits in this continuation, removed build outputs and
+rebuilt `neko-top`, `ROM_low_Re_mini`, and `ROM_rugby_ball_diagnostics`.
+The focused checks below were then run from the rebuilt diagnostics directory:
+
+- `cmake --build build --target clean` followed by
+  `cmake --build build --target neko-top ROM_low_Re_mini ROM_rugby_ball_diagnostics -j4`
+  — PASS.
+- `ROM_rugby_ball_objective_diagnostic` — PASS (quadratic value/derivative
+  algebra); `ROM_rugby_ball_objective_weight_diagnostic` — PASS (raw values
+  `1.523875`, `0.252875`, `0.15285`, weighted total `6.51575`).
+- `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS for test-only
+  objective dispatch; `ROM_rugby_ball_operator_cache_revision_diagnostic` —
+  PASS for basis/cache revision.
+- `ROM_rugby_ball_sensitivity_correlation_diagnostic` — PASS for exact rank
+  2 and independently projected rank 3 contributions.
+- `ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; URANS adjoint
+  finite-difference relative error `6.9215e-11`, zero-closure max error `0`.
+
+These are focused CPU checks, not a demonstration of all listed objective
+windows, adaptive basis cotangents, mapped production constraints or GPU paths.
