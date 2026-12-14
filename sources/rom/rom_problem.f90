@@ -1436,7 +1436,6 @@ contains
     options%nu = this%viscosity / this%density
     options%tau = this%basis_transform_tau
     options%admissibility_tolerance = this%admissibility_tolerance
-    options%vector_potential = this%basis_transform == 'vector_potential'
     options%experimental_algebraic = this%experimental_algebraic
     options%forward_constrained_enriched = this%forward_constrained_enriched
     options%has_scalar = this%has_scalar
@@ -1639,7 +1638,7 @@ contains
                   //'candidate velocity modes are not pressure projected; '&
                   //'sensitivity_source=lagged_basis is an approximate search direction')
           end if
-       else if (this%basis_transform == 'vector_potential') then
+       else if (this%basis%requires_velocity_diagnostics()) then
           call neko_log%message('vector-potential ROM basis saved; candidates use the '// &
                'native gathered curl and homogeneous velocity boundary projector; '// &
                'discrete continuity residuals are measured and not presumed zero')
@@ -1878,11 +1877,11 @@ contains
        call this%basis%update_from_design(this%simulation%fluid,mapped, &
             this%weights,this%simulation%fluid%u,this%simulation%fluid%v, &
             this%simulation%fluid%w,this%simulation%fluid%u%dof, &
-            this%simulation%fluid%c_Xh,this%basis_transform, &
+            this%simulation%fluid%c_Xh, &
             this%basis_transform_tau,this%admissibility_tolerance, &
             this%forward_constrained_enriched, &
             this%experimental_algebraic .or. &
-            this%basis_transform == 'vector_potential',apply_seconds, &
+            this%basis%requires_velocity_diagnostics(),apply_seconds, &
             gradient_seconds,this%adaptive_strong_divergence, &
             this%adaptive_weak_continuity,this%adaptive_boundary_residual, &
             scalar_dof=this%simulation%scalars%scalar_fields(1)%scalar%s%dof, &
@@ -1891,15 +1890,15 @@ contains
        call this%basis%update_from_design(this%simulation%fluid,mapped, &
             this%weights,this%simulation%fluid%u,this%simulation%fluid%v, &
             this%simulation%fluid%w,this%simulation%fluid%u%dof, &
-            this%simulation%fluid%c_Xh,this%basis_transform, &
+            this%simulation%fluid%c_Xh, &
             this%basis_transform_tau,this%admissibility_tolerance, &
             this%forward_constrained_enriched, &
             this%experimental_algebraic .or. &
-            this%basis_transform == 'vector_potential',apply_seconds, &
+            this%basis%requires_velocity_diagnostics(),apply_seconds, &
             gradient_seconds,this%adaptive_strong_divergence, &
             this%adaptive_weak_continuity,this%adaptive_boundary_residual)
     end if
-    if (this%basis_transform == 'vector_potential') then
+    if (this%basis%requires_transform_factor()) then
        this%potential_transform_seconds = this%potential_transform_seconds + &
             apply_seconds
     end if
@@ -2243,21 +2242,10 @@ contains
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp
     chi_field => neko_registry%get_field('brinkman_amplitude')
-    if (this%basis_transform == 'vector_potential') then
-       select type (fluid => this%simulation%fluid)
-       type is (fluid_pnpn_t)
-          call this%basis%capture_adaptive_reference(chi_field, &
-               this%basis_transform_tau, this%weights, &
-               this%potential_construction_seconds, solve_count, fluid)
-          this%potential_poisson_solves = real(solve_count,rp)
-       class default
-          call neko_error('vector-potential ROM requires a Pn/Pn fluid')
-       end select
-    else
-       call this%basis%capture_adaptive_reference(chi_field, &
-            this%basis_transform_tau, this%weights, &
-            this%potential_construction_seconds, solve_count)
-    end if
+    call this%basis%capture_adaptive_reference(chi_field, &
+         this%basis_transform_tau, this%weights, &
+         this%potential_construction_seconds, solve_count, this%simulation%fluid)
+    this%potential_poisson_solves = real(solve_count,rp)
     nullify(chi_field)
   end subroutine rom_problem_save_reference_basis
 

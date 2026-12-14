@@ -214,6 +214,10 @@ module rom_basis
      procedure, pass(this) :: configure_transform => &
           rom_basis_configure_transform
      procedure, pass(this) :: has_transform => rom_basis_has_transform
+     procedure, pass(this) :: requires_transform_factor => &
+          rom_basis_requires_transform_factor
+     procedure, pass(this) :: requires_velocity_diagnostics => &
+          rom_basis_requires_velocity_diagnostics
      procedure, pass(this) :: transform_reference_size => &
           rom_basis_transform_reference_size
      procedure, pass(this) :: prepare_transform_candidate => &
@@ -625,7 +629,7 @@ contains
   !! transform policy; the basis owns candidate construction, mode updates,
   !! derivative preparation, optional admissibility diagnostics and revisions.
   subroutine rom_basis_update_from_design(this, fluid, mapped, weights, u, v, w, &
-       velocity_dof, velocity_coefs, transform, tau, admissibility_tolerance, &
+       velocity_dof, velocity_coefs, tau, admissibility_tolerance, &
        constrained_test, diagnose, apply_seconds, gradient_seconds, &
        strong_divergence, weak_continuity, boundary_residual, scalar_dof, &
        scalar_coefs)
@@ -635,7 +639,6 @@ contains
     type(field_t), intent(inout) :: u, v, w
     type(dofmap_t), intent(in) :: velocity_dof
     type(coef_t), intent(in) :: velocity_coefs
-    character(len=*), intent(in) :: transform
     real(kind=rp), intent(in) :: tau, admissibility_tolerance
     logical, intent(in) :: constrained_test, diagnose
     real(kind=rp), intent(out) :: apply_seconds, gradient_seconds
@@ -647,7 +650,7 @@ contains
     type(field_t), pointer :: field, gx, gy
     integer :: ratio_index, reference_difference_index, transform_factor_index
     integer :: field_index, gx_index, gy_index, n
-    logical :: project_candidate, share_trial_test
+    logical :: project_candidate, share_trial_test, needs_transform_factor
 
     if (.not. this%has_reference()) call neko_error( &
          'design-dependent ROM reference modes are not available')
@@ -657,13 +660,16 @@ contains
     if (present(scalar_dof) .neqv. present(scalar_coefs)) call neko_error( &
          'adaptive basis update requires both scalar gradient inputs')
     share_trial_test = this%active_modes_can_share(constrained_test)
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'adaptive basis transform has not been configured')
+    needs_transform_factor = this%transformer%requires_transform_factor()
     call neko_scratch_registry%request_vector(ratio,ratio_index,n,.true.)
     call neko_scratch_registry%request_vector(reference_difference, &
          reference_difference_index,n,.true.)
-    if (transform == 'vector_potential') &
+    if (needs_transform_factor) &
          call neko_scratch_registry%request_vector(transform_factor, &
          transform_factor_index,n,.true.)
-    if (transform == 'vector_potential') then
+    if (needs_transform_factor) then
        call this%prepare_transform_candidate(mapped,tau,ratio, &
             reference_difference,project_candidate,transform_factor)
     else
@@ -674,7 +680,7 @@ contains
     call neko_scratch_registry%request_field(field,field_index,velocity_dof,.true.)
     call neko_scratch_registry%request_field(gx,gx_index,velocity_dof,.true.)
     call neko_scratch_registry%request_field(gy,gy_index,velocity_dof,.true.)
-    if (transform == 'vector_potential') then
+    if (needs_transform_factor) then
        if (present(scalar_dof)) then
           call this%update_adaptive_velocity(fluid,ratio,admissibility_tolerance, &
                project_candidate,field,gx,gy,velocity_dof,velocity_coefs, &
@@ -715,7 +721,7 @@ contains
     call this%mark_active_values_changed()
     call neko_scratch_registry%relinquish_vector( &
          [ratio_index,reference_difference_index])
-    if (transform == 'vector_potential') &
+    if (needs_transform_factor) &
          call neko_scratch_registry%relinquish_vector(transform_factor_index)
     nullify(ratio,reference_difference,transform_factor)
   end subroutine rom_basis_update_from_design
@@ -1250,7 +1256,7 @@ contains
     type(vector_t), intent(in) :: weights
     real(kind=rp), intent(out) :: construction_seconds
     integer, intent(out) :: solve_count
-    type(fluid_pnpn_t), intent(inout), optional :: fluid
+    class(*), intent(inout), optional :: fluid
     integer :: n
 
     n = weights%size()
@@ -1337,6 +1343,22 @@ contains
     class(rom_basis_t), intent(in) :: this
     rom_basis_has_transform = allocated(this%transformer)
   end function rom_basis_has_transform
+
+  logical function rom_basis_requires_transform_factor(this)
+    class(rom_basis_t), intent(in) :: this
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'transform factor query requested before configuration')
+    rom_basis_requires_transform_factor = &
+         this%transformer%requires_transform_factor()
+  end function rom_basis_requires_transform_factor
+
+  logical function rom_basis_requires_velocity_diagnostics(this)
+    class(rom_basis_t), intent(in) :: this
+    if (.not. allocated(this%transformer)) call neko_error( &
+         'transform diagnostic query requested before configuration')
+    rom_basis_requires_velocity_diagnostics = &
+         this%transformer%requires_velocity_diagnostics()
+  end function rom_basis_requires_velocity_diagnostics
 
   integer function rom_basis_transform_reference_size(this)
     class(rom_basis_t), intent(in) :: this

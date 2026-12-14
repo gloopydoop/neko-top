@@ -23,6 +23,9 @@ program basis_transform_contract_diagnostic
   call neko_init()
   tau = 0.7_rp
   call rom_create_basis_transform('algebraic', transform)
+  if (transform%requires_transform_factor() .or. &
+       transform%requires_velocity_diagnostics()) &
+       call neko_error('Algebraic transform requested vector-potential workspaces')
   call reference_mode%init(n); call reference_D%init(n)
   call candidate_D%init(n); call inverse_D2%init(n); call factor%init(n)
   call active%init(n); call active_again%init(n); call direction%init(n)
@@ -88,6 +91,9 @@ program basis_transform_contract_diagnostic
   call transform%free_reference_design()
   deallocate(transform)
   call rom_create_basis_transform('none', transform)
+  if (transform%requires_transform_factor() .or. &
+       transform%requires_velocity_diagnostics()) &
+       call neko_error('None transform requested vector-potential workspaces')
   call transform%apply(reference_mode, factor, active_again)
   if (any(active_again%x /= frozen_reference)) &
        call neko_error('None transform did not preserve the reference mode')
@@ -101,6 +107,9 @@ program basis_transform_contract_diagnostic
   call transform%free_reference_design()
   deallocate(transform)
   call rom_create_basis_transform('vector_potential',transform)
+  if (.not. transform%requires_transform_factor() .or. &
+       .not. transform%requires_velocity_diagnostics()) &
+       call neko_error('Vector-potential transform capabilities were not selected')
   call transform%set_reference_design_vector(reference_D)
   call transform%prepare_pullback_factors(mapped,tau,candidate_D, &
        inverse_D2,work_a,vector_potential_factor)

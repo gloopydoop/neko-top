@@ -37,6 +37,9 @@ module rom_basis_transform
      procedure :: free_reference_design => rom_transform_free_reference_design
      procedure :: prepare_candidate_design => rom_transform_prepare_candidate_design
      procedure :: prepare_pullback_factors => rom_transform_prepare_pullback_factors
+     procedure :: requires_transform_factor => rom_transform_requires_transform_factor
+     procedure :: requires_velocity_diagnostics => &
+          rom_transform_requires_velocity_diagnostics
      procedure :: prepare_reference_modes => rom_transform_prepare_reference_modes
      procedure :: free_reference_modes => rom_transform_free_reference_modes
      procedure(rom_transform_apply), deferred :: apply
@@ -68,6 +71,9 @@ module rom_basis_transform
      integer, allocatable :: forward_map(:), test_map(:)
    contains
      procedure :: prepare_pullback_factors => rom_vp_prepare_pullback_factors
+     procedure :: requires_transform_factor => rom_vp_requires_transform_factor
+     procedure :: requires_velocity_diagnostics => &
+          rom_vp_requires_velocity_diagnostics
      procedure :: apply_velocity_column => rom_vp_apply_velocity_column
      procedure :: pullback_velocity_column => rom_vp_pullback_velocity_column
      procedure :: prepare_reference_modes => rom_vp_prepare_reference_modes
@@ -97,6 +103,26 @@ module rom_basis_transform
   end interface
 
 contains
+
+  logical function rom_transform_requires_transform_factor(this)
+    class(rom_basis_transform_t), intent(in) :: this
+    rom_transform_requires_transform_factor = .false.
+  end function rom_transform_requires_transform_factor
+
+  logical function rom_vp_requires_transform_factor(this)
+    class(rom_vector_potential_basis_transform_t), intent(in) :: this
+    rom_vp_requires_transform_factor = .true.
+  end function rom_vp_requires_transform_factor
+
+  logical function rom_transform_requires_velocity_diagnostics(this)
+    class(rom_basis_transform_t), intent(in) :: this
+    rom_transform_requires_velocity_diagnostics = .false.
+  end function rom_transform_requires_velocity_diagnostics
+
+  logical function rom_vp_requires_velocity_diagnostics(this)
+    class(rom_vector_potential_basis_transform_t), intent(in) :: this
+    rom_vp_requires_velocity_diagnostics = .true.
+  end function rom_vp_requires_velocity_diagnostics
 
   !> Prepare the pointwise factors used by adaptive design transposes.
   !! The common inverse-square factor is tau/(1+tau*chi)^2. Concrete

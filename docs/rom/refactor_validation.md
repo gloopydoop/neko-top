@@ -4526,3 +4526,18 @@ reference operations remain in the list.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case` — PASS; fit relative residual `3.88345e-16`.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error `1.0598e-12`.
 - `OMP_NUM_THREADS=1 .../ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; FD relative error `6.9215e-11`, zero-closure max error `0`.
+
+## Transformation capability dispatch (2026-12-14)
+
+Adaptive basis and sensitivity orchestration no longer compares the selected
+transformation string with `vector_potential` to decide whether to allocate
+factor workspaces, run velocity diagnostics, or prepare the reference. These
+requirements are queried from the active transform; reference preparation is
+dispatched through the transform owner and receives the native fluid object
+for method-specific validation. This is a bounded dispatch cleanup, not proof
+that the full transformation ownership review is complete.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_basis_transform_contract_diagnostic -j4` — PASS.
+- `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_basis_transform_contract_diagnostic` — PASS; algebraic JVP/VJP relative error `3.4694e-18`; none/algebraic/vector-potential capability checks pass.
+- `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_sensitivity_correlation_diagnostic` — PASS; exact and rectangular sensitivity correlations and residual-only density check pass.
+- Adaptive sensitivity smoke — UNVERIFIED: required external trial-basis fixture was not available. Projected and vector-potential candidate/pullback runtime remains unverified.

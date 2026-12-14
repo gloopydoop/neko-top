@@ -76,7 +76,6 @@ module rom_sensitivity
      real(kind=rp) :: time_start = 0.0_rp, dt = 0.0_rp
      real(kind=rp) :: viscosity = 0.0_rp, nu = 0.0_rp, tau = 0.0_rp
      real(kind=rp) :: admissibility_tolerance = 0.0_rp
-     logical :: vector_potential = .false.
      logical :: experimental_algebraic = .false.
      logical :: forward_constrained_enriched = .false.
      logical :: has_scalar = .false.
@@ -146,10 +145,10 @@ contains
   end function rom_sensitivity_requires_adaptive_mode_pullback
 
   subroutine rom_adaptive_mode_workspace_init(this, local_points, rank, &
-       use_vector_potential)
+       needs_transform_cotangent)
     class(rom_adaptive_mode_cotangent_workspace_t), intent(inout) :: this
     integer, intent(in) :: local_points, rank
-    logical, intent(in), optional :: use_vector_potential
+    logical, intent(in), optional :: needs_transform_cotangent
     integer :: i, c, d
     logical :: reuse, need_transform_cotangent
     if (local_points < 1 .or. rank < 1) &
@@ -176,7 +175,8 @@ contains
     this%local_points = local_points
     this%rank = rank
     need_transform_cotangent = .false.
-    if (present(use_vector_potential)) need_transform_cotangent = use_vector_potential
+    if (present(needs_transform_cotangent)) &
+         need_transform_cotangent = needs_transform_cotangent
     if (need_transform_cotangent) then
        do c = 1, 3
           if (.not. allocated(this%transform_cotangent(c)%x)) then
@@ -340,6 +340,7 @@ contains
     integer :: factor_cotangent_index
     integer :: cot_x_index, cot_y_index, cot_z_index
     real(kind=rp) :: started
+    logical :: needs_transform_factor
 
     n = weights%size()
     r = size(basis%velocity_modes,2)
@@ -350,7 +351,8 @@ contains
          .not. options%forward_constrained_enriched)) &
          call neko_error('adaptive mode pullback rank mismatch')
 
-    call workspace%init(n,r,options%vector_potential)
+    needs_transform_factor = basis%requires_transform_factor()
+    call workspace%init(n,r,needs_transform_factor)
     mode_value => workspace%values
     mode_gradient => workspace%gradients
     call neko_scratch_registry%request_vector(adjoint_initial, adjoint_initial_index, r, .true.)
@@ -364,7 +366,7 @@ contains
     call neko_scratch_registry%request_vector(projected_cotangent, &
          projected_cotangent_index, n, .true.)
     call neko_scratch_registry%request_vector(transform_factor, transform_factor_index, n, .true.)
-    if (options%vector_potential) call neko_scratch_registry%request_vector( &
+    if (needs_transform_factor) call neko_scratch_registry%request_vector( &
          factor_cotangent, factor_cotangent_index, n, .true.)
     call neko_scratch_registry%request_field(field_work, field_work_index, fluid%dm_Xh, .true.)
     call neko_scratch_registry%request_field(transpose_work, transpose_work_index, fluid%dm_Xh, .true.)
@@ -373,7 +375,7 @@ contains
     call neko_scratch_registry%request_field(cot_z, cot_z_index, fluid%dm_Xh, .true.)
 
     call field_to_vector(current_chi,chi_field)
-    if (options%vector_potential) then
+    if (needs_transform_factor) then
        call basis%prepare_transform_pullback(current_chi,options%tau, &
             candidate_D,inv_D2,product,transform_factor)
     else
@@ -430,7 +432,7 @@ contains
             factor_cotangent,workspace%transform_cotangent, &
             options%admissibility_tolerance,options%experimental_algebraic,mode_index=i)
        nullify(reference_mode)
-       if (options%vector_potential) timing%potential_transpose = &
+       if (needs_transform_factor) timing%potential_transpose = &
             timing%potential_transpose + real(MPI_WTIME(),rp)-started
        timing%basis_transform_pullback = timing%basis_transform_pullback + &
             real(MPI_WTIME(),rp)-started
@@ -442,7 +444,7 @@ contains
          initial_cotangent_index,product_index,product_two_index,current_chi_index, &
          candidate_D_index,inv_D2_index,total_index,projected_cotangent_index, &
          transform_factor_index])
-    if (options%vector_potential) &
+    if (needs_transform_factor) &
          call neko_scratch_registry%relinquish_vector(factor_cotangent_index)
     nullify(mode_value,mode_gradient,adjoint_initial,initial_cotangent,product, &
          product_two,current_chi,candidate_D,inv_D2,total,projected_cotangent, &
