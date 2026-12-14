@@ -76,8 +76,6 @@ module rom_objective_components
   !! FOM definition and its independently allocated reduced coefficients.
   type, abstract, extends(rom_objective_t) :: rom_quadratic_objective_t
    contains
-     procedure :: prepare_basis_cotangents => &
-          rom_quadratic_prepare_basis_cotangents
   end type rom_quadratic_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_viscous_objective_t
@@ -88,6 +86,7 @@ module rom_objective_components
      procedure :: evaluate_trajectory => rom_viscous_evaluate_trajectory
      procedure :: accumulate_direct_density => rom_viscous_no_direct_density
      procedure :: accumulate_basis_cotangent => rom_viscous_basis_cotangent
+     procedure :: prepare_basis_cotangents => rom_viscous_prepare_basis_cotangents
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
@@ -98,6 +97,7 @@ module rom_objective_components
      procedure :: evaluate_trajectory => rom_brinkman_evaluate_trajectory
      procedure :: accumulate_direct_density => rom_quadratic_direct_density
      procedure :: accumulate_basis_cotangent => rom_brinkman_basis_cotangent
+     procedure :: prepare_basis_cotangents => rom_brinkman_prepare_basis_cotangents
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
@@ -110,6 +110,7 @@ module rom_objective_components
      procedure :: evaluate_trajectory => rom_scalar_evaluate_trajectory
      procedure :: accumulate_direct_density => rom_scalar_no_direct_density
      procedure :: accumulate_basis_cotangent => rom_scalar_no_basis_cotangent
+     procedure :: prepare_basis_cotangents => rom_scalar_prepare_basis_cotangents
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
@@ -572,15 +573,36 @@ contains
     rom_scalar_get_cache_hit = this%functional%get_scalar_cache_hit()
   end function rom_scalar_get_cache_hit
 
-  subroutine rom_quadratic_prepare_basis_cotangents(this, states, time_start, &
-       dt, n_steps, viscosity)
-    class(rom_quadratic_objective_t), intent(inout) :: this
+  subroutine rom_viscous_prepare_basis_cotangents(this,states,time_start,dt, &
+       n_steps,viscosity)
+    class(rom_viscous_objective_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states
-    real(kind=rp), intent(in) :: time_start, dt, viscosity
+    real(kind=rp), intent(in) :: time_start,dt,viscosity
     integer, intent(in) :: n_steps
-    call this%functional%pullback_moments(states,time_start,dt,n_steps, &
+    call this%functional%prepare_viscous_moments(states,time_start,dt,n_steps, &
          viscosity,this%basis_moments)
-  end subroutine rom_quadratic_prepare_basis_cotangents
+  end subroutine rom_viscous_prepare_basis_cotangents
+
+  subroutine rom_brinkman_prepare_basis_cotangents(this,states,time_start,dt, &
+       n_steps,viscosity)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start,dt,viscosity
+    integer, intent(in) :: n_steps
+    call this%functional%prepare_brinkman_moments(states,time_start,dt,n_steps, &
+         this%basis_moments)
+  end subroutine rom_brinkman_prepare_basis_cotangents
+
+  subroutine rom_scalar_prepare_basis_cotangents(this,states,time_start,dt, &
+       n_steps,viscosity)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start,dt,viscosity
+    integer, intent(in) :: n_steps
+    call this%functional%clear_basis_moments(states%get_nrows(), &
+         this%basis_moments)
+  end subroutine rom_scalar_prepare_basis_cotangents
+
 
   subroutine rom_objective_assemble_design_dependent(this, weights, mapped, &
        basis, lift, enriched)
