@@ -1018,7 +1018,7 @@ contains
     view%weights => this%weights
     view%scalar_lift => this%lift%scalar_vector
     view%lift_velocity => this%lift%velocity_vectors
-    call this%closures%copy_memory_history_operator(view%memory_D)
+    view%auxiliary_closure => this%auxiliary_closure
     if (allocated(this%basis%pod_overlap_forward)) &
          view%pod_overlap_forward => this%basis%pod_overlap_forward
     if (allocated(this%basis%pod_overlap_adjoint)) &
@@ -1039,10 +1039,6 @@ contains
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
     view%dealias = this%dealias
-    view%memory_closure_use_history = .false.
-    call this%closures%memory_history(view%memory_closure_use_history, &
-         view%memory_closure_tau)
-    view%memory_closure_enabled = associated(this%auxiliary_closure)
     view%forward_galerkin = this%forward_galerkin
     view%separate_pod = this%separate_pod
     view%forward_enriched_adjoint = this%forward_enriched_adjoint

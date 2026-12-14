@@ -11,6 +11,7 @@ module rom_problem_export
   use comm, only: pe_rank, pe_size, NEKO_COMM
   use mpi_f08, only: MPI_Barrier
   use device, only: DEVICE_TO_HOST
+  use rom_closure_contract, only: rom_auxiliary_state_closure_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error, mkdir
   use lapack_interfaces, only: dgesv, dgesvd
@@ -36,7 +37,7 @@ module rom_problem_export
      type(vector_t), pointer :: candidate_brinkman_lift => null()
      type(vector_t), pointer :: weights => null(), scalar_lift => null()
      type(vector_t), pointer :: lift_velocity(:) => null()
-     real(kind=rp), allocatable :: memory_D(:,:)
+     class(rom_auxiliary_state_closure_t), pointer :: auxiliary_closure => null()
      character(len=128), allocatable :: closure_headers(:)
      real(kind=rp), allocatable :: closure_values(:)
      real(kind=rp), pointer :: pod_overlap_forward(:,:) => null()
@@ -48,7 +49,6 @@ module rom_problem_export
      integer :: test_basis_n_rows = 0, test_basis_n_modes = 0
      logical :: uses_dual_basis = .false., forward_constrained_enriched = .false.
      logical :: has_scalar = .false., dealias = .false.
-     logical :: memory_closure_enabled = .false., memory_closure_use_history = .false.
      logical :: forward_galerkin = .false., separate_pod = .false.
      logical :: forward_enriched_adjoint = .false., enriched_galerkin = .false.
      logical :: differentiate_basis = .false.
@@ -67,7 +67,7 @@ module rom_problem_export
      real(kind=rp) :: scalar_metric_weight = 0.0_rp, time_start = 0.0_rp
      real(kind=rp) :: time_end = 0.0_rp, dt = 0.0_rp, viscosity = 0.0_rp, density = 0.0_rp
      real(kind=rp) :: basis_transform_tau = 0.0_rp
-     real(kind=rp) :: memory_closure_tau = 0.0_rp, admissibility_tolerance = 0.0_rp
+     real(kind=rp) :: admissibility_tolerance = 0.0_rp
      character(len=32) :: basis_forward = '', basis_adjoint = '', basis_transform = ''
      character(len=64) :: formulation = '', sensitivity_source = ''
   end type rom_problem_export_view_t
@@ -292,11 +292,10 @@ contains
     call rom_problem_write_quadratic_csv(trim(filename), view%quadratic)
     filename = trim(view%reduced_system_export_directory)//'/a0.csv'
     call rom_problem_write_vector_csv(trim(filename), view%initial_state%x)
-    if (allocated(view%memory_D)) then
-       call rom_problem_write_matrix_csv(trim(view%reduced_system_export_directory)//'/memory_D.csv', &
-            view%memory_D)
-       call rom_problem_write_vector_csv(trim(view%reduced_system_export_directory)//'/memory_indices.csv', &
-            real(view%forward_family_indices,rp))
+    if (associated(view%auxiliary_closure)) then
+       if (view%auxiliary_closure%has_runtime()) &
+            call view%auxiliary_closure%write_runtime_export( &
+                 trim(view%reduced_system_export_directory))
     end if
 
     if (associated(view%forward_family_indices) .and. &
@@ -503,17 +502,12 @@ contains
     write(unit, '(A)') '  "basis_layout": "field-major, column-major float64 binary",'
     write(unit, '(A)') '  "q_indexing": "Q[i,j,k] = sum_jk coefficient for residual i",'
     write(unit, '(A)') '  "b_definition": "fixed_constant - candidate_brinkman_lift",'
-    if (view%memory_closure_enabled) then
-       write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear + memory_A",'
-       if (view%memory_closure_use_history) then
-          write(unit, '(A)') '  "temporal_closure_type": "memory",'
-          write(unit, '(A,ES27.16E3,A)') '  "memory_tau": ', view%memory_closure_tau, ','
-          write(unit, '(A)') '  "memory_initialisation": "z0=S*a0",'
-          write(unit, '(A)') '  "memory_update": "explicit D*(z-S*a), backward Euler z",'
-          write(unit, '(A)') '  "memory_D_file": "memory_D.csv",'
-          write(unit, '(A)') '  "memory_indices_file": "memory_indices.csv",'
+    if (associated(view%auxiliary_closure)) then
+       if (view%auxiliary_closure%has_runtime()) then
+          write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear plus auxiliary closure contribution",'
+          write(unit, '(A)') '  "auxiliary_state_file": "auxiliary_state.json",'
        else
-          write(unit, '(A)') '  "temporal_closure_type": "linear",'
+          write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
        end if
     else
        write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear",'
