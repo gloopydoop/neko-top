@@ -85,12 +85,8 @@ module rom_problem
   !! rom_problem_t; this value object is only for optimizer diagnostics.
   type :: rom_evaluation_result_t
      real(kind=rp) :: objective = 0.0_rp
-     real(kind=rp) :: scalar_mixing = 0.0_rp
-     real(kind=rp) :: viscous = 0.0_rp
-     real(kind=rp) :: brinkman = 0.0_rp
-     real(kind=rp) :: scalar_mixing_weight = 0.0_rp
-     real(kind=rp) :: viscous_weight = 0.0_rp
-     real(kind=rp) :: brinkman_weight = 0.0_rp
+     type(rom_objective_values_t) :: objective_values
+     type(rom_objective_values_t) :: objective_weights
      character(len=32) :: sensitivity_source = 'exact_galerkin'
   end type rom_evaluation_result_t
 
@@ -746,15 +742,14 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_evaluation_result_t), intent(out) :: result
     result%objective = this%objective_values%objective
-    result%scalar_mixing = this%objective_values%get('scalar_mixing')
-    result%viscous = this%objective_values%get('viscous_dissipation')
-    result%brinkman = this%objective_values%get('brinkman_dissipation')
-    result%scalar_mixing_weight = &
-         this%objective_config%weight_value('scalar_mixing')
-    result%viscous_weight = &
-         this%objective_config%weight_value('viscous_dissipation')
-    result%brinkman_weight = &
-         this%objective_config%weight_value('brinkman_dissipation')
+    result%objective_values = this%objective_values
+    call result%objective_weights%reset()
+    call result%objective_weights%add('scalar_mixing', &
+         this%objective_config%weight_value('scalar_mixing'))
+    call result%objective_weights%add('viscous_dissipation', &
+         this%objective_config%weight_value('viscous_dissipation'))
+    call result%objective_weights%add('brinkman_dissipation', &
+         this%objective_config%weight_value('brinkman_dissipation'))
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
 

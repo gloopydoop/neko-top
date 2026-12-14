@@ -319,8 +319,8 @@ contains
        call design%map_backward(density)
     end if
     call this%rom_problem%get_evaluation_result(evaluation)
-    base = [f0, evaluation%scalar_mixing, &
-         evaluation%viscous, evaluation%brinkman]
+    base = [f0, evaluation%objective_values%get('scalar_mixing'), &
+         evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation')]
     directory = trim(this%rom_problem%get_output_root())//'/diagnostic_audit'
     if (pe_rank == 0) then
        call mkdir(trim(this%rom_problem%get_output_root()))
@@ -371,8 +371,8 @@ contains
              call this%rom_problem%compute(design, value, final_state=state)
              call this%rom_problem%get_evaluation_result(evaluation)
              if (allocated(state)) deallocate(state)
-             values(:,sample) = [value, evaluation%scalar_mixing, &
-                  evaluation%viscous, evaluation%brinkman]
+             values(:,sample) = [value, evaluation%objective_values%get('scalar_mixing'), &
+                  evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation')]
           end do
           deriv = (-3.0_rp*base + 4.0_rp*values(:,1) - values(:,2))/(2.0_rp*t)
           taylor_remainder = values(1,1) - base(1) - t*true_dot
@@ -681,17 +681,17 @@ contains
             projected_gradient, fom_initial_gradient)
        call this%audit%write_objective_comparison('reference', rom_outer, 0, &
             trim(audit_design_file), &
-            rom_objective, evaluation%scalar_mixing, &
-            evaluation%viscous, evaluation%brinkman, &
+            rom_objective, evaluation%objective_values%get('scalar_mixing'), &
+            evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
             initial_full_objective, fom_initial_scalar, fom_initial_viscous, &
             fom_initial_brinkman)
        call this%mma%KKT(x, df0dx, fval, dfdx)
        constraint_before = fval%x
        call this%audit%write_step(rom_outer, 0, x, x, exact_gradient, projected_gradient, &
-            df0dx, rom_objective, rom_objective, evaluation%scalar_mixing, &
-            evaluation%scalar_mixing, evaluation%viscous, &
-            evaluation%viscous, evaluation%brinkman, &
-            evaluation%brinkman, constraint_before, constraint_before, &
+            df0dx, rom_objective, rom_objective, evaluation%objective_values%get('scalar_mixing'), &
+            evaluation%objective_values%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
+            evaluation%objective_values%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
+            evaluation%objective_values%get('brinkman_dissipation'), constraint_before, constraint_before, &
             this%mma%get_residumax(), this%mma%get_residunorm(), &
             selected_gradient_device_error)
     end if
@@ -780,9 +780,9 @@ contains
           call vector_copy(projected_density_before, projected_density)
           call vector_copy(exact_gradient_before, exact_gradient)
           call vector_copy(projected_gradient_before, projected_gradient)
-          rom_scalar_before = evaluation%scalar_mixing
-          rom_viscous_before = evaluation%viscous
-          rom_brinkman_before = evaluation%brinkman
+          rom_scalar_before = evaluation%objective_values%get('scalar_mixing')
+          rom_viscous_before = evaluation%objective_values%get('viscous_dissipation')
+          rom_brinkman_before = evaluation%objective_values%get('brinkman_dissipation')
           rom_objective_before = rom_objective
           selected_gradient_device_error_before = selected_gradient_device_error
           constraint_before = fval%x
@@ -865,9 +865,9 @@ contains
           call this%audit%write_step(rom_outer, inner, xold, x, exact_gradient_before, &
                projected_gradient_before, selected_gradient_before, &
                rom_objective_before, rom_objective, rom_scalar_before, &
-               evaluation%scalar_mixing, rom_viscous_before, &
-               evaluation%viscous, rom_brinkman_before, &
-               evaluation%brinkman, constraint_before, fval%x, &
+               evaluation%objective_values%get('scalar_mixing'), rom_viscous_before, &
+               evaluation%objective_values%get('viscous_dissipation'), rom_brinkman_before, &
+               evaluation%objective_values%get('brinkman_dissipation'), constraint_before, fval%x, &
                this%mma%get_residumax(), this%mma%get_residunorm(), &
                selected_gradient_device_error_before)
           selected_gradient_device_error_before = selected_gradient_device_error
@@ -1011,8 +1011,8 @@ contains
             rom_outer, this%inner_iterations
        call this%audit%write_objective_comparison('candidate', rom_outer, &
             this%inner_iterations, trim(audit_design_file), rom_objective, &
-            evaluation%scalar_mixing, evaluation%viscous, &
-            evaluation%brinkman, actual_objective, fom_candidate_scalar, &
+            evaluation%objective_values%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
+            evaluation%objective_values%get('brinkman_dissipation'), actual_objective, fom_candidate_scalar, &
             fom_candidate_viscous, fom_candidate_brinkman)
        call this%audit%finite_difference(rom_outer, this%rom_problem, design, old_design, &
             x, exact_gradient_reference, projected_gradient_reference, first_update)
@@ -1269,19 +1269,19 @@ contains
     end if
     if (inner == 0) then
        call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-            objective, evaluation%scalar_mixing, &
-            evaluation%scalar_mixing_weight, evaluation%viscous, &
-            evaluation%viscous_weight, evaluation%brinkman, &
-            evaluation%brinkman_weight, constraint, volume, &
+            objective, evaluation%objective_values%get('scalar_mixing'), &
+            evaluation%objective_weights%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
+            evaluation%objective_weights%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
+            evaluation%objective_weights%get('brinkman_dissipation'), constraint, volume, &
             this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
             0.0_rp, 'reference')
        return
     end if
     call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-         objective, evaluation%scalar_mixing, &
-         evaluation%scalar_mixing_weight, evaluation%viscous, &
-         evaluation%viscous_weight, evaluation%brinkman, &
-         evaluation%brinkman_weight, constraint, volume, &
+         objective, evaluation%objective_values%get('scalar_mixing'), &
+         evaluation%objective_weights%get('scalar_mixing'), evaluation%objective_values%get('viscous_dissipation'), &
+         evaluation%objective_weights%get('viscous_dissipation'), evaluation%objective_values%get('brinkman_dissipation'), &
+         evaluation%objective_weights%get('brinkman_dissipation'), constraint, volume, &
          this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
          0.0_rp, 'not_validated')
   end subroutine rom_optimizer_write_inner
