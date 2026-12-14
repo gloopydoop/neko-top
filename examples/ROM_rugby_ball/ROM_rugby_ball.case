@@ -48,7 +48,7 @@
                     "zone_indices": [ 2 ]
                 }
             ],
-            "output_control": "never",
+            "output_control": "never"
         },
         "adjoint_fluid": {
             "initial_condition": {
@@ -83,16 +83,16 @@
                 "geometry": "box",
                 "x_bounds": [
                     1.0,
-                    2.5,
+                    2.5
                 ],
                 "y_bounds": [
                     -0.1,
-                    1.1,
+                    1.1
                 ],
                 "z_bounds": [
                     -1.0,
-                    1.0,
-                ],
+                    1.0
+                ]
             },
             {
                 "name": "initial_ball",
@@ -100,7 +100,7 @@
                 "start": [ 0.5, 0.5, -0.5 ],
                 "end": [ 0.5, 0.5, 1.5 ],
                 "radius": 0.15
-            },
+            }
         ]
     },
     "unsteady" : true,
@@ -118,7 +118,7 @@
             "i_stream": 50
         },
         "scalar_metric_weight": 1.0,
-        "adjoint_output_file_name": "adjoint_POD_modes",
+        "adjoint_output_file_name": "adjoint_POD_modes"
     },
     "optimization": {
         "design": {
@@ -193,7 +193,7 @@
                 "asyincr": 1.05,
                 "asydecr": 0.65,
                 "xmin": 0.0,
-                "xmax": 1.0,
+                "xmax": 1.0
             }
         },
         "objectives": [

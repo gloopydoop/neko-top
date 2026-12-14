@@ -18,7 +18,7 @@
             "scheme": "pnpn",
             "Re": 300.0,
             "initial_condition": {
-                "type": "user",
+                "type": "user"
             },
             "velocity_solver": {
                 "type": "cg",
@@ -53,8 +53,6 @@
                 }
             ],
             "output_control": "never"
-            //"output_control": "simulationtime",
-            //"output_value": 0.5
         },
         "scalar": {
             "enabled": true,
@@ -167,9 +165,9 @@
                 "start": [ 2.5, 2.5, 0.5 ],
                 "end": [ 2.5, -0.5, 0.5 ],
                 "radius": 0.2
-            },
-                ],
-            },
+            }
+                ]
+            }
         ]
     },
     "unsteady": true,
@@ -219,40 +217,40 @@
             "max_iterations": 50,
             "tolerance": 1.0e-12,
             "rom": {
-    "inner_iterations": 5,
-    "basis": {
-        "forward": "forward",
-        "adjoint": "adjoint",
-        "history": {
-            "depth": 3,
-            "type": "fixed_depth"
-        },
-        "scalar_metric_weight": 0.5,
-        "projection": {
-            "type": "direct_pod",
-            "strict": false
-        }
-    },
-    "lift": {
-        "source": "initial_velocity"
-    },
-    "time_integration": {
-        "substeps": 2
-    },
-    "validation": {
-        "full_order": true
-    },
-    "output": {
-        "reduced_system": {
-            "enabled": true,
-            "directory": "rom_reduced_system"
-        },
-        "trajectory": {
-            "fields": false,
-            "interval": 0.02
-        }
-    }
-},
+                "inner_iterations": 5,
+                "basis": {
+                    "forward": "forward",
+                    "adjoint": "adjoint",
+                    "history": {
+                        "depth": 3,
+                        "type": "fixed_depth"
+                    },
+                    "scalar_metric_weight": 0.5,
+                    "projection": {
+                        "type": "direct_pod",
+                        "strict": false
+                    }
+                },
+                "lift": {
+                    "source": "initial_velocity"
+                },
+                "time_integration": {
+                    "substeps": 2
+                },
+                "validation": {
+                    "full_order": true
+                },
+                "output": {
+                    "reduced_system": {
+                        "enabled": true,
+                        "directory": "rom_reduced_system"
+                    },
+                    "trajectory": {
+                        "fields": false,
+                        "interval": 0.02
+                    }
+                }
+            },
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,
@@ -262,11 +260,7 @@
                 "xmax": 1.0
             },
             "checkpoint": {
-                "interval": 1,
-                // To see the transient behavior I was copying and pasting
-                // the neko executable, mesh and case file into a new folder
-                // and restarting from a desired iteration.
-                // "file": "checkpoints/optimizer_checkpoint_00001.h5"
+                "interval": 1
             }
         },
         "objectives": [
@@ -274,7 +268,7 @@
                 "type": "scalar_mixing",
                 "mask_name": "objective_domain",
                 "start_time": 10.0,
-                "weight": 120.0,
+                "weight": 120.0
             },
             {
                 "type": "viscous_dissipation",
@@ -284,7 +278,7 @@
             {
                 "type": "brinkman_dissipation",
                 "start_time": 10.0,
-                "weight": 15.0,
+                "weight": 15.0
             }
         ]
     }

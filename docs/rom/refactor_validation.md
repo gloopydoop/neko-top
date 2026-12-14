@@ -4542,6 +4542,18 @@ explicitly open.
 - From `examples/ROM_low_Re_mini`: closure-list polymorphism diagnostic — PASS; URANS owner diagnostic — PASS, full-stress-policy error `0`, projection errors `0, 0, 0`.
 - `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; URANS adjoint finite-difference relative error `6.9215022119873648e-11`, state-dot error `1.9003422497858973e-11`, zero-closure max error `0`.
 
+## ROM example CASE presentation
+
+Reindented the nested canonical `optimization.solver.rom` objects in the four
+ROM example CASE files that had content aligned at the root level. Removed
+trailing commas from the separate-POD and rugby-ball files and obsolete
+commented JSON fragments from separate-POD so those examples are strict JSON;
+active settings were preserved.
+
+- Python `json.loads` on `ROM_low_Re_mini.case`, `ROM_low_Re_mini_separate_pod.case`, `ROM_rugby_ball.case`, and `ROM_closure.case` — PASS.
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS; schema checks six examples, memory and URANS closures exercised.
+- `python3 tests/rom_rugby_ball/rom_case_parser_diagnostic.py` — PASS; POD/URANS resolution, defaults and non-ROM compatibility.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected
