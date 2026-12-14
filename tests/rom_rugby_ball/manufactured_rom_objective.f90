@@ -5,6 +5,7 @@ module manufactured_rom_objective
   use rom_objective_list, only: rom_objective_t
   use objective, only: objective_rom_definition_t
   use rom_objectives, only: rom_objective_values_t
+  use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
@@ -18,12 +19,24 @@ module manufactured_rom_objective
      procedure :: kind => manufactured_kind
      procedure :: initialize => manufactured_initialize
      procedure :: get_weight => manufactured_weight
+     procedure :: assemble_operators => manufactured_assemble
      procedure :: evaluate_trajectory => manufactured_evaluate
      procedure :: accumulate_direct_density => manufactured_direct
      procedure :: accumulate_basis_cotangent => manufactured_basis
   end type manufactured_objective_t
 
 contains
+
+  subroutine manufactured_assemble(this, operators, basis, weights, lift, &
+       viscosity, constrained_enriched)
+    class(manufactured_objective_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: viscosity
+    logical, intent(in) :: constrained_enriched
+  end subroutine manufactured_assemble
 
   subroutine manufactured_initialize(this, definition)
     class(manufactured_objective_t), intent(inout) :: this

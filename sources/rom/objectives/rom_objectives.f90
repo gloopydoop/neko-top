@@ -134,7 +134,12 @@ module rom_objectives
      procedure :: get_quadratic_terms => rom_objective_get_quadratic_terms
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
      procedure :: pullback_moments => rom_objective_pullback_moments
-     procedure :: assemble_operators => rom_objective_assemble_operators
+     procedure :: assemble_viscous_operators => &
+          rom_objective_assemble_viscous_operators
+     procedure :: prepare_brinkman_operators => &
+          rom_objective_prepare_brinkman_operators
+     procedure :: assemble_scalar_operators => &
+          rom_objective_assemble_scalar_operators
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
@@ -453,9 +458,9 @@ contains
     fit_end = min(fit_end,time_end)
   end subroutine rom_objective_fit_window
 
-  !> Assemble objective-owned reduced forms and refresh their scalar cache.
-  subroutine rom_objective_assemble_operators(this, operators, basis, weights, &
-       lift, viscosity, forward_constrained_enriched)
+  !> Assemble only the viscous objective's reduced coefficients.
+  subroutine rom_objective_assemble_viscous_operators(this, operators, basis, &
+       weights, lift, viscosity, forward_constrained_enriched)
     class(rom_objective_config_t), intent(inout) :: this
     type(rom_operators_t), intent(inout) :: operators
     type(rom_basis_t), intent(in) :: basis
@@ -464,62 +469,71 @@ contains
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: forward_constrained_enriched
     integer :: r
+
+    r = operators%mass%get_nrows()
+    call this%prepare_reduced_data(r, &
+         merge(basis%test_rank(),0,forward_constrained_enriched), &
+         forward_constrained_enriched)
+    call rom_assemble_viscous_terms(weights,this%viscous_mask,viscosity, &
+         basis%velocity_gradients,lift%gradient_vectors, &
+         this%viscous_constant,this%viscous_linear,this%viscous_quadratic)
+    if (forward_constrained_enriched) &
+         call rom_assemble_viscous_cross_terms(weights,this%viscous_mask, &
+         viscosity,basis%test_velocity_gradients,basis%velocity_gradients, &
+         lift%gradient_vectors,this%enriched_viscous_linear, &
+         this%enriched_viscous_cross)
+  end subroutine rom_objective_assemble_viscous_operators
+
+  !> Prepare reduced storage for the design-dependent Brinkman objective.
+  subroutine rom_objective_prepare_brinkman_operators(this, operators, basis, &
+       forward_constrained_enriched)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    logical, intent(in) :: forward_constrained_enriched
+    call this%prepare_reduced_data(operators%mass%get_nrows(), &
+         merge(basis%test_rank(),0,forward_constrained_enriched), &
+         forward_constrained_enriched)
+  end subroutine rom_objective_prepare_brinkman_operators
+
+  !> Assemble scalar reduced coefficients and retain a revision-keyed cache.
+  subroutine rom_objective_assemble_scalar_operators(this, operators, basis, &
+       weights, lift, forward_constrained_enriched)
+    class(rom_objective_config_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    logical, intent(in) :: forward_constrained_enriched
+    integer :: r
     logical :: reuse_scalar
 
     r = operators%mass%get_nrows()
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
          this%can_reuse_scalar(r, &
-         merge(basis%test_rank(), 0, forward_constrained_enriched), &
+         merge(basis%test_rank(),0,forward_constrained_enriched), &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
          lift%scalar_staging_revision)
     call this%record_scalar_cache_hit(reuse_scalar)
-
     call this%prepare_reduced_data(r, &
          merge(basis%test_rank(),0,forward_constrained_enriched), &
          forward_constrained_enriched,reuse_scalar)
-    if (.not. reuse_scalar .and. this%has_scalar_mixing) then
-       this%scalar_mixing_constant%x = 0.0_rp
-       this%scalar_mixing_linear%x = 0.0_rp
-       this%scalar_mixing_quadratic%x = 0.0_rp
+    if (.not. reuse_scalar) then
+       call rom_assemble_scalar_mixing_terms(weights,this%scalar_mixing_mask, &
+            lift%scalar_vector,basis%scalar_modes,this%scalar_reference_value, &
+            this%scalar_mixing_constant,this%scalar_mixing_linear, &
+            this%scalar_mixing_quadratic)
+       if (forward_constrained_enriched) &
+            call rom_assemble_scalar_mixing_cross_terms(weights, &
+            this%scalar_mixing_mask,lift%scalar_vector,basis%scalar_modes, &
+            basis%test_scalar_modes,this%scalar_reference_value, &
+            this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
     end if
-    if (this%has_viscous) call rom_assemble_viscous_terms(weights, &
-         this%viscous_mask, viscosity, basis%velocity_gradients, &
-         lift%gradient_vectors, this%viscous_constant, &
-         this%viscous_linear, this%viscous_quadratic)
-    if (this%has_scalar_mixing .and. .not. reuse_scalar) &
-         call rom_assemble_scalar_mixing_terms(weights, this%scalar_mixing_mask, &
-         lift%scalar_vector, basis%scalar_modes, this%scalar_reference_value, &
-         this%scalar_mixing_constant, this%scalar_mixing_linear, &
-         this%scalar_mixing_quadratic)
-
-    if (forward_constrained_enriched) then
-       if (this%has_viscous) then
-          call rom_assemble_viscous_cross_terms(weights, this%viscous_mask, &
-               viscosity, basis%test_velocity_gradients, basis%velocity_gradients, &
-               lift%gradient_vectors, this%enriched_viscous_linear, &
-               this%enriched_viscous_cross)
-       else
-          ! Inactive objective storage is released by prepare_reduced_data.
-       end if
-       if (this%has_scalar_mixing .and. .not. reuse_scalar) then
-          call rom_assemble_scalar_mixing_cross_terms(weights, &
-               this%scalar_mixing_mask, lift%scalar_vector, basis%scalar_modes, &
-               basis%test_scalar_modes, this%scalar_reference_value, &
-               this%enriched_scalar_mixing_linear, &
-               this%enriched_scalar_mixing_cross)
-       else if (.not. reuse_scalar) then
-          if (this%has_scalar_mixing) then
-             this%enriched_scalar_mixing_linear%x = 0.0_rp
-             this%enriched_scalar_mixing_cross%x = 0.0_rp
-          end if
-       end if
-    end if
-
     call this%retain_scalar_cache(r, &
-         merge(basis%test_rank(), 0, forward_constrained_enriched), &
+         merge(basis%test_rank(),0,forward_constrained_enriched), &
          NEKO_BCKND_DEVICE .eq. 0,basis%scalar_value_revision, &
          basis%scalar_storage_revision,lift%scalar_staging_revision)
-  end subroutine rom_objective_assemble_operators
+  end subroutine rom_objective_assemble_scalar_operators
 
   subroutine rom_objective_invalidate_cache(this)
     class(rom_objective_config_t), intent(inout) :: this

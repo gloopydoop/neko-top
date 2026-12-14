@@ -63,7 +63,7 @@ module rom_objective_components
      procedure, public :: prepare_basis_cotangents => &
           rom_objective_prepare_basis_cotangents
      procedure, public :: get_scalar_cache_hit => rom_objective_get_scalar_cache_hit
-     procedure, public :: assemble_operators => rom_objective_assemble_operators
+     procedure(rom_objective_assemble_if), deferred, public :: assemble_operators
      procedure, public :: assemble_design_dependent => &
           rom_objective_assemble_design_dependent
      procedure(rom_objective_evaluate_if), deferred, public :: evaluate_trajectory
@@ -87,12 +87,14 @@ module rom_objective_components
    contains
      procedure :: kind => rom_viscous_kind
      procedure :: initialize => rom_viscous_initialize
+     procedure :: assemble_operators => rom_viscous_assemble_operators
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
    contains
      procedure :: kind => rom_brinkman_kind
      procedure :: initialize => rom_brinkman_initialize
+     procedure :: assemble_operators => rom_brinkman_assemble_operators
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
@@ -101,6 +103,7 @@ module rom_objective_components
    contains
      procedure :: kind => rom_scalar_mixing_kind
      procedure :: initialize => rom_scalar_mixing_initialize
+     procedure :: assemble_operators => rom_scalar_assemble_operators
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
@@ -140,6 +143,18 @@ module rom_objective_components
        type(matrix_t), intent(in) :: cost_sum_aa
        type(vector_t), intent(inout) :: density
      end subroutine rom_objective_direct_if
+     subroutine rom_objective_assemble_if(this, operators, basis, weights, lift, &
+          viscosity, constrained_enriched)
+       import :: rom_objective_t, rom_operators_t, rom_basis_t, vector_t, &
+            rom_lift_t, rp
+       class(rom_objective_t), intent(inout) :: this
+       type(rom_operators_t), intent(inout) :: operators
+       type(rom_basis_t), intent(in) :: basis
+       type(vector_t), intent(in) :: weights
+       type(rom_lift_t), intent(in) :: lift
+       real(kind=rp), intent(in) :: viscosity
+       logical, intent(in) :: constrained_enriched
+     end subroutine rom_objective_assemble_if
      subroutine rom_objective_basis_if(this, basis, lift, chi, mode_value, &
           mode_gradient, product, product_two)
        import :: rom_objective_t, rom_basis_t, rom_lift_t, vector_t
@@ -192,6 +207,45 @@ contains
     call this%initialize_identity(definition)
     call this%functional%configure_scalar_mixing_definition(definition)
   end subroutine rom_scalar_mixing_initialize
+
+  subroutine rom_viscous_assemble_operators(this, operators, basis, weights, &
+       lift, viscosity, constrained_enriched)
+    class(rom_viscous_objective_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: viscosity
+    logical, intent(in) :: constrained_enriched
+    call this%functional%assemble_viscous_operators(operators,basis,weights, &
+         lift,viscosity,constrained_enriched)
+  end subroutine rom_viscous_assemble_operators
+
+  subroutine rom_brinkman_assemble_operators(this, operators, basis, weights, &
+       lift, viscosity, constrained_enriched)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: viscosity
+    logical, intent(in) :: constrained_enriched
+    call this%functional%prepare_brinkman_operators(operators,basis, &
+         constrained_enriched)
+  end subroutine rom_brinkman_assemble_operators
+
+  subroutine rom_scalar_assemble_operators(this, operators, basis, weights, &
+       lift, viscosity, constrained_enriched)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    type(rom_operators_t), intent(inout) :: operators
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(in) :: weights
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: viscosity
+    logical, intent(in) :: constrained_enriched
+    call this%functional%assemble_scalar_operators(operators,basis,weights, &
+         lift,constrained_enriched)
+  end subroutine rom_scalar_assemble_operators
 
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this
@@ -434,19 +488,6 @@ contains
     call this%functional%pullback_moments(states,time_start,dt,n_steps, &
          viscosity,this%basis_moments)
   end subroutine rom_quadratic_prepare_basis_cotangents
-
-  subroutine rom_objective_assemble_operators(this, operators, basis, weights, &
-       lift, viscosity, constrained_enriched)
-    class(rom_objective_t), intent(inout) :: this
-    type(rom_operators_t), intent(inout) :: operators
-    type(rom_basis_t), intent(in) :: basis
-    type(vector_t), intent(in) :: weights
-    type(rom_lift_t), intent(in) :: lift
-    real(kind=rp), intent(in) :: viscosity
-    logical, intent(in) :: constrained_enriched
-    call this%functional%assemble_operators(operators,basis,weights,lift, &
-         viscosity,constrained_enriched)
-  end subroutine rom_objective_assemble_operators
 
   subroutine rom_objective_assemble_design_dependent(this, weights, mapped, &
        basis, lift, enriched)
