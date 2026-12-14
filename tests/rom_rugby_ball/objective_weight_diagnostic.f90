@@ -152,6 +152,14 @@ program rom_objective_weight_diagnostic
        abs(evaluation%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
        abs(evaluation%objective_weights%get('viscous_dissipation') - 120.0_rp) > 1.0e-14_rp) &
        call neko_error('named ROM objective evaluation result changed its values or weights')
+  call problem%objective_config%configure_presence(.true.,.false.,.false.)
+  call problem%get_evaluation_result(evaluation)
+  if (.not. allocated(evaluation%objective_weights%names)) &
+       call neko_error('active ROM objective weight was not returned')
+  if (size(evaluation%objective_weights%names) /= 1 .or. &
+       evaluation%objective_weights%get('scalar_mixing') /= 0.0_rp .or. &
+       evaluation%objective_weights%get('brinkman_dissipation') /= 0.0_rp) &
+       call neko_error('inactive ROM objective weights appeared in evaluation output')
 
   if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
        abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &

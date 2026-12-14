@@ -744,11 +744,14 @@ contains
     result%objective = this%objective_values%objective
     result%objective_values = this%objective_values
     call result%objective_weights%reset()
-    call result%objective_weights%add('scalar_mixing', &
+    if (this%objective_config%includes_scalar_mixing()) &
+         call result%objective_weights%add('scalar_mixing', &
          this%objective_config%weight_value('scalar_mixing'))
-    call result%objective_weights%add('viscous_dissipation', &
+    if (this%objective_config%includes_viscous()) &
+         call result%objective_weights%add('viscous_dissipation', &
          this%objective_config%weight_value('viscous_dissipation'))
-    call result%objective_weights%add('brinkman_dissipation', &
+    if (this%objective_config%includes_brinkman()) &
+         call result%objective_weights%add('brinkman_dissipation', &
          this%objective_config%weight_value('brinkman_dissipation'))
     result%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_get_evaluation_result
