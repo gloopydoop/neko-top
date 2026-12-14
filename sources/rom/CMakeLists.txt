@@ -30,6 +30,8 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_spatial_closure_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_orthogonalization.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/objectives/rom_objectives.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/objectives/rom_objective_components.f90
+        ${CMAKE_CURRENT_SOURCE_DIR}/objectives/rom_objective_factory.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/objectives/rom_objective_list.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_projection_operator.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/basis/rom_basis_reader.f90
