@@ -109,7 +109,9 @@ program rom_urans_closure_owner_diagnostic
        'URANS closure JSON configuration failed to activate the owner')
   ! Exercise the production ownership path: the configured closure state is
   ! authoritative even when this diagnostic's original case JSON says off.
-  call spatial_lift%init(simulation%neko_case,urans_eddy_mode=closure%is_enabled())
+  ! State recovery uses the CASE hierarchy directly, without access to the
+  ! optimizer's already-constructed closure instance.
+  call spatial_lift%init(simulation%neko_case)
   if (.not. spatial_lift%enabled) call neko_error( &
        'URANS owner policy did not initialize the ROM lift')
   call spatial_lift%free()

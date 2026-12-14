@@ -31,6 +31,18 @@ mean-only averaging retains the configured 0.05 window and constant method.
 - `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS.
 - Closure-free CPU MPMD handoff/trajectory equivalence — UNVERIFIED.
 
+## Canonical URANS lift validation selection (2026-12-14)
+
+`rom_lift_init` no longer consults the removed `urans_closure.mode` path when
+state recovery initializes a lift without an explicit resolved closure flag.
+It scans the canonical `optimization.solver.rom.closures` list for an active
+`type: urans` entry and applies the existing fixed-velocity/scalar BC checks.
+The closure-owner diagnostic now exercises this configuration-derived path.
+
+- `cmake --build build --target ROM_rugby_ball_urans_closure_owner_diagnostic -j2` — exit 0.
+- The case-backed diagnostic was not successfully run in this shell context;
+  validation remains UNVERIFIED pending the established case harness.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

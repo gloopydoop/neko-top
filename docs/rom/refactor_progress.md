@@ -20,6 +20,8 @@ Configuration correction in progress: fixed eddy viscosity now accepts the indep
 
 URANS recovery correction: `state_recovery.type=urans_pod` now selects the existing window-averaged URANS-POD algorithm even when the ROM closure list is empty; transport field handoff remains conditional on actual FOM/ROM closure capabilities. Python parser tests verify closure-free mean-only recovery preserves averaging configuration. No MPMD run of this combination has yet been performed.
 
+URANS lift configuration now detects the `urans` closure in the canonical list when recovery initializes the lift without a resolved optimizer closure instance. The obsolete single-entry mode path is gone. CPU compilation of the URANS closure owner diagnostic passes; case-backed runtime validation remains unverified.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,

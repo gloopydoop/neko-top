@@ -19,7 +19,7 @@ module rom_lift
   use no_slip, only: no_slip_t
   use scalar_pnpn, only: scalar_pnpn_t
   use json_module, only: json_file
-  use json_utils, only: json_get_or_default
+  use json_utils, only: json_get_or_default, json_extract_item
   use field_math, only: field_add2s2, field_copy
   use operators, only: grad
   use scratch_registry, only: neko_scratch_registry
@@ -95,7 +95,9 @@ contains
     type(json_file) :: rom_parameters_json
     logical :: found
     character(len=64) :: source
-    character(len=:), allocatable :: urans_mode
+    type(json_file) :: closure_parameters
+    character(len=:), allocatable :: closure_type
+    integer :: n_closures, i_closure
     logical :: validate_urans_bcs
     integer :: component, direction
 
@@ -111,9 +113,20 @@ contains
     validate_urans_bcs = .false.
     if (present(urans_eddy_mode)) then
        validate_urans_bcs = urans_eddy_mode
-    else
-       call json_get_or_default(rom_parameters_json,'urans_closure.mode',urans_mode,'off')
-       validate_urans_bcs = trim(adjustl(urans_mode)) == 'eddy'
+    else if (rom_parameters_json%valid_path('closures')) then
+       ! State recovery initializes the lift directly. Resolve its validation
+       ! requirement from the same canonical closure list as rom_problem;
+       ! obsolete single-closure settings are deliberately ignored.
+       call rom_parameters_json%info('closures',n_children=n_closures)
+       do i_closure = 1,n_closures
+          call json_extract_item(rom_parameters_json,'closures',i_closure, &
+               closure_parameters)
+          call json_get_or_default(closure_parameters,'type',closure_type,'')
+          if (trim(adjustl(closure_type)) == 'urans') then
+             validate_urans_bcs = .true.
+             exit
+          end if
+       end do
     end if
     if (validate_urans_bcs) then
        call rom_lift_check_fixed_velocity_bcs(neko_case%fluid%bcs_vel)
