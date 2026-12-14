@@ -714,7 +714,7 @@ contains
     ! Record the reference ROM lifecycle before the first MMA update.  This is
     ! the reduced counterpart of the full-order outer record and is essential
     ! for comparing the first ROM trajectory against the unchanged design.
-    call rom_optimizer_write_inner(this, rom_outer, 0, rom_objective, fval%x, problem)
+    call rom_optimizer_write_inner(this, rom_outer, 0, rom_objective, fval%x)
     ! Stamp the complete initial ROM state after its adjoint sensitivity has
     ! been formed.  This produces the inner-zero forward, design and
     ! sensitivity fields in the same output lifecycle as later inner steps.
@@ -892,7 +892,7 @@ contains
                selected_gradient_device_error_before)
           selected_gradient_device_error_before = selected_gradient_device_error
        end if
-       call rom_optimizer_write_inner(this, rom_outer, inner, rom_objective, fval%x, problem)
+       call rom_optimizer_write_inner(this, rom_outer, inner, rom_objective, fval%x)
        if (this%enable_output .and. allocated(rom_state)) then
           timer_start = real(MPI_WTIME(), rp)
           call this%rom_problem%write_outputs(design, simulation, inner, rom_state)
@@ -1160,9 +1160,12 @@ contains
     do i = 1, size(objective_headers)
        history_header = history_header//','//trim(objective_headers(i))
     end do
+    do i = 1, problem%get_n_constraints()
+       history_header = history_header//',constraint_'// &
+            trim(rom_optimizer_integer_string(i))
+    end do
     history_header = history_header// &
-         ',constraint_value,normalised_design_volume,max_design_change,'// &
-         'norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
+         ',max_design_change,norm2_design_change,rom_forward_seconds,rom_adjoint_seconds,'// &
          'mma_seconds,full_order_seconds,status'
     open(newunit=header_unit, file='optimization_data.csv', &
          status='unknown', position='append', action='write', iostat=ios)
@@ -1254,8 +1257,8 @@ contains
     integer, intent(in) :: iter
     class(problem_t), intent(inout) :: problem
     real(kind=rp), allocatable :: values(:)
+    type(vector_t) :: constraint_values
     real(kind=rp) :: total
-    real(kind=rp) :: constraint, volume
     integer :: n, objective_log_size
 
     if (.not. this%rom_log_initialized) return
@@ -1263,19 +1266,15 @@ contains
     objective_log_size = problem%get_log_size(.false.)
     allocate(values(n))
     call problem%get_log_values(values, .true.)
+    call constraint_values%init(problem%get_n_constraints())
+    call problem%get_constraint_values(constraint_values)
+    call constraint_values%copy_from(DEVICE_TO_HOST, sync=.true.)
 
     total = values(1)
-    constraint = rom_optimizer_log_value(values, &
-         problem%get_log_header(.true.), 'volume_constraint')
-    volume = rom_optimizer_log_value(values, &
-         problem%get_log_header(.true.), 'volume_constraint.volume')
-    if (this%unconstrained_problem) then
-       constraint = -1.0_rp
-       volume = 0.0_rp
-    end if
     call rom_optimizer_write_record(this, 'outer', iter, 0, 'full_order', &
-         total, values(2:objective_log_size), constraint, volume, 0.0_rp, 0.0_rp, &
+         total, values(2:objective_log_size), constraint_values%x, 0.0_rp, 0.0_rp, &
          0.0_rp, this%full_order_seconds, this%last_validation_status)
+    call constraint_values%free()
     deallocate(values)
   end subroutine rom_optimizer_write_outer
 
@@ -1285,42 +1284,29 @@ contains
   !! @param inner Inner reduced MMA iteration.
   !! @param objective Weighted ROM objective value.
   !! @param constraints Reduced constraint values.
-  subroutine rom_optimizer_write_inner(this, outer, inner, objective, constraints, problem)
+  subroutine rom_optimizer_write_inner(this, outer, inner, objective, constraints)
     class(rom_optimizer_t), intent(inout) :: this
     integer, intent(in) :: outer, inner
     real(kind=rp), intent(in) :: objective
     real(kind=rp), intent(in) :: constraints(:)
-    class(problem_t), intent(inout) :: problem
-    real(kind=rp) :: constraint, volume
-    real(kind=rp), allocatable :: native_log_values(:)
     character(len=256), allocatable :: objective_headers(:)
     real(kind=rp), allocatable :: objective_values(:)
 
     if (.not. this%rom_log_initialized) return
-    ! Inner records describe the reduced candidate just evaluated. Constraint
-    ! values and their diagnostics come from the existing Neko-TOP functionals;
-    ! this reads their log snapshot without running the full-order flow.
-    constraint = constraints(1)
-    volume = 0.0_rp
-    if (.not. this%unconstrained_problem) then
-       allocate(native_log_values(problem%get_log_size(.true.)))
-       call problem%get_log_values(native_log_values,.true.)
-       volume = rom_optimizer_log_value(native_log_values, &
-            problem%get_log_header(.true.),'volume_constraint.volume')
-       deallocate(native_log_values)
-    end if
+    ! These are the ordered native constraint functional values supplied to
+    ! MMA; optimizer history does not depend on a concrete constraint type.
     call rom_optimizer_get_rom_objectives(this%rom_problem, &
          objective_headers, objective_values)
     if (inner == 0) then
        call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-            objective, objective_values, constraint, volume, &
+            objective, objective_values, constraints, &
             this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
             0.0_rp, 'reference')
        deallocate(objective_headers, objective_values)
        return
     end if
     call rom_optimizer_write_record(this, 'inner', outer, inner, 'rom', &
-         objective, objective_values, constraint, volume, &
+         objective, objective_values, constraints, &
          this%rom_forward_seconds, this%rom_adjoint_seconds, this%mma_seconds, &
          0.0_rp, 'not_validated')
     deallocate(objective_headers, objective_values)
@@ -1401,17 +1387,16 @@ contains
   !! @param source Objective source (`full_order` or `rom`).
   !! @param total Weighted total objective.
   !! @param objective_values Ordered objective log entries, from the functional list.
-  !! @param constraint Volume constraint value.
-  !! @param volume Normalised design volume.
+  !! @param constraint_values Ordered native constraint list values.
   !! @param status Validation status for the outer record.
   subroutine rom_optimizer_write_record(this, phase, outer, inner, source, &
-       total, objective_values, constraint, volume, rom_forward_seconds, &
+       total, objective_values, constraint_values, rom_forward_seconds, &
        rom_adjoint_seconds, mma_seconds, full_order_seconds, status)
     class(rom_optimizer_t), intent(inout) :: this
     character(len=*), intent(in) :: phase, source, status
     integer, intent(in) :: outer, inner
-    real(kind=rp), intent(in) :: total, objective_values(:)
-    real(kind=rp), intent(in) :: constraint, volume, rom_forward_seconds
+    real(kind=rp), intent(in) :: total, objective_values(:), constraint_values(:)
+    real(kind=rp), intent(in) :: rom_forward_seconds
     real(kind=rp), intent(in) :: rom_adjoint_seconds, mma_seconds, full_order_seconds
     integer :: ios, log_unit, i
 
@@ -1426,11 +1411,20 @@ contains
        write(log_unit, '(",",ES24.16)', advance='no', iostat=ios) objective_values(i)
        if (ios /= 0) call neko_error('could not write ROM optimization_data.csv')
     end do
-    write(log_unit, '(",",ES24.16,",",ES24.16,",",ES24.16,",",'// &
-         'ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",ES24.16,",",A)', &
-         iostat=ios) constraint, volume, this%max_design_change, &
-         this%norm2_design_change, rom_forward_seconds, rom_adjoint_seconds, &
-         mma_seconds, full_order_seconds, status
+    do i = 1, size(constraint_values)
+       write(log_unit, '(",",ES24.16)', advance='no', iostat=ios) constraint_values(i)
+       if (ios /= 0) call neko_error('could not write ROM constraint history')
+    end do
+    block
+      real(kind=rp) :: metrics(6)
+      metrics = [this%max_design_change, this%norm2_design_change, &
+           rom_forward_seconds, rom_adjoint_seconds, mma_seconds, full_order_seconds]
+      do i = 1, size(metrics)
+         write(log_unit, '(",",ES24.16)', advance='no', iostat=ios) metrics(i)
+         if (ios /= 0) call neko_error('could not write ROM optimizer metrics')
+      end do
+    end block
+    write(log_unit, '(",",A)', iostat=ios) status
     if (ios /= 0) call neko_error('could not write ROM optimization_data.csv')
     ! Keep the mixed outer/inner history inspectable while the optimisation is
     ! running; otherwise Fortran may retain several inner records in its I/O
@@ -1441,38 +1435,12 @@ contains
     if (ios /= 0) call neko_error('could not close ROM optimization_data.csv')
   end subroutine rom_optimizer_write_record
 
-  !> Return one value from Neko's comma-separated functional log.
-  !! The full-order problem owns the ordering; this is used only for the
-  !! existing constraint summary columns, never to identify objective types.
-  function rom_optimizer_log_value(values, header, label) result(value)
-    real(kind=rp), intent(in) :: values(:)
-    character(len=*), intent(in) :: header, label
-    real(kind=rp) :: value
-    character(len=len(header)) :: normal_header
-    character(len=len(label)) :: normal_label
-    integer :: position, column, i
-
-    value = 0.0_rp
-    normal_header = header
-    normal_label = label
-    do i = 1, len(normal_header)
-       if (normal_header(i:i) >= 'A' .and. normal_header(i:i) <= 'Z') &
-            normal_header(i:i) = achar(iachar(normal_header(i:i)) + 32)
-       if (normal_header(i:i) == ' ') normal_header(i:i) = '_'
-    end do
-    do i = 1, len(normal_label)
-       if (normal_label(i:i) >= 'A' .and. normal_label(i:i) <= 'Z') &
-            normal_label(i:i) = achar(iachar(normal_label(i:i)) + 32)
-       if (normal_label(i:i) == ' ') normal_label(i:i) = '_'
-    end do
-    position = index(normal_header, trim(normal_label))
-    if (position <= 0) return
-    column = 1
-    do i = 1, position - 1
-       if (header(i:i) == ',') column = column + 1
-    end do
-    if (column <= size(values)) value = values(column)
-  end function rom_optimizer_log_value
+  !> Render the ordinal used for generic constraint history columns.
+  function rom_optimizer_integer_string(value) result(text)
+    integer, intent(in) :: value
+    character(len=16) :: text
+    write(text, '(I0)') value
+  end function rom_optimizer_integer_string
 
   !> Collect objective log data in polymorphic list order.
   !! Each instance supplies its own headers and values, including its weight.
