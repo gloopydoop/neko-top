@@ -84,6 +84,16 @@ module rom_objectives
      type(vector_t), private :: viscous_mask, brinkman_mask, scalar_mixing_mask
      real(kind=rp), private :: viscous_domain = 0.0_rp, brinkman_domain = 0.0_rp
      real(kind=rp), private :: scalar_mixing_domain = 0.0_rp
+     ! Reduced functional coefficients are owned by their functional owner,
+     ! never by the governing-equation operator container.
+     type(vector_t), private :: viscous_constant, viscous_linear
+     type(matrix_t), private :: viscous_quadratic
+     type(vector_t), private :: scalar_mixing_constant, scalar_mixing_linear
+     type(matrix_t), private :: scalar_mixing_quadratic
+     type(vector_t), private :: enriched_viscous_linear
+     type(matrix_t), private :: enriched_viscous_cross
+     type(vector_t), private :: enriched_scalar_mixing_linear
+     type(matrix_t), private :: enriched_scalar_mixing_cross
    contains
      procedure :: configure => rom_objective_configure
      procedure :: sync_weights => rom_objective_sync_weights
@@ -104,6 +114,9 @@ module rom_objectives
      procedure, public :: includes_scalar_mixing => rom_objective_includes_scalar_mixing
      procedure :: prepare_masks => rom_objective_prepare_masks
      procedure :: free_masks => rom_objective_free_masks
+     procedure :: prepare_reduced_data => rom_objective_prepare_reduced_data
+     procedure :: set_quadratic_terms => rom_objective_set_quadratic_terms
+     procedure :: get_quadratic_terms => rom_objective_get_quadratic_terms
      procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
      procedure :: pullback_moments => rom_objective_pullback_moments
      procedure :: assemble_operators => rom_objective_assemble_operators
@@ -405,62 +418,44 @@ contains
          lift%scalar_staging_revision)
     call operators%record_scalar_mixing_cache_hit(reuse_scalar)
 
-    call operators%viscous_constant%init(1)
-    call operators%viscous_linear%init(r)
-    call operators%viscous_quadratic%init(r,r)
-    operators%viscous_constant%x = 0.0_rp
-    operators%viscous_linear%x = 0.0_rp
-    operators%viscous_quadratic%x = 0.0_rp
-    if (.not. reuse_scalar) then
-       call operators%scalar_mixing_constant%free()
-       call operators%scalar_mixing_linear%free()
-       call operators%scalar_mixing_quadratic%free()
-       call operators%scalar_mixing_constant%init(1)
-       call operators%scalar_mixing_linear%init(r)
-       call operators%scalar_mixing_quadratic%init(r,r)
-       operators%scalar_mixing_constant%x = 0.0_rp
-       operators%scalar_mixing_linear%x = 0.0_rp
-       operators%scalar_mixing_quadratic%x = 0.0_rp
+    call this%prepare_reduced_data(r, &
+         merge(basis%test_rank(),0,forward_constrained_enriched), &
+         forward_constrained_enriched,reuse_scalar)
+    if (.not. reuse_scalar .and. this%has_scalar_mixing) then
+       this%scalar_mixing_constant%x = 0.0_rp
+       this%scalar_mixing_linear%x = 0.0_rp
+       this%scalar_mixing_quadratic%x = 0.0_rp
     end if
     if (this%has_viscous) call rom_assemble_viscous_terms(weights, &
          this%viscous_mask, viscosity, basis%velocity_gradients, &
-         lift%gradient_vectors, operators%viscous_constant, &
-         operators%viscous_linear, operators%viscous_quadratic)
+         lift%gradient_vectors, this%viscous_constant, &
+         this%viscous_linear, this%viscous_quadratic)
     if (this%has_scalar_mixing .and. .not. reuse_scalar) &
          call rom_assemble_scalar_mixing_terms(weights, this%scalar_mixing_mask, &
          lift%scalar_vector, basis%scalar_modes, this%scalar_reference_value, &
-         operators%scalar_mixing_constant, operators%scalar_mixing_linear, &
-         operators%scalar_mixing_quadratic)
+         this%scalar_mixing_constant, this%scalar_mixing_linear, &
+         this%scalar_mixing_quadratic)
 
     if (forward_constrained_enriched) then
-       call operators%enriched_viscous_linear%free()
-       call operators%enriched_viscous_cross%free()
-       call operators%enriched_viscous_linear%init(basis%test_rank())
-       call operators%enriched_viscous_cross%init(basis%test_rank(),r)
-       if (.not. reuse_scalar) then
-          call operators%enriched_scalar_mixing_linear%free()
-          call operators%enriched_scalar_mixing_cross%free()
-          call operators%enriched_scalar_mixing_linear%init(basis%test_rank())
-          call operators%enriched_scalar_mixing_cross%init(basis%test_rank(),r)
-       end if
        if (this%has_viscous) then
           call rom_assemble_viscous_cross_terms(weights, this%viscous_mask, &
                viscosity, basis%test_velocity_gradients, basis%velocity_gradients, &
-               lift%gradient_vectors, operators%enriched_viscous_linear, &
-               operators%enriched_viscous_cross)
+               lift%gradient_vectors, this%enriched_viscous_linear, &
+               this%enriched_viscous_cross)
        else
-          operators%enriched_viscous_linear%x = 0.0_rp
-          operators%enriched_viscous_cross%x = 0.0_rp
+          ! Inactive objective storage is released by prepare_reduced_data.
        end if
        if (this%has_scalar_mixing .and. .not. reuse_scalar) then
           call rom_assemble_scalar_mixing_cross_terms(weights, &
                this%scalar_mixing_mask, lift%scalar_vector, basis%scalar_modes, &
                basis%test_scalar_modes, this%scalar_reference_value, &
-               operators%enriched_scalar_mixing_linear, &
-               operators%enriched_scalar_mixing_cross)
+               this%enriched_scalar_mixing_linear, &
+               this%enriched_scalar_mixing_cross)
        else if (.not. reuse_scalar) then
-          operators%enriched_scalar_mixing_linear%x = 0.0_rp
-          operators%enriched_scalar_mixing_cross%x = 0.0_rp
+          if (this%has_scalar_mixing) then
+             this%enriched_scalar_mixing_linear%x = 0.0_rp
+             this%enriched_scalar_mixing_cross%x = 0.0_rp
+          end if
        end if
     end if
 
@@ -619,11 +614,148 @@ contains
          call neko_error('ROM scalar mixing objective mask has zero measure')
   end subroutine rom_objective_prepare_masks
 
+  !> Allocate reduced coefficient storage only for active functionals.
+  subroutine rom_objective_prepare_reduced_data(this, rank, test_rank, enriched, &
+       preserve_scalar)
+    class(rom_objective_config_t), intent(inout) :: this
+    integer, intent(in) :: rank, test_rank
+    logical, intent(in) :: enriched
+    logical, intent(in), optional :: preserve_scalar
+    logical :: keep_scalar
+    keep_scalar = .false.
+    if (present(preserve_scalar)) keep_scalar = preserve_scalar
+    if (rank < 1 .or. (enriched .and. test_rank < 1)) &
+         call neko_error('ROM objective reduced data received invalid ranks')
+    if (this%has_viscous) then
+       if (this%viscous_constant%size() /= 1) call this%viscous_constant%init(1)
+       if (this%viscous_linear%size() /= rank) call this%viscous_linear%init(rank)
+       if (this%viscous_quadratic%get_nrows() /= rank .or. &
+            this%viscous_quadratic%get_ncols() /= rank) &
+            call this%viscous_quadratic%init(rank,rank)
+       this%viscous_constant%x = 0.0_rp
+       this%viscous_linear%x = 0.0_rp
+       this%viscous_quadratic%x = 0.0_rp
+    else
+       call this%viscous_constant%free()
+       call this%viscous_linear%free()
+       call this%viscous_quadratic%free()
+    end if
+    if (this%has_scalar_mixing) then
+       if (this%scalar_mixing_constant%size() /= 1) &
+            call this%scalar_mixing_constant%init(1)
+       if (this%scalar_mixing_linear%size() /= rank) &
+            call this%scalar_mixing_linear%init(rank)
+       if (this%scalar_mixing_quadratic%get_nrows() /= rank .or. &
+            this%scalar_mixing_quadratic%get_ncols() /= rank) &
+            call this%scalar_mixing_quadratic%init(rank,rank)
+       if (.not. keep_scalar) then
+          this%scalar_mixing_constant%x = 0.0_rp
+          this%scalar_mixing_linear%x = 0.0_rp
+          this%scalar_mixing_quadratic%x = 0.0_rp
+       end if
+    else
+       call this%scalar_mixing_constant%free()
+       call this%scalar_mixing_linear%free()
+       call this%scalar_mixing_quadratic%free()
+    end if
+    if (enriched .and. this%has_viscous) then
+       if (this%enriched_viscous_linear%size() /= test_rank) &
+            call this%enriched_viscous_linear%init(test_rank)
+       if (this%enriched_viscous_cross%get_nrows() /= test_rank .or. &
+            this%enriched_viscous_cross%get_ncols() /= rank) &
+            call this%enriched_viscous_cross%init(test_rank,rank)
+       this%enriched_viscous_linear%x = 0.0_rp
+       this%enriched_viscous_cross%x = 0.0_rp
+    else
+       call this%enriched_viscous_linear%free()
+       call this%enriched_viscous_cross%free()
+    end if
+    if (enriched .and. this%has_scalar_mixing) then
+       if (this%enriched_scalar_mixing_linear%size() /= test_rank) &
+            call this%enriched_scalar_mixing_linear%init(test_rank)
+       if (this%enriched_scalar_mixing_cross%get_nrows() /= test_rank .or. &
+            this%enriched_scalar_mixing_cross%get_ncols() /= rank) &
+            call this%enriched_scalar_mixing_cross%init(test_rank,rank)
+       if (.not. keep_scalar) then
+          this%enriched_scalar_mixing_linear%x = 0.0_rp
+          this%enriched_scalar_mixing_cross%x = 0.0_rp
+       end if
+    else
+       call this%enriched_scalar_mixing_linear%free()
+       call this%enriched_scalar_mixing_cross%free()
+    end if
+  end subroutine rom_objective_prepare_reduced_data
+
+  !> Install one manufactured reduced quadratic form for an objective owner.
+  !! Production forms are filled by assemble_operators; this operation also
+  !! supports functional adapters and focused algebraic diagnostics.
+  subroutine rom_objective_set_quadratic_terms(this, kind, constant, linear, quadratic)
+    class(rom_objective_config_t), intent(inout) :: this
+    character(len=*), intent(in) :: kind
+    real(kind=rp), intent(in) :: constant, linear(:), quadratic(:,:)
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       if (size(quadratic,1) /= size(linear) .or. &
+            size(quadratic,2) /= size(linear)) call neko_error( &
+            'viscous ROM objective quadratic dimensions are inconsistent')
+       call this%viscous_constant%init(1); this%viscous_constant%x(1) = constant
+       call this%viscous_linear%init(size(linear)); this%viscous_linear%x = linear
+       call this%viscous_quadratic%init(size(linear),size(linear))
+       this%viscous_quadratic%x = quadratic
+    case ('scalar_mixing')
+       if (size(quadratic,1) /= size(linear) .or. &
+            size(quadratic,2) /= size(linear)) call neko_error( &
+            'scalar-mixing ROM objective quadratic dimensions are inconsistent')
+       call this%scalar_mixing_constant%init(1)
+       this%scalar_mixing_constant%x(1) = constant
+       call this%scalar_mixing_linear%init(size(linear))
+       this%scalar_mixing_linear%x = linear
+       call this%scalar_mixing_quadratic%init(size(linear),size(linear))
+       this%scalar_mixing_quadratic%x = quadratic
+    case default
+       call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
+    end select
+  end subroutine rom_objective_set_quadratic_terms
+
+  !> Copy reduced quadratic coefficients through a cohesive functional API.
+  subroutine rom_objective_get_quadratic_terms(this, kind, constant, linear, quadratic)
+    class(rom_objective_config_t), intent(in) :: this
+    character(len=*), intent(in) :: kind
+    real(kind=rp), intent(out) :: constant
+    real(kind=rp), allocatable, intent(out) :: linear(:), quadratic(:,:)
+    select case (trim(kind))
+    case ('viscous_dissipation')
+       constant = this%viscous_constant%x(1)
+       allocate(linear(this%viscous_linear%size()))
+       allocate(quadratic(this%viscous_quadratic%get_nrows(), &
+            this%viscous_quadratic%get_ncols()))
+       linear = this%viscous_linear%x; quadratic = this%viscous_quadratic%x
+    case ('scalar_mixing')
+       constant = this%scalar_mixing_constant%x(1)
+       allocate(linear(this%scalar_mixing_linear%size()))
+       allocate(quadratic(this%scalar_mixing_quadratic%get_nrows(), &
+            this%scalar_mixing_quadratic%get_ncols()))
+       linear = this%scalar_mixing_linear%x; quadratic = this%scalar_mixing_quadratic%x
+    case default
+       call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
+    end select
+  end subroutine rom_objective_get_quadratic_terms
+
   subroutine rom_objective_free_masks(this)
     class(rom_objective_config_t), intent(inout) :: this
     call this%viscous_mask%free()
     call this%brinkman_mask%free()
     call this%scalar_mixing_mask%free()
+    call this%viscous_constant%free()
+    call this%viscous_linear%free()
+    call this%viscous_quadratic%free()
+    call this%scalar_mixing_constant%free()
+    call this%scalar_mixing_linear%free()
+    call this%scalar_mixing_quadratic%free()
+    call this%enriched_viscous_linear%free()
+    call this%enriched_viscous_cross%free()
+    call this%enriched_scalar_mixing_linear%free()
+    call this%enriched_scalar_mixing_cross%free()
     this%viscous_domain = 0.0_rp
     this%brinkman_domain = 0.0_rp
     this%scalar_mixing_domain = 0.0_rp
@@ -767,10 +899,10 @@ contains
        wb = brinkman_time_weight*this%brinkman_weight
        ws = scalar_time_weight*this%scalar_mixing_weight
        if (this%has_viscous) then
-          molecular_cost = rom_quadratic_value(state,operators%viscous_constant%x(1), &
-               operators%viscous_linear,operators%viscous_quadratic,this%viscous_domain)
+          molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
+               this%viscous_linear,this%viscous_quadratic,this%viscous_domain)
           closure_cost = eddy_viscosity%energy(state%x, &
-               operators%viscous_quadratic%x,this%viscous_domain)
+               this%viscous_quadratic%x,this%viscous_domain)
           state_cost = molecular_cost
           if (eddy_viscosity%includes_objective()) &
                state_cost = state_cost+closure_cost
@@ -780,12 +912,12 @@ contains
                dt*viscous_time_weight*closure_cost
           values%viscous = values%viscous+dt*viscous_time_weight*state_cost
           values%objective = values%objective+dt*wv*state_cost
-          call rom_quadratic_gradient(state%x,operators%viscous_linear%x, &
-               operators%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
+          call rom_quadratic_gradient(state%x,this%viscous_linear%x, &
+               this%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
                state_gradient%x,viscous_quadratic_scale)
           if (enriched) then
-             call rom_quadratic_gradient(state%x,operators%enriched_viscous_linear%x, &
-                  operators%enriched_viscous_cross%x, &
+             call rom_quadratic_gradient(state%x,this%enriched_viscous_linear%x, &
+                  this%enriched_viscous_cross%x, &
                   max(this%viscous_domain,tiny(1.0_rp)),enriched_state_gradient%x, &
                   viscous_quadratic_scale)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
@@ -830,17 +962,17 @@ contains
        end if
        if (this%has_scalar_mixing) then
           state_cost = rom_quadratic_value(state, &
-               operators%scalar_mixing_constant%x(1),operators%scalar_mixing_linear, &
-               operators%scalar_mixing_quadratic,this%scalar_mixing_domain)
+               this%scalar_mixing_constant%x(1),this%scalar_mixing_linear, &
+               this%scalar_mixing_quadratic,this%scalar_mixing_domain)
           values%scalar_mixing = values%scalar_mixing+dt*scalar_time_weight*state_cost
           values%objective = values%objective+dt*ws*state_cost
-          call rom_quadratic_gradient(state%x,operators%scalar_mixing_linear%x, &
-               operators%scalar_mixing_quadratic%x, &
+          call rom_quadratic_gradient(state%x,this%scalar_mixing_linear%x, &
+               this%scalar_mixing_quadratic%x, &
                max(this%scalar_mixing_domain,tiny(1.0_rp)),state_gradient%x)
           if (enriched) then
              call rom_quadratic_gradient(state%x, &
-                  operators%enriched_scalar_mixing_linear%x, &
-                  operators%enriched_scalar_mixing_cross%x, &
+                  this%enriched_scalar_mixing_linear%x, &
+                  this%enriched_scalar_mixing_cross%x, &
                   max(this%scalar_mixing_domain,tiny(1.0_rp)),enriched_state_gradient%x)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+ws*enriched_state_gradient%x

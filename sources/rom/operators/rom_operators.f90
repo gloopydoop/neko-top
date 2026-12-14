@@ -54,16 +54,6 @@ module rom_operators
      type(rom_brinkman_assembly_workspace_t), private :: candidate_forward_brinkman_tables
      type(rom_brinkman_assembly_workspace_t), private :: candidate_enriched_brinkman_tables
 
-     ! Reduced objective blocks retain their physical contributions separately.
-     type(vector_t) :: viscous_constant, viscous_linear
-     type(matrix_t) :: viscous_quadratic
-     type(vector_t) :: scalar_mixing_constant, scalar_mixing_linear
-     type(matrix_t) :: scalar_mixing_quadratic
-     type(vector_t) :: enriched_viscous_linear
-     type(matrix_t) :: enriched_viscous_cross
-     type(vector_t) :: enriched_scalar_mixing_linear
-     type(matrix_t) :: enriched_scalar_mixing_cross
-
      ! Cache hit counters are part of the performance snapshot.
      real(kind=rp), private :: projected_tensor_cache_hit = 0.0_rp
      real(kind=rp), private :: scalar_mixing_cache_hit = 0.0_rp
@@ -152,7 +142,6 @@ module rom_operators
      procedure :: prepare_candidate_blocks => rom_operators_prepare_candidate_blocks
      procedure :: assemble_candidate_brinkman => rom_operators_assemble_candidate_brinkman
      procedure :: prepare_fixed_metrics => rom_operators_prepare_fixed_metrics
-     procedure :: prepare_objective_blocks => rom_operators_prepare_objective_blocks
      procedure :: assemble_fixed_spatial_blocks => &
           rom_operators_assemble_fixed_spatial_blocks
      procedure :: assemble_adaptive_spatial_blocks => &
@@ -679,22 +668,6 @@ contains
     call neko_scratch_registry%relinquish_matrix([mass_index,trial_mass_index])
     nullify(mass_local,trial_mass_local)
   end subroutine rom_operators_prepare_fixed_metrics
-
-  !> Prepare and clear the reduced objective forms owned by this operator set.
-  !! Same-rank optimization evaluations retain the host-side dense storage.
-  subroutine rom_operators_prepare_objective_blocks(this, rank)
-    class(rom_operators_t), intent(inout) :: this
-    integer, intent(in) :: rank
-    if (rank < 1) call neko_error('ROM objective operator rank must be positive')
-    if (this%viscous_constant%size() /= rank) &
-         call this%viscous_constant%init(rank)
-    if (this%viscous_linear%size() /= rank) &
-         call this%viscous_linear%init(rank)
-    call rom_operators_ensure_matrix(this%viscous_quadratic,rank,rank)
-    this%viscous_constant%x = 0.0_rp
-    this%viscous_linear%x = 0.0_rp
-    this%viscous_quadratic%x = 0.0_rp
-  end subroutine rom_operators_prepare_objective_blocks
 
   !> Prepare persistent forward spatial blocks for a fixed or adaptive basis.
   subroutine rom_operators_prepare_forward_spatial_storage(this, rank)
@@ -1444,16 +1417,6 @@ contains
          deallocate(this%candidate_brinkman_values)
     call this%candidate_forward_brinkman_tables%free()
     call this%candidate_enriched_brinkman_tables%free()
-    call this%viscous_constant%free()
-    call this%viscous_linear%free()
-    call this%viscous_quadratic%free()
-    call this%scalar_mixing_constant%free()
-    call this%scalar_mixing_linear%free()
-    call this%scalar_mixing_quadratic%free()
-    call this%enriched_viscous_linear%free()
-    call this%enriched_viscous_cross%free()
-    call this%enriched_scalar_mixing_linear%free()
-    call this%enriched_scalar_mixing_cross%free()
   end subroutine rom_operators_free
 
 end module rom_operators

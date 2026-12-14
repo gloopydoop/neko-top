@@ -87,6 +87,8 @@ program rom_objective_definition_diagnostic
     type(matrix_t) :: assembly_objective_brinkman, assembly_enriched_brinkman
     integer :: j
     real(kind=rp) :: assembly_objective_constant
+    real(kind=rp), allocatable :: assembly_objective_linear(:)
+    real(kind=rp), allocatable :: assembly_objective_quadratic(:,:)
     real(kind=rp) :: expected_value, expected_gradient
     real(kind=rp) :: closure_energy, closure_gradient
     real(kind=rp), allocatable :: family_modes(:,:), family_mass(:)
@@ -101,13 +103,9 @@ program rom_objective_definition_diagnostic
     call terminal_check%init(1); terminal_check%x = 0.0_rp
     call cost_aa_check%init(1,1); cost_aa_check%x = 0.0_rp
     call cost_a_check%init(1); cost_a_check%x = 0.0_rp
-    call operators_check%viscous_constant%init(1)
-    call operators_check%viscous_linear%init(1)
-    call operators_check%viscous_quadratic%init(1,1)
-    operators_check%viscous_constant%x(1) = 0.2_rp
-    operators_check%viscous_linear%x(1) = 0.4_rp
-    operators_check%viscous_quadratic%x(1,1) = 1.3_rp
     call config_check%configure_presence(.true.,.false.,.false.)
+    call config_check%set_quadratic_terms('viscous_dissipation', &
+         0.2_rp,[0.4_rp],reshape([1.3_rp],[1,1]))
     call config_check%configure_weights(2.0_rp,0.0_rp,0.0_rp)
     call config_check%configure_window('viscous_dissipation',0.0_rp,1.0_rp)
     call assembly_mask%init(1); assembly_mask%x = 3.0_rp
@@ -210,11 +208,14 @@ program rom_objective_definition_diagnostic
     call config_check%set_prepared_mask('viscous_dissipation',assembly_mask,2.0_rp)
     call config_check%assemble_operators(assembly_operators_check, &
          assembly_basis_check,weights_check,assembly_lift_check,0.5_rp,.false.)
-    if (abs(assembly_operators_check%viscous_constant%x(1)-3.0_rp) > &
+    call config_check%get_quadratic_terms('viscous_dissipation', &
+         assembly_objective_constant,assembly_objective_linear, &
+         assembly_objective_quadratic)
+    if (abs(assembly_objective_constant-3.0_rp) > &
          10.0_rp*epsilon(1.0_rp) .or. &
-         abs(assembly_operators_check%viscous_linear%x(1)-12.0_rp) > &
+         abs(assembly_objective_linear(1)-12.0_rp) > &
          10.0_rp*epsilon(1.0_rp) .or. &
-         abs(assembly_operators_check%viscous_quadratic%x(1,1)-48.0_rp) > &
+         abs(assembly_objective_quadratic(1,1)-48.0_rp) > &
          10.0_rp*epsilon(1.0_rp)) &
          call neko_error('ROM objective owner changed viscous operator assembly')
     call config_check%assemble_operators(assembly_operators_check, &
@@ -279,9 +280,6 @@ program rom_objective_definition_diagnostic
     call assembly_operators_check%free()
     nullify(basis_check%velocity_modes,basis_check%scalar_modes)
     deallocate(family_modes,family_mass)
-    call operators_check%viscous_constant%free()
-    call operators_check%viscous_linear%free()
-    call operators_check%viscous_quadratic%free()
     call config_check%free_masks()
   end block
   state_check = [0.2_rp,-0.7_rp]

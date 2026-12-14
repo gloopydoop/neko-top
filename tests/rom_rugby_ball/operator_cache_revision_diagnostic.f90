@@ -5,6 +5,7 @@ program rom_operator_cache_revision_diagnostic
   use vector, only: vector_t
   use rom_basis, only: rom_basis_t
   use rom_operators, only: rom_operators_t
+  use rom_objectives, only: rom_objective_config_t
   use rom_assembly, only: rom_assemble_brinkman_petrov
   use rom_model, only: rom_model_t
   use rom_sensitivity, only: rom_adaptive_mode_cotangent_workspace_t
@@ -12,6 +13,7 @@ program rom_operator_cache_revision_diagnostic
   implicit none
 
   type(rom_operators_t) :: operators
+  type(rom_objective_config_t) :: objective_config
   type(rom_model_t) :: model
   type(rom_adaptive_mode_cotangent_workspace_t) :: mode_cotangent_workspace
   type(rom_basis_t) :: basis
@@ -37,6 +39,8 @@ program rom_operator_cache_revision_diagnostic
   type(vector_t) :: scalar_cache_test_gradient(1,3)
   type(vector_t), pointer :: reference_mode(:)
   real(kind=rp), allocatable :: forward_family(:,:), adjoint_family(:,:), enriched_family(:,:)
+  real(kind=rp), allocatable :: objective_linear(:), objective_quadratic(:,:)
+  real(kind=rp) :: objective_constant
   real(kind=rp), allocatable :: constrained_forward(:,:), constrained_adjoint(:,:)
   real(kind=rp), allocatable :: raw_forward(:,:), raw_adjoint(:,:), family_mass(:)
   real(kind=rp), allocatable :: retained_modes(:,:)
@@ -233,22 +237,24 @@ program rom_operator_cache_revision_diagnostic
   call operators%prepare_quadratic_blocks(2)
   operators%quadratic(1)%x = quadratic_local(1)%x
   operators%quadratic(2)%x = quadratic_local(2)%x
-  call operators%prepare_objective_blocks(2)
-  operators%viscous_constant%x = 1.0_rp
-  operators%viscous_linear%x = 2.0_rp
-  operators%viscous_quadratic%x = 3.0_rp
-  call operators%prepare_objective_blocks(2)
-  if (any(operators%viscous_constant%x /= 0.0_rp) .or. &
-       any(operators%viscous_linear%x /= 0.0_rp) .or. &
-       any(operators%viscous_quadratic%x /= 0.0_rp)) &
+  call objective_config%configure_presence(.true.,.false.,.false.)
+  call objective_config%prepare_reduced_data(2,0,.false.)
+  call objective_config%set_quadratic_terms('viscous_dissipation',1.0_rp, &
+       [2.0_rp,2.0_rp],reshape([3.0_rp,3.0_rp,3.0_rp,3.0_rp],[2,2]))
+  call objective_config%prepare_reduced_data(2,0,.false.)
+  call objective_config%get_quadratic_terms('viscous_dissipation', &
+       objective_constant,objective_linear,objective_quadratic)
+  if (objective_constant /= 0.0_rp .or. &
+       any(objective_linear /= 0.0_rp) .or. &
+       any(objective_quadratic /= 0.0_rp)) &
        call neko_error('same-rank objective operator preparation did not reset values')
-  call operators%prepare_objective_blocks(1)
-  if (operators%viscous_constant%size() /= 1 .or. &
-       operators%viscous_linear%size() /= 1 .or. &
-       operators%viscous_quadratic%get_nrows() /= 1 .or. &
-       operators%viscous_quadratic%get_ncols() /= 1) &
+  call objective_config%prepare_reduced_data(1,0,.false.)
+  call objective_config%get_quadratic_terms('viscous_dissipation', &
+       objective_constant,objective_linear,objective_quadratic)
+  if (size(objective_linear) /= 1 .or. size(objective_quadratic,1) /= 1 .or. &
+       size(objective_quadratic,2) /= 1) &
        call neko_error('objective operator preparation did not rebuild on rank change')
-  call operators%prepare_objective_blocks(2)
+  deallocate(objective_linear,objective_quadratic)
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local)
   call operators%set_enriched_blocks(mass_local,linear_local,implicit_local)

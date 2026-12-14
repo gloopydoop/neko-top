@@ -59,6 +59,22 @@ gates remain unchanged.
 - Projected and vector-potential tangent/transpose pairing — UNVERIFIED; the
   vector-potential diagnostic requires a CASE and trial-basis fixture.
 
+## Objective coefficient ownership separation (2026-12-14)
+
+Fixed viscous and scalar-mixing coefficient blocks (including enriched
+test-by-trial blocks) are no longer members of `rom_operators_t`. The
+functional owner allocates them only when their objective is active, manages
+rank changes and releases them with objective lifecycle. Candidate Brinkman
+objective blocks and centralized objective-kind evaluation remain for later
+polymorphic-list work.
+
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j2` — exit 0.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; reports unchanged raw objective values/weighted sum.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS; owner allocation reset/rank lifecycle and basis cache revision checks pass.
+- Case-backed `ROM_rugby_ball_objective_definition_diagnostic` was attempted
+  but Neko CASE initialization stopped at mesh keyword resolution before the
+  assertions; this check is UNVERIFIED in the current shell invocation.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

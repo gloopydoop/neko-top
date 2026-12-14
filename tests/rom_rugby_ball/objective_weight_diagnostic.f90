@@ -81,12 +81,8 @@ program rom_objective_weight_diagnostic
      end do
   end do
 
-  call problem%operators%viscous_constant%init(1)
-  call problem%operators%viscous_linear%init(2)
-  call problem%operators%viscous_quadratic%init(2, 2)
-  problem%operators%viscous_constant%x(1) = 0.8_rp
-  problem%operators%viscous_linear%x = [0.2_rp, -0.1_rp]
-  problem%operators%viscous_quadratic%x = reshape([1.2_rp, 0.1_rp, 0.1_rp, 0.9_rp], [2, 2])
+  call problem%objective_config%set_quadratic_terms('viscous_dissipation', &
+       0.8_rp,[0.2_rp,-0.1_rp],reshape([1.2_rp,0.1_rp,0.1_rp,0.9_rp],[2,2]))
 
   problem%operators%candidate_objective_constant = 0.6_rp
   call problem%operators%candidate_objective_lift%init(2)
@@ -94,12 +90,8 @@ program rom_objective_weight_diagnostic
   problem%operators%candidate_objective_lift%x = [0.15_rp, -0.2_rp]
   problem%operators%candidate_objective_brinkman%x = reshape([0.7_rp, 0.05_rp, 0.05_rp, 0.5_rp], [2, 2])
 
-  call problem%operators%scalar_mixing_constant%init(1)
-  call problem%operators%scalar_mixing_linear%init(2)
-  call problem%operators%scalar_mixing_quadratic%init(2, 2)
-  problem%operators%scalar_mixing_constant%x(1) = 0.4_rp
-  problem%operators%scalar_mixing_linear%x = [-0.1_rp, 0.25_rp]
-  problem%operators%scalar_mixing_quadratic%x = reshape([0.8_rp, -0.02_rp, -0.02_rp, 0.6_rp], [2, 2])
+  call problem%objective_config%set_quadratic_terms('scalar_mixing', &
+       0.4_rp,[-0.1_rp,0.25_rp],reshape([0.8_rp,-0.02_rp,-0.02_rp,0.6_rp],[2,2]))
 
   ! All three objectives are configured, but all have zero optimization
   ! weight.  Raw physical values must still be accumulated and the weighted
