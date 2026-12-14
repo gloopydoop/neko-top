@@ -42,7 +42,6 @@ module rom_objective_list
      procedure :: basis_cotangent_workspace_arrays => &
           rom_objective_list_basis_workspace_arrays
      procedure :: domain => rom_objective_list_domain
-     procedure :: window_start => rom_objective_list_window_start
      procedure :: window_start_at => rom_objective_list_window_start_at
      procedure :: instance_kind => rom_objective_list_instance_kind
      procedure :: set_weight => rom_objective_list_set_weight
@@ -280,21 +279,6 @@ contains
     rom_objective_list_basis_workspace_arrays = &
          this%items(index)%objective%basis_workspace_arrays()
   end function rom_objective_list_basis_workspace_arrays
-
-  real(kind=rp) function rom_objective_list_window_start(this, kind)
-    class(rom_objective_list_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
-    integer :: i
-    rom_objective_list_window_start = huge(0.0_rp)
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (trim(this%items(i)%objective%kind()) /= trim(kind)) cycle
-       rom_objective_list_window_start = min(rom_objective_list_window_start, &
-            this%items(i)%objective%get_window_start())
-    end do
-    if (rom_objective_list_window_start == huge(0.0_rp)) &
-         rom_objective_list_window_start = 0.0_rp
-  end function rom_objective_list_window_start
 
   real(kind=rp) function rom_objective_list_window_start_at(this, index)
     class(rom_objective_list_t), intent(in) :: this

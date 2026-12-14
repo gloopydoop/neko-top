@@ -4828,3 +4828,12 @@ sensitivity-correlation, operator-cache-revision, and nonorthogonal-dictionary
 diagnostics passed. Nonorthogonal trajectory, objective, exact sensitivity,
 and coordinate finite-difference errors were `1.1102e-16`, `1.7347e-18`,
 `1.0842e-19`, and `3.0570e-13`, respectively.
+
+
+## Objective list interface cleanup
+
+Removed an unused `window_start(kind)` query that scanned objective kinds and
+returned a combined window. Active numerical paths already consume the window
+from each individual objective; only the per-instance accessor remains.
+`cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+ROM_low_Re_mini -j4` passed after this removal.
