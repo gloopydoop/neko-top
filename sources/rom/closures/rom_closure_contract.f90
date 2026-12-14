@@ -24,6 +24,17 @@ module rom_closure_contract
           add_operator_contribution
   end type rom_linear_operator_closure_t
 
+  !> Narrow capability for a closure that contributes to an objective's
+  !! quadratic form. Objective adapters consume this mathematical contract
+  !! without depending on the eddy-viscosity implementation.
+  type, abstract, extends(rom_linear_operator_closure_t), public :: &
+       rom_objective_contribution_closure_t
+   contains
+     procedure(rom_objective_scale), deferred, public :: objective_quadratic_scale
+     procedure(rom_objective_energy), deferred, public :: objective_energy
+     procedure(rom_objective_inclusion), deferred, public :: includes_objective
+  end type rom_objective_contribution_closure_t
+
   !> Capability for closures with an auxiliary state in a time discretization.
   !! The BDF1 scheme consumes this mathematical update contract without
   !! depending on a particular closure implementation.
@@ -81,6 +92,21 @@ module rom_closure_contract
        class(rom_closure_t), intent(in) :: this
        type(rom_closure_capabilities_t), intent(out) :: capabilities
      end subroutine rom_closure_capability_query
+     pure function rom_objective_scale(this) result(scale)
+       import :: rom_objective_contribution_closure_t, rp
+       class(rom_objective_contribution_closure_t), intent(in) :: this
+       real(kind=rp) :: scale
+     end function rom_objective_scale
+     pure function rom_objective_energy(this, state, viscous_quadratic, domain) result(value)
+       import :: rom_objective_contribution_closure_t, rp
+       class(rom_objective_contribution_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: state(:), viscous_quadratic(:,:), domain
+       real(kind=rp) :: value
+     end function rom_objective_energy
+     logical function rom_objective_inclusion(this)
+       import :: rom_objective_contribution_closure_t
+       class(rom_objective_contribution_closure_t), intent(in) :: this
+     end function rom_objective_inclusion
      subroutine rom_closure_operator_contribution(this, molecular, &
           explicit_linear, implicit_linear)
        import :: rom_linear_operator_closure_t, matrix_t

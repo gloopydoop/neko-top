@@ -8,7 +8,7 @@ module rom_eddy_viscosity
   use vector, only: vector_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
-  use rom_closure_contract, only: rom_linear_operator_closure_t, &
+  use rom_closure_contract, only: rom_objective_contribution_closure_t, &
        rom_closure_capabilities_t
   use json_module, only: json_file
   use json_utils, only: json_get_or_default
@@ -22,7 +22,7 @@ module rom_eddy_viscosity
 
   public :: rom_eddy_viscosity_closure_t
 
-  type, extends(rom_linear_operator_closure_t), public :: rom_eddy_viscosity_closure_t
+  type, extends(rom_objective_contribution_closure_t), public :: rom_eddy_viscosity_closure_t
      real(kind=rp), private :: requested_ratio = 0.0_rp
      real(kind=rp), private :: max_ratio = 20.0_rp
      real(kind=rp), private :: ratio = 0.0_rp
@@ -40,6 +40,9 @@ module rom_eddy_viscosity
      procedure, public :: maximum_scale => rom_eddy_viscosity_maximum_scale
      procedure, public :: calibration_error => rom_eddy_viscosity_calibration_error
      procedure, public :: includes_objective => rom_eddy_viscosity_includes_objective
+     procedure, public :: objective_energy => rom_eddy_viscosity_energy
+     procedure, public :: objective_quadratic_scale => &
+          rom_eddy_viscosity_objective_quadratic_scale
      procedure, public :: is_calibrated => rom_eddy_viscosity_is_calibrated
      procedure, public :: reset_calibration => &
           rom_eddy_viscosity_reset_calibration
@@ -48,8 +51,6 @@ module rom_eddy_viscosity
      procedure, public :: add_operator_contribution => &
           rom_eddy_viscosity_add_operator_contribution
      procedure, public :: energy => rom_eddy_viscosity_energy
-     procedure, public :: objective_quadratic_scale => &
-          rom_eddy_viscosity_objective_quadratic_scale
      procedure, public :: capabilities => rom_eddy_viscosity_capabilities
   end type rom_eddy_viscosity_closure_t
 

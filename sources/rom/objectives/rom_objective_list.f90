@@ -12,7 +12,7 @@ module rom_objective_list
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
+  use rom_closure_contract, only: rom_objective_contribution_closure_t
   use utils, only: neko_error
   implicit none
   private
@@ -141,12 +141,12 @@ module rom_objective_list
           enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
           cost_sum_aa, values)
        import :: rom_objective_t, matrix_t, vector_t, rp, &
-            rom_eddy_viscosity_closure_t, rom_objective_values_t
+            rom_objective_contribution_closure_t, rom_objective_values_t
        class(rom_objective_t), intent(inout) :: this
        type(matrix_t), intent(in) :: states
        real(kind=rp), intent(in) :: time_start, time_end, dt
        integer, intent(in) :: n_steps
-       type(rom_eddy_viscosity_closure_t), intent(in) :: eddy_viscosity
+       class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
        logical, intent(in) :: enriched
        type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
        type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
@@ -287,7 +287,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-    type(rom_eddy_viscosity_closure_t), intent(in) :: eddy_viscosity
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
@@ -892,7 +892,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-    type(rom_eddy_viscosity_closure_t), intent(in) :: eddy_viscosity
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient

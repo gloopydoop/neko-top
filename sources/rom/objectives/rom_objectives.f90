@@ -27,7 +27,7 @@ module rom_objectives
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
-  use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
+  use rom_closure_contract, only: rom_objective_contribution_closure_t
   use utils, only: neko_error
   implicit none
   private
@@ -1154,7 +1154,7 @@ contains
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-    type(rom_eddy_viscosity_closure_t), intent(in) :: eddy_viscosity
+       class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
@@ -1198,7 +1198,9 @@ contains
          call neko_error('ROM scalar mixing objective time window contains no timestep')
 
     call values%reset()
-    viscous_quadratic_scale = eddy_viscosity%objective_quadratic_scale()
+    viscous_quadratic_scale = 1.0_rp
+    if (present(eddy_viscosity)) viscous_quadratic_scale = &
+         eddy_viscosity%objective_quadratic_scale()
     running_gradient%x = 0.0_rp
     terminal_gradient%x = 0.0_rp
     if (enriched) then
@@ -1226,11 +1228,15 @@ contains
        if (this%has_viscous) then
           molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
                this%viscous_linear,this%viscous_quadratic,this%viscous_domain)
-          closure_cost = eddy_viscosity%energy(state%x, &
+          closure_cost = 0.0_rp
+          if (present(eddy_viscosity)) closure_cost = &
+               eddy_viscosity%objective_energy(state%x, &
                this%viscous_quadratic%x,this%viscous_domain)
           state_cost = molecular_cost
-          if (eddy_viscosity%includes_objective()) &
-               state_cost = state_cost+closure_cost
+          if (present(eddy_viscosity)) then
+             if (eddy_viscosity%includes_objective()) &
+                  state_cost = state_cost+closure_cost
+          end if
           call values%add('viscous_dissipation_molecular', &
                dt*viscous_time_weight*molecular_cost)
           call values%add('viscous_dissipation_closure', &

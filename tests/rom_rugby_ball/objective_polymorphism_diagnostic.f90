@@ -48,6 +48,13 @@ program objective_polymorphism_diagnostic
        abs(objectives%value(1)-4.0_rp) > 1.0e-14_rp .or. &
        abs(objectives%value(2)-4.0_rp) > 1.0e-14_rp) &
        call neko_error('polymorphic ROM objective evaluation was not dispatched per instance')
+  call objectives%evaluate_trajectory(states,0.0_rp,1.0_rp,0.5_rp,2, &
+       enriched=.false.,running_gradient=running,terminal_gradient=terminal, &
+       enriched_running_gradient=enriched_running, &
+       enriched_terminal_gradient=enriched_terminal,cost_sum_a=linear, &
+       cost_sum_aa=quadratic,values=values)
+  if (abs(values%objective-14.0_rp) > 1.0e-14_rp) &
+       call neko_error('ROM objective list required a closure when none was active')
   call objectives%get_log_headers(headers)
   call objectives%get_log_values(log_values)
   if (trim(headers(1)) == trim(headers(3)) .or. &
