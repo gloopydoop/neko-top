@@ -20,7 +20,7 @@ program rom_nonorthogonal_dictionary_diagnostic
        rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents, &
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
        rom_sensitivity_accumulate_initial_projection_cotangents, &
-       rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
+       rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents
   use rom_objectives, only: rom_objective_config_t
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
@@ -205,6 +205,7 @@ contains
     moments%new_state = 1.2_rp; moments%lambda = 0.6_rp
     viscous_first = 0.4_rp; viscous_second = 0.2_rp
     brinkman_first = 0.3_rp; brinkman_second = 0.5_rp
+    call objectives%configure_presence(.true.,.true.,.false.)
     call objectives%set_prepared_mask('viscous_dissipation',viscous_mask,1.0_rp)
     call objectives%set_prepared_mask('brinkman_dissipation',brinkman_mask,1.0_rp)
     call product%init(n); call product_two%init(n)
@@ -259,8 +260,9 @@ contains
                0.5_rp*basis%velocity_modes(c,1)%x(p))
        end do
     end do
-    call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-         basis,lift,moments,local_dt,0.9_rp,chi,objectives, &
+    call rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents( &
+         basis,lift,moments,local_dt,0.9_rp,chi,values,gradients,product)
+    call objectives%accumulate_adaptive_basis_cotangent(basis,lift,chi, &
          viscous_first,viscous_second,brinkman_first,brinkman_second, &
          values,gradients,product,product_two)
     do c = 1,3

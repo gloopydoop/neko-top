@@ -4493,3 +4493,21 @@ CPU build and focused `ROM_rugby_ball_objective_weight_diagnostic` and
 rank/revision checks, reduced-data reset, and PDE Brinkman workspace lifecycle.
 The polymorphic objective list, duplicate objective support, objective-owned
 sensitivity contributions, and final-source end-to-end comparisons remain open.
+
+## Objective-owned adaptive and direct sensitivity contributions
+
+The general sensitivity accumulator now asks the objective owner to add direct
+design-density and adaptive basis-cotangent contributions. The BDF1 implicit
+cotangent kernel contains only governing residual diffusion and Brinkman terms;
+its objective-specific mask loops were removed. The objective owner applies the
+same viscous/Brinkman masks to the existing replicated temporal moments. The
+existing mapped sensitivity signs and SEM gradient transpose are unchanged.
+
+CPU builds of the sensitivity correlation and nonorthogonal dictionary
+diagnostics pass. The correlation diagnostic passes its exact and rectangular
+projected-adjoint checks and the no-objectives residual-only density check. The
+nonorthogonal manufactured trajectory, objective, exact sensitivity, and
+maximum-coordinate BDF1 finite difference pass; maximum relative sensitivity
+FD error is `3.0570e-13`, unchanged tolerance. This does not complete the
+objective abstraction: moment storage and other driver/output APIs still name
+individual scientific objective kinds.

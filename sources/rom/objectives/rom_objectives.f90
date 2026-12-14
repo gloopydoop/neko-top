@@ -7,7 +7,8 @@ module rom_objectives
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
-       vector_cadd, vector_copy, vector_glsc2, vector_glsc3
+       vector_cadd, vector_copy, vector_glsc2, vector_glsc3, vector_cmult2, &
+       vector_add2
   use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST
   use device_math, only: device_copy
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -140,6 +141,10 @@ module rom_objectives
      procedure :: record_scalar_cache_hit => rom_objective_record_scalar_cache_hit
      procedure :: get_scalar_cache_hit => rom_objective_get_scalar_cache_hit
      procedure :: reset_scalar_cache_hit => rom_objective_reset_scalar_cache_hit
+     procedure :: accumulate_direct_design_density => &
+          rom_objective_accumulate_direct_design_density
+     procedure :: accumulate_adaptive_basis_cotangent => &
+          rom_objective_accumulate_adaptive_basis_cotangent
   end type rom_objective_config_t
 
   !> Supported unmapped design-volume constraint definition and algebra.
@@ -534,6 +539,120 @@ contains
     class(rom_objective_config_t), intent(inout) :: this
     this%scalar_cache_hit = 0.0_rp
   end subroutine rom_objective_reset_scalar_cache_hit
+
+  !> Add the direct design derivative of this functional to the spatial density.
+  !! The current Brinkman functional is the only supported design-dependent
+  !! objective; the generic sensitivity driver invokes this capability without
+  !! inspecting objective kinds.
+  subroutine rom_objective_accumulate_direct_design_density(this, basis, lift, &
+       cost_total, cost_sum_a, cost_sum_aa, density)
+    class(rom_objective_config_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: cost_total
+    type(vector_t), intent(in) :: cost_sum_a
+    type(vector_t), intent(inout) :: density
+    type(matrix_t), intent(in) :: cost_sum_aa
+    type(vector_t), pointer :: lift_square, direct, masked_direct, mode_sum
+    type(vector_t), pointer :: product, component_sum
+    integer :: n, r, lift_square_index, direct_index, masked_index
+    integer :: mode_sum_index, product_index, component_sum_index
+    integer :: i, j, c
+
+    if (.not. this%has_brinkman) return
+    n = density%size(); r = size(basis%velocity_modes,2)
+    if (n /= lift%velocity_vectors(1)%size() .or. cost_sum_a%size() /= r .or. &
+         cost_sum_aa%get_nrows() /= r .or. cost_sum_aa%get_ncols() /= r) &
+         call neko_error('Brinkman direct design derivative shape mismatch')
+    call neko_scratch_registry%request_vector(lift_square,lift_square_index,n,.true.)
+    call neko_scratch_registry%request_vector(direct,direct_index,n,.true.)
+    call neko_scratch_registry%request_vector(masked_direct,masked_index,n,.true.)
+    call neko_scratch_registry%request_vector(mode_sum,mode_sum_index,n,.true.)
+    call neko_scratch_registry%request_vector(product,product_index,n,.true.)
+    call neko_scratch_registry%request_vector(component_sum,component_sum_index,n,.true.)
+    call vector_vdot3(lift_square,lift%velocity_vectors(1),lift%velocity_vectors(2), &
+         lift%velocity_vectors(3),lift%velocity_vectors(1),lift%velocity_vectors(2), &
+         lift%velocity_vectors(3))
+    call vector_cmult2(direct,lift_square,cost_total)
+    do c = 1,3
+       mode_sum = 0.0_rp
+       do j = 1,r
+          call vector_add2s2(mode_sum,basis%velocity_modes(c,j),cost_sum_a%x(j))
+       end do
+       call vector_col3(component_sum,lift%velocity_vectors(c),mode_sum)
+       call vector_add2s2(direct,component_sum,2.0_rp)
+    end do
+    do j = 1,r
+       do c = 1,r
+          component_sum = 0.0_rp
+          call vector_col3(component_sum,basis%velocity_modes(1,j),basis%velocity_modes(1,c))
+          call vector_col3(product,basis%velocity_modes(2,j),basis%velocity_modes(2,c))
+          call vector_add2(component_sum,product)
+          call vector_col3(product,basis%velocity_modes(3,j),basis%velocity_modes(3,c))
+          call vector_add2(component_sum,product)
+          call vector_add2s2(direct,component_sum,cost_sum_aa%x(j,c))
+       end do
+    end do
+    call this%apply_brinkman_mask(direct,masked_direct)
+    call vector_cmult(masked_direct,0.5_rp/max(this%brinkman_domain,tiny(1.0_rp)))
+    call vector_add2(density,masked_direct)
+    call neko_scratch_registry%relinquish_vector([lift_square_index,direct_index, &
+         masked_index,mode_sum_index,product_index,component_sum_index])
+    nullify(lift_square,direct,masked_direct,mode_sum,product,component_sum)
+  end subroutine rom_objective_accumulate_direct_design_density
+
+  !> Add the objective terms of the adaptive velocity-basis cotangent.
+  !! Time integration and BDF residual contractions remain in the sensitivity
+  !! kernel; this owner applies each active functional's masks and moments.
+  subroutine rom_objective_accumulate_adaptive_basis_cotangent(this, basis, lift, &
+       chi, &
+       viscous_first, viscous_second, brinkman_first, brinkman_second, &
+       mode_value, mode_gradient, product, product_two)
+    class(rom_objective_config_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(vector_t), intent(in) :: chi
+    real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
+    real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
+    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
+    type(vector_t), intent(inout) :: product, product_two
+    integer :: r, i, j, c, d
+    r = size(basis%velocity_modes,2)
+    if (size(mode_value,1) /= 3 .or. size(mode_value,2) /= r .or. &
+         size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
+         size(mode_gradient,3) /= 3 .or. size(viscous_first) /= r .or. &
+         any(shape(viscous_second) /= [r,r]) .or. size(brinkman_first) /= r .or. &
+         any(shape(brinkman_second) /= [r,r])) &
+         call neko_error('objective adaptive basis cotangent dimensions are inconsistent')
+    if (this%has_viscous) then
+       do i = 1,r
+          do c = 1,3
+             do d = 1,3
+                call this%apply_viscous_mask(lift%gradient_vectors(c,d),product)
+                call vector_add2s2(mode_gradient(c,i,d),product,viscous_first(i))
+                do j = 1,r
+                   call this%apply_viscous_mask(basis%velocity_gradients(c,j,d),product)
+                   call vector_add2s2(mode_gradient(c,i,d),product,viscous_second(i,j))
+                end do
+             end do
+          end do
+       end do
+    end if
+    if (this%has_brinkman) then
+       do i = 1,r
+          do c = 1,3
+             call vector_col3(product,chi,lift%velocity_vectors(c))
+             call this%apply_brinkman_mask(product,product_two)
+             call vector_add2s2(mode_value(c,i),product_two,brinkman_first(i))
+             do j = 1,r
+                call vector_col3(product,chi,basis%velocity_modes(c,j))
+                call this%apply_brinkman_mask(product,product_two)
+                call vector_add2s2(mode_value(c,i),product_two,brinkman_second(i,j))
+             end do
+          end do
+       end do
+    end if
+  end subroutine rom_objective_accumulate_adaptive_basis_cotangent
 
   !> Assemble the objective-only Brinkman form for one mapped design.
   subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift)

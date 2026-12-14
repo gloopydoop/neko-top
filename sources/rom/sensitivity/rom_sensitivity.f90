@@ -10,7 +10,7 @@ module rom_sensitivity
   use rom_model, only: rom_model_t
   use rom_objectives, only: rom_objective_config_t, rom_objective_pullback_moments_t
   use matrix, only: matrix_t
-  use vector, only: vector_t, vector_ptr_t
+  use vector, only: vector_t
   use field, only: field_t
   use field_math, only: field_copy, field_add2s2
   use fluid_pnpn, only: fluid_pnpn_t
@@ -18,7 +18,7 @@ module rom_sensitivity
   use neko_ext, only: field_to_vector, vector_to_field
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, &
-       vector_cmult2, vector_vdot3, vector_copy, vector_cfill
+       vector_copy, vector_cfill
   use device, only: DEVICE_TO_HOST, HOST_TO_DEVICE
   use neko_config, only: NEKO_BCKND_DEVICE, NEKO_BCKND_XSMM
   use mxm_wrapper, only: mxm
@@ -39,9 +39,9 @@ module rom_sensitivity
   public :: rom_sensitivity_accumulate_bdf1_linear_mode_cotangents
   public :: rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents
   public :: rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents
+  public :: rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents
   public :: rom_sensitivity_accumulate_initial_projection_cotangents
   public :: rom_sensitivity_accumulate_initial_projection_from_fields
-  public :: rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
   public :: rom_sensitivity_apply_sem_gradient_transpose
   public :: rom_adaptive_sensitivity_options_t, rom_adaptive_sensitivity_timing_t
   public :: rom_sensitivity_add_adaptive_mode_density
@@ -409,9 +409,10 @@ contains
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
          basis,workspace%temporal_moments,options%dt,mode_value,mode_gradient,product)
     timing%velocity_mode_cotangent = real(MPI_WTIME(),rp)-started
-    call rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
+    call rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents( &
          basis,lift,workspace%temporal_moments,options%dt,options%nu,current_chi, &
-         objectives, &
+         mode_value,mode_gradient,product)
+    call objectives%accumulate_adaptive_basis_cotangent(basis,lift,current_chi, &
          workspace%objective_moments%viscous_first, &
          workspace%objective_moments%viscous_second, &
          workspace%objective_moments%brinkman_first, &
@@ -754,34 +755,25 @@ contains
     end do
   end subroutine rom_sensitivity_accumulate_initial_projection_from_fields
 
-  !> Accumulate BDF1 implicit diffusion/Brinkman and objective mode cotangents.
-  !! These spatial products are local; replicated temporal/objective moments
-  !! are consumed without an MPI reduction. The objective owner applies its
-  !! native-space masks directly into the caller's existing work vectors.
-  subroutine rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents( &
-       basis, lift, moments, dt, nu, chi, objectives, &
-       viscous_first, viscous_second, brinkman_first, brinkman_second, &
-       mode_value, mode_gradient, product, product_two)
+  !> Accumulate BDF1 residual diffusion and Brinkman mode cotangents.
+  !! These spatial products are local; replicated temporal moments require no
+  !! MPI reduction. Functional cotangents are added by their owners.
+  subroutine rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents( &
+       basis, lift, moments, dt, nu, chi, mode_value, mode_gradient, product)
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(rom_adaptive_bdf1_moments_t), intent(in) :: moments
     real(kind=rp), intent(in) :: dt, nu
     type(vector_t), intent(in) :: chi
-    type(rom_objective_config_t), intent(in) :: objectives
-    real(kind=rp), intent(in) :: viscous_first(:), viscous_second(:,:)
-    real(kind=rp), intent(in) :: brinkman_first(:), brinkman_second(:,:)
-    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
-    type(vector_t), intent(inout) :: product, product_two
+    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:), product
     integer :: r, i, j, c, d
 
     r = size(basis%velocity_modes,2)
     if (r < 1 .or. size(mode_value,1) /= 3 .or. size(mode_value,2) /= r .or. &
          size(mode_gradient,1) /= 3 .or. size(mode_gradient,2) /= r .or. &
          size(mode_gradient,3) /= 3 .or. any(shape(moments%new_state) /= [r,r]) .or. &
-         size(moments%lambda) /= r .or. any(shape(viscous_second) /= [r,r]) .or. &
-         any(shape(brinkman_second) /= [r,r]) .or. size(viscous_first) /= r .or. &
-         size(brinkman_first) /= r) call neko_error( &
-         'adaptive implicit/objective mode cotangent dimensions are inconsistent')
+         size(moments%lambda) /= r) call neko_error( &
+         'adaptive implicit residual cotangent dimensions are inconsistent')
     do i = 1,r
        do j = 1,r
           do c = 1,3
@@ -804,28 +796,7 @@ contains
           call vector_add2s2(mode_value(c,i),product,-dt*moments%lambda(i))
        end do
     end do
-    do i = 1,r
-       do c = 1,3
-          do d = 1,3
-             call objectives%apply_viscous_mask(lift%gradient_vectors(c,d),product)
-             call vector_add2s2(mode_gradient(c,i,d),product,viscous_first(i))
-             do j = 1,r
-                call objectives%apply_viscous_mask( &
-                     basis%velocity_gradients(c,j,d),product)
-                call vector_add2s2(mode_gradient(c,i,d),product,viscous_second(i,j))
-             end do
-          end do
-          call vector_col3(product,chi,lift%velocity_vectors(c))
-          call objectives%apply_brinkman_mask(product,product_two)
-          call vector_add2s2(mode_value(c,i),product_two,brinkman_first(i))
-          do j = 1,r
-             call vector_col3(product,chi,basis%velocity_modes(c,j))
-             call objectives%apply_brinkman_mask(product,product_two)
-             call vector_add2s2(mode_value(c,i),product_two,brinkman_second(i,j))
-          end do
-       end do
-    end do
-  end subroutine rom_sensitivity_accumulate_bdf1_implicit_objective_cotangents
+  end subroutine rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents
 
   !> Accumulate coefficient-space temporal sums and outer-product correlations.
   !! These ROM quantities are replicated on each rank and must not be reduced.
@@ -911,10 +882,9 @@ contains
     character(len=*), intent(in) :: source_name
     logical, intent(out) :: needs_adaptive_mode_pullback
     type(vector_t), intent(inout) :: density
-    type(vector_t), pointer :: lift_square, direct, masked_direct, product, component_sum
-    type(vector_ptr_t) :: mode_sum(3)
-    integer :: lift_square_index, direct_index, masked_direct_index, product_index
-    integer :: component_sum_index, mode_sum_index(3)
+    type(vector_t), pointer :: product, component_sum
+    integer :: product_index
+    integer :: component_sum_index
     integer :: i, j, c, r, e, n
     logical :: use_projected
 
@@ -952,43 +922,10 @@ contains
     end if
     if (density%size() /= n) call density%init(n)
     call vector_cmult(density, 0.0_rp)
-    mode_sum_index = 0
-    call neko_scratch_registry%request_vector(lift_square, lift_square_index, n, .true.)
-    call neko_scratch_registry%request_vector(direct, direct_index, n, .true.)
-    call neko_scratch_registry%request_vector(masked_direct, masked_direct_index, n, .true.)
     call neko_scratch_registry%request_vector(product, product_index, n, .true.)
     call neko_scratch_registry%request_vector(component_sum, component_sum_index, n, .true.)
-    call vector_vdot3(lift_square, lift%velocity_vectors(1), lift%velocity_vectors(2), &
-         lift%velocity_vectors(3), lift%velocity_vectors(1), lift%velocity_vectors(2), &
-         lift%velocity_vectors(3))
-    direct = 0.0_rp
-    if (objectives%includes_brinkman()) then
-       call vector_cmult2(direct, lift_square, cost_total)
-       do c = 1, 3
-          call neko_scratch_registry%request_vector(mode_sum(c)%ptr, mode_sum_index(c), n, .true.)
-          mode_sum(c)%ptr = 0.0_rp
-          do j = 1, r
-             call vector_add2s2(mode_sum(c)%ptr, basis%velocity_modes(c,j), cost_sum_a%x(j))
-          end do
-          call vector_col3(component_sum, lift%velocity_vectors(c), mode_sum(c)%ptr)
-          call vector_add2s2(direct, component_sum, 2.0_rp)
-       end do
-       do j = 1, r
-          do c = 1, r
-             component_sum = 0.0_rp
-             call vector_col3(component_sum, basis%velocity_modes(1,j), basis%velocity_modes(1,c))
-             call vector_col3(product, basis%velocity_modes(2,j), basis%velocity_modes(2,c))
-             call vector_add2(component_sum, product)
-             call vector_col3(product, basis%velocity_modes(3,j), basis%velocity_modes(3,c))
-             call vector_add2(component_sum, product)
-             call vector_add2s2(direct, component_sum, cost_sum_aa%x(j,c))
-          end do
-       end do
-       call objectives%apply_brinkman_mask(direct,masked_direct)
-       call vector_cmult(masked_direct, 0.5_rp / &
-            max(objectives%domain_value('brinkman_dissipation'), tiny(1.0_rp)))
-       density = masked_direct
-    end if
+    call objectives%accumulate_direct_design_density(basis,lift,cost_total, &
+         cost_sum_a,cost_sum_aa,density)
 
     if (use_projected) then
        do i = 1, e
@@ -1034,15 +971,8 @@ contains
        end do
     end if
 
-    do c = 1, 3
-       if (mode_sum_index(c) > 0) then
-          call neko_scratch_registry%relinquish_vector(mode_sum_index(c))
-          call mode_sum(c)%free()
-       end if
-    end do
-    call neko_scratch_registry%relinquish_vector([lift_square_index, direct_index, &
-         masked_direct_index, product_index, component_sum_index])
-    nullify(lift_square, direct, masked_direct, product, component_sum)
+    call neko_scratch_registry%relinquish_vector([product_index, component_sum_index])
+    nullify(product, component_sum)
   end subroutine rom_sensitivity_compute_density
 
   !> Pull a raw pointwise density back to design variables using native mapping.
