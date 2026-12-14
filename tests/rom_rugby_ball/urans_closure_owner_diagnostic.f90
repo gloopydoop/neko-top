@@ -227,12 +227,12 @@ program rom_urans_closure_owner_diagnostic
   end do
   call rom_operators_assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
        velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
-       nu_value,.false.,.false.,.false.,composed_linear,composed_constant, &
+       nu_value,.false.,.false.,composed_linear,composed_constant, &
        composed_implicit,composed_quadratic,scalar_diffusion_cache, &
        scalar_diffusion_lift_cache,cache_hit,molecular_full_stress=.true.)
   call rom_operators_assemble_forward_spatial(weights,velocity_modes,velocity_gradients, &
        velocity_modes,velocity_gradients,velocity_lift,spatial_lift%gradient_vectors, &
-       nu_value,.false.,.false.,.false.,expected_linear,expected_constant, &
+       nu_value,.false.,.false.,expected_linear,expected_constant, &
        expected_implicit,expected_quadratic,scalar_diffusion_cache, &
        scalar_diffusion_lift_cache,cache_hit)
   call rom_operators_assemble_molecular_full_stress(weights,velocity_gradients, &
