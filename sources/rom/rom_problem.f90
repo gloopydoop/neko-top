@@ -1648,11 +1648,13 @@ contains
                this%basis%velocity_modes,this%basis%test_velocity_modes, &
                this%lift%velocity_vectors,scalar_modes=this%basis%scalar_modes, &
                test_scalar_modes=this%basis%test_scalar_modes, &
-               scalar_lift=this%lift%scalar_vector)
+               scalar_lift=this%lift%scalar_vector, &
+               shared_trial_test_modes=shared_trial_test_modes)
        else
           call this%convection_gl%init(simulation%fluid%c_Xh,this%dealias_gl_order, &
                this%basis%velocity_modes,this%basis%test_velocity_modes, &
-               this%lift%velocity_vectors)
+               this%lift%velocity_vectors, &
+               shared_trial_test_modes=shared_trial_test_modes)
        end if
     end if
     call this%operators%prepare_fixed_metrics(this%basis,this%weights, &

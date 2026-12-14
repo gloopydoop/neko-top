@@ -263,3 +263,5 @@ ROM diagnostic aggregate build, operator-cache lifecycle, sensitivity density,
 and adaptive sensitivity smoke pass, with independent Terra review. The
 synthetic sensitivity fixture now initializes and frees basis representations
 through the owner lifecycle.
+
+Identical trial/test selections now share GL overintegration modes and gradients as well as GLL basis storage. `rom_overintegration_t` aliases only when the basis reports aliased trial/test spaces, equal ranks and non-constrained-enriched roles; otherwise it retains independent GL arrays. A focused CASE-backed diagnostic verifies shared pointer identity, independent storage and clean release. `ROM_rugby_ball_diagnostics` builds and the diagnostic passes on CPU. Device execution and end-to-end numerical equivalence remain unverified; §7 remains open for spatial staging lifetime/provenance review.
