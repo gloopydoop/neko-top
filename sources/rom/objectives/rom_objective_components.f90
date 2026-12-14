@@ -76,8 +76,6 @@ module rom_objective_components
   !! FOM definition and its independently allocated reduced coefficients.
   type, abstract, extends(rom_objective_t) :: rom_quadratic_objective_t
    contains
-     procedure :: accumulate_direct_density => rom_quadratic_direct_density
-     procedure :: accumulate_basis_cotangent => rom_quadratic_basis_cotangent
      procedure :: prepare_basis_cotangents => &
           rom_quadratic_prepare_basis_cotangents
   end type rom_quadratic_objective_t
@@ -88,6 +86,8 @@ module rom_objective_components
      procedure :: initialize => rom_viscous_initialize
      procedure :: assemble_operators => rom_viscous_assemble_operators
      procedure :: evaluate_trajectory => rom_viscous_evaluate_trajectory
+     procedure :: accumulate_direct_density => rom_viscous_no_direct_density
+     procedure :: accumulate_basis_cotangent => rom_viscous_basis_cotangent
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
@@ -96,6 +96,8 @@ module rom_objective_components
      procedure :: initialize => rom_brinkman_initialize
      procedure :: assemble_operators => rom_brinkman_assemble_operators
      procedure :: evaluate_trajectory => rom_brinkman_evaluate_trajectory
+     procedure :: accumulate_direct_density => rom_quadratic_direct_density
+     procedure :: accumulate_basis_cotangent => rom_brinkman_basis_cotangent
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
@@ -106,6 +108,8 @@ module rom_objective_components
      procedure :: initialize => rom_scalar_mixing_initialize
      procedure :: assemble_operators => rom_scalar_assemble_operators
      procedure :: evaluate_trajectory => rom_scalar_evaluate_trajectory
+     procedure :: accumulate_direct_density => rom_scalar_no_direct_density
+     procedure :: accumulate_basis_cotangent => rom_scalar_no_basis_cotangent
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
@@ -459,7 +463,7 @@ contains
 
   subroutine rom_quadratic_direct_density(this, basis, lift, cost_total, &
        cost_sum_a, cost_sum_aa, density)
-    class(rom_quadratic_objective_t), intent(in) :: this
+    class(rom_brinkman_objective_t), intent(in) :: this
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     real(kind=rp), intent(in) :: cost_total
@@ -476,18 +480,62 @@ contains
     end if
   end subroutine rom_quadratic_direct_density
 
-  subroutine rom_quadratic_basis_cotangent(this, basis, lift, chi, &
-       mode_value, mode_gradient, product, product_two)
-    class(rom_quadratic_objective_t), intent(in) :: this
+  subroutine rom_viscous_no_direct_density(this,basis,lift,cost_total, &
+       cost_sum_a,cost_sum_aa,density)
+    class(rom_viscous_objective_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: cost_total
+    type(vector_t), intent(in) :: cost_sum_a
+    type(matrix_t), intent(in) :: cost_sum_aa
+    type(vector_t), intent(inout) :: density
+  end subroutine rom_viscous_no_direct_density
+
+  subroutine rom_scalar_no_direct_density(this,basis,lift,cost_total, &
+       cost_sum_a,cost_sum_aa,density)
+    class(rom_scalar_mixing_objective_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    real(kind=rp), intent(in) :: cost_total
+    type(vector_t), intent(in) :: cost_sum_a
+    type(matrix_t), intent(in) :: cost_sum_aa
+    type(vector_t), intent(inout) :: density
+  end subroutine rom_scalar_no_direct_density
+
+  subroutine rom_scalar_no_basis_cotangent(this,basis,lift,chi,mode_value, &
+       mode_gradient,product,product_two)
+    class(rom_scalar_mixing_objective_t), intent(in) :: this
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     type(vector_t), intent(in) :: chi
-    type(vector_t), intent(inout) :: mode_value(:,:), mode_gradient(:,:,:)
-    type(vector_t), intent(inout) :: product, product_two
-    call this%functional%accumulate_adaptive_basis_cotangent(basis,lift,chi, &
-         this%basis_moments%first,this%basis_moments%second, &
-         mode_value,mode_gradient,product,product_two)
-  end subroutine rom_quadratic_basis_cotangent
+    type(vector_t), intent(inout) :: mode_value(:,:),mode_gradient(:,:,:)
+    type(vector_t), intent(inout) :: product,product_two
+  end subroutine rom_scalar_no_basis_cotangent
+
+  subroutine rom_viscous_basis_cotangent(this,basis,lift,chi,mode_value, &
+       mode_gradient,product,product_two)
+    class(rom_viscous_objective_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(vector_t), intent(in) :: chi
+    type(vector_t), intent(inout) :: mode_value(:,:),mode_gradient(:,:,:)
+    type(vector_t), intent(inout) :: product,product_two
+    call this%functional%accumulate_viscous_basis_cotangent(basis,lift, &
+         this%basis_moments%first,this%basis_moments%second,mode_gradient,product)
+  end subroutine rom_viscous_basis_cotangent
+
+  subroutine rom_brinkman_basis_cotangent(this,basis,lift,chi,mode_value, &
+       mode_gradient,product,product_two)
+    class(rom_brinkman_objective_t), intent(in) :: this
+    type(rom_basis_t), intent(in) :: basis
+    type(rom_lift_t), intent(in) :: lift
+    type(vector_t), intent(in) :: chi
+    type(vector_t), intent(inout) :: mode_value(:,:),mode_gradient(:,:,:)
+    type(vector_t), intent(inout) :: product,product_two
+    call this%functional%accumulate_brinkman_basis_cotangent(basis,lift,chi, &
+         this%basis_moments%first,this%basis_moments%second,mode_value, &
+         product,product_two)
+  end subroutine rom_brinkman_basis_cotangent
 
   subroutine rom_objective_prepare_masks(this, weights, n)
     class(rom_objective_t), intent(inout) :: this
