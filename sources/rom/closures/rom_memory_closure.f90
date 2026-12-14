@@ -100,9 +100,10 @@ contains
     character(len=:), allocatable :: recovery_type
     integer :: stream_rank
     if (.not. this%enabled) return
-    if (compatibility%spatial_closure_enabled .or. &
-         compatibility%urans_closure_enabled .or. &
-         compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+    if (compatibility%other_closures%diagnostic_fit_only .or. &
+         compatibility%other_closures%time_varying_reference .or. &
+         compatibility%other_closures%molecular_diffusion_correction) &
+         call neko_error( &
          'memory_closure is independent of spatial/URANS/eddy viscosity closures')
     call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
     if (trim(recovery_type) /= 'pod') &

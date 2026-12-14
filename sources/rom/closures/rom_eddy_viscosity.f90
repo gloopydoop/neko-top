@@ -123,6 +123,7 @@ contains
     capabilities%frozen_between_candidates = .true.
     capabilities%implicit_step_matrix = .true.
     capabilities%objective_contribution = this%contributes_to_objective
+    capabilities%molecular_diffusion_correction = .true.
     capabilities%exact_discrete_adjoint = .true.
     capabilities%projected_adjoint = .true.
     capabilities%streamed_recovery = .true.

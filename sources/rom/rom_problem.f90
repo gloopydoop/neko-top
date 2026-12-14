@@ -94,9 +94,9 @@ module rom_problem
      integer :: inner_iterations = 1
      logical :: forward_constrained_enriched = .false.
      logical :: experimental_algebraic = .false.
-     logical :: spatial_closure_enabled = .false.
-     logical :: spatial_closure_fd_check = .false.
-     logical :: urans_closure_enabled = .false.
+     logical :: closure_frozen_basis_only = .false.
+     logical :: closure_directional_fd_check = .false.
+     logical :: closure_time_varying_reference = .false.
      logical :: validate_full_order = .true.
      logical :: diagnostic_audit = .false.
      logical :: audit_exact_algebraic = .false.
@@ -347,10 +347,8 @@ contains
     class(problem_t), intent(in) :: problem
     type(rom_config_t) :: config
     type(rom_closure_compatibility_t) :: closure_compatibility
-    type(rom_closure_capabilities_t) :: closure_capabilities
     type(json_file) :: numerics_parameters
     logical :: variable_dt
-    logical :: has_spatial, has_urans
     integer :: time_order, polynomial_order
     integer :: stream_forward_rank, stream_adjoint_rank, stream_forward_stride
     integer :: stream_adjoint_stride, stream_forward_batch, stream_adjoint_batch
@@ -372,9 +370,6 @@ contains
     call this%closures%objective_contribution(this%objective_closure)
     call this%closures%auxiliary_state(this%auxiliary_closure)
     call this%closures%time_varying(this%time_varying_closure)
-    has_urans = associated(this%time_varying_closure)
-    call this%closures%capabilities(closure_capabilities)
-    has_spatial = closure_capabilities%diagnostic_fit_only
     closure_compatibility%basis_forward = config%basis_forward
     closure_compatibility%basis_adjoint = config%basis_adjoint
     closure_compatibility%formulation = config%formulation
@@ -383,13 +378,9 @@ contains
     closure_compatibility%time_scheme = config%time_scheme
     closure_compatibility%differentiate_basis = config%differentiate_basis
     closure_compatibility%diagnostic_audit = config%diagnostic_audit
-    closure_compatibility%spatial_closure_enabled = has_spatial
-    closure_compatibility%urans_closure_enabled = has_urans
     closure_compatibility%history_outer_iterations = config%history_outer_iterations
     closure_compatibility%inner_iterations = config%inner_iterations
     closure_compatibility%basis_forward_modes = config%basis_forward_modes
-    closure_compatibility%eddy_viscosity_ratio = &
-         this%closures%eddy_requested_scale()
     call this%closures%validate_configuration(closure_compatibility,parameters)
     this%basis%rank_forward = 0
     this%basis%rank_adjoint = 0
@@ -706,14 +697,14 @@ contains
     policy%inner_iterations = this%inner_iterations
     policy%forward_constrained_enriched = this%forward_constrained_enriched
     policy%experimental_algebraic = this%experimental_algebraic
-    policy%spatial_closure_enabled = .false.
     block
       type(rom_closure_capabilities_t) :: closure_capabilities
       call this%closures%capabilities(closure_capabilities)
-      policy%spatial_closure_enabled = closure_capabilities%diagnostic_fit_only
+      policy%closure_frozen_basis_only = closure_capabilities%frozen_basis_only
+      policy%closure_directional_fd_check = closure_capabilities%directional_fd_check
+      policy%closure_time_varying_reference = &
+           closure_capabilities%time_varying_reference
     end block
-    policy%spatial_closure_fd_check = this%closures%spatial_fd_check()
-    policy%urans_closure_enabled = associated(this%time_varying_closure)
     policy%validate_full_order = this%validate_full_order
     policy%diagnostic_audit = this%diagnostic_audit
     policy%audit_exact_algebraic = this%audit_exact_algebraic

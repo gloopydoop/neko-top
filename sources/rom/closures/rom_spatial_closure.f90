@@ -114,7 +114,7 @@ contains
     call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
     if (trim(recovery_type) /= 'pod') &
          call neko_error('spatial closure requires state_recovery.type=pod')
-    if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+    if (compatibility%other_closures%molecular_diffusion_correction) call neko_error( &
          'spatial POD closure cannot be combined with molecular eddy_viscosity')
   end subroutine rom_spatial_closure_validate_configuration
 
@@ -128,6 +128,8 @@ contains
     capabilities%overintegrated_quadrature = .true.
     capabilities%streamed_recovery = .true.
     capabilities%diagnostic_fit_only = .true.
+    capabilities%frozen_basis_only = .true.
+    capabilities%directional_fd_check = this%fd_check
   end subroutine rom_spatial_closure_capabilities
 
   subroutine rom_spatial_closure_configure(this, enabled, fd_check, relative_cutoff)

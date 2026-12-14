@@ -71,12 +71,15 @@ module rom_closure_contract
      logical :: auxiliary_state = .false.
      logical :: time_varying_reference = .false.
      logical :: objective_contribution = .false.
+     logical :: molecular_diffusion_correction = .false.
      logical :: exact_discrete_adjoint = .false.
      logical :: projected_adjoint = .false.
      logical :: adaptive_basis_transform = .false.
      logical :: overintegrated_quadrature = .false.
      logical :: streamed_recovery = .false.
      logical :: diagnostic_fit_only = .false.
+     logical :: frozen_basis_only = .false.
+     logical :: directional_fd_check = .false.
    contains
      procedure, public :: merge => rom_closure_capabilities_merge
   end type rom_closure_capabilities_t
@@ -90,12 +93,10 @@ module rom_closure_contract
      character(len=32) :: time_scheme = 'bdf1'
      logical :: differentiate_basis = .false.
      logical :: diagnostic_audit = .false.
-     logical :: spatial_closure_enabled = .false.
-     logical :: urans_closure_enabled = .false.
+     type(rom_closure_capabilities_t) :: other_closures
      integer :: history_outer_iterations = 1
      integer :: inner_iterations = 1
      integer :: basis_forward_modes = 0
-     real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
   end type rom_closure_compatibility_t
 
   abstract interface
@@ -231,6 +232,9 @@ contains
          item%time_varying_reference
     this%objective_contribution = this%objective_contribution .or. &
          item%objective_contribution
+    this%molecular_diffusion_correction = &
+         this%molecular_diffusion_correction .or. &
+         item%molecular_diffusion_correction
     this%exact_discrete_adjoint = this%exact_discrete_adjoint .and. &
          item%exact_discrete_adjoint
     this%projected_adjoint = this%projected_adjoint .and. item%projected_adjoint

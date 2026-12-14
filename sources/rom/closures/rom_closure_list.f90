@@ -59,7 +59,6 @@ module rom_closure_list
      procedure :: memory_history => rom_closure_list_memory_history
      procedure :: prepare_memory_runtime => rom_closure_list_prepare_memory_runtime
      procedure :: copy_memory_history_operator => rom_closure_list_copy_memory_history
-     procedure :: spatial_fd_check => rom_closure_list_spatial_fd_check
      procedure :: summary => rom_closure_list_summary
      procedure :: receive_reference => rom_closure_list_receive_reference
      procedure :: time_varying_ready => rom_closure_list_time_varying_ready
@@ -196,12 +195,24 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     type(rom_closure_compatibility_t), intent(in) :: compatibility
     type(json_file), intent(inout) :: parameters
-    integer :: i
+    type(rom_closure_compatibility_t) :: item_compatibility
+    type(rom_closure_capabilities_t) :: other_capabilities, item_capabilities
+    integer :: i, j
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
+       other_capabilities = rom_closure_capabilities_t()
+       do j = 1,size(this%items)
+          if (j == i) cycle
+          if (.not. allocated(this%items(j)%instance)) cycle
+          if (.not. this%items(j)%instance%is_active()) cycle
+          call this%items(j)%instance%capabilities(item_capabilities)
+          call other_capabilities%merge(item_capabilities)
+       end do
+       item_compatibility = compatibility
+       item_compatibility%other_closures = other_capabilities
        call this%items(i)%instance%validate_configuration( &
-            compatibility,parameters)
+            item_compatibility,parameters)
     end do
   end subroutine rom_closure_list_validate
 
@@ -503,20 +514,6 @@ contains
        end select
     end do
   end subroutine rom_closure_list_copy_memory_history
-
-  logical function rom_closure_list_spatial_fd_check(this)
-    class(rom_closure_list_t), intent(in) :: this
-    integer :: i
-    rom_closure_list_spatial_fd_check = .false.
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (closure => this%items(i)%instance)
-       type is (rom_spatial_closure_t)
-          rom_closure_list_spatial_fd_check = closure%uses_fd_check()
-       end select
-    end do
-  end function rom_closure_list_spatial_fd_check
 
   function rom_closure_list_summary(this) result(summary)
     class(rom_closure_list_t), intent(in) :: this

@@ -123,7 +123,7 @@ contains
          (trim(compatibility%basis_forward) == 'enriched' .and. &
          trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
          'URANS ROM closure currently supports only equal-space F:F or E:E bases')
-    if (compatibility%eddy_viscosity_ratio /= 0.0_rp) call neko_error( &
+    if (compatibility%other_closures%molecular_diffusion_correction) call neko_error( &
          'URANS ROM closure cannot be combined with legacy eddy_viscosity.ratio')
     if (this%objective_statistics == 'reference') call neko_error( &
          'URANS ROM reference objective requires trace_R and scalar variance '// &

@@ -355,9 +355,9 @@ contains
     end if
     call this%rom_problem%begin_basis_fd_diagnostic(saved_frozen)
     mode_count = 2
-    if (rom_policy%spatial_closure_enabled) mode_count = 1
+    if (rom_policy%closure_frozen_basis_only) mode_count = 1
     do mode = 1, mode_count
-       if (rom_policy%spatial_closure_enabled) then
+       if (rom_policy%closure_frozen_basis_only) then
           mode_name = 'closure_frozen'
           call this%rom_problem%end_basis_fd_diagnostic(saved_frozen)
        else if (mode == 1) then
@@ -645,7 +645,7 @@ contains
     ! A zero-inner-step URANS run is the reference ROM evaluation. Exercise
     ! its assembled, frozen-closure design derivative before writing the
     ! reference outputs; no MMA update or full-order probe is involved.
-    if (rom_policy%urans_closure_enabled .and. &
+    if (rom_policy%closure_time_varying_reference .and. &
          this%inner_iterations == 0 .and. iter == 1) then
        call taylor_direction%init(n)
        call vector_cfill(taylor_direction, 1.0_rp)
@@ -808,7 +808,7 @@ contains
        call this%mma%update(this%inner_counter, x, df0dx, fval, dfdx)
        this%mma_seconds = real(MPI_WTIME(), rp) - timer_start
        call rom_optimizer_check_finite_vector('MMA design candidate', x%x)
-       if (rom_policy%spatial_closure_fd_check .and. inner == 1) &
+       if (rom_policy%closure_directional_fd_check .and. inner == 1) &
             call rom_optimizer_lagged_fd(this, design, rom_outer, xold, x, &
             density, df0dx, rom_objective)
        if (this%diagnostic_audit .and. rom_policy%experimental_algebraic .and. inner == 1) &
