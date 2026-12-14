@@ -419,6 +419,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_objective_diagnostic
         ROM_rugby_ball_objective_weight_diagnostic
         ROM_rugby_ball_objective_polymorphism_diagnostic
+        ROM_rugby_ball_objective_definition_diagnostic
         ROM_rugby_ball_operator_cache_revision_diagnostic
         ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
         ROM_rugby_ball_sensitivity_correlation_diagnostic
