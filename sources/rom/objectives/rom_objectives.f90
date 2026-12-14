@@ -132,7 +132,12 @@ module rom_objectives
      procedure :: prepare_reduced_data => rom_objective_prepare_reduced_data
      procedure :: set_quadratic_terms => rom_objective_set_quadratic_terms
      procedure :: get_quadratic_terms => rom_objective_get_quadratic_terms
-     procedure :: evaluate_trajectory => rom_objective_evaluate_trajectory
+     procedure :: evaluate_viscous_trajectory => &
+          rom_objective_evaluate_viscous_trajectory
+     procedure :: evaluate_brinkman_trajectory => &
+          rom_objective_evaluate_brinkman_trajectory
+     procedure :: evaluate_scalar_trajectory => &
+          rom_objective_evaluate_scalar_trajectory
      procedure :: pullback_moments => rom_objective_pullback_moments
      procedure :: assemble_viscous_operators => &
           rom_objective_assemble_viscous_operators
@@ -1116,32 +1121,214 @@ contains
     end do
   end subroutine rom_objective_pullback_moments
 
-  !> Integrate the configured reduced objectives and assemble state gradients.
-  !! The problem driver owns trajectory/model lifecycle checks; this operation
-  !! owns time windows, temporary reduced vectors and gradient accumulation.
-  subroutine rom_objective_evaluate_trajectory(this, states, &
-       time_start, time_end, dt, n_steps, eddy_viscosity, enriched, &
-       running_gradient, terminal_gradient, enriched_running_gradient, &
-       enriched_terminal_gradient, cost_sum_a, cost_sum_aa, values)
+  !> Evaluate the viscous functional and its trial/test state derivatives.
+  subroutine rom_objective_evaluate_viscous_trajectory(this, states, time_start, &
+       time_end, dt, n_steps, eddy_viscosity, enriched, running_gradient, &
+       terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
+       cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
-       class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
     logical, intent(in) :: enriched
     type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
     type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
     type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
-    type(vector_t), pointer :: state, state_gradient, enriched_state_gradient
-    integer :: state_index, state_gradient_index, enriched_state_gradient_index
-    real(kind=rp) :: viscous_measure, brinkman_measure, scalar_measure
-    real(kind=rp) :: time_value, viscous_time_weight, brinkman_time_weight
-    real(kind=rp) :: scalar_time_weight, wv, wb, ws, viscous_quadratic_scale
-    real(kind=rp) :: molecular_cost, closure_cost, state_cost
-    integer :: step, i, j
+    type(vector_t), pointer :: state, gradient, enriched_gradient
+    integer :: state_index, gradient_index, enriched_gradient_index
+    integer :: step, n
+    real(kind=rp) :: measure, time_value, time_weight, weight
+    real(kind=rp) :: molecular_cost, closure_cost, state_cost, quadratic_scale
 
+    n = states%get_nrows()
+    call rom_objective_validate_evaluation(states,time_end,dt,n_steps, &
+         running_gradient,terminal_gradient,enriched,enriched_running_gradient)
+    call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
+         enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
+         enriched_gradient_index)
+    measure = functional_window_measure(this%viscous_start, &
+         min(this%viscous_end,time_end),time_start,dt,n_steps)
+    if (measure <= 0.0_rp) call neko_error( &
+         'ROM viscous objective time window contains no timestep')
+    call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,enriched)
+    call values%reset()
+    quadratic_scale = 1.0_rp
+    if (present(eddy_viscosity)) quadratic_scale = &
+         eddy_viscosity%objective_quadratic_scale()
+    do step = 1,n_steps
+       state%x = states%x(:,step+1)
+       time_value = time_start+real(step,rp)*dt
+       time_weight = rom_objective_time_weight(this%viscous_start, &
+            this%viscous_end,time_value,measure,dt)
+       weight = time_weight*this%viscous_weight
+       molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
+            this%viscous_linear,this%viscous_quadratic,this%viscous_domain)
+       closure_cost = 0.0_rp
+       if (present(eddy_viscosity)) closure_cost = eddy_viscosity%objective_energy( &
+            state%x,this%viscous_quadratic%x,this%viscous_domain)
+       state_cost = molecular_cost
+       if (present(eddy_viscosity)) then
+          if (eddy_viscosity%includes_objective()) state_cost = state_cost+closure_cost
+       end if
+       call values%add('viscous_dissipation_molecular',dt*time_weight*molecular_cost)
+       call values%add('viscous_dissipation_closure',dt*time_weight*closure_cost)
+       call values%add('viscous_dissipation',dt*time_weight*state_cost)
+       values%objective = values%objective+dt*weight*state_cost
+       call rom_quadratic_gradient(state%x,this%viscous_linear%x, &
+            this%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
+            gradient%x,quadratic_scale)
+       if (enriched) then
+          call rom_quadratic_gradient(state%x,this%enriched_viscous_linear%x, &
+               this%enriched_viscous_cross%x, &
+               max(this%viscous_domain,tiny(1.0_rp)),enriched_gradient%x, &
+               quadratic_scale)
+          call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
+               n_steps,enriched_running_gradient,enriched_terminal_gradient)
+       end if
+       call rom_objective_accumulate_gradient(gradient,weight,dt,step,n_steps, &
+            running_gradient,terminal_gradient)
+    end do
+    call rom_scratch_evaluation_end(state_index,gradient_index, &
+         enriched_gradient_index,enriched,state,gradient,enriched_gradient)
+  end subroutine rom_objective_evaluate_viscous_trajectory
+
+  !> Evaluate Brinkman dissipation, retaining its direct-design moments.
+  subroutine rom_objective_evaluate_brinkman_trajectory(this, states, time_start, &
+       time_end, dt, n_steps, enriched, running_gradient, terminal_gradient, &
+       enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
+       cost_sum_aa, values)
+    class(rom_objective_config_t), intent(in) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start, time_end, dt
+    integer, intent(in) :: n_steps
+    logical, intent(in) :: enriched
+    type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
+    type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
+    type(matrix_t), intent(inout) :: cost_sum_aa
+    type(rom_objective_values_t), intent(out) :: values
+    type(vector_t), pointer :: state, gradient, enriched_gradient
+    integer :: state_index, gradient_index, enriched_gradient_index
+    integer :: step, n
+    real(kind=rp) :: measure, time_value, time_weight, weight, state_cost
+
+    n = states%get_nrows()
+    call rom_objective_validate_evaluation(states,time_end,dt,n_steps, &
+         running_gradient,terminal_gradient,enriched,enriched_running_gradient)
+    call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
+         enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
+         enriched_gradient_index)
+    measure = functional_window_measure(this%brinkman_start, &
+         min(this%brinkman_end,time_end),time_start,dt,n_steps)
+    if (measure <= 0.0_rp) call neko_error( &
+         'ROM Brinkman objective time window contains no timestep')
+    call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,enriched)
+    call values%reset()
+    do step = 1,n_steps
+       state%x = states%x(:,step+1)
+       time_value = time_start+real(step,rp)*dt
+       time_weight = rom_objective_time_weight(this%brinkman_start, &
+            this%brinkman_end,time_value,measure,dt)
+       weight = time_weight*this%brinkman_weight
+       state_cost = rom_quadratic_value(state,this%brinkman_constant, &
+            this%brinkman_linear,this%brinkman_quadratic,this%brinkman_domain)
+       call values%add('brinkman_dissipation',dt*time_weight*state_cost)
+       values%objective = values%objective+dt*weight*state_cost
+       call rom_quadratic_gradient(state%x,this%brinkman_linear%x, &
+            this%brinkman_quadratic%x,this%brinkman_domain,gradient%x)
+       if (enriched) then
+          call rom_quadratic_gradient(state%x,this%enriched_brinkman_linear%x, &
+               this%enriched_brinkman_cross%x,this%brinkman_domain, &
+               enriched_gradient%x)
+          call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
+               n_steps,enriched_running_gradient,enriched_terminal_gradient)
+       end if
+       call rom_objective_accumulate_gradient(gradient,weight,dt,step,n_steps, &
+            running_gradient,terminal_gradient)
+       cost_sum_a%x = cost_sum_a%x+dt*weight*state%x
+       call rom_accumulate_outer_product(cost_sum_aa,state,dt*weight)
+       values%cost_total = values%cost_total+dt*weight
+    end do
+    call rom_scratch_evaluation_end(state_index,gradient_index, &
+         enriched_gradient_index,enriched,state,gradient,enriched_gradient)
+  end subroutine rom_objective_evaluate_brinkman_trajectory
+
+  !> Evaluate scalar mixing and its trial/test state derivatives.
+  subroutine rom_objective_evaluate_scalar_trajectory(this, states, time_start, &
+       time_end, dt, n_steps, enriched, running_gradient, terminal_gradient, &
+       enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
+       cost_sum_aa, values)
+    class(rom_objective_config_t), intent(in) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start, time_end, dt
+    integer, intent(in) :: n_steps
+    logical, intent(in) :: enriched
+    type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
+    type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
+    type(matrix_t), intent(inout) :: cost_sum_aa
+    type(rom_objective_values_t), intent(out) :: values
+    type(vector_t), pointer :: state, gradient, enriched_gradient
+    integer :: state_index, gradient_index, enriched_gradient_index
+    integer :: step, n
+    real(kind=rp) :: measure, time_value, time_weight, weight, state_cost
+
+    n = states%get_nrows()
+    call rom_objective_validate_evaluation(states,time_end,dt,n_steps, &
+         running_gradient,terminal_gradient,enriched,enriched_running_gradient)
+    call rom_scratch_evaluation_begin(n,enriched_running_gradient%get_nrows(), &
+         enriched,state,state_index,gradient,gradient_index,enriched_gradient, &
+         enriched_gradient_index)
+    measure = functional_window_measure(this%scalar_mixing_start, &
+         min(this%scalar_mixing_end,time_end),time_start,dt,n_steps)
+    if (measure <= 0.0_rp) call neko_error( &
+         'ROM scalar mixing objective time window contains no timestep')
+    call rom_objective_evaluation_reset(running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,enriched)
+    call values%reset()
+    do step = 1,n_steps
+       state%x = states%x(:,step+1)
+       time_value = time_start+real(step,rp)*dt
+       time_weight = rom_objective_time_weight(this%scalar_mixing_start, &
+            this%scalar_mixing_end,time_value,measure,dt)
+       weight = time_weight*this%scalar_mixing_weight
+       state_cost = rom_quadratic_value(state,this%scalar_mixing_constant%x(1), &
+            this%scalar_mixing_linear,this%scalar_mixing_quadratic, &
+            this%scalar_mixing_domain)
+       call values%add('scalar_mixing',dt*time_weight*state_cost)
+       values%objective = values%objective+dt*weight*state_cost
+       call rom_quadratic_gradient(state%x,this%scalar_mixing_linear%x, &
+            this%scalar_mixing_quadratic%x, &
+            max(this%scalar_mixing_domain,tiny(1.0_rp)),gradient%x)
+       if (enriched) then
+          call rom_quadratic_gradient(state%x,this%enriched_scalar_mixing_linear%x, &
+               this%enriched_scalar_mixing_cross%x, &
+               max(this%scalar_mixing_domain,tiny(1.0_rp)),enriched_gradient%x)
+          call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
+               n_steps,enriched_running_gradient,enriched_terminal_gradient)
+       end if
+       call rom_objective_accumulate_gradient(gradient,weight,dt,step,n_steps, &
+            running_gradient,terminal_gradient)
+    end do
+    call rom_scratch_evaluation_end(state_index,gradient_index, &
+         enriched_gradient_index,enriched,state,gradient,enriched_gradient)
+  end subroutine rom_objective_evaluate_scalar_trajectory
+
+  subroutine rom_objective_validate_evaluation(states,time_end,dt,n_steps, &
+       running_gradient,terminal_gradient,enriched,enriched_running_gradient)
+    type(matrix_t), intent(in) :: states,running_gradient,enriched_running_gradient
+    type(vector_t), intent(in) :: terminal_gradient
+    real(kind=rp), intent(in) :: time_end,dt
+    integer, intent(in) :: n_steps
+    logical, intent(in) :: enriched
     if (dt <= 0.0_rp .or. n_steps < 1 .or. size(states%x,2) < n_steps+1 .or. &
          running_gradient%get_nrows() /= size(states%x,1) .or. &
          running_gradient%get_ncols() < n_steps .or. &
@@ -1151,149 +1338,67 @@ contains
        if (enriched_running_gradient%get_ncols() < n_steps) &
             call neko_error('ROM enriched objective gradient storage is unavailable')
     end if
-    call neko_scratch_registry%request_vector(state, state_index, size(states%x,1), .true.)
-    call neko_scratch_registry%request_vector(state_gradient, state_gradient_index, &
-         size(states%x,1), .true.)
-    nullify(enriched_state_gradient)
-    if (enriched) call neko_scratch_registry%request_vector(enriched_state_gradient, &
-         enriched_state_gradient_index, enriched_running_gradient%get_nrows(), .true.)
-    viscous_measure = functional_window_measure(this%viscous_start, &
-         min(this%viscous_end,time_end),time_start,dt,n_steps)
-    brinkman_measure = functional_window_measure(this%brinkman_start, &
-         min(this%brinkman_end,time_end),time_start,dt,n_steps)
-    scalar_measure = functional_window_measure(this%scalar_mixing_start, &
-         min(this%scalar_mixing_end,time_end),time_start,dt,n_steps)
-    if (this%has_viscous .and. viscous_measure <= 0.0_rp) &
-         call neko_error('ROM viscous objective time window contains no timestep')
-    if (this%has_brinkman .and. brinkman_measure <= 0.0_rp) &
-         call neko_error('ROM Brinkman objective time window contains no timestep')
-    if (this%has_scalar_mixing .and. scalar_measure <= 0.0_rp) &
-         call neko_error('ROM scalar mixing objective time window contains no timestep')
+  end subroutine rom_objective_validate_evaluation
 
-    call values%reset()
-    viscous_quadratic_scale = 1.0_rp
-    if (present(eddy_viscosity)) viscous_quadratic_scale = &
-         eddy_viscosity%objective_quadratic_scale()
-    running_gradient%x = 0.0_rp
-    terminal_gradient%x = 0.0_rp
+  subroutine rom_scratch_evaluation_begin(n,ne,enriched,state,state_index, &
+       gradient,gradient_index,enriched_gradient,enriched_gradient_index)
+    integer, intent(in) :: n,ne
+    logical, intent(in) :: enriched
+    type(vector_t), pointer, intent(out) :: state,gradient,enriched_gradient
+    integer, intent(out) :: state_index,gradient_index,enriched_gradient_index
+    call neko_scratch_registry%request_vector(state,state_index,n,.true.)
+    call neko_scratch_registry%request_vector(gradient,gradient_index,n,.true.)
+    nullify(enriched_gradient)
+    enriched_gradient_index = -1
+    if (enriched) call neko_scratch_registry%request_vector( &
+         enriched_gradient,enriched_gradient_index,ne,.true.)
+  end subroutine rom_scratch_evaluation_begin
+
+  subroutine rom_objective_evaluation_reset(running,terminal,enriched_running, &
+       enriched_terminal,cost_a,cost_aa,enriched)
+    type(matrix_t), intent(inout) :: running,enriched_running,cost_aa
+    type(vector_t), intent(inout) :: terminal,enriched_terminal,cost_a
+    logical, intent(in) :: enriched
+    running%x = 0.0_rp; terminal%x = 0.0_rp
+    cost_a%x = 0.0_rp; cost_aa%x = 0.0_rp
     if (enriched) then
-       enriched_running_gradient%x = 0.0_rp
-       enriched_terminal_gradient%x = 0.0_rp
+       enriched_running%x = 0.0_rp
+       enriched_terminal%x = 0.0_rp
     end if
-    cost_sum_a%x = 0.0_rp
-    cost_sum_aa%x = 0.0_rp
+  end subroutine rom_objective_evaluation_reset
 
-    do step = 1,n_steps
-       state%x = states%x(:,step+1)
-       time_value = time_start+real(step,rp)*dt
-       viscous_time_weight = 0.0_rp
-       brinkman_time_weight = 0.0_rp
-       scalar_time_weight = 0.0_rp
-       if (this%has_viscous) viscous_time_weight = rom_objective_time_weight( &
-            this%viscous_start,this%viscous_end,time_value,viscous_measure,dt)
-       if (this%has_brinkman) brinkman_time_weight = rom_objective_time_weight( &
-            this%brinkman_start,this%brinkman_end,time_value,brinkman_measure,dt)
-       if (this%has_scalar_mixing) scalar_time_weight = rom_objective_time_weight( &
-            this%scalar_mixing_start,this%scalar_mixing_end,time_value,scalar_measure,dt)
-       wv = viscous_time_weight*this%viscous_weight
-       wb = brinkman_time_weight*this%brinkman_weight
-       ws = scalar_time_weight*this%scalar_mixing_weight
-       if (this%has_viscous) then
-          molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
-               this%viscous_linear,this%viscous_quadratic,this%viscous_domain)
-          closure_cost = 0.0_rp
-          if (present(eddy_viscosity)) closure_cost = &
-               eddy_viscosity%objective_energy(state%x, &
-               this%viscous_quadratic%x,this%viscous_domain)
-          state_cost = molecular_cost
-          if (present(eddy_viscosity)) then
-             if (eddy_viscosity%includes_objective()) &
-                  state_cost = state_cost+closure_cost
-          end if
-          call values%add('viscous_dissipation_molecular', &
-               dt*viscous_time_weight*molecular_cost)
-          call values%add('viscous_dissipation_closure', &
-               dt*viscous_time_weight*closure_cost)
-          call values%add('viscous_dissipation',dt*viscous_time_weight*state_cost)
-          values%objective = values%objective+dt*wv*state_cost
-          call rom_quadratic_gradient(state%x,this%viscous_linear%x, &
-               this%viscous_quadratic%x,max(this%viscous_domain,tiny(1.0_rp)), &
-               state_gradient%x,viscous_quadratic_scale)
-          if (enriched) then
-             call rom_quadratic_gradient(state%x,this%enriched_viscous_linear%x, &
-                  this%enriched_viscous_cross%x, &
-                  max(this%viscous_domain,tiny(1.0_rp)),enriched_state_gradient%x, &
-                  viscous_quadratic_scale)
-             if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
-                  enriched_running_gradient%x(:,step+1)+wv*enriched_state_gradient%x
-             if (step == n_steps) enriched_terminal_gradient%x = &
-                  enriched_terminal_gradient%x+dt*wv*enriched_state_gradient%x
-          end if
-          if (step < n_steps) running_gradient%x(:,step+1) = &
-               running_gradient%x(:,step+1)+wv*state_gradient%x
-          if (step == n_steps) terminal_gradient%x = &
-               terminal_gradient%x+dt*wv*state_gradient%x
-       end if
-       if (this%has_brinkman) then
-          state_cost = rom_quadratic_value(state,this%brinkman_constant, &
-               this%brinkman_linear,this%brinkman_quadratic, &
-               this%brinkman_domain)
-          call values%add('brinkman_dissipation', &
-               dt*brinkman_time_weight*state_cost)
-          values%objective = values%objective+dt*wb*state_cost
-          call rom_quadratic_gradient(state%x,this%brinkman_linear%x, &
-               this%brinkman_quadratic%x,this%brinkman_domain,state_gradient%x)
-          if (enriched) then
-             call rom_quadratic_gradient(state%x, &
-                  this%enriched_brinkman_linear%x, &
-                  this%enriched_brinkman_cross%x, &
-                  this%brinkman_domain,enriched_state_gradient%x)
-             if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
-                  enriched_running_gradient%x(:,step+1)+wb*enriched_state_gradient%x
-             if (step == n_steps) enriched_terminal_gradient%x = &
-                  enriched_terminal_gradient%x+dt*wb*enriched_state_gradient%x
-          end if
-          if (step < n_steps) running_gradient%x(:,step+1) = &
-               running_gradient%x(:,step+1)+wb*state_gradient%x
-          if (step == n_steps) terminal_gradient%x = &
-               terminal_gradient%x+dt*wb*state_gradient%x
-          cost_sum_a%x = cost_sum_a%x+dt*wb*state%x
-          do j = 1,state%size()
-             do i = 1,state%size()
-                cost_sum_aa%x(i,j) = cost_sum_aa%x(i,j)+dt*wb*state%x(i)*state%x(j)
-             end do
-          end do
-          values%cost_total = values%cost_total+dt*wb
-       end if
-       if (this%has_scalar_mixing) then
-          state_cost = rom_quadratic_value(state, &
-               this%scalar_mixing_constant%x(1),this%scalar_mixing_linear, &
-               this%scalar_mixing_quadratic,this%scalar_mixing_domain)
-          call values%add('scalar_mixing',dt*scalar_time_weight*state_cost)
-          values%objective = values%objective+dt*ws*state_cost
-          call rom_quadratic_gradient(state%x,this%scalar_mixing_linear%x, &
-               this%scalar_mixing_quadratic%x, &
-               max(this%scalar_mixing_domain,tiny(1.0_rp)),state_gradient%x)
-          if (enriched) then
-             call rom_quadratic_gradient(state%x, &
-                  this%enriched_scalar_mixing_linear%x, &
-                  this%enriched_scalar_mixing_cross%x, &
-                  max(this%scalar_mixing_domain,tiny(1.0_rp)),enriched_state_gradient%x)
-             if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
-                  enriched_running_gradient%x(:,step+1)+ws*enriched_state_gradient%x
-             if (step == n_steps) enriched_terminal_gradient%x = &
-                  enriched_terminal_gradient%x+dt*ws*enriched_state_gradient%x
-          end if
-          if (step < n_steps) running_gradient%x(:,step+1) = &
-               running_gradient%x(:,step+1)+ws*state_gradient%x
-          if (step == n_steps) terminal_gradient%x = &
-               terminal_gradient%x+dt*ws*state_gradient%x
-       end if
+  subroutine rom_objective_accumulate_gradient(gradient,weight,dt,step,n_steps, &
+       running,terminal)
+    type(vector_t), intent(in) :: gradient
+    real(kind=rp), intent(in) :: weight,dt
+    integer, intent(in) :: step,n_steps
+    type(matrix_t), intent(inout) :: running
+    type(vector_t), intent(inout) :: terminal
+    if (step < n_steps) running%x(:,step+1) = running%x(:,step+1)+weight*gradient%x
+    if (step == n_steps) terminal%x = terminal%x+dt*weight*gradient%x
+  end subroutine rom_objective_accumulate_gradient
+
+  subroutine rom_accumulate_outer_product(matrix,state,scale)
+    type(matrix_t), intent(inout) :: matrix
+    type(vector_t), intent(in) :: state
+    real(kind=rp), intent(in) :: scale
+    integer :: i,j
+    do j=1,state%size()
+       do i=1,state%size()
+          matrix%x(i,j) = matrix%x(i,j)+scale*state%x(i)*state%x(j)
+       end do
     end do
-    call neko_scratch_registry%relinquish_vector([state_index, state_gradient_index])
-    if (enriched) call neko_scratch_registry%relinquish_vector(enriched_state_gradient_index)
-    nullify(state, state_gradient, enriched_state_gradient)
-  end subroutine rom_objective_evaluate_trajectory
+  end subroutine rom_accumulate_outer_product
+
+  subroutine rom_scratch_evaluation_end(state_index,gradient_index, &
+       enriched_gradient_index,enriched,state,gradient,enriched_gradient)
+    integer, intent(in) :: state_index,gradient_index,enriched_gradient_index
+    logical, intent(in) :: enriched
+    type(vector_t), pointer, intent(inout) :: state,gradient,enriched_gradient
+    call neko_scratch_registry%relinquish_vector([state_index,gradient_index])
+    if (enriched) call neko_scratch_registry%relinquish_vector(enriched_gradient_index)
+    nullify(state,gradient,enriched_gradient)
+  end subroutine rom_scratch_evaluation_end
 
   !> Assemble all terms of the spatial-lift viscous objective.
   !!

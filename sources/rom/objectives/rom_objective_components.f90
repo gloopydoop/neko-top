@@ -76,7 +76,6 @@ module rom_objective_components
   !! FOM definition and its independently allocated reduced coefficients.
   type, abstract, extends(rom_objective_t) :: rom_quadratic_objective_t
    contains
-     procedure :: evaluate_trajectory => rom_quadratic_evaluate_trajectory
      procedure :: accumulate_direct_density => rom_quadratic_direct_density
      procedure :: accumulate_basis_cotangent => rom_quadratic_basis_cotangent
      procedure :: prepare_basis_cotangents => &
@@ -88,6 +87,7 @@ module rom_objective_components
      procedure :: kind => rom_viscous_kind
      procedure :: initialize => rom_viscous_initialize
      procedure :: assemble_operators => rom_viscous_assemble_operators
+     procedure :: evaluate_trajectory => rom_viscous_evaluate_trajectory
   end type rom_viscous_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
@@ -95,6 +95,7 @@ module rom_objective_components
      procedure :: kind => rom_brinkman_kind
      procedure :: initialize => rom_brinkman_initialize
      procedure :: assemble_operators => rom_brinkman_assemble_operators
+     procedure :: evaluate_trajectory => rom_brinkman_evaluate_trajectory
      procedure :: assemble_design_dependent => &
           rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
@@ -104,6 +105,7 @@ module rom_objective_components
      procedure :: kind => rom_scalar_mixing_kind
      procedure :: initialize => rom_scalar_mixing_initialize
      procedure :: assemble_operators => rom_scalar_assemble_operators
+     procedure :: evaluate_trajectory => rom_scalar_evaluate_trajectory
      procedure :: requires_scalar_state => rom_scalar_requires_state
      procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
@@ -246,6 +248,69 @@ contains
     call this%functional%assemble_scalar_operators(operators,basis,weights, &
          lift,constrained_enriched)
   end subroutine rom_scalar_assemble_operators
+
+  subroutine rom_viscous_evaluate_trajectory(this, states, time_start, time_end, &
+       dt, n_steps, eddy_viscosity, enriched, running_gradient, &
+       terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
+       cost_sum_a, cost_sum_aa, values)
+    class(rom_viscous_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start,time_end,dt
+    integer, intent(in) :: n_steps
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
+    logical, intent(in) :: enriched
+    type(matrix_t), intent(inout) :: running_gradient,enriched_running_gradient
+    type(vector_t), intent(inout) :: terminal_gradient,enriched_terminal_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
+    type(matrix_t), intent(inout) :: cost_sum_aa
+    type(rom_objective_values_t), intent(out) :: values
+    call this%functional%evaluate_viscous_trajectory(states,time_start,time_end, &
+         dt,n_steps,eddy_viscosity,enriched,running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,values)
+  end subroutine rom_viscous_evaluate_trajectory
+
+  subroutine rom_brinkman_evaluate_trajectory(this, states, time_start, time_end, &
+       dt, n_steps, eddy_viscosity, enriched, running_gradient, &
+       terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
+       cost_sum_a, cost_sum_aa, values)
+    class(rom_brinkman_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start,time_end,dt
+    integer, intent(in) :: n_steps
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
+    logical, intent(in) :: enriched
+    type(matrix_t), intent(inout) :: running_gradient,enriched_running_gradient
+    type(vector_t), intent(inout) :: terminal_gradient,enriched_terminal_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
+    type(matrix_t), intent(inout) :: cost_sum_aa
+    type(rom_objective_values_t), intent(out) :: values
+    call this%functional%evaluate_brinkman_trajectory(states,time_start,time_end, &
+         dt,n_steps,enriched,running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,values)
+  end subroutine rom_brinkman_evaluate_trajectory
+
+  subroutine rom_scalar_evaluate_trajectory(this, states, time_start, time_end, &
+       dt, n_steps, eddy_viscosity, enriched, running_gradient, &
+       terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
+       cost_sum_a, cost_sum_aa, values)
+    class(rom_scalar_mixing_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start,time_end,dt
+    integer, intent(in) :: n_steps
+    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
+    logical, intent(in) :: enriched
+    type(matrix_t), intent(inout) :: running_gradient,enriched_running_gradient
+    type(vector_t), intent(inout) :: terminal_gradient,enriched_terminal_gradient
+    type(vector_t), intent(inout) :: cost_sum_a
+    type(matrix_t), intent(inout) :: cost_sum_aa
+    type(rom_objective_values_t), intent(out) :: values
+    call this%functional%evaluate_scalar_trajectory(states,time_start,time_end, &
+         dt,n_steps,enriched,running_gradient,terminal_gradient, &
+         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
+         cost_sum_aa,values)
+  end subroutine rom_scalar_evaluate_trajectory
 
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this
@@ -391,26 +456,6 @@ contains
          this%functional%window_start(this%kind())
   end function rom_objective_get_window_start
 
-  subroutine rom_quadratic_evaluate_trajectory(this, states, time_start, time_end, &
-       dt, n_steps, eddy_viscosity, enriched, running_gradient, terminal_gradient, &
-       enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
-       cost_sum_aa, values)
-    class(rom_quadratic_objective_t), intent(inout) :: this
-    type(matrix_t), intent(in) :: states
-    real(kind=rp), intent(in) :: time_start, time_end, dt
-    integer, intent(in) :: n_steps
-    class(rom_objective_contribution_closure_t), optional, intent(in) :: eddy_viscosity
-    logical, intent(in) :: enriched
-    type(matrix_t), intent(inout) :: running_gradient, enriched_running_gradient
-    type(vector_t), intent(inout) :: terminal_gradient, enriched_terminal_gradient
-    type(vector_t), intent(inout) :: cost_sum_a
-    type(matrix_t), intent(inout) :: cost_sum_aa
-    type(rom_objective_values_t), intent(out) :: values
-    call this%functional%evaluate_trajectory(states,time_start,time_end,dt,n_steps, &
-         eddy_viscosity,enriched,running_gradient,terminal_gradient, &
-         enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
-         cost_sum_aa,values)
-  end subroutine rom_quadratic_evaluate_trajectory
 
   subroutine rom_quadratic_direct_density(this, basis, lift, cost_total, &
        cost_sum_a, cost_sum_aa, density)
