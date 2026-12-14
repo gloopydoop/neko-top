@@ -4731,10 +4731,10 @@ syntax; the candidate CASE used the current canonical syntax. The two had the
 same 0.05-second horizon, ten-step forward and adjoint windows, direct-POD
 projection, enriched forward/adjoint selections, three objective definitions
 with the same masks and weights, and one outer/five inner optimizer iterations.
-The archived CASE defaults requested adjoint stream 80 and produced no E:E
-snapshots; setting that stream index to 1 in both isolated CASE copies made
-them match the known working MPMD protocol. No repository CASE or baseline was
-changed.
+The original CASE uses adjoint snapshot stride 80 for its 15-second horizon.
+That stride yields no adjoint samples in a shortened ten-step run, so both
+isolated CASE copies used stride 1 to provide the same ten snapshots. No
+repository CASE or baseline was changed.
 
 - Frozen build: clean CMake configuration in the detached worktree followed
   by `cmake --build build --target ROM_low_Re_mini -j4` — PASS. All language
@@ -4757,4 +4757,5 @@ changed.
   admissibility warning in both runs. These results establish parity for the
   controlled engineering fixture; they do not establish scientific
   admissibility or cover other basis/projection configurations. The initial
-  stream-80 attempts are excluded from the passing comparison.
+  shortened-horizon attempts with stride 80 are excluded from the passing
+  comparison.
