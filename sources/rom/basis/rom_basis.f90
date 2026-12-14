@@ -1262,36 +1262,22 @@ contains
     solve_count = 0
     call this%save_reference(n)
     call this%transformer%set_reference_design(chi_field, tau, n)
-    select type (transformer => this%transformer)
-    type is (rom_vector_potential_basis_transform_t)
-       if (.not. present(fluid)) call neko_error( &
-            'vector-potential reference capture requires a Pn/Pn fluid')
-       if (present(fluid)) then
-          if (this%reference_test_uses_trial) then
-             call transformer%prepare_reference(fluid, &
-                  this%reference_velocity_modes,this%reference_velocity_modes, &
-                  weights,construction_seconds,solve_count)
-          else
-             call transformer%prepare_reference(fluid, &
-                  this%reference_velocity_modes,this%reference_test_velocity_modes, &
-                  weights,construction_seconds,solve_count)
-          end if
-       end if
-    class default
-       continue
-    end select
+    if (this%reference_test_uses_trial) then
+       call this%transformer%prepare_reference_modes(fluid, &
+            this%reference_velocity_modes,this%reference_velocity_modes, &
+            weights,construction_seconds,solve_count)
+    else
+       call this%transformer%prepare_reference_modes(fluid, &
+            this%reference_velocity_modes,this%reference_test_velocity_modes, &
+            weights,construction_seconds,solve_count)
+    end if
   end subroutine rom_basis_capture_adaptive_reference
 
   !> Release basis snapshots and every transform cache tied to that snapshot.
   subroutine rom_basis_free_adaptive_reference(this)
     class(rom_basis_t), intent(inout) :: this
     if (allocated(this%transformer)) then
-       select type (transformer => this%transformer)
-    type is (rom_vector_potential_basis_transform_t)
-       call transformer%free_reference()
-    class default
-       continue
-       end select
+       call this%transformer%free_reference_modes()
        call this%transformer%free_reference_design()
     end if
     call this%free_reference()

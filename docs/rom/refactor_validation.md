@@ -43,6 +43,22 @@ The closure-owner diagnostic now exercises this configuration-derived path.
 - The case-backed diagnostic was not successfully run in this shell context;
   validation remains UNVERIFIED pending the established case harness.
 
+## Transformation-owned velocity operations (2026-12-14)
+
+The transformation contract now dispatches velocity-column preparation,
+velocity cotangent pullback, design pullback factors, and reference-cache
+preparation/cleanup through the selected transform object. Projected and
+vector-potential transforms override their operations; the basis no longer
+branches on the concrete transform type for reference setup or teardown. The
+projection and vector-potential low-level numerical routines and compatibility
+gates remain unchanged.
+
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j2` — exit 0,
+  complete CPU diagnostics aggregate.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_basis_transform_contract_diagnostic` — PASS; algebraic JVP/VJP relative error `3.4694e-18`.
+- Projected and vector-potential tangent/transpose pairing — UNVERIFIED; the
+  vector-potential diagnostic requires a CASE and trial-basis fixture.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

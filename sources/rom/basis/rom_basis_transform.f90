@@ -37,6 +37,8 @@ module rom_basis_transform
      procedure :: free_reference_design => rom_transform_free_reference_design
      procedure :: prepare_candidate_design => rom_transform_prepare_candidate_design
      procedure :: prepare_pullback_factors => rom_transform_prepare_pullback_factors
+     procedure :: prepare_reference_modes => rom_transform_prepare_reference_modes
+     procedure :: free_reference_modes => rom_transform_free_reference_modes
      procedure(rom_transform_apply), deferred :: apply
      procedure(rom_transform_pullback), deferred :: pullback
      procedure :: apply_velocity_column => rom_transform_apply_velocity_column
@@ -56,12 +58,20 @@ module rom_basis_transform
   end type rom_algebraic_basis_transform_t
 
   type, extends(rom_algebraic_basis_transform_t) :: rom_projected_basis_transform_t
+   contains
+     procedure :: apply_velocity_column => rom_projected_apply_velocity_column
+     procedure :: pullback_velocity_column => rom_projected_pullback_velocity_column
   end type rom_projected_basis_transform_t
 
   type, extends(rom_algebraic_basis_transform_t) :: rom_vector_potential_basis_transform_t
      type(rom_vector_potential_t) :: potential
      integer, allocatable :: forward_map(:), test_map(:)
    contains
+     procedure :: prepare_pullback_factors => rom_vp_prepare_pullback_factors
+     procedure :: apply_velocity_column => rom_vp_apply_velocity_column
+     procedure :: pullback_velocity_column => rom_vp_pullback_velocity_column
+     procedure :: prepare_reference_modes => rom_vp_prepare_reference_modes
+     procedure :: free_reference_modes => rom_vp_free_reference_modes
      procedure :: prepare_reference => rom_vp_prepare_reference
      procedure :: free_reference => rom_vp_free_reference
   end type rom_vector_potential_basis_transform_t
@@ -89,8 +99,8 @@ module rom_basis_transform
 contains
 
   !> Prepare the pointwise factors used by adaptive design transposes.
-  !! The common inverse-square factor is tau/(1+tau*chi)^2; the optional
-  !! vector-potential factor is D_reference/D_candidate - 1.
+  !! The common inverse-square factor is tau/(1+tau*chi)^2. Concrete
+  !! transformations add any method-specific derivative factors.
   subroutine rom_transform_prepare_pullback_factors(this, chi, tau, candidate_D, &
        inverse_candidate_D2, product, transform_factor)
     class(rom_basis_transform_t), intent(in) :: this
@@ -111,20 +121,43 @@ contains
     inverse_candidate_D2 = 1.0_rp
     call vector_invcol2(inverse_candidate_D2,product)
     call vector_cmult(inverse_candidate_D2,tau)
-    select type (this)
-    type is (rom_vector_potential_basis_transform_t)
-       if (.not. present(transform_factor)) call neko_error( &
-            'vector-potential pullback factors require a transform workspace')
-       if (transform_factor%size() /= chi%size() .or. &
-            this%reference_D%size() /= chi%size()) call neko_error( &
-            'vector-potential pullback reference size mismatch')
-       call vector_copy(transform_factor,this%reference_D)
-       call vector_invcol2(transform_factor,candidate_D)
-       call vector_cadd(transform_factor,-1.0_rp)
-    class default
-       if (present(transform_factor)) transform_factor = 0.0_rp
-    end select
+    if (present(transform_factor)) transform_factor = 0.0_rp
   end subroutine rom_transform_prepare_pullback_factors
+
+  subroutine rom_vp_prepare_pullback_factors(this, chi, tau, candidate_D, &
+       inverse_candidate_D2, product, transform_factor)
+    class(rom_vector_potential_basis_transform_t), intent(in) :: this
+    type(vector_t), intent(in) :: chi
+    real(kind=rp), intent(in) :: tau
+    type(vector_t), intent(inout) :: candidate_D, inverse_candidate_D2, product
+    type(vector_t), intent(inout), optional :: transform_factor
+    call rom_transform_prepare_pullback_factors(this,chi,tau,candidate_D, &
+         inverse_candidate_D2,product)
+    if (.not. present(transform_factor)) call neko_error( &
+         'vector-potential pullback factors require a transform workspace')
+    if (transform_factor%size() /= chi%size() .or. &
+         this%reference_D%size() /= chi%size()) call neko_error( &
+         'vector-potential pullback reference size mismatch')
+    call vector_copy(transform_factor,this%reference_D)
+    call vector_invcol2(transform_factor,candidate_D)
+    call vector_cadd(transform_factor,-1.0_rp)
+  end subroutine rom_vp_prepare_pullback_factors
+
+  !> Default transforms need no spatial reference cache beyond reference_D.
+  subroutine rom_transform_prepare_reference_modes(this, fluid, forward_modes, &
+       test_modes, weights, construction_seconds, solve_count)
+    class(rom_basis_transform_t), intent(inout) :: this
+    class(*), intent(inout), optional :: fluid
+    type(vector_t), intent(in) :: forward_modes(:,:), test_modes(:,:), weights
+    real(kind=rp), intent(out) :: construction_seconds
+    integer, intent(out) :: solve_count
+    construction_seconds = 0.0_rp
+    solve_count = 0
+  end subroutine rom_transform_prepare_reference_modes
+
+  subroutine rom_transform_free_reference_modes(this)
+    class(rom_basis_transform_t), intent(inout) :: this
+  end subroutine rom_transform_free_reference_modes
 
   !> Form the candidate design factors consumed by a basis transformation.
   !! The optional factor is used by vector-potential maps, whose Poisson
@@ -378,12 +411,35 @@ contains
     deallocate(unique_modes)
   end subroutine rom_vp_prepare_reference
 
+  subroutine rom_vp_prepare_reference_modes(this, fluid, forward_modes, &
+       test_modes, weights, construction_seconds, solve_count)
+    class(rom_vector_potential_basis_transform_t), intent(inout) :: this
+    class(*), intent(inout), optional :: fluid
+    type(vector_t), intent(in) :: forward_modes(:,:), test_modes(:,:), weights
+    real(kind=rp), intent(out) :: construction_seconds
+    integer, intent(out) :: solve_count
+    if (.not. present(fluid)) call neko_error( &
+         'vector-potential reference preparation requires a Pn/Pn fluid')
+    select type (fluid_in => fluid)
+    type is (fluid_pnpn_t)
+       call rom_vp_prepare_reference(this,fluid_in,forward_modes,test_modes, &
+            weights,construction_seconds,solve_count)
+    class default
+       call neko_error('vector-potential reference preparation requires a Pn/Pn fluid')
+    end select
+  end subroutine rom_vp_prepare_reference_modes
+
   subroutine rom_vp_free_reference(this)
     class(rom_vector_potential_basis_transform_t), intent(inout) :: this
     call this%potential%free()
     if (allocated(this%forward_map)) deallocate(this%forward_map)
     if (allocated(this%test_map)) deallocate(this%test_map)
   end subroutine rom_vp_free_reference
+
+  subroutine rom_vp_free_reference_modes(this)
+    class(rom_vector_potential_basis_transform_t), intent(inout) :: this
+    call rom_vp_free_reference(this)
+  end subroutine rom_vp_free_reference_modes
 
   logical function rom_vp_velocity_modes_equal(left, right)
     type(vector_t), intent(in) :: left(3), right(3)
@@ -441,66 +497,91 @@ contains
     integer, intent(in), optional :: mode_index
     logical, intent(in), optional :: test_mode
     integer :: c
-    integer :: iterations
-    real(kind=rp) :: residual
-    logical :: converged
-
-    select type (this)
-    type is (rom_vector_potential_basis_transform_t)
-       if (.not. present(mode_index)) call neko_error( &
-            'vector-potential transform has no reference mode index')
-       if (present(test_mode)) then
-          if (test_mode) then
-             if (.not. allocated(this%test_map)) call neko_error( &
-                  'vector-potential test map is not prepared')
-             call this%potential%apply(this%test_map(mode_index), factor, correction)
-          else
-             if (.not. allocated(this%forward_map)) call neko_error( &
-                  'vector-potential forward map is not prepared')
-             call this%potential%apply(this%forward_map(mode_index), factor, correction)
-          end if
-       else
-          if (.not. allocated(this%forward_map)) call neko_error( &
-               'vector-potential forward map is not prepared')
-          call this%potential%apply(this%forward_map(mode_index), factor, correction)
-       end if
-       do c = 1, 3
-          call vector_copy(active_mode(c), reference_mode(c))
-          call vector_add2(active_mode(c), correction(c))
-       end do
-       return
-    class default
-       continue
-    end select
-
     do c = 1, 3
        call this%apply(reference_mode(c), factor, active_mode(c))
     end do
-    select type (this)
-    type is (rom_projected_basis_transform_t)
-       if (.not. project_column) return
-    class default
-       return
-    end select
+  end subroutine rom_transform_apply_velocity_column
 
+  subroutine rom_projected_apply_velocity_column(this, fluid, reference_mode, &
+       factor, active_mode, admissibility_tolerance, project_column, &
+       u, v, w, correction, mode_index, test_mode)
+    class(rom_projected_basis_transform_t), intent(inout) :: this
+    class(*), intent(inout), optional :: fluid
+    type(vector_t), intent(in) :: reference_mode(3), factor
+    type(vector_t), intent(inout) :: active_mode(3)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: project_column
+    type(field_t), intent(inout) :: u, v, w
+    type(vector_t), intent(inout) :: correction(3)
+    integer, intent(in), optional :: mode_index
+    logical, intent(in), optional :: test_mode
+    integer :: iterations
+    real(kind=rp) :: residual
+    logical :: converged
+    if (.not. project_column) then
+       call rom_transform_apply_velocity_column(this,fluid,reference_mode, &
+            factor,active_mode,admissibility_tolerance,project_column,u,v,w, &
+            correction,mode_index,test_mode)
+       return
+    end if
     if (.not. present(fluid)) call neko_error( &
          'projected ROM transform has no fluid context')
     select type (fluid_in => fluid)
     type is (fluid_pnpn_t)
-    call vector_to_field(u, active_mode(1))
-    call vector_to_field(v, active_mode(2))
-    call vector_to_field(w, active_mode(3))
-    call rom_project_velocity_column(fluid_in, u, v, w, residual, &
-         iterations=iterations, converged=converged)
-    if (residual > admissibility_tolerance .or. .not. converged) call neko_error( &
-         'adaptive ROM candidate mode failed the weak-continuity gate')
-    call field_to_vector(active_mode(1), u)
-    call field_to_vector(active_mode(2), v)
-    call field_to_vector(active_mode(3), w)
+       call rom_transform_apply_velocity_column(this,fluid,reference_mode, &
+            factor,active_mode,admissibility_tolerance,.false.,u,v,w, &
+            correction,mode_index,test_mode)
+       call vector_to_field(u,active_mode(1))
+       call vector_to_field(v,active_mode(2))
+       call vector_to_field(w,active_mode(3))
+       call rom_project_velocity_column(fluid_in,u,v,w,residual, &
+            iterations=iterations,converged=converged)
+       if (residual > admissibility_tolerance .or. .not. converged) call neko_error( &
+            'adaptive ROM candidate mode failed the weak-continuity gate')
+       call field_to_vector(active_mode(1),u)
+       call field_to_vector(active_mode(2),v)
+       call field_to_vector(active_mode(3),w)
     class default
        call neko_error('projected ROM transform requires a Pn/Pn fluid')
     end select
-  end subroutine rom_transform_apply_velocity_column
+  end subroutine rom_projected_apply_velocity_column
+
+  subroutine rom_vp_apply_velocity_column(this, fluid, reference_mode, factor, &
+       active_mode, admissibility_tolerance, project_column, u, v, w, correction, &
+       mode_index, test_mode)
+    class(rom_vector_potential_basis_transform_t), intent(inout) :: this
+    class(*), intent(inout), optional :: fluid
+    type(vector_t), intent(in) :: reference_mode(3), factor
+    type(vector_t), intent(inout) :: active_mode(3), correction(3)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: project_column
+    type(field_t), intent(inout) :: u, v, w
+    integer, intent(in), optional :: mode_index
+    logical, intent(in), optional :: test_mode
+    integer :: mode
+    logical :: is_test
+    if (.not. present(mode_index)) call neko_error( &
+         'vector-potential transform has no reference mode index')
+    mode = mode_index
+    is_test = .false.
+    if (present(test_mode)) is_test = test_mode
+    if (is_test) then
+       if (.not. allocated(this%test_map)) call neko_error( &
+            'vector-potential test map is not prepared')
+       call this%potential%apply(this%test_map(mode),factor,correction)
+    else
+       if (.not. allocated(this%forward_map)) call neko_error( &
+            'vector-potential forward map is not prepared')
+       call this%potential%apply(this%forward_map(mode),factor,correction)
+    end if
+    block
+      integer :: c
+      do c = 1,3
+         call vector_copy(active_mode(c),reference_mode(c))
+         call vector_add2(active_mode(c),correction(c))
+      end do
+    end block
+  end subroutine rom_vp_apply_velocity_column
 
   !> Reverse the selected velocity transform after the spatial derivative
   !! transpose has produced the three component cotangents.
@@ -523,44 +604,6 @@ contains
     real(kind=rp), intent(in) :: admissibility_tolerance
     logical, intent(in) :: unweight_density
     integer :: c
-    real(kind=rp) :: residual
-    logical :: converged
-
-    select type (this)
-    type is (rom_projected_basis_transform_t)
-       call rom_project_velocity_cotangent(fluid, cot_x, cot_y, cot_z, &
-            residual, converged=converged)
-       if (residual > admissibility_tolerance .or. .not. converged) call neko_error( &
-            'adaptive mode pullback projection failed its continuity gate')
-    class default
-       continue
-    end select
-
-    select type (this)
-    type is (rom_vector_potential_basis_transform_t)
-       if (.not. present(mode_index)) call neko_error( &
-            'vector-potential transform has no reference mode index')
-       if (.not. allocated(this%forward_map)) call neko_error( &
-            'vector-potential forward map is not prepared')
-       if (.not. present(factor_cotangent)) call neko_error( &
-            'vector-potential transform has no pullback cotangent workspace')
-       if (.not. associated(factor_cotangent)) call neko_error( &
-            'vector-potential transform has an unassociated pullback workspace')
-       call field_to_vector(correction_cotangent(1), cot_x)
-       call field_to_vector(correction_cotangent(2), cot_y)
-       call field_to_vector(correction_cotangent(3), cot_z)
-       factor_cotangent = 0.0_rp
-       call this%potential%pullback(this%forward_map(mode_index), factor, &
-            correction_cotangent, factor_cotangent)
-       call vector_col3(total, factor_cotangent, inverse_candidate_D2)
-       call vector_col3(total, total, this%reference_D)
-       call vector_invcol2(total, weights)
-       call vector_add2s2(density, total, -1.0_rp)
-       return
-    class default
-       continue
-    end select
-
     do c = 1, 3
        select case (c)
        case (1); call field_to_vector(mode_cotangent, cot_x)
@@ -572,6 +615,70 @@ contains
             total, density, unweight_density)
     end do
   end subroutine rom_transform_pullback_velocity_column
+
+  subroutine rom_projected_pullback_velocity_column(this, fluid, reference_mode, &
+       factor, inverse_candidate_D2, weights, work_a, work_b, total, density, &
+       mode_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
+       correction_cotangent, admissibility_tolerance, unweight_density, mode_index)
+    class(rom_projected_basis_transform_t), intent(in) :: this
+    type(fluid_pnpn_t), target, intent(inout) :: fluid
+    type(vector_t), intent(in) :: reference_mode(3), factor
+    type(vector_t), intent(in) :: inverse_candidate_D2, weights
+    type(vector_t), intent(inout) :: work_a, work_b, total, density, mode_cotangent
+    type(field_t), intent(inout) :: cot_x, cot_y, cot_z
+    type(vector_t), pointer, intent(inout), optional :: factor_cotangent
+    type(vector_t), intent(inout) :: correction_cotangent(3)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: unweight_density
+    integer, intent(in), optional :: mode_index
+    real(kind=rp) :: residual
+    logical :: converged
+    call rom_project_velocity_cotangent(fluid,cot_x,cot_y,cot_z,residual, &
+         converged=converged)
+    if (residual > admissibility_tolerance .or. .not. converged) call neko_error( &
+         'adaptive mode pullback projection failed its continuity gate')
+    call rom_transform_pullback_velocity_column(this,fluid,reference_mode,factor, &
+         inverse_candidate_D2,weights,work_a,work_b,total,density,mode_cotangent, &
+         cot_x,cot_y,cot_z,factor_cotangent,correction_cotangent, &
+         admissibility_tolerance,unweight_density,mode_index)
+  end subroutine rom_projected_pullback_velocity_column
+
+  subroutine rom_vp_pullback_velocity_column(this, fluid, reference_mode, factor, &
+       inverse_candidate_D2, weights, work_a, work_b, total, density, &
+       mode_cotangent, cot_x, cot_y, cot_z, factor_cotangent, &
+       correction_cotangent, admissibility_tolerance, unweight_density, mode_index)
+    class(rom_vector_potential_basis_transform_t), intent(in) :: this
+    type(fluid_pnpn_t), target, intent(inout) :: fluid
+    type(vector_t), intent(in) :: reference_mode(3), factor
+    type(vector_t), intent(in) :: inverse_candidate_D2, weights
+    type(vector_t), intent(inout) :: work_a, work_b, total, density, mode_cotangent
+    type(field_t), intent(inout) :: cot_x, cot_y, cot_z
+    type(vector_t), pointer, intent(inout), optional :: factor_cotangent
+    type(vector_t), intent(inout) :: correction_cotangent(3)
+    real(kind=rp), intent(in) :: admissibility_tolerance
+    logical, intent(in) :: unweight_density
+    integer, intent(in), optional :: mode_index
+    integer :: mode
+    if (.not. present(mode_index)) call neko_error( &
+         'vector-potential transform has no reference mode index')
+    if (.not. allocated(this%forward_map)) call neko_error( &
+         'vector-potential forward map is not prepared')
+    if (.not. present(factor_cotangent)) call neko_error( &
+         'vector-potential transform has no pullback cotangent workspace')
+    if (.not. associated(factor_cotangent)) call neko_error( &
+         'vector-potential transform has an unassociated pullback workspace')
+    mode = mode_index
+    call field_to_vector(correction_cotangent(1),cot_x)
+    call field_to_vector(correction_cotangent(2),cot_y)
+    call field_to_vector(correction_cotangent(3),cot_z)
+    factor_cotangent = 0.0_rp
+    call this%potential%pullback(this%forward_map(mode),factor, &
+         correction_cotangent,factor_cotangent)
+    call vector_col3(total,factor_cotangent,inverse_candidate_D2)
+    call vector_col3(total,total,this%reference_D)
+    call vector_invcol2(total,weights)
+    call vector_add2s2(density,total,-1.0_rp)
+  end subroutine rom_vp_pullback_velocity_column
 
   subroutine rom_none_apply(this, reference_mode, factor, active_mode)
     class(rom_none_basis_transform_t), intent(in) :: this
