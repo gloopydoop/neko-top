@@ -1879,18 +1879,10 @@ contains
          this%adjoint_local_operator_assembly_seconds = &
          this%adjoint_local_operator_assembly_seconds + test_seconds
     timer_start = real(MPI_WTIME(),rp)
-    call this%objectives%assemble_brinkman(this%weights,mapped, &
-         this%basis,this%lift)
+    call this%objectives%assemble_design_dependent(this%weights,mapped, &
+         this%basis,this%lift,this%forward_constrained_enriched)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    if (this%forward_constrained_enriched) then
-       timer_start = real(MPI_WTIME(),rp)
-       call this%objectives%assemble_enriched_brinkman(this%weights, &
-            mapped,this%basis,this%lift)
-       this%objective_operator_assembly_seconds = &
-            this%objective_operator_assembly_seconds + &
-            real(MPI_WTIME(),rp) - timer_start
-    end if
     if (present(volume)) then
        ! The production volume constraint integrates the unfiltered design
        ! variable, not the mapped Brinkman coefficient used by the PDE.

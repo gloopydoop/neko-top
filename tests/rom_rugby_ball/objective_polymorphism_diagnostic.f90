@@ -4,6 +4,8 @@ program objective_polymorphism_diagnostic
   use vector, only: vector_t
   use rom_objective_list, only: rom_objective_list_t, rom_objective_t
   use rom_objectives, only: rom_objective_values_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use manufactured_rom_objective, only: manufactured_objective_t
   use utils, only: neko_error
@@ -12,6 +14,9 @@ program objective_polymorphism_diagnostic
   type(rom_objective_list_t) :: objectives
   class(rom_objective_t), allocatable :: first, second
   type(rom_eddy_viscosity_closure_t) :: eddy_viscosity
+  type(rom_basis_t) :: basis
+  type(rom_lift_t) :: lift
+  type(vector_t) :: weights, mapped
   type(matrix_t) :: states, running, enriched_running, quadratic
   type(vector_t) :: terminal, enriched_terminal, linear
   type(rom_objective_values_t) :: values, result_values, result_weights
@@ -30,6 +35,7 @@ program objective_polymorphism_diagnostic
   end select
   call objectives%append(first)
   call objectives%append(second)
+  call objectives%assemble_design_dependent(weights,mapped,basis,lift,.false.)
   if (allocated(first) .or. allocated(second) .or. objectives%size() /= 2) &
        call neko_error('ROM objective list did not take ownership of appended instances')
 

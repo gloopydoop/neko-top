@@ -45,9 +45,8 @@ module rom_objective_list
      procedure :: free_masks => rom_objective_free_masks
      procedure :: invalidate_cache => rom_objective_invalidate_cache
      procedure :: assemble_operators => rom_objective_assemble_operators
-     procedure :: assemble_brinkman => rom_objective_assemble_brinkman
-     procedure :: assemble_enriched_brinkman => &
-          rom_objective_assemble_enriched_brinkman
+     procedure :: assemble_design_dependent => &
+          rom_objective_assemble_design_dependent
      procedure(rom_objective_evaluate_if), deferred :: evaluate_trajectory
      procedure(rom_objective_direct_if), deferred :: accumulate_direct_density
      procedure(rom_objective_basis_if), deferred :: accumulate_basis_cotangent
@@ -71,6 +70,8 @@ module rom_objective_list
   type, extends(rom_quadratic_objective_t) :: rom_brinkman_objective_t
    contains
      procedure :: kind => rom_brinkman_kind
+     procedure :: assemble_design_dependent => &
+          rom_brinkman_assemble_design_dependent
   end type rom_brinkman_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_scalar_mixing_objective_t
@@ -124,9 +125,8 @@ module rom_objective_list
      procedure :: prepare_masks => rom_objective_list_prepare_masks
      procedure :: free_masks => rom_objective_list_free_masks
      procedure :: assemble_operators => rom_objective_list_assemble_operators
-     procedure :: assemble_brinkman => rom_objective_list_assemble_brinkman
-     procedure :: assemble_enriched_brinkman => &
-          rom_objective_list_assemble_enriched_brinkman
+     procedure :: assemble_design_dependent => &
+          rom_objective_list_assemble_design_dependent
      procedure :: evaluate_trajectory => rom_objective_list_evaluate_trajectory
      procedure :: prepare_basis_cotangents => rom_objective_list_prepare_basis_cotangents
      procedure :: accumulate_direct_design_density => &
@@ -363,22 +363,29 @@ contains
          viscosity,constrained_enriched)
   end subroutine rom_objective_assemble_operators
 
-  subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift)
+  subroutine rom_objective_assemble_design_dependent(this, weights, mapped, &
+       basis, lift, enriched)
     class(rom_objective_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    call this%functional%assemble_brinkman(weights,mapped,basis,lift)
-  end subroutine rom_objective_assemble_brinkman
+    logical, intent(in) :: enriched
+  end subroutine rom_objective_assemble_design_dependent
 
-  subroutine rom_objective_assemble_enriched_brinkman(this, weights, mapped, &
-       basis, lift)
-    class(rom_objective_t), intent(inout) :: this
+  subroutine rom_brinkman_assemble_design_dependent(this, weights, mapped, &
+       basis, lift, enriched)
+    class(rom_brinkman_objective_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    call this%functional%assemble_enriched_brinkman(weights,mapped,basis,lift)
-  end subroutine rom_objective_assemble_enriched_brinkman
+    logical, intent(in) :: enriched
+    if (enriched) then
+       call this%functional%assemble_enriched_brinkman( &
+            weights,mapped,basis,lift)
+    else
+       call this%functional%assemble_brinkman(weights,mapped,basis,lift)
+    end if
+  end subroutine rom_brinkman_assemble_design_dependent
 
   subroutine rom_objective_wrapper_free(this)
     class(rom_objective_wrapper_t), intent(inout) :: this
@@ -858,32 +865,20 @@ contains
     end do
   end subroutine rom_objective_list_assemble_operators
 
-  subroutine rom_objective_list_assemble_brinkman(this, weights, mapped, basis, lift)
+  subroutine rom_objective_list_assemble_design_dependent(this, weights, &
+       mapped, basis, lift, enriched)
     class(rom_objective_list_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
+    logical, intent(in) :: enriched
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%assemble_brinkman( &
-            weights,mapped,basis,lift)
+       call this%items(i)%objective%assemble_design_dependent( &
+            weights,mapped,basis,lift,enriched)
     end do
-  end subroutine rom_objective_list_assemble_brinkman
-
-  subroutine rom_objective_list_assemble_enriched_brinkman(this, weights, &
-       mapped, basis, lift)
-    class(rom_objective_list_t), intent(inout) :: this
-    type(vector_t), intent(in) :: weights, mapped
-    type(rom_basis_t), intent(in) :: basis
-    type(rom_lift_t), intent(in) :: lift
-    integer :: i
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       call this%items(i)%objective%assemble_enriched_brinkman( &
-            weights,mapped,basis,lift)
-    end do
-  end subroutine rom_objective_list_assemble_enriched_brinkman
+  end subroutine rom_objective_list_assemble_design_dependent
 
   subroutine rom_objective_list_evaluate_trajectory(this, states, time_start, &
        time_end, dt, n_steps, eddy_viscosity, enriched, running_gradient, &
