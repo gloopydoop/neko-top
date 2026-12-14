@@ -4599,6 +4599,19 @@ mathematics is not yet locally implemented.
 - Scalar objective FOM/ROM value and derivative equivalence diagnostic — PASS; value absolute error `4.857226e-16`, derivative absolute error `1.311363e-09`.
 - The separate `ROM_rugby_ball_objective_definition_diagnostic` target remains stale against removed APIs and fails compilation (`objective_config` and per-kind value fields); it is excluded from the current diagnostic aggregate. No tolerances or baselines were modified.
 
+## Production streamed eddy-viscosity calibration
+
+The first attempt used the mini example's default URANS-specific peer with an
+ordinary `pod` CASE and aborted during peer validation before the FOM run.
+Retrying with the supported `rom_state_recover.py` dispatcher completed a
+2+2-rank CPU MPMD run on a temporary 0.05-time mini CASE, `pod` state recovery,
+fitted eddy closure, one MMA iteration and one validation trajectory. The new
+closure-owned calibration lifecycle ran and the optimizer sent `STOP`.
+
+- `ROM_eddy_calibration.case` under `/tmp/rom_eddy_calibration_check2`, launched with `examples/ROM_low_Re_mini/run.sh CASE scripts/python/rom_state_recover.py` — PASS for protocol/hook execution.
+- Logged fit: ratio `15.2014`, relative fit error `0.724902`; ROM objective `22.068`.
+- The engineering direct-POD E:E basis emitted its existing nonzero-continuity warning. This run does not establish basis admissibility, fit quality, or frozen-baseline equivalence.
+
 ## Transformation capability dispatch (2026-12-14)
 
 Adaptive basis and sensitivity orchestration no longer compares the selected
