@@ -87,6 +87,16 @@ module rom_closure_contract
      procedure(rom_time_varying_copy_data), deferred, public :: copy_reduced_data
   end type rom_time_varying_closure_t
 
+  !> Capability for closures calibrated from a streamed POD trajectory. The
+  !! spatial fitting kernel depends on these operations, not on its concrete
+  !! closure implementation.
+  type, abstract, extends(rom_closure_t), public :: rom_spatial_pod_fit_closure_t
+   contains
+     procedure(rom_spatial_project_reference), deferred, public :: project_reference
+     procedure(rom_spatial_form_targets), deferred, public :: form_residual_targets
+     procedure(rom_spatial_fit), deferred, public :: fit
+  end type rom_spatial_pod_fit_closure_t
+
   !> Capability for closures whose time-varying reference is streamed from
   !! state recovery and then projected against the selected ROM basis.
   !! Consumers depend on these operations rather than the URANS class.
@@ -275,6 +285,39 @@ module rom_closure_contract
        real(kind=rp), allocatable, intent(out) :: knot_times(:)
        real(kind=rp), allocatable, intent(out) :: reduced_operator(:,:,:), lift(:,:)
      end subroutine rom_time_varying_copy_data
+     subroutine rom_spatial_project_reference(this, overlap, coefficients, &
+          trial_mass, high_diffusion, low_diffusion, reduced_coefficients, &
+          other_diffusion, high_scalar_diffusion, low_scalar_diffusion, &
+          other_scalar_diffusion)
+       import :: rom_spatial_pod_fit_closure_t, rp, matrix_t
+       class(rom_spatial_pod_fit_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: overlap(:,:), coefficients(:,:), high_diffusion(:,:)
+       type(matrix_t), intent(in) :: trial_mass, low_diffusion
+       real(kind=rp), intent(inout) :: reduced_coefficients(:,:), other_diffusion(:,:)
+       real(kind=rp), intent(in), optional :: high_scalar_diffusion(:,:)
+       type(matrix_t), intent(in), optional :: low_scalar_diffusion
+       real(kind=rp), intent(inout), optional :: other_scalar_diffusion(:,:)
+     end subroutine rom_spatial_project_reference
+     subroutine rom_spatial_form_targets(this, coefficients, high_convection, &
+          lift_convection, linear, quadratic, targets)
+       import :: rom_spatial_pod_fit_closure_t, rp, matrix_t
+       class(rom_spatial_pod_fit_closure_t), intent(in) :: this
+       real(kind=rp), intent(in) :: coefficients(:,:), high_convection(:,:), lift_convection(:)
+       type(matrix_t), intent(in) :: linear, quadratic(:)
+       real(kind=rp), intent(out) :: targets(:,:)
+     end subroutine rom_spatial_form_targets
+     subroutine rom_spatial_fit(this, times, coefficients, targets, diffusion, &
+          linear, other_diffusion, other_scalar_diffusion, forward_indices, is_root, outer_id)
+       import :: rom_spatial_pod_fit_closure_t, rp, matrix_t
+       class(rom_spatial_pod_fit_closure_t), intent(inout) :: this
+       real(kind=rp), intent(in) :: times(:), coefficients(:,:), targets(:,:)
+       type(matrix_t), intent(in) :: diffusion
+       type(matrix_t), intent(inout) :: linear
+       real(kind=rp), intent(in) :: other_diffusion(:,:)
+       real(kind=rp), intent(in), optional :: other_scalar_diffusion(:,:)
+       integer, intent(in) :: forward_indices(:), outer_id
+       logical, intent(in) :: is_root
+     end subroutine rom_spatial_fit
      subroutine rom_streamed_receive(this, recovery, expected_outer, has_scalar)
        import :: rom_streamed_reference_closure_t, state_recover_t
        class(rom_streamed_reference_closure_t), intent(inout) :: this

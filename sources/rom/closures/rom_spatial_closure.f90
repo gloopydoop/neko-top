@@ -9,11 +9,11 @@ module rom_spatial_closure
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t, rom_closure_t
+       rom_closure_compatibility_t, rom_spatial_pod_fit_closure_t
 
   implicit none
   private
-  type, extends(rom_closure_t), public :: rom_spatial_closure_t
+  type, extends(rom_spatial_pod_fit_closure_t), public :: rom_spatial_closure_t
      logical, private :: enabled = .false.
      logical, private :: fd_check = .false.
      real(kind=rp), private :: relative_cutoff = 0.0_rp

@@ -11,7 +11,7 @@ module rom_spatial_closure_fit
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_overintegration, only: rom_overintegration_t
-  use rom_spatial_closure, only: rom_spatial_closure_t
+  use rom_closure_contract, only: rom_spatial_pod_fit_closure_t
   use rom_assembly, only: rom_assemble_cross_mass, rom_assemble_diffusion_petrov, &
        rom_assemble_scalar_diffusion_petrov, rom_snapshot_projector_t
   use rom_spatial_derivatives, only: rom_spatial_gll_gradient
@@ -29,7 +29,7 @@ contains
   subroutine rom_spatial_closure_fit_from_pod(closure, simulation, basis, weights, lift, &
        scalar_diffusivity, convection_gl, has_scalar_requested, dealias, nu, trial_mass, linear, &
        diffusion, low_q, outer_id, is_root)
-    type(rom_spatial_closure_t), intent(inout) :: closure
+    class(rom_spatial_pod_fit_closure_t), intent(inout) :: closure
     type(simulation_t), intent(inout) :: simulation
     type(rom_basis_t), target, intent(in) :: basis
     type(vector_t), target, intent(in) :: weights
@@ -62,7 +62,7 @@ contains
     real(kind=rp) :: started, linear_done, samples_done
     character(len=256) :: message
 
-    if (.not. closure%is_enabled()) return
+    if (.not. closure%is_active()) return
     if (.not. allocated(simulation%state_recover)) call neko_error( &
          'spatial POD closure requires ordinary POD state recovery')
     started = real(MPI_WTIME(),rp)

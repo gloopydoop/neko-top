@@ -23,7 +23,7 @@ module rom_closure_list
   ! owned by their mathematical closure adapters; factory construction itself
   ! is isolated in rom_closure_factory.
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
-  use rom_spatial_closure, only: rom_spatial_closure_t
+  use rom_closure_contract, only: rom_spatial_pod_fit_closure_t
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
   private
@@ -333,7 +333,7 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_spatial_closure_t)
+       class is (rom_spatial_pod_fit_closure_t)
           call rom_spatial_closure_fit_from_pod(closure,simulation,basis,weights, &
                lift,scalar_diffusivity,convection_gl,has_scalar,dealias,nu, &
                trial_mass,fixed_linear,fixed_implicit,quadratic,outer_id,is_root)
