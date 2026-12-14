@@ -542,6 +542,7 @@ contains
     this%potential_poisson_solves = 0.0_rp
     call this%basis%free()
     call rom_problem_free_arrays(this)
+    call this%objectives%free()
     call this%output%free()
     call rom_problem_free_trajectories(this)
     call this%lift%free()
@@ -2275,7 +2276,6 @@ contains
     call this%operators%free()
     call this%adaptive_mode_cotangents%free()
     call this%weights%free()
-    call this%objectives%free()
     call this%basis%free_working_velocity()
     call this%lift%free_velocity_staging()
     call this%basis%free_working_scalar()
