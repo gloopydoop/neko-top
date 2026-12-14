@@ -37,8 +37,9 @@ Objective result storage now represents named functional values through a generi
 Obsolete Petrov formulation cleanup: remove the always-false `petrov_galerkin` field and its branches from the problem coordinator, basis-sharing decision, and regular forward operator API; remove the corresponding tolerance from canonical Fortran/Python parsing and the config reference. Keep rectangular constrained-enriched test assembly and generic Petrov contraction kernels used for unequal test/trial blocks. CPU mini-app and diagnostics aggregate build pass. Operator-cache lifecycle, sensitivity correlation/rectangular-adjoint, and basis-transform pairing diagnostics pass. Canonical schema/parser diagnostics pass; formulation diagnostic is UNVERIFIED because the environment's `mpi4py` has no importable `MPI`. Final MPMD equivalence remains open.
 
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
-source implementation: `9753d0b` (named objective values/weights in evaluation
-results, consumed by the optimizer); the objective-weight diagnostic passes.
+source implementation: `1782a88` (named objective values/weights in evaluation
+results, consumed by the optimizer; inactive weight entries are omitted); the
+objective-weight diagnostic passes.
 The immediately preceding ownership change (`3fd244c`) also passes its GL
 ownership diagnostic and the aggregate diagnostics build. No tracked
 implementation changes remain uncommitted.
