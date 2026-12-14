@@ -10,6 +10,7 @@ module rom_closure_contract
    contains
      procedure(rom_closure_type_name), deferred, public :: closure_type
      procedure(rom_closure_active), deferred, public :: is_active
+     procedure(rom_closure_capability_query), deferred, public :: capabilities
   end type rom_closure_t
 
   !> Common fixed-linear contribution contract for closures represented by
@@ -46,6 +47,25 @@ module rom_closure_contract
      procedure(rom_time_varying_interpolate), deferred, public :: interpolate_step
   end type rom_time_varying_closure_t
 
+  type, public :: rom_closure_capabilities_t
+     logical :: fits_reference_trajectory = .false.
+     logical :: frozen_between_candidates = .false.
+     logical :: explicit_residual = .false.
+     logical :: implicit_step_matrix = .false.
+     logical :: lift_or_constant = .false.
+     logical :: auxiliary_state = .false.
+     logical :: time_varying_reference = .false.
+     logical :: objective_contribution = .false.
+     logical :: exact_discrete_adjoint = .false.
+     logical :: projected_adjoint = .false.
+     logical :: adaptive_basis_transform = .false.
+     logical :: overintegrated_quadrature = .false.
+     logical :: streamed_recovery = .false.
+     logical :: diagnostic_fit_only = .false.
+   contains
+     procedure, public :: merge => rom_closure_capabilities_merge
+  end type rom_closure_capabilities_t
+
   abstract interface
      function rom_closure_type_name(this) result(name)
        import :: rom_closure_t
@@ -56,6 +76,11 @@ module rom_closure_contract
        import :: rom_closure_t
        class(rom_closure_t), intent(in) :: this
      end function rom_closure_active
+     subroutine rom_closure_capability_query(this, capabilities)
+       import :: rom_closure_t, rom_closure_capabilities_t
+       class(rom_closure_t), intent(in) :: this
+       type(rom_closure_capabilities_t), intent(out) :: capabilities
+     end subroutine rom_closure_capability_query
      subroutine rom_closure_operator_contribution(this, molecular, &
           explicit_linear, implicit_linear)
        import :: rom_linear_operator_closure_t, matrix_t
@@ -124,25 +149,6 @@ module rom_closure_contract
        real(kind=rp), intent(out) :: reduced_operator(:,:), lift(:)
      end subroutine rom_time_varying_interpolate
   end interface
-
-  type, public :: rom_closure_capabilities_t
-     logical :: fits_reference_trajectory = .false.
-     logical :: frozen_between_candidates = .false.
-     logical :: explicit_residual = .false.
-     logical :: implicit_step_matrix = .false.
-     logical :: lift_or_constant = .false.
-     logical :: auxiliary_state = .false.
-     logical :: time_varying_reference = .false.
-     logical :: objective_contribution = .false.
-     logical :: exact_discrete_adjoint = .false.
-     logical :: projected_adjoint = .false.
-     logical :: adaptive_basis_transform = .false.
-     logical :: overintegrated_quadrature = .false.
-     logical :: streamed_recovery = .false.
-     logical :: diagnostic_fit_only = .false.
-   contains
-     procedure, public :: merge => rom_closure_capabilities_merge
-  end type rom_closure_capabilities_t
 
   type, public :: rom_closure_compatibility_t
      character(len=32) :: basis_forward = 'forward'
