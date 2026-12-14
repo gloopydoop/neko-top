@@ -44,6 +44,9 @@ module rom_objective_list
      procedure :: prepare_masks => rom_objective_prepare_masks
      procedure :: free_masks => rom_objective_free_masks
      procedure :: invalidate_cache => rom_objective_invalidate_cache
+     procedure :: prepare_basis_cotangents => &
+          rom_objective_prepare_basis_cotangents
+     procedure :: get_scalar_cache_hit => rom_objective_get_scalar_cache_hit
      procedure :: assemble_operators => rom_objective_assemble_operators
      procedure :: assemble_design_dependent => &
           rom_objective_assemble_design_dependent
@@ -60,6 +63,8 @@ module rom_objective_list
      procedure :: evaluate_trajectory => rom_quadratic_evaluate_trajectory
      procedure :: accumulate_direct_density => rom_quadratic_direct_density
      procedure :: accumulate_basis_cotangent => rom_quadratic_basis_cotangent
+     procedure :: prepare_basis_cotangents => &
+          rom_quadratic_prepare_basis_cotangents
   end type rom_quadratic_objective_t
 
   type, extends(rom_quadratic_objective_t) :: rom_viscous_objective_t
@@ -78,6 +83,7 @@ module rom_objective_list
    contains
      procedure :: kind => rom_scalar_mixing_kind
      procedure :: requires_scalar_state => rom_scalar_requires_state
+     procedure :: get_scalar_cache_hit => rom_scalar_get_cache_hit
   end type rom_scalar_mixing_objective_t
 
   type :: rom_objective_wrapper_t
@@ -344,6 +350,34 @@ contains
     class(rom_objective_t), intent(inout) :: this
     call this%functional%invalidate_cache()
   end subroutine rom_objective_invalidate_cache
+
+  subroutine rom_objective_prepare_basis_cotangents(this, states, time_start, &
+       dt, n_steps, viscosity)
+    class(rom_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start, dt, viscosity
+    integer, intent(in) :: n_steps
+  end subroutine rom_objective_prepare_basis_cotangents
+
+  real(kind=rp) function rom_objective_get_scalar_cache_hit(this)
+    class(rom_objective_t), intent(in) :: this
+    rom_objective_get_scalar_cache_hit = 0.0_rp
+  end function rom_objective_get_scalar_cache_hit
+
+  real(kind=rp) function rom_scalar_get_cache_hit(this)
+    class(rom_scalar_mixing_objective_t), intent(in) :: this
+    rom_scalar_get_cache_hit = this%functional%get_scalar_cache_hit()
+  end function rom_scalar_get_cache_hit
+
+  subroutine rom_quadratic_prepare_basis_cotangents(this, states, time_start, &
+       dt, n_steps, viscosity)
+    class(rom_quadratic_objective_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
+    real(kind=rp), intent(in) :: time_start, dt, viscosity
+    integer, intent(in) :: n_steps
+    call this%functional%pullback_moments(states,time_start,dt,n_steps, &
+         viscosity,this%basis_moments)
+  end subroutine rom_quadratic_prepare_basis_cotangents
 
   subroutine rom_objective_assemble_operators(this, operators, basis, weights, &
        lift, viscosity, constrained_enriched)
@@ -735,9 +769,9 @@ contains
     if (.not. allocated(this%items)) return
     n = 0
     do i = 1,size(this%items)
-       if (.not. this%items(i)%objective%functional%includes_scalar_mixing()) cycle
+       if (.not. this%items(i)%objective%requires_scalar_state()) cycle
        rom_objective_list_scalar_cache_hit = rom_objective_list_scalar_cache_hit + &
-            this%items(i)%objective%functional%get_scalar_cache_hit()
+            this%items(i)%objective%get_scalar_cache_hit()
        n = n+1
     end do
     if (n > 0) rom_objective_list_scalar_cache_hit = &
@@ -915,11 +949,8 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%functional%pullback_moments(states, &
-            time_start,dt,n_steps, &
-            this%items(i)%objective%functional%domain_value('viscous_dissipation'), &
-            this%items(i)%objective%functional%domain_value('brinkman_dissipation'), &
-            viscosity,this%items(i)%objective%basis_moments)
+       call this%items(i)%objective%prepare_basis_cotangents( &
+            states,time_start,dt,n_steps,viscosity)
     end do
   end subroutine rom_objective_list_prepare_basis_cotangents
 

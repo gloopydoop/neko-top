@@ -1091,11 +1091,10 @@ contains
   !! The design pullback uses compact coefficient-space moments. These are
   !! replicated quantities and deliberately require no MPI reduction.
   subroutine rom_objective_pullback_moments(this, states, time_start, dt, &
-       n_steps, viscous_domain, brinkman_domain, viscosity, moments)
+       n_steps, viscosity, moments)
     class(rom_objective_config_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
-    real(kind=rp), intent(in) :: time_start, dt, viscous_domain
-    real(kind=rp), intent(in) :: brinkman_domain, viscosity
+    real(kind=rp), intent(in) :: time_start, dt, viscosity
     integer, intent(in) :: n_steps
     type(rom_objective_pullback_moments_t), intent(inout) :: moments
     real(kind=rp) :: viscous_measure, brinkman_measure, time_value
@@ -1119,9 +1118,9 @@ contains
        if (this%has_brinkman) brinkman_weight = rom_objective_time_weight( &
             this%brinkman_start,this%brinkman_end,time_value,brinkman_measure,dt)
        wv = dt*viscous_weight*this%viscous_weight*viscosity/ &
-            max(viscous_domain,tiny(1.0_rp))
+            max(this%viscous_domain,tiny(1.0_rp))
        wb = dt*brinkman_weight*this%brinkman_weight/ &
-            max(brinkman_domain,tiny(1.0_rp))
+            max(this%brinkman_domain,tiny(1.0_rp))
        do i = 1,r
           if (this%has_viscous) then
              moments%viscous_first(i) = moments%viscous_first(i)+ &
