@@ -101,6 +101,8 @@ module rom_objective_list
      procedure :: get_evaluation_result => rom_objective_list_get_evaluation_result
      procedure :: weight => rom_objective_list_weight
      procedure :: value => rom_objective_list_value
+     procedure :: basis_cotangent_workspace_arrays => &
+          rom_objective_list_basis_workspace_arrays
      procedure :: domain => rom_objective_list_domain
      procedure :: window_start => rom_objective_list_window_start
      procedure :: window_start_at => rom_objective_list_window_start_at
@@ -583,6 +585,16 @@ contains
          this%items(index)%objective%kind())
   end function rom_objective_list_domain
 
+  integer function rom_objective_list_basis_workspace_arrays(this, index)
+    class(rom_objective_list_t), intent(in) :: this
+    integer, intent(in) :: index
+    if (.not. allocated(this%items)) call neko_error('invalid ROM objective index')
+    if (index < 1 .or. index > size(this%items)) &
+         call neko_error('invalid ROM objective index')
+    rom_objective_list_basis_workspace_arrays = &
+         this%items(index)%objective%basis_moments%allocated_arrays()
+  end function rom_objective_list_basis_workspace_arrays
+
   real(kind=rp) function rom_objective_list_window_start(this, kind)
     class(rom_objective_list_t), intent(in) :: this
     character(len=*), intent(in) :: kind
@@ -970,11 +982,9 @@ contains
     real(kind=rp), intent(in) :: time_start, dt
     real(kind=rp), intent(in) :: viscosity
     integer, intent(in) :: n_steps
-    integer :: i, r
-    r = states%get_nrows()
+    integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%basis_moments%prepare(r)
        call this%items(i)%objective%functional%pullback_moments(states, &
             time_start,dt,n_steps, &
             this%items(i)%objective%functional%domain_value('viscous_dissipation'), &

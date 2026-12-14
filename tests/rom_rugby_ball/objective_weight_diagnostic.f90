@@ -179,6 +179,9 @@ program rom_objective_weight_diagnostic
   call problem%objectives%set_weight(1,2.0_rp)
   call problem%objectives%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
+  call problem%objectives%prepare_basis_cotangents( &
+       problem%trajectory%states,problem%time_start,problem%dt, &
+       problem%n_steps,1.0_rp)
   call problem%objectives%get_log_headers(objective_headers)
   call problem%objectives%get_log_values(objective_log)
   expected = 2.0_rp*problem%objectives%value(1) + &
@@ -192,8 +195,12 @@ program rom_objective_weight_diagnostic
        abs(objective_log(1)-problem%objectives%value(1)) > 1.0e-14_rp .or. &
        abs(objective_log(7)-problem%objectives%value(4)) > 1.0e-14_rp .or. &
        abs(objective_log(8)-5.0_rp) > 1.0e-14_rp .or. &
+       problem%objectives%basis_cotangent_workspace_arrays(1) /= 2 .or. &
+       problem%objectives%basis_cotangent_workspace_arrays(2) /= 2 .or. &
+       problem%objectives%basis_cotangent_workspace_arrays(3) /= 0 .or. &
+       problem%objectives%basis_cotangent_workspace_arrays(4) /= 2 .or. &
        abs(objective-expected) > 1.0e-12_rp*max(1.0_rp,abs(expected))) &
-       call neko_error('duplicate ROM objective instances did not retain independent data')
+       call neko_error('duplicate ROM objectives lost independent data or allocated inactive workspaces')
 
   write(*,'(A,3(ES14.6,1X),A,ES14.6)') &
        'ROM zero-weight raw values (viscous brinkman scalar) / signed total = ', &
