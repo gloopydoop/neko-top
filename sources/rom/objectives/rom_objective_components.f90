@@ -4,13 +4,13 @@ module rom_objective_components
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_vdot3, vector_add2s2, vector_col3, &
-       vector_add2, vector_cmult, vector_cmult2
+       vector_add2, vector_cmult, vector_cmult2, vector_copy, vector_glsc2
   use scratch_registry, only: neko_scratch_registry
   use json_file_module, only: json_file
   use problem, only: problem_t
   use objective, only: objective_rom_definition_t
   use rom_objectives, only: rom_objective_config_t, rom_objective_values_t, &
-       rom_objective_pullback_moments_t
+       rom_objective_pullback_moments_t, rom_prepare_zone_mask
   use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
@@ -28,6 +28,9 @@ module rom_objective_components
      private
      type(rom_objective_config_t) :: functional
      character(len=80) :: instance_name = ''
+     character(len=80) :: mask_name = ''
+     type(vector_t) :: mask
+     real(kind=rp) :: domain = 0.0_rp
      real(kind=rp) :: weight = 0.0_rp, window_start = 0.0_rp
      real(kind=rp) :: window_end = huge(0.0_rp)
      type(rom_objective_values_t) :: values
@@ -52,6 +55,7 @@ module rom_objective_components
      procedure, public :: set_weight => rom_objective_set_weight
      procedure, public :: set_window => rom_objective_set_window
      procedure, public :: set_prepared_mask => rom_objective_set_prepared_mask
+     procedure, public :: apply_mask => rom_objective_apply_mask
      procedure, public :: set_quadratic_terms => rom_objective_set_quadratic_terms
      procedure, public :: fit_window => rom_objective_fit_window
      procedure, public :: record_evaluation => rom_objective_record_evaluation
@@ -272,10 +276,12 @@ contains
     if (.not. definition%supported) call neko_error( &
          'unsupported FOM objective in ROM: '//trim(definition%kind))
     call this%invalidate_cache()
+    call this%free_masks()
     this%instance_name = definition%kind
     this%weight = definition%weight
     this%window_start = real(definition%start_time,rp)
     this%window_end = real(definition%end_time,rp)
+    this%mask_name = definition%mask_name
     if (allocated(definition%name)) then
        if (len_trim(definition%name) > 0) this%instance_name = definition%name
     end if
@@ -313,6 +319,7 @@ contains
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: constrained_enriched
     call this%functional%assemble_viscous_operators(operators,basis,weights, &
+         this%mask, &
          lift,viscosity,constrained_enriched)
   end subroutine rom_viscous_assemble_operators
 
@@ -348,7 +355,7 @@ contains
          basis%scalar_storage_revision,lift%scalar_staging_revision)
     call this%reduced_cache%record_hit(reuse_scalar)
     call this%functional%assemble_scalar_operators(operators,basis,weights, &
-         lift,this%reference_value,constrained_enriched,reuse_scalar)
+         this%mask,lift,this%reference_value,constrained_enriched,reuse_scalar)
     call this%reduced_cache%retain(forward_rank,test_rank,cache_eligible, &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
          lift%scalar_staging_revision)
@@ -371,7 +378,7 @@ contains
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_viscous_trajectory(states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
-         eddy_viscosity,enriched,running_gradient,terminal_gradient, &
+         this%domain,eddy_viscosity,enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_viscous_evaluate_trajectory
@@ -393,7 +400,7 @@ contains
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_brinkman_trajectory(states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
-         enriched,running_gradient,terminal_gradient, &
+         this%domain,enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_brinkman_evaluate_trajectory
@@ -415,7 +422,7 @@ contains
     type(rom_objective_values_t), intent(out) :: values
     call this%functional%evaluate_scalar_trajectory(states,time_start,time_end, &
          dt,n_steps,this%get_weight(),this%window_start,this%window_end, &
-         enriched,running_gradient,terminal_gradient, &
+         this%domain,enriched,running_gradient,terminal_gradient, &
          enriched_running_gradient,enriched_terminal_gradient,cost_sum_a, &
          cost_sum_aa,values)
   end subroutine rom_scalar_evaluate_trajectory
@@ -423,7 +430,7 @@ contains
   subroutine rom_objective_free(this)
     class(rom_objective_t), intent(inout) :: this
     call this%invalidate_cache()
-    call this%functional%free_masks()
+    call this%free_masks()
     call this%functional%configure_presence(.false.,.false.,.false.)
     call this%functional%prepare_reduced_data(1,1,.false.)
     call this%direct_cost_sum_a%free()
@@ -460,7 +467,7 @@ contains
 
   real(kind=rp) function rom_objective_get_domain(this)
     class(rom_objective_t), intent(in) :: this
-    rom_objective_get_domain = this%functional%domain_value(this%kind())
+    rom_objective_get_domain = this%domain
   end function rom_objective_get_domain
 
   integer function rom_objective_basis_workspace_arrays(this)
@@ -485,8 +492,23 @@ contains
     class(rom_objective_t), intent(inout) :: this
     type(vector_t), intent(in) :: mask
     real(kind=rp), intent(in) :: domain
-    call this%functional%set_prepared_mask(this%kind(),mask,domain)
+    if (this%mask%size() /= mask%size()) call this%mask%init(mask%size())
+    call vector_copy(this%mask,mask)
+    this%domain = domain
   end subroutine rom_objective_set_prepared_mask
+
+  subroutine rom_objective_apply_mask(this, values, masked_values)
+    class(rom_objective_t), intent(in) :: this
+    type(vector_t), intent(in) :: values
+    type(vector_t), intent(inout) :: masked_values
+    if (this%mask%size() == 0) then
+       if (masked_values%size() /= values%size()) &
+            call masked_values%init(values%size())
+       masked_values%x = 0.0_rp
+    else
+       call vector_col3(masked_values,this%mask,values)
+    end if
+  end subroutine rom_objective_apply_mask
 
   subroutine rom_objective_set_quadratic_terms(this, constant, linear, quadratic)
     class(rom_objective_t), intent(inout) :: this
@@ -642,9 +664,9 @@ contains
           call vector_add2s2(direct,component_sum,cost_sum_aa%x(j,c))
        end do
     end do
-    call this%functional%apply_brinkman_mask(direct,masked_direct)
+    call this%apply_mask(direct,masked_direct)
     call vector_cmult(masked_direct,0.5_rp/max( &
-         this%functional%domain_value('brinkman_dissipation'),tiny(1.0_rp)))
+         this%domain,tiny(1.0_rp)))
     call vector_add2(density,masked_direct)
     call neko_scratch_registry%relinquish_vector([lift_square_index,direct_index, &
          masked_index,mode_sum_index,product_index,component_sum_index])
@@ -701,12 +723,12 @@ contains
     do i=1,r
        do c=1,3
           do d=1,3
-             call this%functional%apply_viscous_mask( &
+             call this%apply_mask( &
                   lift%gradient_vectors(c,d),product)
              call vector_add2s2(mode_gradient(c,i,d),product, &
                   this%basis_moments%first(i))
              do j=1,r
-                call this%functional%apply_viscous_mask( &
+                call this%apply_mask( &
                      basis%velocity_gradients(c,j,d),product)
                 call vector_add2s2(mode_gradient(c,i,d),product, &
                      this%basis_moments%second(i,j))
@@ -733,12 +755,12 @@ contains
     do i=1,r
        do c=1,3
           call vector_col3(product,chi,lift%velocity_vectors(c))
-          call this%functional%apply_brinkman_mask(product,product_two)
+          call this%apply_mask(product,product_two)
           call vector_add2s2(mode_value(c,i),product_two, &
                this%basis_moments%first(i))
           do j=1,r
              call vector_col3(product,chi,basis%velocity_modes(c,j))
-             call this%functional%apply_brinkman_mask(product,product_two)
+             call this%apply_mask(product,product_two)
              call vector_add2s2(mode_value(c,i),product_two, &
                   this%basis_moments%second(i,j))
           end do
@@ -750,13 +772,18 @@ contains
     class(rom_objective_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights
     integer, intent(in) :: n
-    call this%functional%prepare_masks(weights,n)
+    call this%mask%free()
+    call rom_prepare_zone_mask(this%mask_name,n,this%mask)
+    this%domain = vector_glsc2(weights,this%mask)
+    if (this%domain <= 0.0_rp) call neko_error( &
+         'ROM objective mask has zero measure: '//trim(this%instance_name))
   end subroutine rom_objective_prepare_masks
 
   subroutine rom_objective_free_masks(this)
     class(rom_objective_t), intent(inout) :: this
     call this%invalidate_cache()
-    call this%functional%free_masks()
+    call this%mask%free()
+    this%domain = 0.0_rp
   end subroutine rom_objective_free_masks
 
   subroutine rom_objective_invalidate_cache(this)
@@ -799,7 +826,7 @@ contains
     integer, intent(in) :: n_steps
     call this%functional%prepare_viscous_moments(states,time_start,dt,n_steps, &
          viscosity,this%get_weight(),this%window_start,this%window_end, &
-         this%basis_moments)
+         this%domain,this%basis_moments)
   end subroutine rom_viscous_prepare_basis_cotangents
 
   subroutine rom_brinkman_prepare_basis_cotangents(this,states,time_start,dt, &
@@ -810,7 +837,7 @@ contains
     integer, intent(in) :: n_steps
     call this%functional%prepare_brinkman_moments(states,time_start,dt,n_steps, &
          this%get_weight(),this%window_start,this%window_end, &
-         this%basis_moments)
+         this%domain,this%basis_moments)
   end subroutine rom_brinkman_prepare_basis_cotangents
 
   subroutine rom_scalar_prepare_basis_cotangents(this,states,time_start,dt, &
@@ -842,9 +869,9 @@ contains
     logical, intent(in) :: enriched
     if (enriched) then
        call this%functional%assemble_enriched_brinkman( &
-            weights,mapped,basis,lift)
+            weights,mapped,basis,lift,this%mask)
     else
-       call this%functional%assemble_brinkman(weights,mapped,basis,lift)
+       call this%functional%assemble_brinkman(weights,this%mask,mapped,basis,lift)
     end if
   end subroutine rom_brinkman_assemble_design_dependent
 

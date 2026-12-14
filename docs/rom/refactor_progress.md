@@ -208,7 +208,7 @@ diagnostic and adaptive sensitivity smoke pass. The available vector-potential
 runtime fixture still exits at its existing Poisson non-convergence gate;
 G5 remains open.
 
-Objective weights and time windows, masks and normalization measures are now private to the objective owner. Adaptive sensitivity asks the owner to apply the local objective masks into its existing work vectors and retains the same normalization and reduction boundaries. CPU builds and focused objective/sensitivity diagnostics pass; accelerator paths remain unverified.
+Objective weights, time windows, mask names, masks and normalization measures are now owned per objective adapter; reduced coefficient storage and much objective-specific kernel behavior still reside in the shared functional implementation. Adaptive sensitivity asks each owner to apply its mask into existing work vectors and retains the same normalization and reduction boundaries. After moving masks/domain measures out of the shared config, the CPU build, objective weighting/algebra/polymorphism, exact/projected sensitivity correlation, initialized FOM objective-definition diagnostic, and scalar ROM/FOM value/derivative diagnostic pass. Accelerator paths remain unverified.
 
 ## First unfinished package
 
