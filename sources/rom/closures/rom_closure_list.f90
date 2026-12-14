@@ -43,6 +43,8 @@ module rom_closure_list
      procedure :: size => rom_closure_list_size
      procedure :: has_type => rom_closure_list_has_type
      procedure :: capabilities => rom_closure_list_capabilities
+     procedure :: capability_cardinality_valid => &
+          rom_closure_list_capability_cardinality_valid
      procedure :: validate_configuration => rom_closure_list_validate
      procedure :: add_operator_contributions => rom_closure_list_add_operator_contributions
      procedure :: objective_contribution => rom_closure_list_objective_contribution
@@ -168,8 +170,19 @@ contains
     type(json_file), intent(inout) :: parameters
     type(rom_closure_compatibility_t) :: item_compatibility
     type(rom_closure_capabilities_t) :: other_capabilities, item_capabilities
-    integer :: i, j
+    integer :: i, j, auxiliary_count, time_varying_count, objective_count
     if (.not. allocated(this%items)) return
+    call rom_closure_list_count_singleton_capabilities( &
+         this,auxiliary_count,time_varying_count,objective_count)
+    if (auxiliary_count > 1) call neko_error( &
+         'ROM closure list has multiple active auxiliary-state closures; '// &
+         'the current BDF1 residual and adjoint cannot compose their state updates')
+    if (time_varying_count > 1) call neko_error( &
+         'ROM closure list has multiple active time-varying closures; '// &
+         'the current BDF1 residual and adjoint accept one time-varying term')
+    if (objective_count > 1) call neko_error( &
+         'ROM closure list has multiple active objective-contribution closures; '// &
+         'the reduced objective adapters accept one closure contribution')
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        other_capabilities = rom_closure_capabilities_t()
@@ -186,6 +199,48 @@ contains
             item_compatibility,parameters)
     end do
   end subroutine rom_closure_list_validate
+
+  !> The current BDF1 and objective adapters accept a single instance of these
+  !! specialized capabilities. Fail before binding a capability pointer so a
+  !! second closure can never be silently ignored. Ordinary linear-operator
+  !! closures remain composable through add_operator_contributions.
+  logical function rom_closure_list_capability_cardinality_valid(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: auxiliary_count, time_varying_count, objective_count
+    call rom_closure_list_count_singleton_capabilities( &
+         this,auxiliary_count,time_varying_count,objective_count)
+    rom_closure_list_capability_cardinality_valid = &
+         auxiliary_count <= 1 .and. time_varying_count <= 1 .and. &
+         objective_count <= 1
+  end function rom_closure_list_capability_cardinality_valid
+
+  subroutine rom_closure_list_count_singleton_capabilities(this, auxiliary_count, &
+       time_varying_count, objective_count)
+    class(rom_closure_list_t), intent(in) :: this
+    integer, intent(out) :: auxiliary_count, time_varying_count, objective_count
+    integer :: i
+    auxiliary_count = 0
+    time_varying_count = 0
+    objective_count = 0
+    if (allocated(this%items)) then
+       do i = 1,size(this%items)
+          if (.not. allocated(this%items(i)%instance)) cycle
+          if (.not. this%items(i)%instance%is_active()) cycle
+          select type (item => this%items(i)%instance)
+          class is (rom_auxiliary_state_closure_t)
+             auxiliary_count = auxiliary_count+1
+          end select
+          select type (item => this%items(i)%instance)
+          class is (rom_time_varying_closure_t)
+             time_varying_count = time_varying_count+1
+          end select
+          select type (item => this%items(i)%instance)
+          class is (rom_objective_contribution_closure_t)
+             objective_count = objective_count+1
+          end select
+       end do
+    end if
+  end subroutine rom_closure_list_count_singleton_capabilities
 
   !> Assemble active closure residual blocks once at the model boundary.
   !! Runtime time stepping continues to use the concrete dense matrices.
@@ -215,6 +270,7 @@ contains
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
        select type (item => this%items(i)%instance)
        class is (rom_objective_contribution_closure_t)
           closure => item
@@ -231,6 +287,7 @@ contains
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
        select type (item => this%items(i)%instance)
        class is (rom_auxiliary_state_closure_t)
           closure => item
@@ -247,6 +304,7 @@ contains
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
        select type (item => this%items(i)%instance)
        class is (rom_time_varying_closure_t)
           closure => item

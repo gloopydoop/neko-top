@@ -1,7 +1,8 @@
 !> Verify empty closure storage and normal polymorphic list attachment.
 module rom_test_closure_component
   use rom_closure_contract, only: rom_closure_t, &
-       rom_linear_operator_closure_t, rom_closure_capabilities_t, &
+       rom_objective_contribution_closure_t, &
+       rom_closure_capabilities_t, &
        rom_closure_compatibility_t
   use json_module, only: json_file
   use num_types, only: rp
@@ -17,13 +18,16 @@ module rom_test_closure_component
   integer, public :: calibration_calls = 0
   real(kind=rp), public :: calibrated_fit_start = -1.0_rp, calibrated_fit_end = -1.0_rp
 
-  type, extends(rom_linear_operator_closure_t) :: manufactured_closure_t
+  type, extends(rom_objective_contribution_closure_t) :: manufactured_closure_t
    contains
      procedure :: closure_type => manufactured_type
      procedure :: is_active => manufactured_active
      procedure :: capabilities => manufactured_capabilities
      procedure :: validate_configuration => manufactured_validate
      procedure :: add_operator_contribution => manufactured_operator
+     procedure :: objective_quadratic_scale => manufactured_objective_scale
+     procedure :: objective_energy => manufactured_objective_energy
+     procedure :: includes_objective => manufactured_includes_objective
      procedure :: prepare_reference => manufactured_prepare_reference
      procedure :: calibrate_reference => manufactured_calibrate_reference
      procedure :: free => manufactured_free
@@ -46,6 +50,7 @@ contains
     capabilities%explicit_residual = .true.
     capabilities%exact_discrete_adjoint = .true.
     capabilities%projected_adjoint = .true.
+    capabilities%objective_contribution = .true.
   end subroutine manufactured_capabilities
 
   subroutine manufactured_free(this)
@@ -65,6 +70,25 @@ contains
     explicit_linear%x = explicit_linear%x + 2.0_rp*molecular%x
     implicit_linear%x = implicit_linear%x - 3.0_rp*molecular%x
   end subroutine manufactured_operator
+
+  pure function manufactured_objective_scale(this) result(scale)
+    class(manufactured_closure_t), intent(in) :: this
+    real(kind=rp) :: scale
+    scale = 1.0_rp
+  end function manufactured_objective_scale
+
+  pure function manufactured_objective_energy(this, state, viscous_quadratic, &
+       domain) result(value)
+    class(manufactured_closure_t), intent(in) :: this
+    real(kind=rp), intent(in) :: state(:), viscous_quadratic(:,:), domain
+    real(kind=rp) :: value
+    value = 0.0_rp
+  end function manufactured_objective_energy
+
+  logical function manufactured_includes_objective(this)
+    class(manufactured_closure_t), intent(in) :: this
+    manufactured_includes_objective = .false.
+  end function manufactured_includes_objective
 
   subroutine manufactured_prepare_reference(this, simulation, basis, weights, lift, &
        mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
@@ -158,6 +182,8 @@ program rom_closure_list_polymorphism_diagnostic
   if (.not. capabilities%explicit_residual .or. &
        .not. capabilities%exact_discrete_adjoint) &
        error stop 'polymorphic closure capabilities were not aggregated'
+  if (.not. closures%capability_cardinality_valid()) &
+       error stop 'one objective-capable closure should be a valid list'
   call molecular%init(1,1)
   call explicit_linear%init(1,1)
   call implicit_closure%init(1,1)
@@ -182,6 +208,10 @@ program rom_closure_list_polymorphism_diagnostic
   if (calibration_calls /= 1 .or. calibrated_fit_start /= 1.0_rp .or. &
        calibrated_fit_end /= 4.0_rp) &
        error stop 'generic closure calibration dispatch/window failed'
+  allocate(manufactured_closure_t::closure)
+  call closures%append(closure)
+  if (closures%capability_cardinality_valid()) error stop &
+       'multiple objective-capable closures must not be silently reduced to one'
   call molecular%free()
   call explicit_linear%free()
   call implicit_closure%free()
