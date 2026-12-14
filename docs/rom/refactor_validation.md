@@ -4474,3 +4474,22 @@ output and was interrupted. The maintained fixture
 `/tmp/rom_adaptive_scratch_regression/ROM_cpu_assembly.case` was unavailable;
 therefore this change has build evidence only, not a fresh numerical assembly
 comparison. No frozen tolerance or output was changed.
+
+## Brinkman functional coefficient ownership
+
+ROM Brinkman objective reduced coefficients (including the enriched rectangular
+cross derivative), the constant term, and the scalar objective cache key/hit
+indicator now live in `rom_objective_config_t`. `rom_operators_t` owns only the
+PDE Brinkman matrices/lifts and no longer contains objective-specific coefficient
+or cache fields. The basis/PDE enriched Brinkman lift has its own governing
+operator storage. Objective trajectory evaluation no longer takes the governing
+operator container as an argument. Inactive Brinkman assembly returns after
+releasing its reduced coefficient storage.
+
+CPU build and focused `ROM_rugby_ball_objective_weight_diagnostic` and
+`ROM_rugby_ball_operator_cache_revision_diagnostic` runs pass. Raw values remain
+`3.678750e-1`, `2.528750e-1`, and `1.528500e-1`; signed weighted total remains
+`4.264462e+1`. The lifecycle diagnostic passes the moved objective cache key
+rank/revision checks, reduced-data reset, and PDE Brinkman workspace lifecycle.
+The polymorphic objective list, duplicate objective support, objective-owned
+sensitivity contributions, and final-source end-to-end comparisons remain open.

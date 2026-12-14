@@ -664,7 +664,7 @@ contains
     type(simulation_t), target, intent(inout) :: simulation
     integer :: expected_rows
     call this%operators%invalidate_projected_tensor()
-    call this%operators%invalidate_scalar_mixing_cache()
+    call this%objective_config%invalidate_cache()
     call this%operators%invalidate_scalar_transport_cache()
     this%simulation => simulation
     if (this%uses_dual_basis) call neko_error( &
@@ -733,6 +733,7 @@ contains
     this%potential_transform_seconds = 0.0_rp
     this%potential_transpose_seconds = 0.0_rp
     call this%operators%reset_cache_hit_metrics()
+    call this%objective_config%reset_scalar_cache_hit()
     if (present(constraints)) then
        call this%run_forward_unsteady(design, .true.)
     else
@@ -798,8 +799,8 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_performance_metrics_t), intent(out) :: metrics
     real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
-    call this%operators%get_cache_hit_metrics(projected_hit, &
-         scalar_mixing_hit,scalar_transport_hit)
+    call this%operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
+    scalar_mixing_hit = this%objective_config%get_scalar_cache_hit()
     metrics%basis_adaptation_seconds = this%basis_adaptation_seconds
     metrics%spatial_mode_derivatives_seconds = this%spatial_mode_derivatives_seconds
     metrics%forward_local_operator_assembly_seconds = &
@@ -1208,8 +1209,8 @@ contains
     if (.not. this%trajectory%is_current(this%rom%revision, &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
-    call this%objective_config%evaluate_trajectory(this%operators, &
-         this%trajectory%states, this%time_start, this%time_end, this%dt, &
+    call this%objective_config%evaluate_trajectory(this%trajectory%states, &
+         this%time_start, this%time_end, this%dt, &
          this%n_steps, this%eddy_viscosity, &
          this%forward_constrained_enriched, this%running_gradient, &
          this%terminal_gradient, this%enriched_running_gradient, &
@@ -1579,6 +1580,7 @@ contains
        return
     end if
     call this%operators%invalidate_basis_dependent_caches(.false.)
+    call this%objective_config%invalidate_cache()
     call rom_receive_standard_basis(simulation%state_recover,simulation, &
          this%basis,this%has_scalar)
     if (this%urans_closure%is_enabled()) call this%urans_closure%receive( &
@@ -1602,6 +1604,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_basis_dependent_caches(.true.)
+    call this%objective_config%invalidate_cache()
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
          this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
          this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
@@ -1613,6 +1616,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     call this%operators%invalidate_basis_dependent_caches(.true.)
+    call this%objective_config%invalidate_cache()
     call rom_receive_petrov_basis_spaces(simulation%state_recover,simulation, &
          this%basis,this%admissibility_tolerance,this%has_scalar)
   end subroutine rom_problem_load_local_petrov_basis
@@ -1758,7 +1762,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
     integer :: n
-    call this%operators%invalidate_scalar_mixing_cache()
+    call this%objective_config%invalidate_cache()
     n = simulation%fluid%u%dof%size()
     call this%objective_config%prepare_masks(this%weights,n)
     call this%volume_constraint%prepare_mask(this%weights,n)
@@ -1898,7 +1902,7 @@ contains
     type(vector_t), pointer :: mapped
     integer :: mapped_index
     integer :: n
-    real(kind=rp) :: timer_start, forward_seconds, test_seconds, objective_constant
+    real(kind=rp) :: timer_start, forward_seconds, test_seconds
 
     select type (des => design)
     type is (brinkman_design_t)
@@ -1926,16 +1930,13 @@ contains
          this%adjoint_local_operator_assembly_seconds + test_seconds
     timer_start = real(MPI_WTIME(),rp)
     call this%objective_config%assemble_brinkman(this%weights,mapped, &
-         this%basis,this%lift,this%operators%candidate_objective_brinkman, &
-         this%operators%candidate_objective_lift,objective_constant)
+         this%basis,this%lift)
     this%objective_operator_assembly_seconds = &
          this%objective_operator_assembly_seconds + real(MPI_WTIME(),rp) - timer_start
-    this%operators%candidate_objective_constant = objective_constant
     if (this%forward_constrained_enriched) then
        timer_start = real(MPI_WTIME(),rp)
        call this%objective_config%assemble_enriched_brinkman(this%weights, &
-            mapped,this%basis,this%lift,this%operators%candidate_objective_enriched_cross, &
-            this%operators%candidate_objective_enriched_lift)
+            mapped,this%basis,this%lift)
        this%objective_operator_assembly_seconds = &
             this%objective_operator_assembly_seconds + &
             real(MPI_WTIME(),rp) - timer_start
@@ -2371,7 +2372,7 @@ contains
     integer :: solve_count
 
     call this%operators%invalidate_projected_tensor()
-    call this%operators%invalidate_scalar_mixing_cache()
+    call this%objective_config%invalidate_cache()
     if (.not. this%basis_transform_adaptive) return
     this%potential_construction_seconds = 0.0_rp
     this%potential_poisson_solves = 0.0_rp

@@ -44,19 +44,16 @@ module rom_operators
      type(matrix_t), allocatable :: quadratic(:)
 
      ! Design-dependent Brinkman blocks and their separate objective forms.
-     type(matrix_t) :: candidate_brinkman, candidate_objective_brinkman
-     type(vector_t) :: candidate_brinkman_lift, candidate_objective_lift
-     real(kind=rp) :: candidate_objective_constant = 0.0_rp
+     type(matrix_t) :: candidate_brinkman
+     type(vector_t) :: candidate_brinkman_lift
      type(matrix_t) :: candidate_enriched_brinkman
-     type(vector_t) :: candidate_objective_enriched_lift
-     type(matrix_t) :: candidate_objective_enriched_cross
+     type(vector_t) :: candidate_enriched_brinkman_lift
      real(kind=rp), allocatable, private :: candidate_brinkman_values(:)
      type(rom_brinkman_assembly_workspace_t), private :: candidate_forward_brinkman_tables
      type(rom_brinkman_assembly_workspace_t), private :: candidate_enriched_brinkman_tables
 
      ! Cache hit counters are part of the performance snapshot.
      real(kind=rp), private :: projected_tensor_cache_hit = 0.0_rp
-     real(kind=rp), private :: scalar_mixing_cache_hit = 0.0_rp
      real(kind=rp), private :: scalar_transport_cache_hit = 0.0_rp
      real(kind=rp), private :: scalar_transport_cache_build_seconds = 0.0_rp
 
@@ -70,12 +67,6 @@ module rom_operators
      integer(i8), private :: projected_tensor_cache_basis_storage_revision = -1_i8
      type(matrix_t), allocatable, private :: projected_convection_cache(:)
 
-     logical, private :: scalar_mixing_cache_valid = .false.
-     integer, private :: scalar_mixing_cache_forward_rank = 0
-     integer, private :: scalar_mixing_cache_adjoint_rank = 0
-     integer(i8), private :: scalar_mixing_cache_basis_value_revision = -1_i8
-     integer(i8), private :: scalar_mixing_cache_basis_storage_revision = -1_i8
-     integer(i8), private :: scalar_mixing_cache_lift_revision = -1_i8
      logical, private :: scalar_transport_cache_valid = .false.
      integer, private :: scalar_transport_cache_forward_rank = 0
      integer, private :: scalar_transport_cache_adjoint_rank = 0
@@ -107,20 +98,12 @@ module rom_operators
      procedure :: can_reuse_scalar_transport => &
           rom_operators_can_reuse_scalar_transport
      procedure :: can_reuse_scalar_metric => rom_operators_can_reuse_scalar_metric
-     procedure :: invalidate_scalar_mixing_cache => &
-          rom_operators_invalidate_scalar_mixing_cache
-     procedure :: can_reuse_scalar_mixing => &
-          rom_operators_can_reuse_scalar_mixing
-     procedure :: retain_scalar_mixing_cache => &
-          rom_operators_retain_scalar_mixing_cache
      procedure :: reset_cache_hit_metrics => &
           rom_operators_reset_cache_hit_metrics
      procedure :: reset_projected_tensor_cache_hit => &
           rom_operators_reset_projected_tensor_cache_hit
      procedure :: record_projected_tensor_cache_hit => &
           rom_operators_record_projected_tensor_cache_hit
-     procedure :: record_scalar_mixing_cache_hit => &
-          rom_operators_record_scalar_mixing_cache_hit
      procedure :: get_cache_hit_metrics => rom_operators_get_cache_hit_metrics
      procedure :: prepare_quadratic_blocks => &
           rom_operators_prepare_quadratic_blocks
@@ -300,17 +283,6 @@ contains
          this%scalar_transport_cache_build_seconds
   end function rom_operators_get_scalar_transport_cache_build_seconds
 
-  !> Clear the objective's retained scalar mixing blocks and their key.
-  subroutine rom_operators_invalidate_scalar_mixing_cache(this)
-    class(rom_operators_t), intent(inout) :: this
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_mixing_cache_forward_rank = 0
-    this%scalar_mixing_cache_adjoint_rank = 0
-    this%scalar_mixing_cache_basis_value_revision = -1_i8
-    this%scalar_mixing_cache_basis_storage_revision = -1_i8
-    this%scalar_mixing_cache_lift_revision = -1_i8
-  end subroutine rom_operators_invalidate_scalar_mixing_cache
-
   !> Invalidate reduced spatial caches at a basis reception boundary.
   !! The standard streamed path retains scalar transport storage for
   !! revision-keyed replacement; Petrov/constrained transitions also clear it.
@@ -318,48 +290,13 @@ contains
     class(rom_operators_t), intent(inout) :: this
     logical, intent(in) :: include_scalar_transport
     call this%invalidate_projected_tensor()
-    call this%invalidate_scalar_mixing_cache()
     if (include_scalar_transport) call this%invalidate_scalar_transport_cache()
   end subroutine rom_operators_invalidate_basis_dependent_caches
-
-  !> Check the objective cache key for forward and optional test ranks.
-  logical function rom_operators_can_reuse_scalar_mixing(this, &
-       forward_rank, adjoint_rank, basis_value_revision, &
-       basis_storage_revision, lift_revision) result(reusable)
-    class(rom_operators_t), intent(in) :: this
-    integer, intent(in) :: forward_rank, adjoint_rank
-    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
-    integer(i8), intent(in) :: lift_revision
-    reusable = this%scalar_mixing_cache_valid .and. &
-         this%scalar_mixing_cache_forward_rank == forward_rank .and. &
-         this%scalar_mixing_cache_adjoint_rank == adjoint_rank .and. &
-         this%scalar_mixing_cache_basis_value_revision == basis_value_revision .and. &
-         this%scalar_mixing_cache_basis_storage_revision == basis_storage_revision .and. &
-         this%scalar_mixing_cache_lift_revision == lift_revision
-  end function rom_operators_can_reuse_scalar_mixing
-
-  !> Publish the cache key after objective blocks have been assembled.
-  subroutine rom_operators_retain_scalar_mixing_cache(this, &
-       forward_rank, adjoint_rank, eligible, basis_value_revision, &
-       basis_storage_revision, lift_revision)
-    class(rom_operators_t), intent(inout) :: this
-    integer, intent(in) :: forward_rank, adjoint_rank
-    logical, intent(in) :: eligible
-    integer(i8), intent(in) :: basis_value_revision, basis_storage_revision
-    integer(i8), intent(in) :: lift_revision
-    this%scalar_mixing_cache_valid = eligible
-    this%scalar_mixing_cache_forward_rank = forward_rank
-    this%scalar_mixing_cache_adjoint_rank = adjoint_rank
-    this%scalar_mixing_cache_basis_value_revision = basis_value_revision
-    this%scalar_mixing_cache_basis_storage_revision = basis_storage_revision
-    this%scalar_mixing_cache_lift_revision = lift_revision
-  end subroutine rom_operators_retain_scalar_mixing_cache
 
   !> Reset all per-evaluation cache-hit indicators.
   subroutine rom_operators_reset_cache_hit_metrics(this)
     class(rom_operators_t), intent(inout) :: this
     this%projected_tensor_cache_hit = 0.0_rp
-    this%scalar_mixing_cache_hit = 0.0_rp
     this%scalar_transport_cache_hit = 0.0_rp
   end subroutine rom_operators_reset_cache_hit_metrics
 
@@ -374,18 +311,10 @@ contains
     this%projected_tensor_cache_hit = merge(1.0_rp,0.0_rp,hit)
   end subroutine rom_operators_record_projected_tensor_cache_hit
 
-  subroutine rom_operators_record_scalar_mixing_cache_hit(this, hit)
-    class(rom_operators_t), intent(inout) :: this
-    logical, intent(in) :: hit
-    this%scalar_mixing_cache_hit = merge(1.0_rp,0.0_rp,hit)
-  end subroutine rom_operators_record_scalar_mixing_cache_hit
-
-  subroutine rom_operators_get_cache_hit_metrics(this, projected_tensor, &
-       scalar_mixing, scalar_transport)
+  subroutine rom_operators_get_cache_hit_metrics(this, projected_tensor, scalar_transport)
     class(rom_operators_t), intent(in) :: this
-    real(kind=rp), intent(out) :: projected_tensor, scalar_mixing, scalar_transport
+    real(kind=rp), intent(out) :: projected_tensor, scalar_transport
     projected_tensor = this%projected_tensor_cache_hit
-    scalar_mixing = this%scalar_mixing_cache_hit
     scalar_transport = this%scalar_transport_cache_hit
   end subroutine rom_operators_get_cache_hit_metrics
 
@@ -447,7 +376,7 @@ contains
        started = real(MPI_WTIME(),rp)
        call rom_assemble_brinkman_petrov(weights,mapped,test_modes,test_modes, &
             lift_velocity,this%candidate_enriched_brinkman, &
-            this%candidate_objective_enriched_lift, &
+            this%candidate_enriched_brinkman_lift, &
             this%candidate_brinkman_values(1:size(test_modes,2)), &
             this%candidate_enriched_brinkman_tables,basis_storage_revision)
        test_seconds = real(MPI_WTIME(),rp)-started
@@ -981,21 +910,13 @@ contains
          call neko_error('invalid ROM candidate operator ranks')
     call rom_operators_ensure_matrix(this%candidate_brinkman, &
          forward_rank,forward_rank)
-    call rom_operators_ensure_matrix(this%candidate_objective_brinkman, &
-         forward_rank,forward_rank)
     this%candidate_brinkman%x = 0.0_rp
-    this%candidate_objective_brinkman%x = 0.0_rp
     call this%candidate_brinkman_lift%init(forward_rank)
-    call this%candidate_objective_lift%init(forward_rank)
-    this%candidate_objective_constant = 0.0_rp
     if (use_enriched) then
        call rom_operators_ensure_matrix(this%candidate_enriched_brinkman, &
             enriched_rank,enriched_rank)
-       call rom_operators_ensure_matrix(this%candidate_objective_enriched_cross, &
-            enriched_rank,forward_rank)
        this%candidate_enriched_brinkman%x = 0.0_rp
-       this%candidate_objective_enriched_cross%x = 0.0_rp
-       call this%candidate_objective_enriched_lift%init(enriched_rank)
+       call this%candidate_enriched_brinkman_lift%init(enriched_rank)
     end if
   end subroutine rom_operators_prepare_candidate_blocks
 
@@ -1375,10 +1296,6 @@ contains
     this%projected_tensor_cache_basis_value_revision = -1_i8
     this%projected_tensor_cache_basis_storage_revision = -1_i8
     this%projected_tensor_cache_hit = 0.0_rp
-    this%scalar_mixing_cache_valid = .false.
-    this%scalar_mixing_cache_forward_rank = 0
-    this%scalar_mixing_cache_adjoint_rank = 0
-    this%scalar_mixing_cache_hit = 0.0_rp
     this%scalar_transport_cache_valid = .false.
     this%scalar_transport_cache_forward_rank = 0
     this%scalar_transport_cache_adjoint_rank = 0
@@ -1406,13 +1323,9 @@ contains
        deallocate(this%quadratic)
     end if
     call this%candidate_brinkman%free()
-    call this%candidate_objective_brinkman%free()
     call this%candidate_brinkman_lift%free()
-    call this%candidate_objective_lift%free()
-    this%candidate_objective_constant = 0.0_rp
     call this%candidate_enriched_brinkman%free()
-    call this%candidate_objective_enriched_lift%free()
-    call this%candidate_objective_enriched_cross%free()
+    call this%candidate_enriched_brinkman_lift%free()
     if (allocated(this%candidate_brinkman_values)) &
          deallocate(this%candidate_brinkman_values)
     call this%candidate_forward_brinkman_tables%free()

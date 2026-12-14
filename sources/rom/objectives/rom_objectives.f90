@@ -3,7 +3,7 @@
 !! Pointwise data use vector_t and all pointwise products/contractions go
 !! through vector_math.  The reduced quadratic forms use matrix_t/vector_t.
 module rom_objectives
-  use num_types, only: rp
+  use num_types, only: rp, i8
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_col3, vector_add2s2, vector_vdot3, vector_cmult, &
@@ -94,6 +94,17 @@ module rom_objectives
      type(matrix_t), private :: enriched_viscous_cross
      type(vector_t), private :: enriched_scalar_mixing_linear
      type(matrix_t), private :: enriched_scalar_mixing_cross
+     ! Design-dependent Brinkman functional coefficients belong to this
+     ! objective owner; only governing Brinkman operators live in operators.
+     type(matrix_t), private :: brinkman_quadratic, enriched_brinkman_cross
+     type(vector_t), private :: brinkman_linear, enriched_brinkman_linear
+     real(kind=rp), private :: brinkman_constant = 0.0_rp
+     logical, private :: scalar_cache_valid = .false.
+     integer, private :: scalar_cache_forward_rank = 0, scalar_cache_test_rank = 0
+     integer(i8), private :: scalar_cache_basis_value_revision = -1_i8
+     integer(i8), private :: scalar_cache_basis_storage_revision = -1_i8
+     integer(i8), private :: scalar_cache_lift_revision = -1_i8
+     real(kind=rp), private :: scalar_cache_hit = 0.0_rp
    contains
      procedure :: configure => rom_objective_configure
      procedure :: sync_weights => rom_objective_sync_weights
@@ -123,6 +134,12 @@ module rom_objectives
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
+     procedure :: invalidate_cache => rom_objective_invalidate_cache
+     procedure :: can_reuse_scalar => rom_objective_can_reuse_scalar
+     procedure :: retain_scalar_cache => rom_objective_retain_scalar_cache
+     procedure :: record_scalar_cache_hit => rom_objective_record_scalar_cache_hit
+     procedure :: get_scalar_cache_hit => rom_objective_get_scalar_cache_hit
+     procedure :: reset_scalar_cache_hit => rom_objective_reset_scalar_cache_hit
   end type rom_objective_config_t
 
   !> Supported unmapped design-volume constraint definition and algebra.
@@ -412,11 +429,11 @@ contains
 
     r = operators%mass%get_nrows()
     reuse_scalar = (NEKO_BCKND_DEVICE .eq. 0) .and. &
-         operators%can_reuse_scalar_mixing(r, &
+         this%can_reuse_scalar(r, &
          merge(basis%test_rank(), 0, forward_constrained_enriched), &
          basis%scalar_value_revision,basis%scalar_storage_revision, &
          lift%scalar_staging_revision)
-    call operators%record_scalar_mixing_cache_hit(reuse_scalar)
+    call this%record_scalar_cache_hit(reuse_scalar)
 
     call this%prepare_reduced_data(r, &
          merge(basis%test_rank(),0,forward_constrained_enriched), &
@@ -459,39 +476,111 @@ contains
        end if
     end if
 
-    call operators%retain_scalar_mixing_cache(r, &
+    call this%retain_scalar_cache(r, &
          merge(basis%test_rank(), 0, forward_constrained_enriched), &
          NEKO_BCKND_DEVICE .eq. 0,basis%scalar_value_revision, &
          basis%scalar_storage_revision,lift%scalar_staging_revision)
   end subroutine rom_objective_assemble_operators
 
-  !> Assemble the objective-only Brinkman form for one mapped design.
-  subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift, &
-       objective_brinkman, objective_lift, objective_constant)
+  subroutine rom_objective_invalidate_cache(this)
+    class(rom_objective_config_t), intent(inout) :: this
+    this%scalar_cache_valid = .false.
+    this%scalar_cache_forward_rank = 0
+    this%scalar_cache_test_rank = 0
+    this%scalar_cache_basis_value_revision = -1_i8
+    this%scalar_cache_basis_storage_revision = -1_i8
+    this%scalar_cache_lift_revision = -1_i8
+  end subroutine rom_objective_invalidate_cache
+
+  logical function rom_objective_can_reuse_scalar(this, forward_rank, test_rank, &
+       value_revision, storage_revision, lift_revision) result(reusable)
     class(rom_objective_config_t), intent(in) :: this
+    integer, intent(in) :: forward_rank, test_rank
+    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
+    reusable = this%scalar_cache_valid .and. &
+         this%scalar_cache_forward_rank == forward_rank .and. &
+         this%scalar_cache_test_rank == test_rank .and. &
+         this%scalar_cache_basis_value_revision == value_revision .and. &
+         this%scalar_cache_basis_storage_revision == storage_revision .and. &
+         this%scalar_cache_lift_revision == lift_revision
+  end function rom_objective_can_reuse_scalar
+
+  subroutine rom_objective_retain_scalar_cache(this, forward_rank, test_rank, eligible, &
+       value_revision, storage_revision, lift_revision)
+    class(rom_objective_config_t), intent(inout) :: this
+    integer, intent(in) :: forward_rank, test_rank
+    logical, intent(in) :: eligible
+    integer(i8), intent(in) :: value_revision, storage_revision, lift_revision
+    this%scalar_cache_valid = eligible
+    this%scalar_cache_forward_rank = forward_rank
+    this%scalar_cache_test_rank = test_rank
+    this%scalar_cache_basis_value_revision = value_revision
+    this%scalar_cache_basis_storage_revision = storage_revision
+    this%scalar_cache_lift_revision = lift_revision
+  end subroutine rom_objective_retain_scalar_cache
+
+  subroutine rom_objective_record_scalar_cache_hit(this, hit)
+    class(rom_objective_config_t), intent(inout) :: this
+    logical, intent(in) :: hit
+    this%scalar_cache_hit = merge(1.0_rp,0.0_rp,hit)
+  end subroutine rom_objective_record_scalar_cache_hit
+
+  real(kind=rp) function rom_objective_get_scalar_cache_hit(this)
+    class(rom_objective_config_t), intent(in) :: this
+    rom_objective_get_scalar_cache_hit = this%scalar_cache_hit
+  end function rom_objective_get_scalar_cache_hit
+
+  subroutine rom_objective_reset_scalar_cache_hit(this)
+    class(rom_objective_config_t), intent(inout) :: this
+    this%scalar_cache_hit = 0.0_rp
+  end subroutine rom_objective_reset_scalar_cache_hit
+
+  !> Assemble the objective-only Brinkman form for one mapped design.
+  subroutine rom_objective_assemble_brinkman(this, weights, mapped, basis, lift)
+    class(rom_objective_config_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    type(matrix_t), intent(inout) :: objective_brinkman
-    type(vector_t), intent(inout) :: objective_lift
-    real(kind=rp), intent(out) :: objective_constant
+    integer :: r
+    if (.not. this%has_brinkman) then
+       call this%brinkman_quadratic%free()
+       call this%brinkman_linear%free()
+       this%brinkman_constant = 0.0_rp
+       return
+    end if
+    r = basis%rank_forward
+    if (this%brinkman_quadratic%get_nrows() /= r .or. &
+         this%brinkman_quadratic%get_ncols() /= r) &
+         call this%brinkman_quadratic%init(r,r)
+    if (this%brinkman_linear%size() /= r) call this%brinkman_linear%init(r)
     call rom_assemble_brinkman_objective(weights, this%brinkman_mask, mapped, &
-         basis%velocity_modes, lift%velocity_vectors, objective_brinkman, &
-         objective_lift, objective_constant)
+         basis%velocity_modes, lift%velocity_vectors, this%brinkman_quadratic, &
+         this%brinkman_linear, this%brinkman_constant)
   end subroutine rom_objective_assemble_brinkman
 
   !> Assemble the objective cross form for an independent enriched test space.
   subroutine rom_objective_assemble_enriched_brinkman(this, weights, mapped, &
-       basis, lift, objective_cross, objective_lift)
-    class(rom_objective_config_t), intent(in) :: this
+       basis, lift)
+    class(rom_objective_config_t), intent(inout) :: this
     type(vector_t), intent(in) :: weights, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
-    type(matrix_t), intent(inout) :: objective_cross
-    type(vector_t), intent(inout) :: objective_lift
+    integer :: re, rf
+    if (.not. this%has_brinkman) then
+       call this%enriched_brinkman_cross%free()
+       call this%enriched_brinkman_linear%free()
+       return
+    end if
+    re = basis%test_rank(); rf = basis%rank_forward
+    if (this%enriched_brinkman_cross%get_nrows() /= re .or. &
+         this%enriched_brinkman_cross%get_ncols() /= rf) &
+         call this%enriched_brinkman_cross%init(re,rf)
+    if (this%enriched_brinkman_linear%size() /= re) &
+         call this%enriched_brinkman_linear%init(re)
     call rom_assemble_brinkman_objective_cross(weights, this%brinkman_mask, &
          mapped, basis%velocity_modes, basis%test_velocity_modes, &
-         lift%velocity_vectors, objective_cross, objective_lift)
+         lift%velocity_vectors, this%enriched_brinkman_cross, &
+         this%enriched_brinkman_linear)
   end subroutine rom_objective_assemble_enriched_brinkman
 
   !> Build reduced settings from the initialized native objective instances.
@@ -658,6 +747,19 @@ contains
        call this%scalar_mixing_linear%free()
        call this%scalar_mixing_quadratic%free()
     end if
+    if (this%has_brinkman) then
+       if (this%brinkman_linear%size() /= rank) call this%brinkman_linear%init(rank)
+       if (this%brinkman_quadratic%get_nrows() /= rank .or. &
+            this%brinkman_quadratic%get_ncols() /= rank) &
+            call this%brinkman_quadratic%init(rank,rank)
+       this%brinkman_linear%x = 0.0_rp
+       this%brinkman_quadratic%x = 0.0_rp
+       this%brinkman_constant = 0.0_rp
+    else
+       call this%brinkman_linear%free()
+       call this%brinkman_quadratic%free()
+       this%brinkman_constant = 0.0_rp
+    end if
     if (enriched .and. this%has_viscous) then
        if (this%enriched_viscous_linear%size() /= test_rank) &
             call this%enriched_viscous_linear%init(test_rank)
@@ -683,6 +785,18 @@ contains
     else
        call this%enriched_scalar_mixing_linear%free()
        call this%enriched_scalar_mixing_cross%free()
+    end if
+    if (enriched .and. this%has_brinkman) then
+       if (this%enriched_brinkman_linear%size() /= test_rank) &
+            call this%enriched_brinkman_linear%init(test_rank)
+       if (this%enriched_brinkman_cross%get_nrows() /= test_rank .or. &
+            this%enriched_brinkman_cross%get_ncols() /= rank) &
+            call this%enriched_brinkman_cross%init(test_rank,rank)
+       this%enriched_brinkman_linear%x = 0.0_rp
+       this%enriched_brinkman_cross%x = 0.0_rp
+    else
+       call this%enriched_brinkman_linear%free()
+       call this%enriched_brinkman_cross%free()
     end if
   end subroutine rom_objective_prepare_reduced_data
 
@@ -712,6 +826,15 @@ contains
        this%scalar_mixing_linear%x = linear
        call this%scalar_mixing_quadratic%init(size(linear),size(linear))
        this%scalar_mixing_quadratic%x = quadratic
+    case ('brinkman_dissipation')
+       if (size(quadratic,1) /= size(linear) .or. &
+            size(quadratic,2) /= size(linear)) call neko_error( &
+            'Brinkman ROM objective quadratic dimensions are inconsistent')
+       call this%brinkman_quadratic%init(size(linear),size(linear))
+       this%brinkman_quadratic%x = quadratic
+       call this%brinkman_linear%init(size(linear))
+       this%brinkman_linear%x = linear
+       this%brinkman_constant = constant
     case default
        call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
     end select
@@ -736,6 +859,12 @@ contains
        allocate(quadratic(this%scalar_mixing_quadratic%get_nrows(), &
             this%scalar_mixing_quadratic%get_ncols()))
        linear = this%scalar_mixing_linear%x; quadratic = this%scalar_mixing_quadratic%x
+    case ('brinkman_dissipation')
+       constant = this%brinkman_constant
+       allocate(linear(this%brinkman_linear%size()))
+       allocate(quadratic(this%brinkman_quadratic%get_nrows(), &
+            this%brinkman_quadratic%get_ncols()))
+       linear = this%brinkman_linear%x; quadratic = this%brinkman_quadratic%x
     case default
        call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
     end select
@@ -743,6 +872,7 @@ contains
 
   subroutine rom_objective_free_masks(this)
     class(rom_objective_config_t), intent(inout) :: this
+    call this%invalidate_cache()
     call this%viscous_mask%free()
     call this%brinkman_mask%free()
     call this%scalar_mixing_mask%free()
@@ -756,6 +886,11 @@ contains
     call this%enriched_viscous_cross%free()
     call this%enriched_scalar_mixing_linear%free()
     call this%enriched_scalar_mixing_cross%free()
+    call this%brinkman_quadratic%free()
+    call this%brinkman_linear%free()
+    call this%enriched_brinkman_cross%free()
+    call this%enriched_brinkman_linear%free()
+    this%brinkman_constant = 0.0_rp
     this%viscous_domain = 0.0_rp
     this%brinkman_domain = 0.0_rp
     this%scalar_mixing_domain = 0.0_rp
@@ -820,12 +955,11 @@ contains
   !> Integrate the configured reduced objectives and assemble state gradients.
   !! The problem driver owns trajectory/model lifecycle checks; this operation
   !! owns time windows, temporary reduced vectors and gradient accumulation.
-  subroutine rom_objective_evaluate_trajectory(this, operators, states, &
+  subroutine rom_objective_evaluate_trajectory(this, states, &
        time_start, time_end, dt, n_steps, eddy_viscosity, enriched, &
        running_gradient, terminal_gradient, enriched_running_gradient, &
        enriched_terminal_gradient, cost_sum_a, cost_sum_aa, values)
     class(rom_objective_config_t), intent(in) :: this
-    type(rom_operators_t), intent(in) :: operators
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     integer, intent(in) :: n_steps
@@ -858,7 +992,7 @@ contains
          size(states%x,1), .true.)
     nullify(enriched_state_gradient)
     if (enriched) call neko_scratch_registry%request_vector(enriched_state_gradient, &
-         enriched_state_gradient_index, operators%enriched_mass%get_nrows(), .true.)
+         enriched_state_gradient_index, enriched_running_gradient%get_nrows(), .true.)
     viscous_measure = functional_window_measure(this%viscous_start, &
          min(this%viscous_end,time_end),time_start,dt,n_steps)
     brinkman_measure = functional_window_measure(this%brinkman_start, &
@@ -931,17 +1065,17 @@ contains
                terminal_gradient%x+dt*wv*state_gradient%x
        end if
        if (this%has_brinkman) then
-          state_cost = rom_quadratic_value(state,operators%candidate_objective_constant, &
-               operators%candidate_objective_lift,operators%candidate_objective_brinkman, &
+          state_cost = rom_quadratic_value(state,this%brinkman_constant, &
+               this%brinkman_linear,this%brinkman_quadratic, &
                this%brinkman_domain)
           values%brinkman = values%brinkman+dt*brinkman_time_weight*state_cost
           values%objective = values%objective+dt*wb*state_cost
-          call rom_quadratic_gradient(state%x,operators%candidate_objective_lift%x, &
-               operators%candidate_objective_brinkman%x,this%brinkman_domain,state_gradient%x)
+          call rom_quadratic_gradient(state%x,this%brinkman_linear%x, &
+               this%brinkman_quadratic%x,this%brinkman_domain,state_gradient%x)
           if (enriched) then
              call rom_quadratic_gradient(state%x, &
-                  operators%candidate_objective_enriched_lift%x, &
-                  operators%candidate_objective_enriched_cross%x, &
+                  this%enriched_brinkman_linear%x, &
+                  this%enriched_brinkman_cross%x, &
                   this%brinkman_domain,enriched_state_gradient%x)
              if (step < n_steps) enriched_running_gradient%x(:,step+1) = &
                   enriched_running_gradient%x(:,step+1)+wb*enriched_state_gradient%x

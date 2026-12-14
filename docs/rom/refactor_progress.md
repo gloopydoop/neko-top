@@ -4,7 +4,7 @@
 
 Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTURAL_REFACTOR.md). Status reflects the actual live source; items remain open until the architectural outcome and required verification are both demonstrated.
 
-- [ ] §§2–3, 8–10: polymorphic objective instances reuse initialized FOM definitions; objective assembly/sensitivity is instance-owned; general problem, operators, optimizer and sensitivity are objective-agnostic; duplicate production constraints removed. **OPEN**
+- [ ] §§2–3, 8–10: initialized FOM objective settings are reused, and fixed viscous/scalar plus design-dependent Brinkman reduced forms and scalar cache state now belong to the objective owner. `rom_operators_t` has no objective coefficient members; objective evaluation no longer accepts `rom_operators_t`. The objective type is still a concrete all-kinds configuration, duplicate-kind instances remain rejected, and sensitivity/optimizer/constraint paths remain coupled. Polymorphic objective list and full acceptance remain **OPEN**.
 - [ ] §4: active polymorphic closure list/factory and compatibility by instance capabilities. **OPEN**
 - [ ] §5: residual, BDF1 and adjoint consume generic closure terms/auxiliary state. **OPEN**
 - [x] §5: linearised adjoint represents absent quadratic terms without cubic zero storage; model residual/Jacobian and exporter handle absence. CPU build and operator/cache diagnostic pass on this source. **COMPLETE**

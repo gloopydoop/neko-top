@@ -81,26 +81,27 @@ program rom_operator_cache_revision_diagnostic
        operators%can_reuse_scalar_transport(1,2,.true.,10_i8,20_i8,30_i8)) &
        error stop 'ROM scalar transport cache revision ownership check failed'
   call operators%invalidate_scalar_transport_cache()
-  call operators%retain_scalar_mixing_cache(2,3,.true.,10_i8,20_i8,30_i8)
-  if (.not. operators%can_reuse_scalar_mixing(2,3,10_i8,20_i8,30_i8) .or. &
-       operators%can_reuse_scalar_mixing(2,2,10_i8,20_i8,30_i8) .or. &
-       operators%can_reuse_scalar_mixing(1,3,10_i8,20_i8,30_i8) .or. &
-       operators%can_reuse_scalar_mixing(2,3,11_i8,20_i8,30_i8) .or. &
-       operators%can_reuse_scalar_mixing(2,3,10_i8,21_i8,30_i8) .or. &
-       operators%can_reuse_scalar_mixing(2,3,10_i8,20_i8,31_i8)) &
+  call objective_config%retain_scalar_cache(2,3,.true.,10_i8,20_i8,30_i8)
+  if (.not. objective_config%can_reuse_scalar(2,3,10_i8,20_i8,30_i8) .or. &
+       objective_config%can_reuse_scalar(2,2,10_i8,20_i8,30_i8) .or. &
+       objective_config%can_reuse_scalar(1,3,10_i8,20_i8,30_i8) .or. &
+       objective_config%can_reuse_scalar(2,3,11_i8,20_i8,30_i8) .or. &
+       objective_config%can_reuse_scalar(2,3,10_i8,21_i8,30_i8) .or. &
+       objective_config%can_reuse_scalar(2,3,10_i8,20_i8,31_i8)) &
        error stop 'ROM scalar mixing cache rank ownership check failed'
-  call operators%invalidate_scalar_mixing_cache()
-  if (operators%can_reuse_scalar_mixing(2,3,10_i8,20_i8,30_i8)) &
+  call objective_config%invalidate_cache()
+  if (objective_config%can_reuse_scalar(2,3,10_i8,20_i8,30_i8)) &
        error stop 'ROM scalar mixing cache invalidation failed'
   call operators%record_projected_tensor_cache_hit(.true.)
-  call operators%record_scalar_mixing_cache_hit(.true.)
-  call operators%get_cache_hit_metrics(projected_hit,scalar_mixing_hit, &
-       scalar_transport_hit)
+  call objective_config%record_scalar_cache_hit(.true.)
+  call operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
+  scalar_mixing_hit = objective_config%get_scalar_cache_hit()
   if (projected_hit /= 1.0_rp .or. scalar_mixing_hit /= 1.0_rp) &
        error stop 'ROM operator cache hit metric recording failed'
   call operators%reset_cache_hit_metrics()
-  call operators%get_cache_hit_metrics(projected_hit,scalar_mixing_hit, &
-       scalar_transport_hit)
+  call objective_config%reset_scalar_cache_hit()
+  call operators%get_cache_hit_metrics(projected_hit,scalar_transport_hit)
+  scalar_mixing_hit = objective_config%get_scalar_cache_hit()
   if (projected_hit /= 0.0_rp .or. scalar_mixing_hit /= 0.0_rp .or. &
        scalar_transport_hit /= 0.0_rp) &
        error stop 'ROM operator cache hit metric reset failed'
@@ -237,9 +238,11 @@ program rom_operator_cache_revision_diagnostic
   call operators%prepare_quadratic_blocks(2)
   operators%quadratic(1)%x = quadratic_local(1)%x
   operators%quadratic(2)%x = quadratic_local(2)%x
-  call objective_config%configure_presence(.true.,.false.,.false.)
+  call objective_config%configure_presence(.true.,.true.,.false.)
   call objective_config%prepare_reduced_data(2,0,.false.)
   call objective_config%set_quadratic_terms('viscous_dissipation',1.0_rp, &
+       [2.0_rp,2.0_rp],reshape([3.0_rp,3.0_rp,3.0_rp,3.0_rp],[2,2]))
+  call objective_config%set_quadratic_terms('brinkman_dissipation',1.0_rp, &
        [2.0_rp,2.0_rp],reshape([3.0_rp,3.0_rp,3.0_rp,3.0_rp],[2,2]))
   call objective_config%prepare_reduced_data(2,0,.false.)
   call objective_config%get_quadratic_terms('viscous_dissipation', &
@@ -248,6 +251,12 @@ program rom_operator_cache_revision_diagnostic
        any(objective_linear /= 0.0_rp) .or. &
        any(objective_quadratic /= 0.0_rp)) &
        call neko_error('same-rank objective operator preparation did not reset values')
+  call objective_config%get_quadratic_terms('brinkman_dissipation', &
+       objective_constant,objective_linear,objective_quadratic)
+  if (objective_constant /= 0.0_rp .or. any(objective_linear /= 0.0_rp) .or. &
+       any(objective_quadratic /= 0.0_rp)) &
+       call neko_error('Brinkman objective owner did not reset its reduced data')
+  deallocate(objective_linear,objective_quadratic)
   call objective_config%prepare_reduced_data(1,0,.false.)
   call objective_config%get_quadratic_terms('viscous_dissipation', &
        objective_constant,objective_linear,objective_quadratic)
@@ -261,19 +270,14 @@ program rom_operator_cache_revision_diagnostic
   call model%init(mass_local,constant_local,linear_local,quadratic_local,implicit_local)
   call operators%prepare_candidate_blocks(2,1,.true.)
   operators%candidate_brinkman%x = 3.0_rp
-  operators%candidate_objective_brinkman%x = 4.0_rp
-  operators%candidate_objective_enriched_cross%x = 5.0_rp
   call operators%prepare_candidate_blocks(2,1,.true.)
   if (any(operators%candidate_brinkman%x /= 0.0_rp) .or. &
-       any(operators%candidate_objective_brinkman%x /= 0.0_rp) .or. &
-       any(operators%candidate_objective_enriched_cross%x /= 0.0_rp) .or. &
        any(operators%candidate_brinkman_lift%x /= 0.0_rp) .or. &
-       operators%candidate_objective_constant /= 0.0_rp) &
+       any(operators%candidate_enriched_brinkman_lift%x /= 0.0_rp)) &
        error stop 'ROM candidate block preparation retained prior values'
   call operators%prepare_candidate_blocks(1,1,.true.)
   if (operators%candidate_brinkman%get_nrows() /= 1 .or. &
-       operators%candidate_objective_enriched_cross%get_nrows() /= 1 .or. &
-       operators%candidate_objective_enriched_cross%get_ncols() /= 1) &
+       operators%candidate_enriched_brinkman_lift%size() /= 1) &
        error stop 'ROM candidate block rank change did not rebuild shapes'
   if (any(operators%mass%x /= mass_local%x) .or. &
        any(operators%trial_mass%x /= trial_local%x) .or. &
@@ -509,7 +513,7 @@ program rom_operator_cache_revision_diagnostic
        maxval(abs(operators%candidate_brinkman_lift%x-brinkman_lift_reference%x)) > 1.0e-12_rp .or. &
        maxval(abs(operators%candidate_enriched_brinkman%x- &
        enriched_brinkman_reference%x)) > 1.0e-12_rp .or. &
-       maxval(abs(operators%candidate_objective_enriched_lift%x- &
+       maxval(abs(operators%candidate_enriched_brinkman_lift%x- &
        enriched_lift_reference%x)) > 1.0e-12_rp) &
        error stop 'ROM operator-owned Brinkman workspace changed assembly values'
   brinkman_chi%x = [0.15_rp,0.35_rp,0.65_rp,0.95_rp]
