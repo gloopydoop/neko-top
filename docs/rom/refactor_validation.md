@@ -75,6 +75,16 @@ polymorphic-list work.
   but Neko CASE initialization stopped at mesh keyword resolution before the
   assertions; this check is UNVERIFIED in the current shell invocation.
 
+## Active closure capability aggregation (2026-12-14)
+
+`rom_problem_closure_capabilities` now merges each active closure's capability
+value directly and no longer allocates a fixed-size four-entry item/active
+array. Compatibility values and the current set of concrete closure owners
+are unchanged; a polymorphic closure list/factory is still required.
+
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j2` — exit 0.
+- Closure combination runtime regression — not separately run in this package.
+
 ## Linearised adjoint absent-quadratic storage check (2026-12-14)
 
 `rom_model_init_linearized_adjoint` now leaves `rom_model_t%quadratic`

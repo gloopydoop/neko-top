@@ -26,6 +26,8 @@ URANS lift configuration now detects the `urans` closure in the canonical list w
 
 Transformation work in progress (§6): candidate velocity application and pullback, design pullback factors, optional transform-reference preparation, and reference cleanup are now type-bound methods. Projected and vector-potential transforms override their required operations; `rom_basis_t` invokes reference preparation/cleanup polymorphically with no concrete transformation branch. Existing mathematical kernels are retained. The CPU diagnostics aggregate builds and algebraic tangent/transpose check passes; projected/vector-potential operation pairing is still unverified.
 
+Closure capability aggregation no longer uses fixed `items(4)`/`active(4)` storage. It merges capabilities from each active current closure owner incrementally. This removes the fixed-size capability array only; concrete problem members, CASE selection branches, and closure-specific integrator/adjoint coupling remain open.
+
 State: **ACTIVE**. Integration branch: `ROM_REFACTOR_LUNA`. Latest committed
 source implementation: `ff261e5` (canonical CASE schema and recovery parity).
 The immediately preceding numerical implementation was adaptive sensitivity reduced moment-buffer reuse, shared assembly, pullback diagnostic, nonorthogonal test API,
