@@ -52,9 +52,10 @@ program production_rom_gradient_diagnostic
   real(kind=rp) :: best_epsilon
   real(kind=rp) :: best_design_epsilon
   real(kind=rp) :: selected_weight
-  integer :: argc, n, n_modes, r, mode, i, k
+  integer :: argc, n, n_modes, n_fields, r, mode, i, k
   integer :: passing_chi_steps, passing_design_steps
-  logical :: found
+  logical :: found, adaptive_basis
+  character(len=32) :: sensitivity_mode
   character(len=1024) :: case_file, modes_path, objective_mode, basis_source
 
   argc = command_argument_count()
@@ -66,6 +67,11 @@ program production_rom_gradient_diagnostic
   if (argc >= 3) call get_command_argument(3, objective_mode)
   basis_source = 'file'
   if (argc >= 4) call get_command_argument(4, basis_source)
+  sensitivity_mode = 'fixed'
+  if (argc >= 5) call get_command_argument(5, sensitivity_mode)
+  adaptive_basis = trim(sensitivity_mode) == 'adaptive'
+  if (trim(sensitivity_mode) /= 'fixed' .and. .not. adaptive_basis) &
+       call neko_error('Sensitivity mode must be fixed or adaptive')
 
   call neko_init()
   call neko_top_register_types()
@@ -74,6 +80,45 @@ program production_rom_gradient_diagnostic
   ! startup would wait for the Python state-recovery peer, so the diagnostic
   ! supplies the already configured time grid directly below.
   call parameters%update('unsteady', .false., found)
+  if (adaptive_basis) then
+     call parameters%update('case.numerics.dealias', .false., found)
+     if (.not. found) call neko_error( &
+          'Adaptive diagnostic could not disable CASE dealiasing')
+     call parameters%update( &
+          'optimization.solver.rom.basis.forward','forward',found)
+     if (.not. found) call neko_error( &
+          'Adaptive diagnostic could not select a single trial basis')
+     call parameters%update( &
+          'optimization.solver.rom.basis.adjoint','forward',found)
+     if (.not. found) call neko_error( &
+          'Adaptive diagnostic could not select a matching test basis')
+     if (parameters%valid_path( &
+          'optimization.solver.rom.basis.projection.type')) then
+        call parameters%update( &
+             'optimization.solver.rom.basis.projection.type', 'pressure', found)
+     else
+        call parameters%add( &
+             'optimization.solver.rom.basis.projection.type', 'pressure')
+     end if
+     if (parameters%valid_path( &
+          'optimization.solver.rom.basis.transformation.type')) then
+        call parameters%update( &
+             'optimization.solver.rom.basis.transformation.type', &
+             'algebraic', found)
+     else
+        call parameters%add( &
+             'optimization.solver.rom.basis.transformation.type', 'algebraic')
+     end if
+     if (parameters%valid_path( &
+          'optimization.solver.rom.basis.transformation.differentiate')) then
+        call parameters%update( &
+             'optimization.solver.rom.basis.transformation.differentiate', &
+             .true., found)
+     else
+        call parameters%add( &
+             'optimization.solver.rom.basis.transformation.differentiate', .true.)
+     end if
+  end if
   if (parameters%valid_path('optimization.solver.rom.closures')) &
        call parameters%remove('optimization.solver.rom.closures')
   call user_setup(simulation%neko_case%user)
@@ -127,6 +172,8 @@ program production_rom_gradient_diagnostic
   end if
 
   n = fluid%u%dof%size()
+  n_fields = 3
+  if (adaptive_basis) n_fields = 4
   call u%init(fluid%dm_Xh, 'production_rom_gradient_u')
   call v%init(fluid%dm_Xh, 'production_rom_gradient_v')
   call w%init(fluid%dm_Xh, 'production_rom_gradient_w')
@@ -135,7 +182,7 @@ program production_rom_gradient_diagnostic
      ! diagnostic baseline.  The production projection is still called here;
      ! a basis is handed to the ROM only if its native weak/BC/mass gate passes.
      r = 2
-     allocate(basis(3*n, r))
+     allocate(basis(n_fields*n, r))
      call psi%init(fluid%dm_Xh, 'production_rom_gradient_psi')
      call grad_x%init(fluid%dm_Xh, 'production_rom_gradient_grad_x')
      call grad_y%init(fluid%dm_Xh, 'production_rom_gradient_grad_y')
@@ -166,11 +213,12 @@ program production_rom_gradient_diagnostic
         basis(1:n, mode) = reshape(u%x, [n])
         basis(n+1:2*n, mode) = reshape(v%x, [n])
         basis(2*n+1:3*n, mode) = reshape(w%x, [n])
+        if (adaptive_basis) basis(3*n+1:4*n, mode) = reshape(psi%x, [n])
      end do
      n_modes = r
      call parameters%update( &
           'optimization.solver.rom.basis.projection.type', 'pressure', found)
-     call rom_project_basis(simulation, basis, n_modes)
+     call rom_project_basis(simulation, basis, n_modes, n_fields)
      if (n_modes /= r) call neko_error( &
           'Manufactured admissible basis lost a mode during projection')
      call psi%free(); call grad_x%free(); call grad_y%free(); call grad_z%free()
@@ -209,7 +257,7 @@ program production_rom_gradient_diagnostic
   ! path with a supplied basis.  It is not a bypass for admissibility: the
   ! forward POD file is used only as a separately diagnosed baseline, while
   ! the adjoint-enriched production handoff remains fail-closed.
-  call optimizer%initialize_from_basis(basis, r, 3, simulation)
+  call optimizer%initialize_from_basis(basis, r, n_fields, simulation)
 
   call x0%init(design%size()); call xplus%init(design%size())
   call xminus%init(design%size()); call direction%init(design%size())
@@ -230,6 +278,8 @@ program production_rom_gradient_diagnostic
        1.0e-5_rp, 1.0e-6_rp])
   if (pe_rank == 0) write(*,'(A,ES12.4,A,ES12.4)') &
        'Production ROM baseline objective/constraint = ', objective, ' / ', constraint
+  if (pe_rank == 0 .and. adaptive_basis) write(*,'(A)') &
+       'Production ROM gradient test includes the adaptive algebraic basis cotangent'
 
   best_scaled_error = huge(1.0_rp)
   best_epsilon = -1.0_rp
