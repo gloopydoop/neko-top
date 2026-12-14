@@ -175,6 +175,23 @@ add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_objective_weight_diagnostic
     objective_weight_diagnostic.f90)
 
+add_library(ROM_rugby_ball_manufactured_objective STATIC
+    manufactured_rom_objective.f90)
+target_link_libraries(ROM_rugby_ball_manufactured_objective PRIVATE
+    ${ROM_TEST_CORE_LIBS})
+set(manufactured_module_directory
+    "${CMAKE_CURRENT_BINARY_DIR}/ROM_rugby_ball_manufactured_objective_modules")
+file(MAKE_DIRECTORY "${manufactured_module_directory}")
+set_target_properties(ROM_rugby_ball_manufactured_objective PROPERTIES
+    Fortran_MODULE_DIRECTORY "${manufactured_module_directory}")
+target_include_directories(ROM_rugby_ball_manufactured_objective PUBLIC
+    "${manufactured_module_directory}")
+add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_objective_polymorphism_diagnostic
+    objective_polymorphism_diagnostic.f90)
+target_link_libraries(ROM_rugby_ball_objective_polymorphism_diagnostic PRIVATE
+    ROM_rugby_ball_manufactured_objective)
+
 add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_objective_definition_diagnostic
     objective_definition_diagnostic.f90
@@ -396,6 +413,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_projection_preconditioner_diagnostic
         ROM_rugby_ball_objective_diagnostic
         ROM_rugby_ball_objective_weight_diagnostic
+        ROM_rugby_ball_objective_polymorphism_diagnostic
         ROM_rugby_ball_operator_cache_revision_diagnostic
         ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic
         ROM_rugby_ball_sensitivity_correlation_diagnostic

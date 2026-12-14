@@ -91,6 +91,7 @@ module rom_objective_list
    contains
      procedure :: configure => rom_objective_list_configure
      procedure :: configure_definitions => rom_objective_list_configure_definitions
+     procedure :: append => rom_objective_list_append
      procedure :: free => rom_objective_list_free
      procedure :: size => rom_objective_list_size
      procedure :: get_log_size => rom_objective_list_get_log_size
@@ -431,6 +432,41 @@ contains
        end if
     end do
   end subroutine rom_objective_list_configure_definitions
+
+  !> Transfer ownership of an already constructed objective into the list.
+  !! This is used by factories and allows focused/test objectives to use the
+  !! same evaluation and sensitivity dispatch as CASE-created adapters.
+  subroutine rom_objective_list_append(this, objective)
+    class(rom_objective_list_t), intent(inout) :: this
+    class(rom_objective_t), allocatable, intent(inout) :: objective
+    type(rom_objective_wrapper_t), allocatable :: expanded(:)
+    integer :: i, n
+    character(len=24) :: suffix
+    character(len=:), allocatable :: name
+
+    if (.not. allocated(objective)) call neko_error( &
+         'cannot append an unallocated ROM objective')
+    n = 0
+    if (allocated(this%items)) n = size(this%items)
+    allocate(expanded(n+1))
+    do i = 1,n
+       call move_alloc(this%items(i)%objective,expanded(i)%objective)
+    end do
+    if (allocated(this%items)) deallocate(this%items)
+    call move_alloc(expanded,this%items)
+    call move_alloc(objective,this%items(n+1)%objective)
+    name = this%items(n+1)%objective%get_name()
+    if (len_trim(this%items(n+1)%objective%instance_name) == 0) &
+         this%items(n+1)%objective%instance_name = name
+    do i = 1,n
+       if (trim(this%items(i)%objective%get_name()) /= &
+            trim(this%items(n+1)%objective%get_name())) cycle
+       write(suffix,'(" [",I0,"]")') n+1
+       this%items(n+1)%objective%instance_name = &
+            trim(this%items(n+1)%objective%instance_name)//trim(suffix)
+       exit
+    end do
+  end subroutine rom_objective_list_append
 
   subroutine rom_objective_list_free(this)
     class(rom_objective_list_t), intent(inout) :: this

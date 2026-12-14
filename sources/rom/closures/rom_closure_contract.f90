@@ -167,7 +167,6 @@ module rom_closure_contract
      real(kind=rp) :: eddy_viscosity_ratio = 0.0_rp
   end type rom_closure_compatibility_t
 
-  public :: rom_combine_closure_capabilities
 contains
   subroutine rom_closure_capabilities_merge(this, item)
     class(rom_closure_capabilities_t), intent(inout) :: this
@@ -194,24 +193,5 @@ contains
     this%streamed_recovery = this%streamed_recovery .or. item%streamed_recovery
     this%diagnostic_fit_only = this%diagnostic_fit_only .or. item%diagnostic_fit_only
   end subroutine rom_closure_capabilities_merge
-
-  !> Combine only active closure declarations. Contribution support is a union;
-  !! adjoint support is an intersection. With no active closure, both adjoint
-  !! paths remain available to the closure-free model.
-  function rom_combine_closure_capabilities(items, active) result(combined)
-    type(rom_closure_capabilities_t), intent(in) :: items(:)
-    logical, intent(in) :: active(:)
-    type(rom_closure_capabilities_t) :: combined
-    integer :: i
-
-    if (size(items) /= size(active)) &
-         error stop 'ROM closure capability selection has inconsistent shape'
-    combined = rom_closure_capabilities_t()
-    combined%exact_discrete_adjoint = .true.
-    combined%projected_adjoint = .true.
-    do i = 1, size(items)
-       if (active(i)) call combined%merge(items(i))
-    end do
-  end function rom_combine_closure_capabilities
 
 end module rom_closure_contract
