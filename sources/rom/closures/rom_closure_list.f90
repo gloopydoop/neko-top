@@ -24,8 +24,6 @@ module rom_closure_list
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
   use rom_urans_closure, only: rom_urans_closure_t
-  use rom_memory_closure, only: rom_memory_closure_t
-  use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
   implicit none
@@ -49,15 +47,11 @@ module rom_closure_list
      procedure :: capabilities => rom_closure_list_capabilities
      procedure :: validate_configuration => rom_closure_list_validate
      procedure :: add_operator_contributions => rom_closure_list_add_operator_contributions
-     procedure :: eddy_viscosity => rom_closure_list_eddy_viscosity
-     procedure :: memory => rom_closure_list_memory
-     procedure :: spatial => rom_closure_list_spatial
-     procedure :: urans => rom_closure_list_urans
      procedure :: objective_contribution => rom_closure_list_objective_contribution
      procedure :: auxiliary_state => rom_closure_list_auxiliary_state
      procedure :: time_varying => rom_closure_list_time_varying
      procedure :: calibrate_eddy_viscosity => rom_closure_list_calibrate_eddy
-     procedure :: fit_memory_reference => rom_closure_list_fit_memory
+     procedure :: prepare_reference => rom_closure_list_fit_reference
      procedure :: fit_spatial_reference => rom_closure_list_fit_spatial
      procedure :: eddy_scales => rom_closure_list_eddy_scales
      procedure :: eddy_requested_scale => rom_closure_list_eddy_requested_scale
@@ -217,70 +211,6 @@ contains
     end do
   end subroutine rom_closure_list_add_operator_contributions
 
-  subroutine rom_closure_list_eddy_viscosity(this, closure)
-    class(rom_closure_list_t), intent(in) :: this
-    type(rom_eddy_viscosity_closure_t), pointer, intent(out) :: closure
-    integer :: i
-    nullify(closure)
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (item => this%items(i)%instance)
-       type is (rom_eddy_viscosity_closure_t)
-          closure => item
-          return
-       end select
-    end do
-  end subroutine rom_closure_list_eddy_viscosity
-
-  subroutine rom_closure_list_memory(this, closure)
-    class(rom_closure_list_t), intent(in) :: this
-    type(rom_memory_closure_t), pointer, intent(out) :: closure
-    integer :: i
-    nullify(closure)
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (item => this%items(i)%instance)
-       type is (rom_memory_closure_t)
-          closure => item
-          return
-       end select
-    end do
-  end subroutine rom_closure_list_memory
-
-  subroutine rom_closure_list_spatial(this, closure)
-    class(rom_closure_list_t), intent(in) :: this
-    type(rom_spatial_closure_t), pointer, intent(out) :: closure
-    integer :: i
-    nullify(closure)
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (item => this%items(i)%instance)
-       type is (rom_spatial_closure_t)
-          closure => item
-          return
-       end select
-    end do
-  end subroutine rom_closure_list_spatial
-
-  subroutine rom_closure_list_urans(this, closure)
-    class(rom_closure_list_t), intent(in) :: this
-    type(rom_urans_closure_t), pointer, intent(out) :: closure
-    integer :: i
-    nullify(closure)
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       if (.not. allocated(this%items(i)%instance)) cycle
-       select type (item => this%items(i)%instance)
-       type is (rom_urans_closure_t)
-          closure => item
-          return
-       end select
-    end do
-  end subroutine rom_closure_list_urans
-
   subroutine rom_closure_list_objective_contribution(this, closure)
     class(rom_closure_list_t), intent(in) :: this
     class(rom_objective_contribution_closure_t), pointer, intent(out) :: closure
@@ -361,7 +291,7 @@ contains
     end do
   end subroutine rom_closure_list_calibrate_eddy
 
-  subroutine rom_closure_list_fit_memory(this, simulation, basis, weights, lift, &
+  subroutine rom_closure_list_fit_reference(this, simulation, basis, weights, lift, &
        mass, trial_mass, constant, linear, implicit_linear, quadratic, initial, &
        dt, n_steps, time_start, outer_id, export_reference, is_root)
     class(rom_closure_list_t), intent(inout) :: this
@@ -379,15 +309,11 @@ contains
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
-       select type (closure => this%items(i)%instance)
-       type is (rom_memory_closure_t)
-          call rom_memory_closure_fit_reference_if_needed(closure,simulation, &
-               basis,weights,lift,mass,trial_mass,constant,linear, &
-               implicit_linear,quadratic,initial,dt,n_steps,time_start, &
-               outer_id,export_reference,is_root)
-       end select
+       call this%items(i)%instance%prepare_reference(simulation,basis,weights,lift, &
+            mass,trial_mass,constant,linear,implicit_linear,quadratic,initial, &
+            dt,n_steps,time_start,outer_id,export_reference,is_root)
     end do
-  end subroutine rom_closure_list_fit_memory
+  end subroutine rom_closure_list_fit_reference
 
   subroutine rom_closure_list_fit_spatial(this, simulation, basis, weights, &
        lift, scalar_diffusivity, convection_gl, has_scalar, dealias, nu, &

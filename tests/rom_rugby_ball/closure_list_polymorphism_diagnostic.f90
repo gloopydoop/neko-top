@@ -6,9 +6,14 @@ module rom_test_closure_component
   use json_module, only: json_file
   use num_types, only: rp
   use matrix, only: matrix_t
+  use vector, only: vector_t
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   implicit none
   private
   public :: manufactured_closure_t
+  integer, public :: reference_preparation_calls = 0
 
   type, extends(rom_linear_operator_closure_t) :: manufactured_closure_t
    contains
@@ -17,6 +22,7 @@ module rom_test_closure_component
      procedure :: capabilities => manufactured_capabilities
      procedure :: validate_configuration => manufactured_validate
      procedure :: add_operator_contribution => manufactured_operator
+     procedure :: prepare_reference => manufactured_prepare_reference
      procedure :: free => manufactured_free
   end type manufactured_closure_t
 contains
@@ -56,6 +62,22 @@ contains
     explicit_linear%x = explicit_linear%x + 2.0_rp*molecular%x
     implicit_linear%x = implicit_linear%x - 3.0_rp*molecular%x
   end subroutine manufactured_operator
+
+  subroutine manufactured_prepare_reference(this, simulation, basis, weights, lift, &
+       mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
+       dt, n_steps, time_offset, outer_id, export_reference, is_root)
+    class(manufactured_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_offset
+    integer, intent(in) :: n_steps, outer_id
+    logical, intent(in) :: export_reference, is_root
+    reference_preparation_calls = reference_preparation_calls+1
+  end subroutine manufactured_prepare_reference
 end module rom_test_closure_component
 
 program rom_closure_list_polymorphism_diagnostic
@@ -66,13 +88,23 @@ program rom_closure_list_polymorphism_diagnostic
   use rom_closure_contract, only: rom_closure_t, rom_closure_capabilities_t
   use rom_closure_list, only: rom_closure_list_t
   use rom_test_closure_component, only: manufactured_closure_t
+  use rom_test_closure_component, only: reference_preparation_calls
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use vector, only: vector_t
   implicit none
 
   type(rom_closure_list_t) :: closures
   class(rom_closure_t), allocatable :: closure
   type(rom_closure_capabilities_t) :: capabilities
   type(json_file) :: parameters
-  type(matrix_t) :: molecular, explicit_linear, implicit_linear
+  type(matrix_t) :: molecular, explicit_linear, implicit_closure
+  type(simulation_t) :: simulation
+  type(rom_basis_t) :: basis
+  type(rom_lift_t) :: lift
+  type(vector_t) :: weights, constant, initial
+  type(matrix_t) :: mass, trial_mass, linear, implicit_linear, quadratic(0)
   integer :: argc
   character(len=1024) :: case_file
 
@@ -101,18 +133,24 @@ program rom_closure_list_polymorphism_diagnostic
        error stop 'polymorphic closure capabilities were not aggregated'
   call molecular%init(1,1)
   call explicit_linear%init(1,1)
-  call implicit_linear%init(1,1)
+  call implicit_closure%init(1,1)
   molecular%x = 4.0_rp
   explicit_linear%x = 0.0_rp
-  implicit_linear%x = 0.0_rp
+  implicit_closure%x = 0.0_rp
   call closures%add_operator_contributions( &
-       molecular,explicit_linear,implicit_linear)
+       molecular,explicit_linear,implicit_closure)
   if (abs(explicit_linear%x(1,1)-8.0_rp) > 1.0e-12_rp .or. &
-       abs(implicit_linear%x(1,1)+12.0_rp) > 1.0e-12_rp) &
+       abs(implicit_closure%x(1,1)+12.0_rp) > 1.0e-12_rp) &
        error stop 'generic closure residual contribution dispatch failed'
+  reference_preparation_calls = 0
+  call closures%prepare_reference(simulation,basis,weights,lift,mass,trial_mass, &
+       constant,linear,implicit_linear,quadratic,initial,0.1_rp,1,0.0_rp,0, &
+       .false.,.true.)
+  if (reference_preparation_calls /= 1) &
+       error stop 'generic closure reference preparation dispatch failed'
   call molecular%free()
   call explicit_linear%free()
-  call implicit_linear%free()
+  call implicit_closure%free()
   call closures%free()
   if (closures%size() /= 0) error stop 'closure list failed to release instances'
   write(*,'(A)') 'ROM test-only closure polymorphism passed'

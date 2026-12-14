@@ -4511,3 +4511,18 @@ maximum-coordinate BDF1 finite difference pass; maximum relative sensitivity
 FD error is `3.0570e-13`, unchanged tolerance. This does not complete the
 objective abstraction: moment storage and other driver/output APIs still name
 individual scientific objective kinds.
+
+## Closure-owned memory reference preparation (2026-12-14)
+
+Moved the memory closure's streamed-POD projection/fit orchestration into its
+owner and dispatched the optional `prepare_reference` lifecycle operation
+through the closure list's base interface. Removed the memory fit wrapper
+module and unused accessors exposing concrete closure pointers. This does not
+alter the memory fit algorithm; other specialized eddy, spatial and URANS
+reference operations remain in the list.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_closure_list_polymorphism_diagnostic -j4` — exit 0.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_low_Re_mini.case` — PASS; manufactured override called once by generic list dispatch.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case` — PASS; fit relative residual `3.88345e-16`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error `1.0598e-12`.
+- `OMP_NUM_THREADS=1 .../ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS; FD relative error `6.9215e-11`, zero-closure max error `0`.

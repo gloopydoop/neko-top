@@ -9,7 +9,6 @@ target_sources(neko-top
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_urans_closure.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_memory_closure.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_spatial_closure.f90
-        ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_memory_closure_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_eddy_viscosity_fit.f90
         ${CMAKE_CURRENT_SOURCE_DIR}/closures/rom_closure_factory.f90

@@ -815,7 +815,7 @@ contains
          this%operators%quadratic,this%initial_state,this%dt,this%n_steps, &
          this%time_start,this%time_end,this%output%get_outer_directory(), &
          pe_rank == 0)
-    call this%closures%fit_memory_reference(this%simulation,this%basis, &
+    call this%closures%prepare_reference(this%simulation,this%basis, &
          this%weights,this%lift,this%operators%mass,this%operators%trial_mass, &
          candidate_constant,candidate_linear,candidate_implicit, &
          this%operators%quadratic,this%initial_state,this%dt,this%n_steps, &

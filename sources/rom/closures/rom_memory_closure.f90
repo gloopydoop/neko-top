@@ -4,6 +4,11 @@ module rom_memory_closure
   use json_utils, only: json_get, json_get_or_default
   use num_types, only: rp
   use matrix, only: matrix_t
+  use vector, only: vector_t
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use mpi_f08, only: MPI_WTIME
   use lapack_interfaces, only: dgesvd, dgesv
   use logger, only: neko_log
   use utils, only: neko_error
@@ -34,6 +39,7 @@ module rom_memory_closure
      procedure, public :: closure_type => rom_memory_closure_type
      procedure, public :: is_active => rom_memory_closure_is_enabled
      procedure, public :: configure => rom_memory_closure_configure
+     procedure, public :: prepare_reference => rom_memory_closure_prepare_reference
      procedure, public :: configure_from_json => &
           rom_memory_closure_configure_from_json
      procedure, public :: is_enabled => rom_memory_closure_is_enabled
@@ -510,6 +516,43 @@ contains
          any(.not. ieee_is_finite(this%history_operator))) &
          call neko_error('non-finite fitted memory closure')
   end subroutine rom_memory_closure_fit
+
+  subroutine rom_memory_closure_prepare_reference(this, simulation, basis, weights, lift, &
+       mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
+       dt, n_steps, time_offset, outer_id, export_reference, is_root)
+    class(rom_memory_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_offset
+    integer, intent(in) :: n_steps, outer_id
+    logical, intent(in) :: export_reference, is_root
+    real(kind=rp), allocatable :: times(:), reference(:,:)
+    integer, allocatable :: indices(:)
+    integer :: rf, nt
+    real(kind=rp) :: started
+
+    if (.not. this%needs_fit()) return
+    started = real(MPI_WTIME(),rp)
+    if (.not. allocated(basis%forward_family_indices)) &
+         call neko_error('memory closure requires forward-family indices')
+    indices = basis%forward_family_indices
+    rf = size(indices)
+    call basis%project_reference_trajectory(simulation,weights,lift,times,reference, &
+         expected_rank=rf)
+    nt = size(times)
+    call this%project_reference(trial_mass,reference)
+    if (any(.not. ieee_is_finite(times))) &
+         call neko_error('memory closure reference times are nonfinite')
+    call this%fit(mass%x,constant%x,linear%x,implicit_linear%x,quadratic, &
+         initial_state%x,dt,n_steps,times,reference,indices)
+    call this%write_fit_diagnostics(reference_count=nt,time_offset=time_offset, &
+         outer_id=max(0,outer_id),export_reference=export_reference,is_root=is_root, &
+         setup_seconds=real(MPI_WTIME(),rp)-started)
+  end subroutine rom_memory_closure_prepare_reference
 
   !> Report and export the fitting evidence owned by this closure.
   !! The problem driver supplies only run identity and output policy; streamed

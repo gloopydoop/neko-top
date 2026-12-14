@@ -2,7 +2,11 @@
 module rom_closure_contract
   use num_types, only: rp
   use matrix, only: matrix_t
+  use vector, only: vector_t
   use json_module, only: json_file
+  use simulation_m, only: simulation_t
+  use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
   implicit none
   private
 
@@ -14,6 +18,7 @@ module rom_closure_contract
      procedure(rom_closure_capability_query), deferred, public :: capabilities
      procedure(rom_closure_validation), deferred, public :: validate_configuration
      procedure(rom_closure_free), deferred, public :: free
+     procedure, public :: prepare_reference => rom_closure_no_reference_fit
      procedure, public :: diagnostic_size => rom_closure_diagnostic_size
      procedure, public :: diagnostic_headers => rom_closure_diagnostic_headers
      procedure, public :: diagnostic_values => rom_closure_diagnostic_values
@@ -258,6 +263,21 @@ module rom_closure_contract
   end interface
 
 contains
+
+  subroutine rom_closure_no_reference_fit(this, simulation, basis, weights, lift, &
+       mass, trial_mass, constant, linear, implicit_linear, quadratic, initial_state, &
+       dt, n_steps, time_offset, outer_id, export_reference, is_root)
+    class(rom_closure_t), intent(inout) :: this
+    type(simulation_t), intent(inout) :: simulation
+    type(rom_basis_t), intent(in) :: basis
+    type(vector_t), intent(inout) :: weights
+    type(rom_lift_t), intent(inout) :: lift
+    type(matrix_t), intent(in) :: mass, trial_mass, linear, implicit_linear, quadratic(:)
+    type(vector_t), intent(in) :: constant, initial_state
+    real(kind=rp), intent(in) :: dt, time_offset
+    integer, intent(in) :: n_steps, outer_id
+    logical, intent(in) :: export_reference, is_root
+  end subroutine rom_closure_no_reference_fit
   !> Optional component-owned diagnostics for generic output. A closure with
   !! no calibration or runtime diagnostics needs no boilerplate override.
   integer function rom_closure_diagnostic_size(this)
