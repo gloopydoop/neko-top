@@ -16,9 +16,7 @@ module rom_objectives
   use point_zone_registry, only: neko_point_zone_registry
   use rom_assembly, only: rom_glsc2_assembly_contribution, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use scratch_registry, only: neko_scratch_registry
-  use objective, only: objective_rom_definition_t
   use base_functional, only: functional_window_contains, functional_window_measure
-  use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
@@ -37,7 +35,8 @@ module rom_objectives
   public :: rom_quadratic_gradient
   public :: rom_objective_time_weight
   public :: rom_brinkman_density
-  public :: rom_objective_config_t
+  public :: rom_objective_kernels_t
+  public :: rom_quadratic_objective_data_t
   public :: rom_objective_values_t
   public :: rom_objective_pullback_moments_t
   public :: rom_prepare_zone_mask
@@ -64,39 +63,21 @@ module rom_objectives
           rom_objective_pullback_moments_allocated_arrays
   end type rom_objective_pullback_moments_t
 
-  !> Native-space objective kernels and lazily allocated reduced data.
-  type :: rom_objective_config_t
-     logical, private :: has_viscous = .false.
-     logical, private :: has_brinkman = .false.
-     logical, private :: has_scalar_mixing = .false.
-     ! Reduced functional coefficients are owned by their functional owner,
-     ! never by the governing-equation operator container.
-     type(vector_t), private :: viscous_constant, viscous_linear
-     type(matrix_t), private :: viscous_quadratic
-     type(vector_t), private :: scalar_mixing_constant, scalar_mixing_linear
-     type(matrix_t), private :: scalar_mixing_quadratic
-     type(vector_t), private :: enriched_viscous_linear
-     type(matrix_t), private :: enriched_viscous_cross
-     type(vector_t), private :: enriched_scalar_mixing_linear
-     type(matrix_t), private :: enriched_scalar_mixing_cross
-     ! Design-dependent Brinkman functional coefficients belong to this
-     ! objective owner; only governing Brinkman operators live in operators.
-     type(matrix_t), private :: brinkman_quadratic, enriched_brinkman_cross
-     type(vector_t), private :: brinkman_linear, enriched_brinkman_linear
-     real(kind=rp), private :: brinkman_constant = 0.0_rp
+  !> Per-instance reduced coefficients for J(a)=c+b^T a+a^T Q a.
+  !! The optional test-side pair stores the rectangular Petrov derivative.
+  !! Coefficients are allocated lazily by the owning objective instance.
+  type :: rom_quadratic_objective_data_t
+     type(vector_t) :: constant, linear, test_linear
+     type(matrix_t) :: quadratic, test_trial
    contains
-     procedure :: configure_viscous_definition => &
-          rom_objective_configure_viscous_definition
-     procedure :: configure_brinkman_definition => &
-          rom_objective_configure_brinkman_definition
-     procedure :: configure_scalar_mixing_definition => &
-          rom_objective_configure_scalar_definition
-     procedure, public :: configure_presence => rom_objective_configure_presence
-     procedure, public :: includes_viscous => rom_objective_includes_viscous
-     procedure, public :: includes_brinkman => rom_objective_includes_brinkman
-     procedure, public :: includes_scalar_mixing => rom_objective_includes_scalar_mixing
-     procedure :: free_reduced_data => rom_objective_free_reduced_data
-     procedure :: prepare_reduced_data => rom_objective_prepare_reduced_data
+     procedure :: prepare => rom_quadratic_data_prepare
+     procedure :: free => rom_quadratic_data_free
+  end type rom_quadratic_objective_data_t
+
+  !> Shared objective-specific numerical assembly and evaluation kernels.
+  !! Reduced coefficients and settings belong to individual objective adapters.
+  type :: rom_objective_kernels_t
+   contains
      procedure :: set_quadratic_terms => rom_objective_set_quadratic_terms
      procedure :: get_quadratic_terms => rom_objective_get_quadratic_terms
      procedure :: evaluate_viscous_trajectory => &
@@ -110,19 +91,61 @@ module rom_objectives
      procedure :: prepare_brinkman_moments => &
           rom_objective_prepare_brinkman_moments
      procedure :: clear_basis_moments => rom_objective_clear_basis_moments
-     procedure :: assemble_viscous_operators => &
+     procedure :: assemble_viscous => &
           rom_objective_assemble_viscous_operators
-     procedure :: prepare_brinkman_operators => &
-          rom_objective_prepare_brinkman_operators
-     procedure :: assemble_scalar_operators => &
+     procedure :: assemble_scalar => &
           rom_objective_assemble_scalar_operators
      procedure :: assemble_brinkman => rom_objective_assemble_brinkman
      procedure :: assemble_enriched_brinkman => &
           rom_objective_assemble_enriched_brinkman
-  end type rom_objective_config_t
+  end type rom_objective_kernels_t
 
 
 contains
+
+  subroutine rom_quadratic_data_prepare(this, rank, test_rank, enriched, preserve)
+    class(rom_quadratic_objective_data_t), intent(inout) :: this
+    integer, intent(in) :: rank, test_rank
+    logical, intent(in) :: enriched
+    logical, intent(in), optional :: preserve
+    logical :: keep
+    keep = .false.
+    if (present(preserve)) keep = preserve
+    if (rank < 1 .or. (enriched .and. test_rank < 1)) &
+         call neko_error('ROM quadratic objective data received invalid ranks')
+    if (this%constant%size() /= 1) call this%constant%init(1)
+    if (this%linear%size() /= rank) call this%linear%init(rank)
+    if (this%quadratic%get_nrows() /= rank .or. &
+         this%quadratic%get_ncols() /= rank) call this%quadratic%init(rank,rank)
+    if (.not. keep) then
+       this%constant%x = 0.0_rp
+       this%linear%x = 0.0_rp
+       this%quadratic%x = 0.0_rp
+    end if
+    if (enriched) then
+       if (this%test_linear%size() /= test_rank) &
+            call this%test_linear%init(test_rank)
+       if (this%test_trial%get_nrows() /= test_rank .or. &
+            this%test_trial%get_ncols() /= rank) &
+            call this%test_trial%init(test_rank,rank)
+       if (.not. keep) then
+          this%test_linear%x = 0.0_rp
+          this%test_trial%x = 0.0_rp
+       end if
+    else
+       call this%test_linear%free()
+       call this%test_trial%free()
+    end if
+  end subroutine rom_quadratic_data_prepare
+
+  subroutine rom_quadratic_data_free(this)
+    class(rom_quadratic_objective_data_t), intent(inout) :: this
+    call this%constant%free()
+    call this%linear%free()
+    call this%quadratic%free()
+    call this%test_linear%free()
+    call this%test_trial%free()
+  end subroutine rom_quadratic_data_free
 
   subroutine rom_objective_values_add(this, name, value)
     class(rom_objective_values_t), intent(inout) :: this
@@ -227,74 +250,33 @@ contains
 
 
 
-  logical function rom_objective_includes_viscous(this)
-    class(rom_objective_config_t), intent(in) :: this
-    rom_objective_includes_viscous = this%has_viscous
-  end function rom_objective_includes_viscous
-
-  logical function rom_objective_includes_brinkman(this)
-    class(rom_objective_config_t), intent(in) :: this
-    rom_objective_includes_brinkman = this%has_brinkman
-  end function rom_objective_includes_brinkman
-
-  logical function rom_objective_includes_scalar_mixing(this)
-    class(rom_objective_config_t), intent(in) :: this
-    rom_objective_includes_scalar_mixing = this%has_scalar_mixing
-  end function rom_objective_includes_scalar_mixing
-
-  subroutine rom_objective_configure_presence(this, viscous, brinkman, scalar_mixing)
-    class(rom_objective_config_t), intent(inout) :: this
-    logical, intent(in) :: viscous, brinkman, scalar_mixing
-    this%has_viscous = viscous
-    this%has_brinkman = brinkman
-    this%has_scalar_mixing = scalar_mixing
-  end subroutine rom_objective_configure_presence
-
   !> Assemble only the viscous objective's reduced coefficients.
-  subroutine rom_objective_assemble_viscous_operators(this, operators, basis, &
+  subroutine rom_objective_assemble_viscous_operators(this, data, basis, &
        weights, mask, lift, viscosity, forward_constrained_enriched)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(rom_operators_t), intent(inout) :: operators
+    type(rom_quadratic_objective_data_t), intent(inout) :: data
+    class(rom_objective_kernels_t), intent(inout) :: this
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights
     type(vector_t), intent(in) :: mask
     type(rom_lift_t), intent(in) :: lift
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: forward_constrained_enriched
-    integer :: r
-
-    r = operators%mass%get_nrows()
-    call this%prepare_reduced_data(r, &
-         merge(basis%test_rank(),0,forward_constrained_enriched), &
-         forward_constrained_enriched)
     call rom_assemble_viscous_terms(weights,mask,viscosity, &
          basis%velocity_gradients,lift%gradient_vectors, &
-         this%viscous_constant,this%viscous_linear,this%viscous_quadratic)
+         data%constant,data%linear,data%quadratic)
     if (forward_constrained_enriched) &
          call rom_assemble_viscous_cross_terms(weights,mask, &
          viscosity,basis%test_velocity_gradients,basis%velocity_gradients, &
-         lift%gradient_vectors,this%enriched_viscous_linear, &
-         this%enriched_viscous_cross)
+         lift%gradient_vectors,data%test_linear,data%test_trial)
   end subroutine rom_objective_assemble_viscous_operators
 
   !> Prepare reduced storage for the design-dependent Brinkman objective.
-  subroutine rom_objective_prepare_brinkman_operators(this, operators, basis, &
-       forward_constrained_enriched)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(rom_operators_t), intent(inout) :: operators
-    type(rom_basis_t), intent(in) :: basis
-    logical, intent(in) :: forward_constrained_enriched
-    call this%prepare_reduced_data(operators%mass%get_nrows(), &
-         merge(basis%test_rank(),0,forward_constrained_enriched), &
-         forward_constrained_enriched)
-  end subroutine rom_objective_prepare_brinkman_operators
-
   !> Assemble scalar reduced coefficients and retain a revision-keyed cache.
-  subroutine rom_objective_assemble_scalar_operators(this, operators, basis, &
+  subroutine rom_objective_assemble_scalar_operators(this, data, basis, &
        weights, mask, lift, scalar_reference, forward_constrained_enriched, &
        reuse_scalar)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(rom_operators_t), intent(inout) :: operators
+    type(rom_quadratic_objective_data_t), intent(inout) :: data
+    class(rom_objective_kernels_t), intent(inout) :: this
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights
     type(vector_t), intent(in) :: mask
@@ -302,308 +284,78 @@ contains
     real(kind=rp), intent(in) :: scalar_reference
     logical, intent(in) :: forward_constrained_enriched
     logical, intent(in) :: reuse_scalar
-    integer :: r
-
-    r = operators%mass%get_nrows()
-    call this%prepare_reduced_data(r, &
-         merge(basis%test_rank(),0,forward_constrained_enriched), &
-         forward_constrained_enriched,reuse_scalar)
     if (.not. reuse_scalar) then
        call rom_assemble_scalar_mixing_terms(weights,mask, &
             lift%scalar_vector,basis%scalar_modes,scalar_reference, &
-            this%scalar_mixing_constant,this%scalar_mixing_linear, &
-            this%scalar_mixing_quadratic)
+            data%constant,data%linear,data%quadratic)
        if (forward_constrained_enriched) &
             call rom_assemble_scalar_mixing_cross_terms(weights, &
             mask,lift%scalar_vector,basis%scalar_modes, &
             basis%test_scalar_modes,scalar_reference, &
-            this%enriched_scalar_mixing_linear,this%enriched_scalar_mixing_cross)
+            data%test_linear,data%test_trial)
     end if
   end subroutine rom_objective_assemble_scalar_operators
 
   !> Assemble the objective-only Brinkman form for one mapped design.
-  subroutine rom_objective_assemble_brinkman(this, weights, mask, mapped, basis, lift)
-    class(rom_objective_config_t), intent(inout) :: this
+  subroutine rom_objective_assemble_brinkman(this, data, weights, mask, mapped, basis, lift)
+    class(rom_objective_kernels_t), intent(inout) :: this
+    type(rom_quadratic_objective_data_t), intent(inout) :: data
     type(vector_t), intent(in) :: weights, mask, mapped
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     integer :: r
-    if (.not. this%has_brinkman) then
-       call this%brinkman_quadratic%free()
-       call this%brinkman_linear%free()
-       this%brinkman_constant = 0.0_rp
-       return
-    end if
     r = basis%rank_forward
-    if (this%brinkman_quadratic%get_nrows() /= r .or. &
-         this%brinkman_quadratic%get_ncols() /= r) &
-         call this%brinkman_quadratic%init(r,r)
-    if (this%brinkman_linear%size() /= r) call this%brinkman_linear%init(r)
     call rom_assemble_brinkman_objective(weights, mask, mapped, &
-         basis%velocity_modes, lift%velocity_vectors, this%brinkman_quadratic, &
-         this%brinkman_linear, this%brinkman_constant)
+         basis%velocity_modes, lift%velocity_vectors, data%quadratic, &
+         data%linear, data%constant%x(1))
   end subroutine rom_objective_assemble_brinkman
 
   !> Assemble the objective cross form for an independent enriched test space.
-  subroutine rom_objective_assemble_enriched_brinkman(this, weights, mapped, &
+  subroutine rom_objective_assemble_enriched_brinkman(this, data, weights, mapped, &
        basis, lift, mask)
-    class(rom_objective_config_t), intent(inout) :: this
+    class(rom_objective_kernels_t), intent(inout) :: this
+    type(rom_quadratic_objective_data_t), intent(inout) :: data
     type(vector_t), intent(in) :: weights, mapped, mask
     type(rom_basis_t), intent(in) :: basis
     type(rom_lift_t), intent(in) :: lift
     integer :: re, rf
-    if (.not. this%has_brinkman) then
-       call this%enriched_brinkman_cross%free()
-       call this%enriched_brinkman_linear%free()
-       return
-    end if
     re = basis%test_rank(); rf = basis%rank_forward
-    if (this%enriched_brinkman_cross%get_nrows() /= re .or. &
-         this%enriched_brinkman_cross%get_ncols() /= rf) &
-         call this%enriched_brinkman_cross%init(re,rf)
-    if (this%enriched_brinkman_linear%size() /= re) &
-         call this%enriched_brinkman_linear%init(re)
     call rom_assemble_brinkman_objective_cross(weights, mask, &
          mapped, basis%velocity_modes, basis%test_velocity_modes, &
-         lift%velocity_vectors, this%enriched_brinkman_cross, &
-         this%enriched_brinkman_linear)
+         lift%velocity_vectors, data%test_trial, data%test_linear)
   end subroutine rom_objective_assemble_enriched_brinkman
-
-  !> Build reduced settings from the initialized native objective instances.
-  !! This preserves continuation-updated weights and avoids reparsing their
-  !! physical settings from JSON.
-  subroutine rom_objective_reset_definition_state(this)
-    class(rom_objective_config_t), intent(inout) :: this
-    call this%free_reduced_data()
-    this%has_viscous = .false.
-    this%has_brinkman = .false.
-    this%has_scalar_mixing = .false.
-  end subroutine rom_objective_reset_definition_state
-
-  subroutine rom_objective_configure_viscous_definition(this, definition)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(objective_rom_definition_t), intent(in) :: definition
-    if (.not. definition%supported .or. trim(definition%kind) /= &
-         'viscous_dissipation') call neko_error( &
-         'viscous ROM adapter received an unsupported FOM objective definition')
-    call rom_objective_reset_definition_state(this)
-    this%has_viscous = .true.
-  end subroutine rom_objective_configure_viscous_definition
-
-  subroutine rom_objective_configure_brinkman_definition(this, definition)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(objective_rom_definition_t), intent(in) :: definition
-    if (.not. definition%supported .or. trim(definition%kind) /= &
-         'brinkman_dissipation') call neko_error( &
-         'Brinkman ROM adapter received an unsupported FOM objective definition')
-    if (definition%dealias_sensitivity .or. definition%dealias_forcing) &
-         call neko_error('ROM Brinkman objective requires identical '// &
-         'native-GLL dealias_sensitivity=false and dealias_forcing=false')
-    call rom_objective_reset_definition_state(this)
-    this%has_brinkman = .true.
-  end subroutine rom_objective_configure_brinkman_definition
-
-  subroutine rom_objective_configure_scalar_definition(this, definition)
-    class(rom_objective_config_t), intent(inout) :: this
-    type(objective_rom_definition_t), intent(in) :: definition
-    if (.not. definition%supported .or. trim(definition%kind) /= &
-         'scalar_mixing') call neko_error( &
-         'scalar-mixing ROM adapter received an unsupported FOM objective definition')
-    call rom_objective_reset_definition_state(this)
-    this%has_scalar_mixing = .true.
-  end subroutine rom_objective_configure_scalar_definition
 
   !> Materialize objective masks and their globally reduced mesh measures.
 
   !> Allocate reduced coefficient storage only for active functionals.
-  subroutine rom_objective_prepare_reduced_data(this, rank, test_rank, enriched, &
-       preserve_scalar)
-    class(rom_objective_config_t), intent(inout) :: this
-    integer, intent(in) :: rank, test_rank
-    logical, intent(in) :: enriched
-    logical, intent(in), optional :: preserve_scalar
-    logical :: keep_scalar
-    keep_scalar = .false.
-    if (present(preserve_scalar)) keep_scalar = preserve_scalar
-    if (rank < 1 .or. (enriched .and. test_rank < 1)) &
-         call neko_error('ROM objective reduced data received invalid ranks')
-    if (this%has_viscous) then
-       if (this%viscous_constant%size() /= 1) call this%viscous_constant%init(1)
-       if (this%viscous_linear%size() /= rank) call this%viscous_linear%init(rank)
-       if (this%viscous_quadratic%get_nrows() /= rank .or. &
-            this%viscous_quadratic%get_ncols() /= rank) &
-            call this%viscous_quadratic%init(rank,rank)
-       this%viscous_constant%x = 0.0_rp
-       this%viscous_linear%x = 0.0_rp
-       this%viscous_quadratic%x = 0.0_rp
-    else
-       call this%viscous_constant%free()
-       call this%viscous_linear%free()
-       call this%viscous_quadratic%free()
-    end if
-    if (this%has_scalar_mixing) then
-       if (this%scalar_mixing_constant%size() /= 1) &
-            call this%scalar_mixing_constant%init(1)
-       if (this%scalar_mixing_linear%size() /= rank) &
-            call this%scalar_mixing_linear%init(rank)
-       if (this%scalar_mixing_quadratic%get_nrows() /= rank .or. &
-            this%scalar_mixing_quadratic%get_ncols() /= rank) &
-            call this%scalar_mixing_quadratic%init(rank,rank)
-       if (.not. keep_scalar) then
-          this%scalar_mixing_constant%x = 0.0_rp
-          this%scalar_mixing_linear%x = 0.0_rp
-          this%scalar_mixing_quadratic%x = 0.0_rp
-       end if
-    else
-       call this%scalar_mixing_constant%free()
-       call this%scalar_mixing_linear%free()
-       call this%scalar_mixing_quadratic%free()
-    end if
-    if (this%has_brinkman) then
-       if (this%brinkman_linear%size() /= rank) call this%brinkman_linear%init(rank)
-       if (this%brinkman_quadratic%get_nrows() /= rank .or. &
-            this%brinkman_quadratic%get_ncols() /= rank) &
-            call this%brinkman_quadratic%init(rank,rank)
-       this%brinkman_linear%x = 0.0_rp
-       this%brinkman_quadratic%x = 0.0_rp
-       this%brinkman_constant = 0.0_rp
-    else
-       call this%brinkman_linear%free()
-       call this%brinkman_quadratic%free()
-       this%brinkman_constant = 0.0_rp
-    end if
-    if (enriched .and. this%has_viscous) then
-       if (this%enriched_viscous_linear%size() /= test_rank) &
-            call this%enriched_viscous_linear%init(test_rank)
-       if (this%enriched_viscous_cross%get_nrows() /= test_rank .or. &
-            this%enriched_viscous_cross%get_ncols() /= rank) &
-            call this%enriched_viscous_cross%init(test_rank,rank)
-       this%enriched_viscous_linear%x = 0.0_rp
-       this%enriched_viscous_cross%x = 0.0_rp
-    else
-       call this%enriched_viscous_linear%free()
-       call this%enriched_viscous_cross%free()
-    end if
-    if (enriched .and. this%has_scalar_mixing) then
-       if (this%enriched_scalar_mixing_linear%size() /= test_rank) &
-            call this%enriched_scalar_mixing_linear%init(test_rank)
-       if (this%enriched_scalar_mixing_cross%get_nrows() /= test_rank .or. &
-            this%enriched_scalar_mixing_cross%get_ncols() /= rank) &
-            call this%enriched_scalar_mixing_cross%init(test_rank,rank)
-       if (.not. keep_scalar) then
-          this%enriched_scalar_mixing_linear%x = 0.0_rp
-          this%enriched_scalar_mixing_cross%x = 0.0_rp
-       end if
-    else
-       call this%enriched_scalar_mixing_linear%free()
-       call this%enriched_scalar_mixing_cross%free()
-    end if
-    if (enriched .and. this%has_brinkman) then
-       if (this%enriched_brinkman_linear%size() /= test_rank) &
-            call this%enriched_brinkman_linear%init(test_rank)
-       if (this%enriched_brinkman_cross%get_nrows() /= test_rank .or. &
-            this%enriched_brinkman_cross%get_ncols() /= rank) &
-            call this%enriched_brinkman_cross%init(test_rank,rank)
-       this%enriched_brinkman_linear%x = 0.0_rp
-       this%enriched_brinkman_cross%x = 0.0_rp
-    else
-       call this%enriched_brinkman_linear%free()
-       call this%enriched_brinkman_cross%free()
-    end if
-  end subroutine rom_objective_prepare_reduced_data
-
-  !> Install one manufactured reduced quadratic form for an objective owner.
-  !! Production forms are filled by assemble_operators; this operation also
-  !! supports functional adapters and focused algebraic diagnostics.
-  subroutine rom_objective_set_quadratic_terms(this, kind, constant, linear, quadratic)
-    class(rom_objective_config_t), intent(inout) :: this
-    character(len=*), intent(in) :: kind
+  subroutine rom_objective_set_quadratic_terms(this, data, constant, linear, quadratic)
+    class(rom_objective_kernels_t), intent(inout) :: this
+    type(rom_quadratic_objective_data_t), intent(inout) :: data
     real(kind=rp), intent(in) :: constant, linear(:), quadratic(:,:)
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       if (size(quadratic,1) /= size(linear) .or. &
-            size(quadratic,2) /= size(linear)) call neko_error( &
-            'viscous ROM objective quadratic dimensions are inconsistent')
-       call this%viscous_constant%init(1); this%viscous_constant%x(1) = constant
-       call this%viscous_linear%init(size(linear)); this%viscous_linear%x = linear
-       call this%viscous_quadratic%init(size(linear),size(linear))
-       this%viscous_quadratic%x = quadratic
-    case ('scalar_mixing')
-       if (size(quadratic,1) /= size(linear) .or. &
-            size(quadratic,2) /= size(linear)) call neko_error( &
-            'scalar-mixing ROM objective quadratic dimensions are inconsistent')
-       call this%scalar_mixing_constant%init(1)
-       this%scalar_mixing_constant%x(1) = constant
-       call this%scalar_mixing_linear%init(size(linear))
-       this%scalar_mixing_linear%x = linear
-       call this%scalar_mixing_quadratic%init(size(linear),size(linear))
-       this%scalar_mixing_quadratic%x = quadratic
-    case ('brinkman_dissipation')
-       if (size(quadratic,1) /= size(linear) .or. &
-            size(quadratic,2) /= size(linear)) call neko_error( &
-            'Brinkman ROM objective quadratic dimensions are inconsistent')
-       call this%brinkman_quadratic%init(size(linear),size(linear))
-       this%brinkman_quadratic%x = quadratic
-       call this%brinkman_linear%init(size(linear))
-       this%brinkman_linear%x = linear
-       this%brinkman_constant = constant
-    case default
-       call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
-    end select
+    if (size(quadratic,1) /= size(linear) .or. &
+         size(quadratic,2) /= size(linear)) call neko_error( &
+         'ROM objective quadratic dimensions are inconsistent')
+    call data%constant%init(1); data%constant%x(1) = constant
+    call data%linear%init(size(linear)); data%linear%x = linear
+    call data%quadratic%init(size(linear),size(linear))
+    data%quadratic%x = quadratic
   end subroutine rom_objective_set_quadratic_terms
 
   !> Copy reduced quadratic coefficients through a cohesive functional API.
-  subroutine rom_objective_get_quadratic_terms(this, kind, constant, linear, quadratic)
-    class(rom_objective_config_t), intent(in) :: this
-    character(len=*), intent(in) :: kind
+  subroutine rom_objective_get_quadratic_terms(this, data, constant, linear, quadratic)
+    class(rom_objective_kernels_t), intent(in) :: this
+    type(rom_quadratic_objective_data_t), intent(in) :: data
     real(kind=rp), intent(out) :: constant
     real(kind=rp), allocatable, intent(out) :: linear(:), quadratic(:,:)
-    select case (trim(kind))
-    case ('viscous_dissipation')
-       constant = this%viscous_constant%x(1)
-       allocate(linear(this%viscous_linear%size()))
-       allocate(quadratic(this%viscous_quadratic%get_nrows(), &
-            this%viscous_quadratic%get_ncols()))
-       linear = this%viscous_linear%x; quadratic = this%viscous_quadratic%x
-    case ('scalar_mixing')
-       constant = this%scalar_mixing_constant%x(1)
-       allocate(linear(this%scalar_mixing_linear%size()))
-       allocate(quadratic(this%scalar_mixing_quadratic%get_nrows(), &
-            this%scalar_mixing_quadratic%get_ncols()))
-       linear = this%scalar_mixing_linear%x; quadratic = this%scalar_mixing_quadratic%x
-    case ('brinkman_dissipation')
-       constant = this%brinkman_constant
-       allocate(linear(this%brinkman_linear%size()))
-       allocate(quadratic(this%brinkman_quadratic%get_nrows(), &
-            this%brinkman_quadratic%get_ncols()))
-       linear = this%brinkman_linear%x; quadratic = this%brinkman_quadratic%x
-    case default
-       call neko_error('ROM objective has no fixed quadratic representation: '//trim(kind))
-    end select
+    constant = data%constant%x(1)
+    allocate(linear(data%linear%size()))
+    allocate(quadratic(data%quadratic%get_nrows(),data%quadratic%get_ncols()))
+    linear = data%linear%x; quadratic = data%quadratic%x
   end subroutine rom_objective_get_quadratic_terms
-
-  subroutine rom_objective_free_reduced_data(this)
-    class(rom_objective_config_t), intent(inout) :: this
-    call this%viscous_constant%free()
-    call this%viscous_linear%free()
-    call this%viscous_quadratic%free()
-    call this%scalar_mixing_constant%free()
-    call this%scalar_mixing_linear%free()
-    call this%scalar_mixing_quadratic%free()
-    call this%enriched_viscous_linear%free()
-    call this%enriched_viscous_cross%free()
-    call this%enriched_scalar_mixing_linear%free()
-    call this%enriched_scalar_mixing_cross%free()
-    call this%brinkman_quadratic%free()
-    call this%brinkman_linear%free()
-    call this%enriched_brinkman_cross%free()
-    call this%enriched_brinkman_linear%free()
-    this%brinkman_constant = 0.0_rp
-  end subroutine rom_objective_free_reduced_data
 
   subroutine rom_objective_prepare_viscous_moments(this,states,time_start,dt, &
        n_steps,viscosity,objective_weight,window_start,window_end,domain,moments)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt,viscosity
     real(kind=rp), intent(in) :: objective_weight,window_start,window_end
@@ -618,7 +370,7 @@ contains
 
   subroutine rom_objective_prepare_brinkman_moments(this,states,time_start,dt, &
        n_steps,objective_weight,window_start,window_end,domain,moments)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start,dt
     real(kind=rp), intent(in) :: objective_weight,window_start,window_end
@@ -631,7 +383,7 @@ contains
   end subroutine rom_objective_prepare_brinkman_moments
 
   subroutine rom_objective_clear_basis_moments(this,rank,moments)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
     integer, intent(in) :: rank
     type(rom_objective_pullback_moments_t), intent(inout) :: moments
     call moments%prepare(rank,.false.)
@@ -668,12 +420,13 @@ contains
   end subroutine rom_objective_accumulate_moments
 
   !> Evaluate the viscous functional and its trial/test state derivatives.
-  subroutine rom_objective_evaluate_viscous_trajectory(this, states, time_start, &
+  subroutine rom_objective_evaluate_viscous_trajectory(this, data, states, time_start, &
        time_end, dt, n_steps, objective_weight, window_start, window_end, &
        domain, eddy_viscosity, enriched, running_gradient, &
        terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
        cost_sum_a, cost_sum_aa, values)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
+    type(rom_quadratic_objective_data_t), intent(in) :: data
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     real(kind=rp), intent(in) :: objective_weight,window_start,window_end
@@ -715,11 +468,11 @@ contains
        time_weight = rom_objective_time_weight(window_start, &
             window_end,time_value,measure,dt)
        weight = time_weight*objective_weight
-       molecular_cost = rom_quadratic_value(state,this%viscous_constant%x(1), &
-            this%viscous_linear,this%viscous_quadratic,domain)
+       molecular_cost = rom_quadratic_value(state,data%constant%x(1), &
+            data%linear,data%quadratic,domain)
        closure_cost = 0.0_rp
        if (present(eddy_viscosity)) closure_cost = eddy_viscosity%objective_energy( &
-            state%x,this%viscous_quadratic%x,domain)
+            state%x,data%quadratic%x,domain)
        state_cost = molecular_cost
        if (present(eddy_viscosity)) then
           if (eddy_viscosity%includes_objective()) state_cost = state_cost+closure_cost
@@ -728,12 +481,12 @@ contains
        call values%add('viscous_dissipation_closure',dt*time_weight*closure_cost)
        call values%add('viscous_dissipation',dt*time_weight*state_cost)
        values%objective = values%objective+dt*weight*state_cost
-       call rom_quadratic_gradient(state%x,this%viscous_linear%x, &
-            this%viscous_quadratic%x,max(domain,tiny(1.0_rp)), &
+       call rom_quadratic_gradient(state%x,data%linear%x, &
+            data%quadratic%x,max(domain,tiny(1.0_rp)), &
             gradient%x,quadratic_scale)
        if (enriched) then
-          call rom_quadratic_gradient(state%x,this%enriched_viscous_linear%x, &
-               this%enriched_viscous_cross%x, &
+          call rom_quadratic_gradient(state%x,data%test_linear%x, &
+               data%test_trial%x, &
                max(domain,tiny(1.0_rp)),enriched_gradient%x, &
                quadratic_scale)
           call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
@@ -747,12 +500,13 @@ contains
   end subroutine rom_objective_evaluate_viscous_trajectory
 
   !> Evaluate Brinkman dissipation, retaining its direct-design moments.
-  subroutine rom_objective_evaluate_brinkman_trajectory(this, states, time_start, &
+  subroutine rom_objective_evaluate_brinkman_trajectory(this, data, states, time_start, &
        time_end, dt, n_steps, objective_weight, window_start, window_end, &
        domain, enriched, running_gradient, terminal_gradient, &
        enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
        cost_sum_aa, values)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
+    type(rom_quadratic_objective_data_t), intent(in) :: data
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     real(kind=rp), intent(in) :: objective_weight,window_start,window_end
@@ -789,15 +543,15 @@ contains
        time_weight = rom_objective_time_weight(window_start, &
             window_end,time_value,measure,dt)
        weight = time_weight*objective_weight
-       state_cost = rom_quadratic_value(state,this%brinkman_constant, &
-            this%brinkman_linear,this%brinkman_quadratic,domain)
+       state_cost = rom_quadratic_value(state,data%constant%x(1), &
+            data%linear,data%quadratic,domain)
        call values%add('brinkman_dissipation',dt*time_weight*state_cost)
        values%objective = values%objective+dt*weight*state_cost
-       call rom_quadratic_gradient(state%x,this%brinkman_linear%x, &
-            this%brinkman_quadratic%x,domain,gradient%x)
+       call rom_quadratic_gradient(state%x,data%linear%x, &
+            data%quadratic%x,domain,gradient%x)
        if (enriched) then
-          call rom_quadratic_gradient(state%x,this%enriched_brinkman_linear%x, &
-               this%enriched_brinkman_cross%x,domain, &
+          call rom_quadratic_gradient(state%x,data%test_linear%x, &
+               data%test_trial%x,domain, &
                enriched_gradient%x)
           call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
                n_steps,enriched_running_gradient,enriched_terminal_gradient)
@@ -813,13 +567,14 @@ contains
   end subroutine rom_objective_evaluate_brinkman_trajectory
 
   !> Evaluate scalar mixing and its trial/test state derivatives.
-  subroutine rom_objective_evaluate_scalar_trajectory(this, states, time_start, &
+  subroutine rom_objective_evaluate_scalar_trajectory(this, data, states, time_start, &
        time_end, dt, n_steps, objective_weight, window_start, window_end, &
        domain, enriched, running_gradient, &
        terminal_gradient, &
        enriched_running_gradient, enriched_terminal_gradient, cost_sum_a, &
        cost_sum_aa, values)
-    class(rom_objective_config_t), intent(in) :: this
+    class(rom_objective_kernels_t), intent(in) :: this
+    type(rom_quadratic_objective_data_t), intent(in) :: data
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
     real(kind=rp), intent(in) :: objective_weight,window_start,window_end
@@ -856,17 +611,17 @@ contains
        time_weight = rom_objective_time_weight(window_start, &
             window_end,time_value,measure,dt)
        weight = time_weight*objective_weight
-       state_cost = rom_quadratic_value(state,this%scalar_mixing_constant%x(1), &
-            this%scalar_mixing_linear,this%scalar_mixing_quadratic, &
+       state_cost = rom_quadratic_value(state,data%constant%x(1), &
+            data%linear,data%quadratic, &
             domain)
        call values%add('scalar_mixing',dt*time_weight*state_cost)
        values%objective = values%objective+dt*weight*state_cost
-       call rom_quadratic_gradient(state%x,this%scalar_mixing_linear%x, &
-            this%scalar_mixing_quadratic%x, &
+       call rom_quadratic_gradient(state%x,data%linear%x, &
+            data%quadratic%x, &
             max(domain,tiny(1.0_rp)),gradient%x)
        if (enriched) then
-          call rom_quadratic_gradient(state%x,this%enriched_scalar_mixing_linear%x, &
-               this%enriched_scalar_mixing_cross%x, &
+          call rom_quadratic_gradient(state%x,data%test_linear%x, &
+               data%test_trial%x, &
                max(domain,tiny(1.0_rp)),enriched_gradient%x)
           call rom_objective_accumulate_gradient(enriched_gradient,weight,dt,step, &
                n_steps,enriched_running_gradient,enriched_terminal_gradient)

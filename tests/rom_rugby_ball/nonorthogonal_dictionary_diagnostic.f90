@@ -7,7 +7,7 @@
 !! after mapping both coefficient histories to physical fields.
 program rom_nonorthogonal_dictionary_diagnostic
   use neko, only: neko_init, neko_finalize
-  use num_types, only: rp, i8
+  use num_types, only: rp, dp, i8
   use matrix, only: matrix_t
   use vector, only: vector_t
   use rom_model, only: rom_model_t
@@ -21,7 +21,9 @@ program rom_nonorthogonal_dictionary_diagnostic
        rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents, &
        rom_sensitivity_accumulate_initial_projection_cotangents, &
        rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents
-  use rom_objectives, only: rom_objective_config_t
+  use objective, only: objective_rom_definition_t
+  use rom_objective_components, only: rom_viscous_objective_t, &
+       rom_brinkman_objective_t
   use rom_lift, only: rom_lift_t
   use utils, only: neko_error
   implicit none
@@ -37,7 +39,6 @@ program rom_nonorthogonal_dictionary_diagnostic
   real(kind=rp) :: unused_sensitivity
   type(matrix_t) :: scratch_states, scratch_adjoint
   type(rom_basis_t) :: metric_basis, shared_basis
-  type(rom_objective_config_t) :: objectives
   type(matrix_t) :: basis_trial_metric, basis_test_metric, basis_cross_metric
   type(vector_t) :: basis_weights
   real(kind=rp), parameter :: metric(n) = [0.8_rp,1.3_rp,1.1_rp,1.7_rp]
@@ -159,6 +160,10 @@ contains
     type(rom_basis_t) :: basis
     type(rom_lift_t) :: lift
     type(rom_adaptive_bdf1_moments_t) :: moments
+    type(rom_viscous_objective_t) :: viscous_objective
+    type(rom_brinkman_objective_t) :: brinkman_objective
+    type(objective_rom_definition_t) :: objective_definition
+    type(matrix_t) :: viscous_states, brinkman_states
     type(vector_t) :: values(3,1), gradients(3,1,3), product, product_two
     type(vector_t) :: initial_homogeneous(3), initial_state, initial_cotangent
     type(vector_t) :: chi, viscous_mask, brinkman_mask
@@ -205,9 +210,31 @@ contains
     moments%new_state = 1.2_rp; moments%lambda = 0.6_rp
     viscous_first = 0.4_rp; viscous_second = 0.2_rp
     brinkman_first = 0.3_rp; brinkman_second = 0.5_rp
-    call objectives%configure_presence(.true.,.true.,.false.)
-    call objectives%set_prepared_mask('viscous_dissipation',viscous_mask,1.0_rp)
-    call objectives%set_prepared_mask('brinkman_dissipation',brinkman_mask,1.0_rp)
+    objective_definition%supported = .true.
+    objective_definition%weight = 2.0_rp
+    objective_definition%start_time = 0.0_dp
+    objective_definition%end_time = 2.0_dp
+    objective_definition%kind = 'viscous_dissipation'
+    call viscous_objective%initialize(objective_definition)
+    call viscous_objective%set_prepared_mask(viscous_mask,1.0_rp)
+    objective_definition%kind = 'brinkman_dissipation'
+    call brinkman_objective%initialize(objective_definition)
+    call brinkman_objective%set_prepared_mask(brinkman_mask,1.0_rp)
+    call viscous_states%init(1,3); call brinkman_states%init(1,3)
+    viscous_states%x = reshape([0.0_rp, &
+         0.5_rp*(viscous_first(1)+sqrt(2.0_rp*viscous_second(1,1)- &
+         viscous_first(1)**2)), &
+         0.5_rp*(viscous_first(1)-sqrt(2.0_rp*viscous_second(1,1)- &
+         viscous_first(1)**2))],[1,3])
+    brinkman_states%x = reshape([0.0_rp, &
+         0.5_rp*(brinkman_first(1)+sqrt(2.0_rp*brinkman_second(1,1)- &
+         brinkman_first(1)**2)), &
+         0.5_rp*(brinkman_first(1)-sqrt(2.0_rp*brinkman_second(1,1)- &
+         brinkman_first(1)**2))],[1,3])
+    call viscous_objective%prepare_basis_cotangents( &
+         viscous_states,0.0_rp,1.0_rp,2,1.0_rp)
+    call brinkman_objective%prepare_basis_cotangents( &
+         brinkman_states,0.0_rp,1.0_rp,2,1.0_rp)
     call product%init(n); call product_two%init(n)
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
          basis,moments,local_dt,values,gradients,product)
@@ -262,8 +289,9 @@ contains
     end do
     call rom_sensitivity_accumulate_bdf1_implicit_residual_cotangents( &
          basis,lift,moments,local_dt,0.9_rp,chi,values,gradients,product)
-    call objectives%accumulate_adaptive_basis_cotangent(basis,lift,chi, &
-         viscous_first,viscous_second,brinkman_first,brinkman_second, &
+    call viscous_objective%accumulate_basis_cotangent(basis,lift,chi, &
+         values,gradients,product,product_two)
+    call brinkman_objective%accumulate_basis_cotangent(basis,lift,chi, &
          values,gradients,product,product_two)
     do c = 1,3
        if (maxval(abs(values(c,1)%x-expected_values(c,:))) > tol) &
@@ -274,6 +302,8 @@ contains
        end do
     end do
     call product%free(); call product_two%free()
+    call viscous_objective%free(); call brinkman_objective%free()
+    call viscous_states%free(); call brinkman_states%free()
     do c = 1,3
        call basis%velocity_modes(c,1)%free(); call values(c,1)%free()
        call lift%velocity_vectors(c)%free()

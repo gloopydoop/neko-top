@@ -1665,7 +1665,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp) :: timer_start
     timer_start = real(MPI_WTIME(),rp)
-    call this%objectives%assemble_operators(this%operators, this%basis, &
+    call this%objectives%assemble_reduced(this%basis, &
          this%weights, this%lift, this%viscosity, &
          this%forward_constrained_enriched)
     this%objective_operator_assembly_seconds = &

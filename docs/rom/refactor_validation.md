@@ -4789,3 +4789,23 @@ After also removing unused JSON/design imports from the shared objective
 kernel module, the full `neko-top`, `ROM_rugby_ball_diagnostics`, and
 `ROM_low_Re_mini` build passed; objective-weight, test-only polymorphism, and
 exact/projected sensitivity-correlation diagnostics passed again.
+
+## Objective coefficient ownership and governing-operator separation
+
+Reduced coefficients now live in a lazily prepared
+`rom_quadratic_objective_data_t` on each objective adapter. The bundle stores
+the constant, linear, square quadratic, and optional rectangular
+test-by-trial terms. The shared `rom_objective_kernels_t` has no per-kind
+coefficient fields or presence flags, and `assemble_reduced` no longer accepts
+`rom_operators_t`. The nonorthogonal-dictionary regression now exercises the
+actual viscous and Brinkman adapters for adaptive basis cotangents.
+
+`cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_rugby_ball_nonorthogonal_dictionary_diagnostic ROM_low_Re_mini -j4` passed. Weighted duplicate-instance values, test-only objective polymorphism, exact/projected rectangular sensitivity correlation, objective cache revision, scalar objective FOM/ROM value/derivative checks, and nonorthogonal trajectory/objective/sensitivity/FD checks passed. The nonorthogonal errors were `1.11e-16`, `1.73e-18`, `1.08e-19`, and `3.06e-13`, respectively. Case-backed objective-definition diagnostics still report 3 native definitions, and the scalar objective errors remain `4.857226e-16` (value) and `1.311363e-09` (derivative).
+
+A fresh 2+2 CPU MPMD run after this change completed with four Neko
+`Normal end.` markers and optimizer `STOP`. Compared with the equivalent
+previous no-closure URANS-POD run, objective totals differ by at most
+`3.56e-15`, individual objective values by at most `2.09e-17`, constraint and
+normalized volume values match exactly, and design change differs by at most
+`8.89e-16`; timing fields differ. This is parity on that fixture, not final
+architectural acceptance.

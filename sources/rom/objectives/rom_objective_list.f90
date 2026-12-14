@@ -7,7 +7,6 @@ module rom_objective_list
   use problem, only: problem_t
   use objective, only: objective_rom_definition_t
   use rom_objectives, only: rom_objective_values_t
-  use rom_operators, only: rom_operators_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_closure_contract, only: rom_objective_contribution_closure_t
@@ -57,7 +56,7 @@ module rom_objective_list
      procedure :: invalidate_cache => rom_objective_list_invalidate_cache
      procedure :: prepare_masks => rom_objective_list_prepare_masks
      procedure :: free_masks => rom_objective_list_free_masks
-     procedure :: assemble_operators => rom_objective_list_assemble_operators
+     procedure :: assemble_reduced => rom_objective_list_assemble_reduced
      procedure :: assemble_design_dependent => &
           rom_objective_list_assemble_design_dependent
      procedure :: evaluate_trajectory => rom_objective_list_evaluate_trajectory
@@ -462,10 +461,9 @@ contains
     end do
   end subroutine rom_objective_list_free_masks
 
-  subroutine rom_objective_list_assemble_operators(this, operators, basis, &
+  subroutine rom_objective_list_assemble_reduced(this, basis, &
        weights, lift, viscosity, constrained_enriched)
     class(rom_objective_list_t), intent(inout) :: this
-    type(rom_operators_t), intent(inout) :: operators
     type(rom_basis_t), intent(in) :: basis
     type(vector_t), intent(in) :: weights
     type(rom_lift_t), intent(in) :: lift
@@ -474,10 +472,10 @@ contains
     integer :: i
     if (.not. allocated(this%items)) return
     do i = 1,size(this%items)
-       call this%items(i)%objective%assemble_operators( &
-            operators,basis,weights,lift,viscosity,constrained_enriched)
+       call this%items(i)%objective%assemble_reduced( &
+            basis,weights,lift,viscosity,constrained_enriched)
     end do
-  end subroutine rom_objective_list_assemble_operators
+  end subroutine rom_objective_list_assemble_reduced
 
   subroutine rom_objective_list_assemble_design_dependent(this, weights, &
        mapped, basis, lift, enriched)
