@@ -34,6 +34,8 @@ module rom_urans_closure
      integer, private :: outer_id = -1
      logical, private :: ready = .false.
    contains
+     procedure, public :: closure_type => rom_urans_closure_type
+     procedure, public :: is_active => rom_urans_closure_is_enabled
      procedure, public :: configure => rom_urans_closure_configure
      procedure, public :: configure_from_json => &
           rom_urans_closure_configure_from_json
@@ -62,6 +64,12 @@ module rom_urans_closure
   end type rom_urans_closure_t
 
 contains
+  function rom_urans_closure_type(this) result(name)
+    class(rom_urans_closure_t), intent(in) :: this
+    character(len=32) :: name
+    name = 'urans'
+  end function rom_urans_closure_type
+
   !> Configure closure activation and its molecular stress assembly policy.
   !! The adjoint Neko setting takes precedence; the fluid setting is the
   !! legacy fallback, and a nut field requires the full-stress path.

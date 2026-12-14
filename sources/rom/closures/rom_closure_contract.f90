@@ -5,12 +5,19 @@ module rom_closure_contract
   implicit none
   private
 
+  !> Common runtime identity/lifecycle for list-owned ROM closures.
+  type, abstract, public :: rom_closure_t
+   contains
+     procedure(rom_closure_type_name), deferred, public :: closure_type
+     procedure(rom_closure_active), deferred, public :: is_active
+  end type rom_closure_t
+
   !> Common fixed-linear contribution contract for closures represented by
   !! the ROM model's explicit residual and BDF1 implicit operator.  The two
   !! output blocks are also the state-derivative blocks consumed by the model
   !! and exact adjoint. Auxiliary-state and time-varying closures keep their
   !! additional, mathematically specific operations in their concrete owner.
-  type, abstract, public :: rom_linear_operator_closure_t
+  type, abstract, extends(rom_closure_t), public :: rom_linear_operator_closure_t
    contains
      procedure(rom_closure_operator_contribution), deferred, public :: &
           add_operator_contribution
@@ -33,13 +40,22 @@ module rom_closure_contract
   end type rom_auxiliary_state_closure_t
 
   !> Capability for a frozen closure whose reduced linear term varies by step.
-  type, abstract, public :: rom_time_varying_closure_t
+  type, abstract, extends(rom_closure_t), public :: rom_time_varying_closure_t
    contains
      procedure(rom_time_varying_validate), deferred, public :: validate_shape
      procedure(rom_time_varying_interpolate), deferred, public :: interpolate_step
   end type rom_time_varying_closure_t
 
   abstract interface
+     function rom_closure_type_name(this) result(name)
+       import :: rom_closure_t
+       class(rom_closure_t), intent(in) :: this
+       character(len=32) :: name
+     end function rom_closure_type_name
+     logical function rom_closure_active(this)
+       import :: rom_closure_t
+       class(rom_closure_t), intent(in) :: this
+     end function rom_closure_active
      subroutine rom_closure_operator_contribution(this, molecular, &
           explicit_linear, implicit_linear)
        import :: rom_linear_operator_closure_t, matrix_t

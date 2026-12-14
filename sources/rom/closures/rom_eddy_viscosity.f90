@@ -30,6 +30,8 @@ module rom_eddy_viscosity
      logical, private :: contributes_to_objective = .true.
      logical, private :: calibrated = .false.
    contains
+     procedure, public :: closure_type => rom_eddy_closure_type
+     procedure, public :: is_active => rom_eddy_is_active
      procedure, public :: configure => rom_eddy_viscosity_configure
      procedure, public :: configure_from_json => &
           rom_eddy_viscosity_configure_from_json
@@ -52,6 +54,17 @@ module rom_eddy_viscosity
   end type rom_eddy_viscosity_closure_t
 
 contains
+  function rom_eddy_closure_type(this) result(name)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    character(len=32) :: name
+    name = 'eddy_viscosity'
+  end function rom_eddy_closure_type
+
+  logical function rom_eddy_is_active(this)
+    class(rom_eddy_viscosity_closure_t), intent(in) :: this
+    rom_eddy_is_active = this%requested_ratio /= 0.0_rp
+  end function rom_eddy_is_active
+
   real(kind=rp) function rom_eddy_viscosity_requested_scale(this)
     class(rom_eddy_viscosity_closure_t), intent(in) :: this
     rom_eddy_viscosity_requested_scale = this%requested_ratio

@@ -58,6 +58,8 @@ program rom_memory_closure_owner_diagnostic
        '{"type":"memory","tau":0.1,"relative_ridge":0.01,'// &
        '"use_history":true}')
   call closure%configure_from_json(closure_parameters)
+  if (trim(closure%closure_type()) /= 'memory' .or. .not. closure%is_active()) &
+       call neko_error('memory closure runtime identity/activation changed')
   compatibility%basis_forward_modes = 2
   call closure%validate_configuration(compatibility,eddy_parameters)
   if (.not. closure%is_enabled() .or. .not. closure%uses_history()) &
@@ -116,6 +118,8 @@ program rom_memory_closure_owner_diagnostic
        call neko_error('shared closure contract accepted unsupported adjoints')
 
   call eddy%configure(0.25_rp,'none',eddy_parameters)
+  if (trim(eddy%closure_type()) /= 'eddy_viscosity' .or. .not. eddy%is_active()) &
+       call neko_error('eddy-viscosity closure runtime identity/activation changed')
   call eddy%prepare_calibration(fit_required)
   if (fit_required .or. .not. eddy%is_calibrated() .or. &
        eddy%effective_scale() /= 0.25_rp) &

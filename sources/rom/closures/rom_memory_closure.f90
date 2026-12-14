@@ -31,6 +31,8 @@ module rom_memory_closure
      real(kind=rp), allocatable, private :: runtime_operator(:,:)
      real(kind=rp), private :: runtime_tau = 0.0_rp
    contains
+     procedure, public :: closure_type => rom_memory_closure_type
+     procedure, public :: is_active => rom_memory_closure_is_enabled
      procedure, public :: configure => rom_memory_closure_configure
      procedure, public :: configure_from_json => &
           rom_memory_closure_configure_from_json
@@ -70,6 +72,12 @@ module rom_memory_closure
   end type rom_memory_closure_t
 
 contains
+  function rom_memory_closure_type(this) result(name)
+    class(rom_memory_closure_t), intent(in) :: this
+    character(len=32) :: name
+    name = 'memory'
+  end function rom_memory_closure_type
+
   logical function rom_memory_closure_is_enabled(this)
     class(rom_memory_closure_t), intent(in) :: this
     rom_memory_closure_is_enabled = this%enabled

@@ -9,11 +9,11 @@ module rom_spatial_closure
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_closure_capabilities_t, &
-       rom_closure_compatibility_t
+       rom_closure_compatibility_t, rom_closure_t
 
   implicit none
   private
-  type, public :: rom_spatial_closure_t
+  type, extends(rom_closure_t), public :: rom_spatial_closure_t
      logical, private :: enabled = .false.
      logical, private :: fd_check = .false.
      real(kind=rp), private :: relative_cutoff = 0.0_rp
@@ -28,6 +28,8 @@ module rom_spatial_closure
      real(kind=rp), private :: actual_energy = 0.0_rp, predicted_energy = 0.0_rp
      real(kind=rp), private :: diffusion_cosine = 0.0_rp, diffusion_scale = 0.0_rp
    contains
+     procedure, public :: closure_type => rom_spatial_closure_type
+     procedure, public :: is_active => rom_spatial_closure_is_enabled
      procedure, public :: configure => rom_spatial_closure_configure
      procedure, public :: configure_from_json => &
           rom_spatial_closure_configure_from_json
@@ -45,6 +47,12 @@ module rom_spatial_closure
   end type rom_spatial_closure_t
 
 contains
+  function rom_spatial_closure_type(this) result(name)
+    class(rom_spatial_closure_t), intent(in) :: this
+    character(len=32) :: name
+    name = 'spatial'
+  end function rom_spatial_closure_type
+
   logical function rom_spatial_closure_is_enabled(this)
     class(rom_spatial_closure_t), intent(in) :: this
     rom_spatial_closure_is_enabled = this%enabled

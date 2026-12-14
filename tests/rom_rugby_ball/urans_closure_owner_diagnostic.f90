@@ -64,6 +64,8 @@ program rom_urans_closure_owner_diagnostic
   logical :: found
   character(len=1024) :: case_file
 
+  if (trim(closure%closure_type()) /= 'urans' .or. closure%is_active()) &
+       call neko_error('inactive URANS closure runtime identity/activation changed')
   call closure%capabilities(capabilities)
   if (.not. capabilities%implicit_step_matrix .or. &
        .not. capabilities%lift_or_constant .or. &
@@ -100,6 +102,8 @@ program rom_urans_closure_owner_diagnostic
        '{"type":"urans","objective_statistics":"mean_only"}')
   call parameters%update('state_recovery.type','urans_pod',found)
   call closure%configure_from_json(closure_parameters,parameters)
+  if (.not. closure%is_active()) &
+       call neko_error('configured URANS closure did not report active state')
   compatibility%basis_forward = 'enriched'
   compatibility%basis_adjoint = 'enriched'
   compatibility%formulation = 'enriched_galerkin'

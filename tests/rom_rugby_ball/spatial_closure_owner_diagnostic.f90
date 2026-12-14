@@ -36,6 +36,8 @@ program rom_spatial_closure_owner_diagnostic
   call parameters%update('state_recovery.type','pod',found)
   call closure_parameters%deserialize('{"type":"spatial"}')
   call closure%configure_from_json(closure_parameters)
+  if (trim(closure%closure_type()) /= 'spatial' .or. .not. closure%is_active()) &
+       call neko_error('spatial closure runtime identity/activation changed')
   call closure%validate_configuration(compatibility,parameters)
   if (.not. closure%is_enabled() .or. closure%uses_fd_check() .or. &
        closure%relative_cutoff_value() /= 0.0_rp) call neko_error( &
