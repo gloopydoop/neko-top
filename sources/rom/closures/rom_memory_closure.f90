@@ -8,13 +8,13 @@ module rom_memory_closure
   use logger, only: neko_log
   use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use rom_closure_contract, only: rom_auxiliary_state_closure_t, &
+  use rom_closure_contract, only: rom_history_operator_closure_t, &
        rom_closure_capabilities_t, &
        rom_closure_compatibility_t
 
   implicit none
   private
-  type, extends(rom_auxiliary_state_closure_t), public :: rom_memory_closure_t
+  type, extends(rom_history_operator_closure_t), public :: rom_memory_closure_t
      logical, private :: enabled = .false.
      logical, private :: use_history = .true.
      real(kind=rp), private :: tau = 0.1_rp

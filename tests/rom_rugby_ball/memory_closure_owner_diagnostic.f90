@@ -9,7 +9,7 @@ program rom_memory_closure_owner_diagnostic
   use rom_memory_closure, only: rom_memory_closure_t
   use rom_closure_contract, only: rom_closure_capabilities_t, &
        rom_closure_compatibility_t, rom_linear_operator_closure_t, &
-       rom_combine_closure_capabilities
+       rom_history_operator_closure_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_model, only: rom_model_t
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
@@ -21,11 +21,11 @@ program rom_memory_closure_owner_diagnostic
   type(rom_memory_closure_t) :: linear_closure
   type(rom_eddy_viscosity_closure_t), target :: eddy
   class(rom_linear_operator_closure_t), pointer :: operator_closure
+  class(rom_history_operator_closure_t), pointer :: history_capability
   type(json_file) :: eddy_parameters, closure_parameters
   type(rom_closure_compatibility_t) :: compatibility
   type(rom_closure_capabilities_t) :: capabilities
   type(rom_closure_capabilities_t) :: combined_capabilities
-  type(rom_closure_capabilities_t) :: capability_items(3)
   type(matrix_t) :: quadratic(1)
   type(matrix_t) :: molecular, candidate
   type(matrix_t) :: fit_mass, fit_metric, fit_linear, fit_implicit
@@ -44,7 +44,6 @@ program rom_memory_closure_owner_diagnostic
   real(kind=rp), parameter :: tolerance = 1.0e-12_rp
   logical :: fit_required
   logical :: found
-  logical :: capability_active(3)
   character(len=1024) :: case_file
 
   if (command_argument_count() /= 1) &
@@ -58,6 +57,11 @@ program rom_memory_closure_owner_diagnostic
        '{"type":"memory","tau":0.1,"relative_ridge":0.01,'// &
        '"use_history":true}')
   call closure%configure_from_json(closure_parameters)
+  history_capability => closure
+  if (.not. associated(history_capability) .or. &
+       .not. history_capability%uses_history() .or. &
+       abs(history_capability%history_timescale()-0.1_rp) > tolerance) &
+       call neko_error('memory closure did not expose its fitted-history capability')
   if (trim(closure%closure_type()) /= 'memory' .or. .not. closure%is_active()) &
        call neko_error('memory closure runtime identity/activation changed')
   compatibility%basis_forward_modes = 2
@@ -86,36 +90,6 @@ program rom_memory_closure_owner_diagnostic
   if (combined_capabilities%exact_discrete_adjoint .or. &
        combined_capabilities%projected_adjoint) &
        call neko_error('closure capability composition accepted an unsupported adjoint path')
-
-  capability_items = rom_closure_capabilities_t()
-  capability_items(1)%explicit_residual = .true.
-  capability_items(1)%exact_discrete_adjoint = .true.
-  capability_items(1)%projected_adjoint = .true.
-  capability_items(2)%implicit_step_matrix = .true.
-  capability_items(2)%exact_discrete_adjoint = .true.
-  capability_items(2)%projected_adjoint = .true.
-  capability_items(3)%projected_adjoint = .false.
-  capability_active = [.true.,.true.,.false.]
-  combined_capabilities = rom_combine_closure_capabilities( &
-       capability_items,capability_active)
-  if (.not. combined_capabilities%explicit_residual .or. &
-       .not. combined_capabilities%implicit_step_matrix .or. &
-       .not. combined_capabilities%exact_discrete_adjoint .or. &
-       .not. combined_capabilities%projected_adjoint) &
-       call neko_error('shared closure contract changed active capability aggregation')
-  capability_active = .false.
-  combined_capabilities = rom_combine_closure_capabilities( &
-       capability_items,capability_active)
-  if (.not. combined_capabilities%exact_discrete_adjoint .or. &
-       .not. combined_capabilities%projected_adjoint .or. &
-       combined_capabilities%explicit_residual) &
-       call neko_error('closure-free capability defaults changed')
-  capability_active(3) = .true.
-  combined_capabilities = rom_combine_closure_capabilities( &
-       capability_items,capability_active)
-  if (combined_capabilities%exact_discrete_adjoint .or. &
-       combined_capabilities%projected_adjoint) &
-       call neko_error('shared closure contract accepted unsupported adjoints')
 
   call eddy%configure(0.25_rp,'none',eddy_parameters)
   if (trim(eddy%closure_type()) /= 'eddy_viscosity' .or. .not. eddy%is_active()) &

@@ -14,16 +14,17 @@ module rom_closure_list
   use num_types, only: rp
   use rom_closure_contract, only: rom_closure_t, &
        rom_linear_operator_closure_t, rom_auxiliary_state_closure_t, &
+       rom_history_operator_closure_t, &
        rom_time_varying_closure_t, rom_objective_contribution_closure_t, &
        rom_closure_capabilities_t, rom_closure_compatibility_t
   use rom_closure_factory, only: rom_create_closure
   ! Specialized calibration and recovery operations below intentionally remain
   ! owned by their mathematical closure adapters; factory construction itself
   ! is isolated in rom_closure_factory.
-  use rom_memory_closure, only: rom_memory_closure_t
   use rom_eddy_viscosity, only: rom_eddy_viscosity_closure_t
   use rom_spatial_closure, only: rom_spatial_closure_t
   use rom_urans_closure, only: rom_urans_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
   use rom_memory_closure_fit, only: rom_memory_closure_fit_reference_if_needed
   use rom_eddy_viscosity_fit, only: rom_eddy_viscosity_calibrate_reference
   use rom_spatial_closure_fit, only: rom_spatial_closure_fit_from_pod
@@ -458,7 +459,7 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_memory_closure_t)
+       class is (rom_history_operator_closure_t)
           uses_history = closure%uses_history()
           tau = closure%history_timescale()
        end select
@@ -473,7 +474,7 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_memory_closure_t)
+       class is (rom_history_operator_closure_t)
           if (closure%uses_history()) call closure%set_runtime_from_history( &
                indices,closure%history_timescale())
        end select
@@ -488,7 +489,7 @@ contains
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
-       type is (rom_memory_closure_t)
+       class is (rom_history_operator_closure_t)
           if (closure%uses_history() .and. closure%has_history_operator()) &
                call closure%copy_history_operator(operator)
        end select

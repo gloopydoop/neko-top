@@ -57,6 +57,21 @@ module rom_closure_contract
      procedure(rom_auxiliary_current_adjoint), deferred, public :: add_current_adjoint
   end type rom_auxiliary_state_closure_t
 
+  !> Optional fitted history operator capability. The generic closure list can
+  !! prepare and export this operator without knowing which closure supplies it.
+  type, abstract, extends(rom_auxiliary_state_closure_t), public :: &
+       rom_history_operator_closure_t
+   contains
+     procedure(rom_history_uses_if), deferred, public :: uses_history
+     procedure(rom_history_timescale_if), deferred, public :: history_timescale
+     procedure(rom_history_set_runtime_if), deferred, public :: &
+          set_runtime_from_history
+     procedure(rom_history_has_operator_if), deferred, public :: &
+          has_history_operator
+     procedure(rom_history_copy_operator_if), deferred, public :: &
+          copy_history_operator
+  end type rom_history_operator_closure_t
+
   !> Capability for a frozen closure whose reduced linear term varies by step.
   type, abstract, extends(rom_closure_t), public :: rom_time_varying_closure_t
    contains
@@ -197,6 +212,29 @@ module rom_closure_contract
        real(kind=rp), intent(out) :: pullback(:)
        integer, intent(in) :: step
      end subroutine rom_auxiliary_current_adjoint
+     logical function rom_history_uses_if(this)
+       import :: rom_history_operator_closure_t
+       class(rom_history_operator_closure_t), intent(in) :: this
+     end function rom_history_uses_if
+     real(kind=rp) function rom_history_timescale_if(this)
+       import :: rom_history_operator_closure_t, rp
+       class(rom_history_operator_closure_t), intent(in) :: this
+     end function rom_history_timescale_if
+     subroutine rom_history_set_runtime_if(this, indices, tau)
+       import :: rom_history_operator_closure_t, rp
+       class(rom_history_operator_closure_t), intent(inout) :: this
+       integer, intent(in) :: indices(:)
+       real(kind=rp), intent(in) :: tau
+     end subroutine rom_history_set_runtime_if
+     logical function rom_history_has_operator_if(this)
+       import :: rom_history_operator_closure_t
+       class(rom_history_operator_closure_t), intent(in) :: this
+     end function rom_history_has_operator_if
+     subroutine rom_history_copy_operator_if(this, operator)
+       import :: rom_history_operator_closure_t, rp
+       class(rom_history_operator_closure_t), intent(in) :: this
+       real(kind=rp), allocatable, intent(out) :: operator(:,:)
+     end subroutine rom_history_copy_operator_if
      subroutine rom_time_varying_validate(this, n_state)
        import :: rom_time_varying_closure_t
        class(rom_time_varying_closure_t), intent(in) :: this
