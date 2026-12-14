@@ -8,11 +8,13 @@ program rom_objective_definition_diagnostic
   use json_utils_ext, only: json_read_file
   use json_utils, only: json_get
   use design, only: design_t, design_factory
+  use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
   use problem, only: problem_t
   use constraint, only: constraint_t
   use volume_constraint, only: volume_constraint_t
   use vector, only: vector_t
+  use vector_math, only: vector_glsc2
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
@@ -21,13 +23,13 @@ program rom_objective_definition_diagnostic
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
-  type(json_file) :: parameters, design_parameters
+  type(json_file) :: parameters, design_parameters, constraint_parameters
   type(simulation_t) :: simulation
   type(problem_t) :: fom_problem
   type(rom_problem_t) :: rom_problem
   class(constraint_t), allocatable :: volume_constraint
   class(design_t), allocatable :: design
-  type(vector_t) :: constraint_values
+  type(vector_t) :: constraint_values, design_values, direction, mapped_gradient
   type(matrix_t) :: constraint_sensitivities, basis_states
   type(objective_rom_definition_t) :: definition
   character(len=:), allocatable :: kind
@@ -35,8 +37,10 @@ program rom_objective_definition_diagnostic
   real(kind=rp), allocatable :: log_values(:)
   real(kind=rp), allocatable :: saved_constraint_values(:)
   real(kind=rp), allocatable :: saved_constraint_sensitivities(:,:)
+  real(kind=rp), allocatable :: saved_design(:)
   real(kind=rp) :: expected_weight, expected_start, expected_end
   real(kind=rp) :: expected_reference
+  real(kind=rp) :: fd_plus, fd_minus, fd_value, mapped_pairing, epsilon_fd
   integer :: argc, n_objectives, n_constraints, i, workspace_arrays
   logical :: found
   character(len=1024) :: case_file
@@ -67,14 +71,29 @@ program rom_objective_definition_diagnostic
        fom_problem%get_n_objectives() > n_objectives+1) &
        call neko_error('initialized FOM objective count is inconsistent with CASE')
 
-  ! Add a design-only native constraint and evaluate it before ROM setup.
+  ! Add a mapped design-only native constraint. Its RAMP mapping is owned by
+  ! the existing Neko-TOP constraint, and its derivative is checked in the
+  ! Brinkman design's mass-weighted directional convention.
   allocate(volume_constraint_t::volume_constraint)
+  call constraint_parameters%load_from_string( &
+       '{"name":"ROM diagnostic mapped volume",'// &
+       '"mask_name":"optimization_domain","limit":0.5,'// &
+       '"is_max":true,"mapping":[{"type":"RAMP","f_max":10.0,"q":3.0}]}')
   select type (constraint => volume_constraint)
   type is (volume_constraint_t)
-     call constraint%init_from_components(design,simulation, &
-          'ROM diagnostic volume','',.true.,0.5_rp)
+     call constraint%init_json_sim(constraint_parameters,design,simulation)
   end select
   call fom_problem%add_constraint(volume_constraint)
+
+  call design_values%init(design%size())
+  call direction%init(design%size())
+  call mapped_gradient%init(design%size())
+  call design%get_values(design_values)
+  allocate(saved_design(design%size()))
+  saved_design = design_values%x
+  design_values = 0.4_rp
+  direction = 1.0_rp
+  call design%update_design(design_values)
   n_constraints = fom_problem%get_n_constraints()
   call constraint_values%init(n_constraints)
   call constraint_sensitivities%init(n_constraints,design%size())
@@ -85,6 +104,38 @@ program rom_objective_definition_diagnostic
        call neko_error('native constraint evaluation returned nonfinite data')
   allocate(saved_constraint_values(n_constraints), &
        saved_constraint_sensitivities(n_constraints,design%size()))
+  saved_constraint_values = constraint_values%x
+  saved_constraint_sensitivities = constraint_sensitivities%x
+
+  mapped_gradient%x = constraint_sensitivities%x(n_constraints,:)
+  select type (brinkman => design)
+  type is (brinkman_design_t)
+     call brinkman%convert_to_directional_derivative(mapped_gradient)
+  class default
+     call neko_error('mapped constraint diagnostic requires a Brinkman design')
+  end select
+  mapped_pairing = vector_glsc2(mapped_gradient,direction)
+  epsilon_fd = 1.0e-6_rp
+  design_values = 0.4_rp + epsilon_fd
+  call design%update_design(design_values)
+  call fom_problem%evaluate_constraints( &
+       design,constraint_values,constraint_sensitivities)
+  fd_plus = constraint_values%x(n_constraints)
+  design_values = 0.4_rp - epsilon_fd
+  call design%update_design(design_values)
+  call fom_problem%evaluate_constraints( &
+       design,constraint_values,constraint_sensitivities)
+  fd_minus = constraint_values%x(n_constraints)
+  fd_value = (fd_plus-fd_minus)/(2.0_rp*epsilon_fd)
+  write(*,'(A,3(1X,ES16.8))') 'MAPPED_CONSTRAINT_PAIRING', &
+       fd_value,mapped_pairing,abs(fd_value-mapped_pairing)
+  if (abs(mapped_pairing-fd_value) > &
+       2.0e-6_rp*max(1.0_rp,abs(fd_value))) &
+       call neko_error('native mapped constraint sensitivity failed its FD pairing')
+  design_values%x = saved_design
+  call design%update_design(design_values)
+  call fom_problem%evaluate_constraints( &
+       design,constraint_values,constraint_sensitivities)
   saved_constraint_values = constraint_values%x
   saved_constraint_sensitivities = constraint_sensitivities%x
 
@@ -167,6 +218,10 @@ program rom_objective_definition_diagnostic
   call basis_states%free()
   call constraint_values%free()
   call constraint_sensitivities%free()
+  call design_values%free()
+  call direction%free()
+  call mapped_gradient%free()
+  deallocate(saved_design)
   call fom_problem%free()
   call design%free()
   call simulation%free()
