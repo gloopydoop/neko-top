@@ -1,6 +1,6 @@
 program rom_cpu_assembly_regression_diagnostic
-  ! Compare the packed CPU production contractions with their historical
-  ! per-entry global vector_glsc3 reductions on identical live mesh fields.
+  ! Compare the packed production contractions with their historical per-entry
+  ! global vector_glsc3 reductions on identical live mesh fields.
   use neko, only: neko_init, neko_finalize
   use neko_top, only: neko_top_register_types
   use user, only: user_setup
@@ -56,6 +56,7 @@ program rom_cpu_assembly_regression_diagnostic
   real(kind=rp), allocatable :: petrov_mass_packed(:, :), petrov_mass_legacy(:, :)
   real(kind=rp), allocatable :: petrov_brinkman_packed(:, :), petrov_brinkman_legacy(:, :)
   real(kind=rp), allocatable :: petrov_lift_packed(:), petrov_lift_legacy(:)
+  real(kind=rp), allocatable :: operator_benchmark_times(:,:)
   real(kind=rp) :: x, y, z, rho, mu, nu
   real(kind=rp) :: mass_error, diffusion_error, brinkman_error, brinkman_lift_error
   real(kind=rp) :: convection_error, mass_relative, diffusion_relative
@@ -71,26 +72,43 @@ program rom_cpu_assembly_regression_diagnostic
   real(kind=rp) :: dgemm_legacy_error, dgemm_legacy_relative
   real(kind=rp) :: timer_start, elapsed, global_elapsed, packed_mean, packed_spread
   real(kind=rp) :: dgemm_mean, dgemm_spread
+  real(kind=rp) :: operator_mean, operator_spread
   real(kind=rp) :: scalar_weight
   real(kind=rp) :: scale
   real(kind=rp) :: scalar_diffusivity_local_error, scalar_diffusivity_global_error
   integer :: argc, n, i, mode, nranks, ierr, csv_unit, io_status
-  integer :: benchmark_repeats, bench_iter, gemm_block_size
+  integer :: benchmark_repeats, bench_iter, gemm_block_size, operator_id
   integer :: scalar_diffusivity_ierr
   logical :: found
   logical :: write_csv
   logical :: run_gemm_benchmark
+  logical :: run_operator_benchmark
   character(len=1024) :: case_file, csv_file, repeat_arg
+  character(len=64) :: mode_arg
+  character(len=20), parameter :: operator_names(5) = [character(len=20) :: &
+       'mass', 'diffusion', 'brinkman', 'convection', 'scalar_transport']
 
   argc = command_argument_count()
   if (argc < 1) call neko_error( &
-       'Usage: ROM_rugby_ball_cpu_assembly_regression_diagnostic CASE [OUTPUT.csv [GEMM_REPEATS]]')
+       'Usage: ROM_rugby_ball_cpu_assembly_regression_diagnostic CASE '// &
+       '[OUTPUT.csv [GEMM_REPEATS] | --operator-benchmark [REPEATS]]')
   call get_command_argument(1, case_file)
-  write_csv = argc >= 2
+  mode_arg = ''
+  if (argc >= 2) call get_command_argument(2, mode_arg)
+  run_operator_benchmark = trim(mode_arg) == '--operator-benchmark'
+  write_csv = argc >= 2 .and. .not. run_operator_benchmark
   if (write_csv) call get_command_argument(2, csv_file)
-  run_gemm_benchmark = argc >= 3
-  benchmark_repeats = 0
+  run_gemm_benchmark = argc >= 3 .and. .not. run_operator_benchmark
+  benchmark_repeats = 5
+  if (run_operator_benchmark .and. argc >= 3) then
+     call get_command_argument(3, repeat_arg, status=io_status)
+     if (io_status /= 0) call neko_error('Could not read operator benchmark repeat count')
+     read(repeat_arg,*,iostat=io_status) benchmark_repeats
+     if (io_status /= 0 .or. benchmark_repeats < 2) &
+          call neko_error('Operator benchmark repeat count must be an integer >= 2')
+  end if
   if (run_gemm_benchmark) then
+     benchmark_repeats = 0
      call get_command_argument(3, repeat_arg, status=io_status)
      if (io_status /= 0) call neko_error('Could not read GEMM repeat count')
      read(repeat_arg,*,iostat=io_status) benchmark_repeats
@@ -441,10 +459,26 @@ program rom_cpu_assembly_regression_diagnostic
        .not. ieee_is_finite(petrov_convection_error) .or. &
        .not. ieee_is_finite(petrov_convection_relative)) &
        call neko_error('CPU assembly regression produced a nonfinite error metric')
+  if (run_operator_benchmark) then
+     allocate(operator_benchmark_times(5,benchmark_repeats))
+     do operator_id = 1, 5
+        ! One untimed warm-up, followed by identical end-to-end adapter calls.
+        call operator_assembly_case(operator_id)
+        do bench_iter = 1, benchmark_repeats
+           timer_start = real(MPI_Wtime(),rp)
+           call operator_assembly_case(operator_id)
+           elapsed = real(MPI_Wtime(),rp) - timer_start
+           call MPI_Allreduce(elapsed, global_elapsed, 1, MPI_DOUBLE_PRECISION, &
+                MPI_MAX, NEKO_COMM, ierr)
+           if (ierr /= 0) call neko_error('MPI_Allreduce failed for operator benchmark')
+           operator_benchmark_times(operator_id,bench_iter) = global_elapsed
+        end do
+     end do
+  end if
   call MPI_Comm_size(NEKO_COMM, nranks, ierr)
   if (ierr /= 0) call neko_error('MPI_Comm_size failed in CPU assembly diagnostic')
   if (pe_rank == 0) then
-     write(*,'(A,I0,A,I0)') 'CPU packed-vs-legacy assembly on ranks=', nranks, &
+     write(*,'(A,I0,A,I0)') 'ROM packed-vs-legacy assembly on ranks=', nranks, &
           ', local_points=', n
      write(*,'(A,ES24.16,A,ES24.16)') 'mass max_abs=', mass_error, &
           ', relative_frobenius=', mass_relative
@@ -456,6 +490,18 @@ program rom_cpu_assembly_regression_diagnostic
           ', relative_frobenius=', brinkman_lift_relative
      write(*,'(A,ES24.16,A,ES24.16)') 'convection max_abs=', convection_error, &
           ', relative_frobenius=', convection_relative
+     if (run_operator_benchmark) then
+        write(*,'(A,I0,A,I0,A,I0)') 'Operator assembly benchmark repeats=', &
+             benchmark_repeats, ', ranks=', nranks, ', local_points=', n
+        do operator_id = 1, 5
+           operator_mean = sum(operator_benchmark_times(operator_id,:)) / &
+                real(benchmark_repeats,rp)
+           operator_spread = sqrt(sum((operator_benchmark_times(operator_id,:) - &
+                operator_mean)**2) / real(max(1,benchmark_repeats-1),rp))
+           write(*,'(A,A,ES24.16,A,ES24.16)') trim(operator_names(operator_id)), &
+                ' seconds mean/sample_sd=', operator_mean, ', ', operator_spread
+        end do
+     end if
      if (run_gemm_benchmark) then
         write(*,'(A,I0,A,I0,A,I0)') 'DGEMM benchmark repeats=', benchmark_repeats, &
              ', block=', gemm_block_size, ', local_points=', n
@@ -532,6 +578,28 @@ program rom_cpu_assembly_regression_diagnostic
   call neko_finalize()
 
 contains
+
+  subroutine operator_assembly_case(which)
+    integer, intent(in) :: which
+    select case (which)
+    case (1)
+       call test_assemble_mass(weights,modes,mass_packed)
+    case (2)
+       call test_assemble_diffusion(weights,nu,gradients,diffusion_packed)
+    case (3)
+       call test_assemble_brinkman(weights,chi,modes,lift, &
+            brinkman_packed,brinkman_lift_packed)
+    case (4)
+       call test_assemble_convection(weights,modes,gradients,convection_packed)
+    case (5)
+       call test_assemble_scalar_transport(weights,scalar_weight,modes,scalar_modes, &
+            gradients,scalar_gradients,lift,scalar_lift,lift_scalar_gradient,diffusivity, &
+            scalar_linear_packed,scalar_constant_packed,scalar_quadratic_packed, &
+            scalar_implicit_packed)
+    case default
+       call neko_error('Unknown operator benchmark selector')
+    end select
+  end subroutine operator_assembly_case
 
   subroutine gradient_from_host(input, gx, gy, gz, coef)
     type(field_t), intent(inout) :: input, gx, gy, gz

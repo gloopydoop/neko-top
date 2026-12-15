@@ -10,14 +10,14 @@ module rom_assembly
   use num_types, only: rp, dp, xp, i8
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_alloc, device_free, device_memcpy, HOST_TO_DEVICE
-  use device_math, only: device_glsc3_many
+  use device_math, only: device_glsc2, device_glsc3, device_glsc3_many
   use comm, only: NEKO_COMM, MPI_EXTRA_PRECISION
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM, MPI_Wtime
   use vector, only: vector_t
   use matrix, only: matrix_t
   use mxm_wrapper, only: mxm
   use vector_math, only: vector_col3, vector_add2, vector_add2s2, vector_cmult, vector_cmult2, &
-       vector_glsc2, vector_glsc3, vector_copy, vector_add3, vector_sub2
+       vector_copy, vector_add3, vector_sub2
   use scratch_registry, only: neko_scratch_registry
   implicit none
   private
@@ -235,7 +235,7 @@ contains
        if (c_associated(this%pointers_d(c))) then
           timer_start = real(MPI_Wtime(),rp)
           call device_glsc3_many(contracted,pointwise%x_d,this%pointers_d(c),weights%x_d, &
-               int(this%n_tests,c_int),int(n,c_int))
+               int(this%n_tests,c_int),int(n,c_int),global=.false.)
           rom_device_collective_seconds = rom_device_collective_seconds + real(MPI_Wtime(),rp)-timer_start
           rom_device_collective_calls = rom_device_collective_calls + 1_8
           rom_device_collective_elements = rom_device_collective_elements + int(this%n_tests,8)
@@ -248,16 +248,15 @@ contains
        if (c == 4) factor = scalar_weight
        values = values-factor*contracted
     end do
-    call rom_reduce_buffer(values, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(values, already_global=.false.)
     call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
     nullify(pointwise,product)
   end subroutine rom_snapshot_projector_evaluate
 
   !> Fallback contractions when no operation-scoped mode table is available.
-  !! The assembly-contribution helpers below return rank-local values on the
-  !! host. On device they use Neko's globally reducing vector kernels. Callers
-  !! assemble a packed coefficient buffer; rom_reduce_buffer performs one MPI
-  !! reduction on the host and is a no-op on device because entries are global.
+  !! The assembly-contribution helpers below return rank-local values on every
+  !! backend. Callers assemble a packed coefficient buffer and reduce it once
+  !! over the Neko communicator.
   subroutine rom_glsc3_many_modes(a, modes, component, c, values)
     type(vector_t), intent(in) :: a, modes(:, :), c
     integer, intent(in) :: component
@@ -294,7 +293,8 @@ contains
          n_modes /= size(values) .or. c%size() /= a%size()) &
          error stop 'ROM cached batch contraction layout mismatch'
     n_c = int(a%size(),c_int); n_modes_c = int(n_modes,c_int)
-    call device_glsc3_many(values, a%x_d, mode_ptrs_d, c%x_d, n_modes_c, n_c)
+    call device_glsc3_many(values, a%x_d, mode_ptrs_d, c%x_d, n_modes_c, n_c, &
+         global=.false.)
     rom_device_collective_calls = rom_device_collective_calls + 1_8
     rom_device_collective_elements = rom_device_collective_elements + int(n_modes,8)
   end subroutine rom_glsc3_many_ptrs_device
@@ -360,9 +360,8 @@ contains
   end subroutine rom_device_mode_table_free
 
   !> Produce one value for packed reduced-operator assembly.
-  !! Host backend returns a rank-local contribution. Device backend uses
-  !! Neko's globally reducing vector_glsc3 contract; the packed-buffer reducer
-  !! correspondingly skips a second MPI collective on device.
+  !! Both host and device backends return rank-local contributions. Callers
+  !! assemble a packed coefficient buffer and reduce it once over NEKO_COMM.
   function rom_glsc3_assembly_contribution(a, b, c) result(value)
     type(vector_t), intent(in) :: a, b, c
     real(kind=rp) :: value
@@ -372,7 +371,7 @@ contains
 
     if (NEKO_BCKND_DEVICE .eq. 1) then
        timer_start = real(MPI_Wtime(),rp)
-       value = vector_glsc3(a, b, c)
+       value = device_glsc3(a%x_d, b%x_d, c%x_d, a%size(), global=.false.)
        rom_device_collective_seconds = rom_device_collective_seconds + &
             real(MPI_Wtime(),rp) - timer_start
        rom_device_collective_calls = rom_device_collective_calls + 1_8
@@ -387,7 +386,7 @@ contains
   end function rom_glsc3_assembly_contribution
 
   !> Produce one weighted value for packed reduced-operator assembly.
-  !! Its host/device communication behavior matches rom_glsc3_assembly_contribution.
+  !! Both host and device backends return rank-local contributions.
   function rom_glsc2_assembly_contribution(a, b) result(value)
     type(vector_t), intent(in) :: a, b
     real(kind=rp) :: value
@@ -397,7 +396,7 @@ contains
 
     if (NEKO_BCKND_DEVICE .eq. 1) then
        timer_start = real(MPI_Wtime(),rp)
-       value = vector_glsc2(a, b)
+       value = device_glsc2(a%x_d, b%x_d, a%size(), global=.false.)
        rom_device_collective_seconds = rom_device_collective_seconds + &
             real(MPI_Wtime(),rp) - timer_start
        rom_device_collective_calls = rom_device_collective_calls + 1_8
@@ -422,9 +421,8 @@ contains
     real(kind=rp) :: timer_start
 
     ! The caller declares the communication state of the supplied values.
-    ! In particular, device_glsc3[_many] already returns globally assembled
-    ! values, while host assembly contributions are rank-local.  Do not infer
-    ! this property here from the active backend.
+    ! Spatial contractions are rank-local on every backend.  The caller
+    ! explicitly identifies exceptional values that are already global.
     if (already_global .or. size(values) == 0) return
     n = size(values)
     if (.not. allocated(rom_reduce_workspace)) then
@@ -461,9 +459,9 @@ contains
   end subroutine rom_reserve_reduction_pack
 
   !> Reset/read assembly communication counters. Host counts record packed
-  !! MPI_Allreduce calls and xp buffer sizes. Device counts separately record
-  !! backend-global scalar vector_glsc contractions and xp result sizes; their
-  !! elapsed time includes the device contraction/synchronization path.
+  !! MPI_Allreduce calls and xp buffer sizes. Device counts record local GPU
+  !! contraction calls and result sizes; elapsed time includes the kernel and
+  !! host-result synchronization path.
   subroutine rom_reset_collective_counters()
     rom_collective_calls = 0_8
     rom_collective_elements = 0_8
@@ -490,8 +488,8 @@ contains
   end subroutine rom_get_collective_counters
 
   !> Sum one locally assembled matrix and vector over the Neko communicator.
-  !! Call only on the host backend: device vector_glsc3 values are already
-  !! globally reduced and the device host mirrors may be stale.
+  !! Spatial contractions are rank-local on every backend, so this packed
+  !! coefficient reduction is required on both host and device backends.
   subroutine rom_reduce_matrix_vector(matrix, vector)
     type(matrix_t), intent(inout) :: matrix
     type(vector_t), intent(inout) :: vector
@@ -504,7 +502,6 @@ contains
     real(kind=rp), intent(inout) :: values(:)
     integer :: i, n_matrix, nrows, n_total
 
-    if (NEKO_BCKND_DEVICE .eq. 1) return
     n_matrix = size(matrix%x)
     nrows = matrix%get_nrows()
     n_total = n_matrix + size(values)
@@ -528,7 +525,6 @@ contains
   subroutine rom_reduce_matrix(matrix)
     type(matrix_t), intent(inout) :: matrix
     integer :: i, nrows
-    if (NEKO_BCKND_DEVICE .eq. 1) return
     call rom_reserve_reduction_pack(size(matrix%x))
     nrows = matrix%get_nrows()
     do i = 1, size(matrix%x)
@@ -546,7 +542,6 @@ contains
     type(matrix_t), intent(inout) :: tensor(:)
     integer :: i, j, k, n_matrix, nrows
 
-    if (NEKO_BCKND_DEVICE .eq. 1) return
     n_matrix = 0
     do i = 1, size(tensor)
        n_matrix = n_matrix + size(tensor(i)%x)
@@ -693,7 +688,7 @@ contains
        local((j-1)*nt+1:j*nt) = scalar_weight * values
     end do
     call test_table%free()
-    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local, already_global=.false.)
     call mass%init(nt,nr)
     do j = 1, nr
        do i = 1, nt
@@ -1240,7 +1235,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local, already_global=.false.)
     do j = 1, re
        do i = 1, re
           linearized%x(i,j) = linearized%x(i,j) + local((j-1)*re+i)
@@ -1302,7 +1297,7 @@ contains
                rom_glsc3_assembly_contribution(test_scalar_modes(i), weights, pointwise)
        end do
     end do
-    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local, already_global=.false.)
     do j = 1, re
        do i = 1, re
           linearized%x(i,j) = linearized%x(i,j) + local((j-1)*re+i)
@@ -1522,7 +1517,7 @@ contains
     do d = 1, 3
        call test_tables(d)%free()
     end do
-    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local, already_global=.false.)
 
     if (implicit_linear%get_nrows() /= nt .or. implicit_linear%get_ncols() /= nr) &
          call implicit_linear%init(nt,nr)
@@ -1762,9 +1757,9 @@ contains
        call strain_tables(component)%free()
     end do
 
-    ! Host contractions are local and packed into one collective. Device
-    ! contractions are already globally reduced by Neko's vector kernels.
-    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    ! Spatial contractions are rank-local on every backend and packed into
+    ! one communicator collective.
+    call rom_reduce_buffer(local, already_global=.false.)
     if (any(.not. ieee_is_finite(local))) &
          error stop 'non-finite ROM URANS closure reduced operator or lift'
     call closure_operator%init(r,r); call closure_lift%init(r)
@@ -1921,7 +1916,7 @@ contains
           end do
        end do
     end if
-    call rom_reduce_buffer(local_operators, already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local_operators, already_global=.false.)
     do i = 1, e
        constant%x(i) = constant%x(i) + local_operators(i)
     end do

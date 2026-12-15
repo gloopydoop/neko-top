@@ -8,7 +8,7 @@ module rom_array_test_adapters
   use neko_config, only: NEKO_BCKND_DEVICE
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use vector_math, only: vector_glsc3, vector_col3, vector_add2, vector_cmult
+  use vector_math, only: vector_glsc3, vector_col3, vector_add2, vector_cmult, vector_cfill
   use mxm_wrapper, only: mxm
   use rom_assembly, only: rom_assemble_mass, rom_assemble_cross_mass, &
        rom_assemble_brinkman, rom_assemble_brinkman_petrov, &
@@ -203,7 +203,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(packed,already_global=.false.)
     packed_index = 0
     do test_mode = 1, r
        do state_mode = 1, r
@@ -350,7 +350,7 @@ contains
     do j=1,r; do i=1,3; call m(i,j)%init(n); m(i,j) =modes(:,i,j); end do; end do
     do i=1,3; call l(i)%init(n); l(i) =lift(:,i); end do
     call rom_assemble_brinkman(w,c,m,l,result,result_lift)
-    c%x = 0.0_rp
+    call vector_cfill(c, 0.0_rp)
     call rom_assemble_brinkman(w,c,m,l,result,result_lift)
     if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp)) &
          error stop 'ROM same-shape Brinkman reassembly retained old values'
@@ -385,7 +385,7 @@ contains
     end do
     do field = 1, 3; call l(field)%init(n); l(field) =lift(:,field); end do
     call rom_assemble_brinkman_petrov(w, c, trial, test, l, result, result_lift)
-    c%x = 0.0_rp
+    call vector_cfill(c, 0.0_rp)
     call rom_assemble_brinkman_petrov(w, c, trial, test, l, result, result_lift)
     if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp)) &
          error stop 'ROM same-shape Petrov Brinkman reassembly retained old values'
@@ -678,7 +678,7 @@ contains
        index = index + 1
        packed(index) = local_tensor(test,advect,state)
     end do; end do; end do
-    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(packed,already_global=.false.)
     index = 0
     do test = 1, nt; do state = 1, nr; do advect = 1, nr
        index = index + 1
@@ -736,7 +736,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(packed,already_global=.false.)
     index = 0
     do test = 1, r
        do state = 1, r
@@ -840,7 +840,7 @@ contains
     do j=1,r; do i=1,3; call v(i,j)%init(n); v(i,j) =modes(:,i,j); end do; end do
     do i=1,3; call l(i)%init(n); l(i) =lift(:,i); end do
     call rom_assemble_brinkman_objective(w,m,c,v,l,result,result_lift,constant)
-    c%x = 0.0_rp
+    call vector_cfill(c, 0.0_rp)
     call rom_assemble_brinkman_objective(w,m,c,v,l,result,result_lift,constant)
     if (any(result%x /= 0.0_rp) .or. any(result_lift%x /= 0.0_rp) .or. &
          constant /= 0.0_rp) &

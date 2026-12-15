@@ -583,7 +583,7 @@ contains
           local(index) = value
        end do
     end do
-    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(local,already_global=.false.)
     cross_mass%x = reshape(local,[nf,na])
     deallocate(local)
   end subroutine rom_basis_compute_family_cross_mass
@@ -867,7 +867,7 @@ contains
                this%scalar_modes(i),weights,vector_work)
        end do
     end if
-    call rom_reduce_buffer(rhs%x,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(rhs%x,already_global=.false.)
   end subroutine rom_basis_project_initial_state
 
   !> Replace the ordered trial/test host dictionaries and their ownership map.
@@ -1301,7 +1301,7 @@ contains
           gram(k) = value
        end do
     end do
-    call rom_reduce_buffer(gram,already_global=(NEKO_BCKND_DEVICE .eq. 1))
+    call rom_reduce_buffer(gram,already_global=.false.)
     error = 0.0_rp
     do j = 1,r
        do i = 1,r
