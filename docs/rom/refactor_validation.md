@@ -5158,6 +5158,20 @@ This supports source-frozen parity for the common reference and first update
 on this short engineering fixture. It does not cover later MMA iterations or
 broader scientific admissibility.
 
+The comparison was repeated on the post-optimizer-formulation and CASE-
+formatting source (`1d92d42`; executable SHA-256
+`daf648cb3fb438ea68baea50a52471037c5e1e54bc90a6e5027eea8507975411`) using
+the same 2 Python + 2 Neko ranks and one-inner-iteration case. The completed
+run is `/tmp/rom_current_frozen_compare_20261215/`; the comparison reference
+is `/tmp/rom_frozen_compare_final_20261214/`. The full-order reference
+objective and components match exactly. ROM reference total differs by
+`1.07e-14`; first-candidate total differs by `3.55e-15` (under CSV's rounded
+printed precision for the latter). Objective component values match to the
+same printed precision. Timing columns differ and are excluded. The candidate
+again fails the configured short-case validation and is retained; this is
+parity evidence, not a validation success. The executable completed with four
+Neko `Normal end.` markers and control `STOP`.
+
 ## Native design-only constraint sensitivity mapping (2026-12-15)
 
 The ROM candidate workflow previously evaluated native Neko-TOP constraint
