@@ -6021,3 +6021,15 @@ contributions are nonzero and distinct (`1e-10` separation threshold).
 This verifies independent list-level basis cotangents in the manufactured
 reduced setup. It does not replace the open integrated full sensitivity and
 adaptive mapped-gradient checks.
+
+The same diagnostic also adds a second Brinkman instance with its own local
+mask and time window. It evaluates direct design density with both instances
+and each one alone, verifies superposition to `1e-12`, and checks that both
+isolated contributions are nonzero and distinct by more than `1e-10`.
+Consequently, the focused duplicate-instance fixture now covers both adaptive
+basis cotangents and direct design sensitivities for same-kind objectives.
+
+- Rebuilt `ROM_rugby_ball_objective_weight_diagnostic` — PASS.
+- `ROM_rugby_ball_objective_weight_diagnostic` — PASS with both duplicate
+  viscous and duplicate Brinkman instances active in turn.
+- `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.
