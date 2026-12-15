@@ -25,7 +25,7 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits: `026c25c` (refresh closure architecture evidence), `c698fc3` (verify repeated closure factory instances), `9fc4780` (allow repeated composable closure instances), `317f81d` (preserve FOM log labels for repeated objectives), `2ef3bed` (resume pointer), `dd52b01` (current-checkout owner diagnostics rerun),
+Latest commits: `40ebce1` (record fresh build/MPMD comparison), `026c25c` (refresh closure architecture evidence), `c698fc3` (verify repeated closure factory instances), `9fc4780` (allow repeated composable closure instances), `317f81d` (preserve FOM log labels for repeated objectives), `2ef3bed` (resume pointer), `dd52b01` (current-checkout owner diagnostics rerun),
 `68dc929` (private spatial measure and local pairing API), `b5b92ad` (assembly
 diagnostic attempt recorded), `f4fd992` (closure derivative diagnostics),
 `e77c02d` (source review and MPMD evidence), `73b48fe` (verification limits
