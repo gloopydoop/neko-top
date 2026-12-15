@@ -4969,3 +4969,14 @@ The closure-list diagnostic was extended once more to attach an inactive objecti
 After the closure-capability cardinality guard, the clean-built current executable ran the existing canonical mini URANS-POD case as 2 Neko + 2 Python ranks with a temporary 0.05-second horizon, adjoint stream stride 1, empty closure list, and one MMA iteration. Exit status was 0, with four Neko `Normal end.` markers, controller STOP, and `Optimizer converged successfully after 1 iterations`. The output reported `ROM outer 0, inner 1: objective=2.1518e+01`, and all four emitted ROM JSON metadata files parsed successfully. `rom_validation.csv` records `validation_checked=F`, so this smoke did not run candidate FOM validation. The direct-POD continuity/admissibility warning appeared for forward and adjoint bases; this remains a pressure-free engineering approximation and is not claimed scientifically admissible or baseline-equivalent.
 
 The first two launch attempts did not start the simulation: the standard environment check selected `/usr/bin/python3`, then Conda activation read an inaccessible `/home/mech/.condarc` and left the Python path invalid. The successful launch set the already documented pySEMTools interpreter, OpenMPI, ADIOS2 bindings, HDF5 and JSON-Fortran paths explicitly; it changed no user configuration.
+
+## ROM functional log facade
+
+The production optimizer now obtains ordered objective headers and values
+through `rom_problem_t%get_objective_log`; it no longer reads the objective
+list directly for history initialization or per-evaluation logging. The full
+CPU build of `neko-top`, `ROM_rugby_ball_diagnostics`, and `ROM_low_Re_mini`
+passed. The objective polymorphism diagnostic passed, and the weighted
+duplicate-instance diagnostic retained values `1.523875`, `0.252875`,
+`0.15285` and weighted total `6.51575`. This removes one optimizer reach-through
+but does not complete the optimizer simplification or public-interface review.

@@ -1144,6 +1144,7 @@ contains
     character(len=4096) :: performance_header, expected_performance_header
     character(len=64) :: performance_filename
     character(len=256), allocatable :: objective_headers(:)
+    real(kind=rp), allocatable :: objective_log_values(:)
     character(len=:), allocatable :: history_header
     character(len=4096) :: saved_history_header
     integer :: i
@@ -1152,8 +1153,9 @@ contains
     file_size = 0
     inquire(file='optimization_data.csv', exist=exists, size=file_size, iostat=ios)
     if (ios /= 0) call neko_error('could not inspect ROM optimization_data.csv')
-    allocate(objective_headers(this%rom_problem%objectives%get_log_size()))
-    call this%rom_problem%objectives%get_log_headers(objective_headers)
+    call this%rom_problem%get_objective_log(objective_headers, objective_log_values)
+    if (size(objective_log_values) /= size(objective_headers)) &
+         call neko_error('ROM objective log returned inconsistent headers and values')
     if (problem%get_log_size(.false.) /= size(objective_headers)+1) &
          call neko_error('FOM and ROM objective log sizes do not match')
     call rom_optimizer_validate_objective_headers(problem, objective_headers)
@@ -1449,11 +1451,7 @@ contains
     type(rom_problem_t), intent(in) :: rom
     character(len=256), allocatable, intent(out) :: headers(:)
     real(kind=rp), allocatable, intent(out) :: values(:)
-    integer :: n
-    n = rom%objectives%get_log_size()
-    allocate(headers(n), values(n))
-    call rom%objectives%get_log_headers(headers)
-    call rom%objectives%get_log_values(values)
+    call rom%get_objective_log(headers, values)
   end subroutine rom_optimizer_get_rom_objectives
 
   !> Append functional log field names to an already open CSV header.

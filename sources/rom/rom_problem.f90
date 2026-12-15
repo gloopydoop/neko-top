@@ -262,6 +262,8 @@ module rom_problem
      procedure, pass(this), public :: compute => rom_problem_compute
      procedure, pass(this), public :: get_evaluation_result => &
           rom_problem_get_evaluation_result
+     procedure, pass(this), public :: get_objective_log => &
+          rom_problem_get_objective_log
      procedure, pass(this), public :: get_optimizer_policy => &
           rom_problem_get_optimizer_policy
      procedure, pass(this), public :: get_performance_metrics => &
@@ -303,6 +305,19 @@ module rom_problem
   end type rom_problem_t
 
 contains
+
+  !> Return ordered functional headers and values from the objective owner.
+  !! The optimizer consumes this interface without reaching into the list.
+  subroutine rom_problem_get_objective_log(this, headers, values)
+    class(rom_problem_t), intent(in) :: this
+    character(len=256), allocatable, intent(out) :: headers(:)
+    real(kind=rp), allocatable, intent(out) :: values(:)
+
+    allocate(headers(this%objectives%get_log_size()), &
+         values(this%objectives%get_log_size()))
+    call this%objectives%get_log_headers(headers)
+    call this%objectives%get_log_values(values)
+  end subroutine rom_problem_get_objective_log
 
   !> Expose output paths through the problem facade without exposing its writer.
   function rom_problem_get_output_root(this) result(path)
