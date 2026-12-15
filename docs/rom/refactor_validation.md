@@ -5954,3 +5954,19 @@ the local-B directional comparison. The former unused selected-source density
 computation was removed. The full diagnostics aggregate and application rebuilt
 successfully after this follow-up; the audit-enabled end-to-end branch itself
 was not run because the available case uses an inadmissible direct-POD basis.
+
+## Final-source clean build and MPMD (source SHA `d4f13d8`, 2026-12-15)
+
+After the mapped-sensitivity API and audit conversion, a second fresh Release
+build tree was configured with matching OpenMPI 5.0.9 wrappers, Neko 1.99.9,
+ADIOS2 2.11.0, JSON-Fortran 9.3.1, and HDF5 2.0.0.
+
+- `cmake --build /tmp/rom_clean_build_integrated_d4f13d8 --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS from empty build tree.
+- 2 Python + 2 Neko CPU MPMD with the freshly linked executable — PASS: four Neko `Normal end.` markers and control `STOP`.
+- Against the preceding clean MPMD fixture, metadata schemas match; exported H/Q/b are bit-identical; objective, design and constraint rows are identical after excluding timing columns.
+
+The available production run still reports the established direct-POD continuity
+warning and one-iteration optimizer warning. The separate projection cotangent
+pairing diagnostic was attempted from a one-rank CASE invocation but remained
+in mesh/operator initialization after 4 minutes 15 seconds at about 1.6 GB RSS;
+it was interrupted as resource-heavy. Its runtime result remains UNVERIFIED.
