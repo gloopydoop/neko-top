@@ -422,9 +422,8 @@ contains
        end do
        if (.not. found_adapter) call neko_error( &
             'native ROM objective list became shorter after initialization')
-       if (.not. definition%supported .or. &
-            trim(definition%kind) /= trim(this%items(i)%objective%kind())) &
-            call neko_error('native ROM objective order changed after initialization')
+       if (.not. this%items(i)%objective%matches_definition(definition)) &
+            call neko_error('native ROM objective identity/order changed after initialization')
        call this%items(i)%objective%set_weight(definition%weight)
     end do
     do while (fom_index < problem%get_n_objectives())

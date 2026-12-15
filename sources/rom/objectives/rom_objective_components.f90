@@ -35,6 +35,7 @@ module rom_objective_components
      private
      type(rom_quadratic_objective_data_t) :: reduced_data
      character(len=80) :: instance_name = ''
+     character(len=80) :: source_name = ''
      character(len=80) :: mask_name = ''
      type(vector_t) :: mask
      real(kind=rp) :: domain = 0.0_rp
@@ -49,6 +50,8 @@ module rom_objective_components
      procedure, public :: free => rom_objective_free
      procedure, public :: free_specific => rom_objective_free_specific
      procedure, non_overridable, public :: get_instance_name => rom_objective_get_name
+     procedure, non_overridable, public :: matches_definition => &
+          rom_objective_matches_definition
      procedure, public :: set_instance_name => rom_objective_set_name
      procedure, public :: append_instance_suffix => rom_objective_append_name_suffix
      procedure, public :: get_value => rom_objective_get_value
@@ -295,14 +298,39 @@ contains
     call this%free_masks()
     call this%reduced_data%free()
     this%instance_name = definition%kind
+    this%source_name = definition%kind
     this%weight = definition%weight
     this%window_start = real(definition%start_time,rp)
     this%window_end = real(definition%end_time,rp)
     this%mask_name = definition%mask_name
     if (allocated(definition%name)) then
-       if (len_trim(definition%name) > 0) this%instance_name = definition%name
+       if (len_trim(definition%name) > 0) then
+          this%instance_name = definition%name
+          this%source_name = definition%name
+       end if
     end if
   end subroutine rom_objective_initialize_identity
+
+  !> Ensure continuation refresh still refers to this exact FOM objective.
+  !! Kind alone is insufficient when the list contains repeated objectives
+  !! with different names, masks, or windows.
+  logical function rom_objective_matches_definition(this, definition)
+    class(rom_objective_t), intent(in) :: this
+    type(objective_rom_definition_t), intent(in) :: definition
+    character(len=80) :: definition_name
+
+    definition_name = definition%kind
+    if (allocated(definition%name)) then
+       if (len_trim(definition%name) > 0) definition_name = definition%name
+    end if
+    rom_objective_matches_definition = definition%supported .and. &
+         .not. definition%auxiliary .and. &
+         trim(definition%kind) == trim(this%kind()) .and. &
+         trim(definition_name) == trim(this%source_name) .and. &
+         trim(definition%mask_name) == trim(this%mask_name) .and. &
+         real(definition%start_time,rp) == this%window_start .and. &
+         real(definition%end_time,rp) == this%window_end
+  end function rom_objective_matches_definition
 
   subroutine rom_viscous_initialize(this, definition)
     class(rom_viscous_objective_t), intent(inout) :: this

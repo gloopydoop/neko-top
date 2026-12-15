@@ -5172,6 +5172,22 @@ again fails the configured short-case validation and is retained; this is
 parity evidence, not a validation success. The executable completed with four
 Neko `Normal end.` markers and control `STOP`.
 
+## Objective continuation identity guard (2026-12-15)
+
+Weight refresh now verifies that each reduced adapter still corresponds to
+the same authoritative FOM definition by kind, source name, mask, and time
+window before applying a continuation-updated weight. This closes the prior
+case where a same-kind objective reorder could silently exchange weights
+between instances. The definition remains FOM-owned; the ROM does not parse a
+second copy of these settings.
+
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_objective_weight_diagnostic -j2` — PASS.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; independent repeated viscous objectives retain distinct masks, windows, reduced coefficients, values, and weights.
+- `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS; native definitions and mapped constraint pairing unchanged.
+
+A synthetic reordered-FOM-list runtime fixture is not present, so the specific
+new mismatch error branch is compile-verified but not directly exercised.
+
 ## Native design-only constraint sensitivity mapping (2026-12-15)
 
 The ROM candidate workflow previously evaluated native Neko-TOP constraint
