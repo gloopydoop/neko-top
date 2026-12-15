@@ -21,9 +21,11 @@ have narrower owners:
   assembly use the same basis-owned trial/test metrics and operator kernels;
   revisions remain explicit and conservative invalidation is retained where
   equivalence is unresolved.
-- `rom_model_t` owns reduced RHS/Jacobian semantics, while `rom_time_scheme`
-  owns BDF1 integration/trajectory state and `rom_adjoint` owns discrete
-  reverse propagation. Dense factors live with the model's BDF1 factor owner.
+- `rom_model_t` privately owns reduced coefficients and exposes residual/Jacobian,
+  mass-action, BDF1 step-matrix/factor and operator-export operations.
+  `rom_time_scheme` owns BDF1 integration/trajectory state and `rom_adjoint`
+  owns discrete reverse propagation. Dense factors live with the model's BDF1
+  factor owner; the integrator and adjoint do not read model matrices directly.
 - `rom_closure_list_t` owns the active memory, spatial, eddy-viscosity and
   streamed URANS closure instances; each concrete closure owns its calibration
   and runtime data. The list exposes narrow operator, objective-contribution,

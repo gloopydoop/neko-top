@@ -186,7 +186,7 @@ contains
     type(rom_trajectory_t) :: trajectory
     integer :: steps
     steps = output_states%get_ncols()-1
-    call trajectory%init(output_states%get_nrows(), steps, local_model%revision, &
+    call trajectory%init(output_states%get_nrows(), steps, local_model%get_revision(), &
          0_i8, 0.0_rp, timestep)
     call integrator%forward(local_model, initial_state, timestep, trajectory, &
          success=success, state_limit=state_limit)

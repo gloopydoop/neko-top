@@ -12,6 +12,8 @@ module rom_model
        rom_dense_lu_solve_transpose, rom_dense_solve, rom_dense_solve_transpose, &
        rom_dense_solve_matrix
   use scratch_registry, only: neko_scratch_registry
+  use rom_numeric_csv, only: rom_write_matrix_csv, rom_write_vector_csv
+  use utils, only: neko_error
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
@@ -34,14 +36,14 @@ module rom_model
   end type rom_bdf1_factor_t
 
   type, public :: rom_model_t
-     integer :: n_state = 0
-     integer(i8) :: revision = 0_i8
-     type(matrix_t) :: mass
-     type(vector_t) :: constant
-     type(matrix_t) :: linear
-     type(matrix_t) :: implicit_linear
+     integer, private :: n_state = 0
+     integer(i8), private :: revision = 0_i8
+     type(matrix_t), private :: mass
+     type(vector_t), private :: constant
+     type(matrix_t), private :: linear
+     type(matrix_t), private :: implicit_linear
      ! The third-order tensor is represented as one matrix per residual row.
-     type(matrix_t), allocatable :: quadratic(:)
+     type(matrix_t), allocatable, private :: quadratic(:)
    contains
      procedure, public :: init => rom_model_init
      procedure, public :: free => rom_model_free
@@ -53,11 +55,107 @@ module rom_model
      procedure, public :: solve_mass => rom_model_solve_mass
      procedure, public :: solve_mass_transpose => rom_model_solve_mass_transpose
      procedure, public :: solve_step_transpose => rom_model_solve_step_transpose
+     procedure, public :: get_n_state => rom_model_get_n_state
+     procedure, public :: get_revision => rom_model_get_revision
+     procedure, public :: has_quadratic => rom_model_has_quadratic
+     procedure, public :: apply_mass => rom_model_apply_mass
+     procedure, public :: assemble_bdf1_matrix => rom_model_assemble_bdf1_matrix
+     procedure, public :: prepare_bdf1_factor => rom_model_prepare_bdf1_factor
+     procedure, public :: write_operator_data => rom_model_write_operator_data
   end type rom_model_t
 
   integer(i8), save :: rom_model_revision_seed = 0_i8
 
 contains
+
+  integer function rom_model_get_n_state(this)
+    class(rom_model_t), intent(in) :: this
+    rom_model_get_n_state = this%n_state
+  end function rom_model_get_n_state
+
+  integer(i8) function rom_model_get_revision(this)
+    class(rom_model_t), intent(in) :: this
+    rom_model_get_revision = this%revision
+  end function rom_model_get_revision
+
+  logical function rom_model_has_quadratic(this)
+    class(rom_model_t), intent(in) :: this
+    rom_model_has_quadratic = allocated(this%quadratic)
+  end function rom_model_has_quadratic
+
+  subroutine rom_model_apply_mass(this, state, product, transpose_operator)
+    class(rom_model_t), intent(in) :: this
+    type(vector_t), intent(in) :: state
+    type(vector_t), intent(inout) :: product
+    logical, intent(in), optional :: transpose_operator
+    logical :: use_transpose
+
+    if (state%size() /= this%n_state) error stop 'ROM mass action state size mismatch'
+    if (product%size() /= this%n_state) call product%init(this%n_state)
+    use_transpose = .false.
+    if (present(transpose_operator)) use_transpose = transpose_operator
+    if (use_transpose) then
+       product%x = matmul(transpose(this%mass%x),state%x)
+    else
+       product%x = matmul(this%mass%x,state%x)
+    end if
+  end subroutine rom_model_apply_mass
+
+  subroutine rom_model_assemble_bdf1_matrix(this, dt, step_matrix, added_operator)
+    class(rom_model_t), intent(in) :: this
+    real(kind=rp), intent(in) :: dt
+    type(matrix_t), intent(inout) :: step_matrix
+    type(matrix_t), intent(in), optional :: added_operator
+
+    if (any(step_matrix%get_dims() /= [this%n_state,this%n_state])) &
+         call step_matrix%init(this%n_state,this%n_state)
+    step_matrix%x = this%mass%x - dt*this%implicit_linear%x
+    if (present(added_operator)) then
+       if (any(added_operator%get_dims() /= [this%n_state,this%n_state])) &
+            error stop 'ROM BDF1 added operator has the wrong shape'
+       step_matrix%x = step_matrix%x + dt*added_operator%x
+    end if
+  end subroutine rom_model_assemble_bdf1_matrix
+
+  subroutine rom_model_prepare_bdf1_factor(this, factor, dt)
+    class(rom_model_t), intent(in) :: this
+    type(rom_bdf1_factor_t), intent(inout) :: factor
+    real(kind=rp), intent(in) :: dt
+    call factor%prepare(this%mass,this%implicit_linear,dt,this%revision)
+  end subroutine rom_model_prepare_bdf1_factor
+
+  !> Write the governing reduced operators owned by this model.
+  subroutine rom_model_write_operator_data(this, directory)
+    class(rom_model_t), intent(in) :: this
+    character(len=*), intent(in) :: directory
+    character(len=1024) :: filename
+    integer :: unit, ios, i, j, k
+
+    filename = trim(directory)//'/H.csv'
+    call rom_write_matrix_csv(trim(filename),this%mass%x)
+    filename = trim(directory)//'/b.csv'
+    call rom_write_vector_csv(trim(filename),this%constant%x)
+    filename = trim(directory)//'/linear_explicit.csv'
+    call rom_write_matrix_csv(trim(filename),this%linear%x)
+    filename = trim(directory)//'/linear_implicit.csv'
+    call rom_write_matrix_csv(trim(filename),this%implicit_linear%x)
+    filename = trim(directory)//'/Q.csv'
+    open(newunit=unit,file=trim(filename),status='replace',action='write',iostat=ios)
+    if (ios /= 0) call neko_error('could not open ROM BDF1 quadratic export')
+    write(unit,'(A)') 'i,j,k,value'
+    if (allocated(this%quadratic)) then
+       do i = 1,this%n_state
+          do j = 1,this%n_state
+             do k = 1,this%n_state
+                if (this%quadratic(i)%x(j,k) == 0.0_rp) cycle
+                write(unit,'(I0,",",I0,",",I0,",",ES27.16E3)') &
+                     i,j,k,this%quadratic(i)%x(j,k)
+             end do
+          end do
+       end do
+    end if
+    close(unit)
+  end subroutine rom_model_write_operator_data
 
   !> Initialise the reduced operators and copy their coefficient data.
   subroutine rom_model_init(this, mass, constant, linear, quadratic, implicit_linear)

@@ -53,6 +53,7 @@ program rom_operator_cache_revision_diagnostic
   integer :: retained_rank
   logical :: shared_trial_test_modes
   real(kind=rp) :: metric_condition
+  real(kind=rp) :: expected_residual(2)
   real(kind=rp) :: forward_assembly_seconds, test_assembly_seconds
   real(kind=rp) :: projected_hit, scalar_mixing_hit, scalar_transport_hit
 
@@ -426,7 +427,7 @@ program rom_operator_cache_revision_diagnostic
   call basis%free_working()
   deallocate(constrained_forward,constrained_adjoint,raw_forward,raw_adjoint,family_mass)
   call metric_weights%free()
-  model_revision = model%revision
+  model_revision = model%get_revision()
   mass_local%x = 8.0_rp
   linear_local%x = 9.0_rp
   operators%quadratic(1)%x = quadratic_local(1)%x
@@ -434,10 +435,17 @@ program rom_operator_cache_revision_diagnostic
   call operators%set_forward_blocks(mass_local,trial_local,linear_local, &
        implicit_local,constant_local)
   call model%init(mass_local,constant_local,linear_local,quadratic_local,implicit_local)
-  if (model%revision == model_revision .or. any(model%mass%x /= mass_local%x) .or. &
-       any(model%linear%x /= linear_local%x) .or. &
-       any(model%quadratic(2)%x /= quadratic_local(2)%x)) &
-       error stop 'ROM model same-rank replacement retained stale operators'
+  if (model%get_revision() == model_revision) &
+       error stop 'ROM model same-rank replacement retained stale revision'
+  call model_state%init(2); model_state%x = [0.25_rp,-0.5_rp]
+  call model%explicit_residual(model_state,model_rhs)
+  expected_residual = constant_local%x + matmul(linear_local%x,model_state%x)
+  do i = 1,2
+     expected_residual(i) = expected_residual(i) + dot_product(model_state%x, &
+          matmul(quadratic_local(i)%x,model_state%x))
+  end do
+  if (any(model_rhs%x /= expected_residual)) &
+       error stop 'ROM model same-rank replacement retained stale residual operators'
   if (any(operators%mass%x /= mass_local%x)) &
        error stop 'ROM forward block replacement retained stale storage'
   call changed_mass%init(1,1); call changed_trial%init(1,1)
@@ -465,13 +473,15 @@ program rom_operator_cache_revision_diagnostic
        operators%enriched_fixed_linear%get_nrows() /= 1 .or. &
        any(operators%enriched_fixed_implicit%x /= changed_implicit%x)) &
        error stop 'ROM forward block rank change did not rebuild storage'
-  if (model%n_state /= 1 .or. model%mass%get_nrows() /= 1 .or. &
-       model%quadratic(1)%get_nrows() /= 1 .or. &
-       any(model%mass%x /= changed_mass%x) .or. &
-       any(model%quadratic(1)%x /= changed_quadratic(1)%x)) &
+  if (model%get_n_state() /= 1 .or. .not. model%has_quadratic()) &
        error stop 'ROM model rank change did not rebuild storage'
+  call model_state%init(1); model_state%x = 1.0_rp
+  call model%explicit_residual(model_state,model_rhs)
+  if (model_rhs%x(1) /= changed_constant%x(1)+changed_linear%x(1,1)+ &
+       changed_quadratic(1)%x(1,1)) &
+       error stop 'ROM model rank change retained stale residual operators'
   call model%init_linearized_adjoint(changed_mass,changed_implicit)
-  if (allocated(model%quadratic)) &
+  if (model%has_quadratic()) &
        error stop 'ROM linearized adjoint allocated absent quadratic storage'
   call model_state%init(1); model_state%x = 2.0_rp
   call model_rhs%init(1)

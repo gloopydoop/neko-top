@@ -365,7 +365,7 @@ contains
   !> Report the revision used to validate the current reduced trajectory.
   integer(i8) function rom_problem_get_model_revision(this)
     class(rom_problem_t), intent(in) :: this
-    rom_problem_get_model_revision = this%rom%revision
+    rom_problem_get_model_revision = this%rom%get_revision()
   end function rom_problem_get_model_revision
 
   !> Borrow the cohesive closure-list owner while this problem remains alive.
@@ -1032,17 +1032,17 @@ contains
     end if
     if (associated(this%auxiliary_closure)) then
        if (this%auxiliary_closure%has_runtime()) then
-       call this%trajectory%init(r, this%n_steps, this%rom%revision, &
+       call this%trajectory%init(r, this%n_steps, this%rom%get_revision(), &
             this%basis%active_value_revision, this%time_start, this%dt, &
             auxiliary_state_rank=this%auxiliary_closure%runtime_size(), &
             basis_storage_revision=this%basis%active_storage_revision)
        else
-       call this%trajectory%init(r, this%n_steps, this%rom%revision, &
+       call this%trajectory%init(r, this%n_steps, this%rom%get_revision(), &
             this%basis%active_value_revision, this%time_start, this%dt, &
             basis_storage_revision=this%basis%active_storage_revision)
        end if
     else
-       call this%trajectory%init(r, this%n_steps, this%rom%revision, &
+       call this%trajectory%init(r, this%n_steps, this%rom%get_revision(), &
             this%basis%active_value_revision, this%time_start, this%dt, &
             basis_storage_revision=this%basis%active_storage_revision)
     end if
@@ -1228,7 +1228,7 @@ contains
 
     if (.not. this%forward_ready) call neko_error( &
          'ROM objectives requested before run_forward_unsteady')
-    if (.not. this%trajectory%is_current(this%rom%revision, &
+    if (.not. this%trajectory%is_current(this%rom%get_revision(), &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
     if (associated(this%objective_closure)) then
@@ -1260,7 +1260,7 @@ contains
     real(kind=rp) :: timer_start
     if (.not. this%objectives_ready) call neko_error( &
          'ROM adjoint requested before compute_objectives')
-    if (.not. this%trajectory%is_current(this%rom%revision, &
+    if (.not. this%trajectory%is_current(this%rom%get_revision(), &
          this%basis%active_value_revision, this%basis%active_storage_revision)) &
          error stop 'ROM trajectory has stale model/basis revision'
     if (this%forward_constrained_enriched) then

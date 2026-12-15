@@ -408,7 +408,7 @@ contains
       logical :: success
       fit_implicit%x = implicit_linear%x + ratio*molecular%x
       call fit_model%init(mass,constant,linear,quadratic,fit_implicit)
-      call fit_trajectory%init(r,n_steps,fit_model%revision,0_i8,time_start,dt)
+      call fit_trajectory%init(r,n_steps,fit_model%get_revision(),0_i8,time_start,dt)
       call fit_scheme%forward(fit_model,initial,dt,fit_trajectory, &
            success=success,state_limit=state_limit)
       fit_states%x = fit_trajectory%states%x

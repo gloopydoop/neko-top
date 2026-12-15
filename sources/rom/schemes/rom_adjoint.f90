@@ -99,7 +99,7 @@ contains
     real(kind=rp), allocatable :: auxiliary_adjoint(:), auxiliary_pullback(:)
 
     if (present(step_factor)) then
-       if (.not. step_factor%matches(dt, this%revision)) &
+       if (.not. step_factor%matches(dt, this%get_revision())) &
             error stop 'stale ROM BDF1 factor passed to exact adjoint'
     end if
     if (present(closure)) then
@@ -113,26 +113,26 @@ contains
     end if
 
     n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. &
-         running_state_gradient%get_nrows() /= this%n_state .or. &
+    if (states%get_nrows() /= this%get_n_state() .or. &
+         running_state_gradient%get_nrows() /= this%get_n_state() .or. &
          running_state_gradient%get_ncols() /= n_steps .or. &
-         terminal_state_gradient%size() /= this%n_state) then
+         terminal_state_gradient%size() /= this%get_n_state()) then
        error stop 'ROM BDF1 adjoint state size mismatch'
     end if
-    if (any(adjoint%get_dims() /= [this%n_state, n_steps + 1])) &
-         call adjoint%init(this%n_state, n_steps + 1)
+    if (any(adjoint%get_dims() /= [this%get_n_state(), n_steps + 1])) &
+         call adjoint%init(this%get_n_state(), n_steps + 1)
     if (present(lambda_history)) then
-       if (any(lambda_history%get_dims() /= [this%n_state, n_steps])) &
-            call lambda_history%init(this%n_state, n_steps)
+       if (any(lambda_history%get_dims() /= [this%get_n_state(), n_steps])) &
+            call lambda_history%init(this%get_n_state(), n_steps)
     end if
-    call neko_scratch_registry%request_vector(state, state_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(running, running_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(terminal, terminal_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(next_adjoint, next_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(current_adjoint, current_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(lambda, lambda_index, this%n_state, .true.)
+    call neko_scratch_registry%request_vector(state, state_index, this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(running, running_index, this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(terminal, terminal_index, this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(next_adjoint, next_index, this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(current_adjoint, current_index, this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(lambda, lambda_index, this%get_n_state(), .true.)
     call neko_scratch_registry%request_vector(mass_adjoint, mass_adjoint_index, &
-         this%n_state, .true.)
+         this%get_n_state(), .true.)
     ! Reverse the actual split update and its auxiliary-state transition.
     if (present(auxiliary)) then
        if (auxiliary%has_runtime()) then
@@ -147,7 +147,7 @@ contains
        error stop 'non-finite ROM BDF1 adjoint terminal state'
     end if
     call neko_scratch_registry%request_matrix(residual_jacobian, jacobian_index, &
-         this%n_state, this%n_state, .true.)
+         this%get_n_state(), this%get_n_state(), .true.)
     do step = n_steps, 1, -1
        state%x = states%x(:,step)
        next_adjoint%x = adjoint%x(:,step+1)
@@ -161,7 +161,7 @@ contains
           call this%solve_step_transpose(dt, next_adjoint, lambda)
        end if
        if (present(lambda_history)) lambda_history%x(:,step) = lambda%x
-       mass_adjoint%x = matmul(transpose(this%mass%x), lambda%x)
+       call this%apply_mass(lambda,mass_adjoint,transpose_operator=.true.)
        current_adjoint%x = mass_adjoint%x + dt * &
             matmul(transpose(residual_jacobian%x), lambda%x) + dt * running%x
        if (allocated(auxiliary_adjoint)) then
@@ -201,32 +201,32 @@ contains
     integer :: n_steps, step
 
     n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. n_steps < 0 .or. &
-         running_state_gradient%get_nrows() /= this%n_state .or. &
+    if (states%get_nrows() /= this%get_n_state() .or. n_steps < 0 .or. &
+         running_state_gradient%get_nrows() /= this%get_n_state() .or. &
          running_state_gradient%get_ncols() /= n_steps .or. &
-         terminal_state_gradient%size() /= this%n_state) &
+         terminal_state_gradient%size() /= this%get_n_state()) &
          error stop 'ROM time-varying BDF1 adjoint state size mismatch'
     if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
          error stop 'ROM time-varying BDF1 adjoint timestep must be finite and positive'
-    call closure%validate_shape(this%n_state)
-    if (any(adjoint%get_dims() /= [this%n_state, n_steps + 1])) &
-         call adjoint%init(this%n_state, n_steps + 1)
+    call closure%validate_shape(this%get_n_state())
+    if (any(adjoint%get_dims() /= [this%get_n_state(), n_steps + 1])) &
+         call adjoint%init(this%get_n_state(), n_steps + 1)
     if (present(lambda_history)) then
-       if (any(lambda_history%get_dims() /= [this%n_state, n_steps])) &
-            call lambda_history%init(this%n_state, n_steps)
+       if (any(lambda_history%get_dims() /= [this%get_n_state(), n_steps])) &
+            call lambda_history%init(this%get_n_state(), n_steps)
     end if
-    call state%init(this%n_state); call running%init(this%n_state)
-    call next_adjoint%init(this%n_state); call current_adjoint%init(this%n_state)
-    call lambda%init(this%n_state); call closure_lift%init(this%n_state)
-    call closure_operator%init(this%n_state, this%n_state)
-    call step_lu%init(this%n_state, this%n_state)
-    call residual_jacobian%init(this%n_state, this%n_state)
+    call state%init(this%get_n_state()); call running%init(this%get_n_state())
+    call next_adjoint%init(this%get_n_state()); call current_adjoint%init(this%get_n_state())
+    call lambda%init(this%get_n_state()); call closure_lift%init(this%get_n_state())
+    call closure_operator%init(this%get_n_state(), this%get_n_state())
+    call step_lu%init(this%get_n_state(), this%get_n_state())
+    call residual_jacobian%init(this%get_n_state(), this%get_n_state())
     adjoint%x(:,n_steps+1) = terminal_state_gradient%x
     if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) &
          error stop 'non-finite ROM time-varying BDF1 terminal adjoint'
     do step = n_steps, 1, -1
        call closure%interpolate_step(step,dt,closure_operator%x,closure_lift%x)
-       step_lu%x = this%mass%x - dt * this%implicit_linear%x + dt * closure_operator%x
+       call this%assemble_bdf1_matrix(dt,step_lu,closure_operator)
        if (any(.not. ieee_is_finite(step_lu%x))) error stop &
             'non-finite ROM time-varying BDF1 adjoint step matrix'
        call rom_dense_lu_factorize(step_lu, pivots)
@@ -236,7 +236,8 @@ contains
        state%x = states%x(:,step)
        running%x = running_state_gradient%x(:,step)
        call this%jacobian_residual_state(state, residual_jacobian)
-       current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + dt * &
+       call this%apply_mass(lambda,current_adjoint,transpose_operator=.true.)
+       current_adjoint%x = current_adjoint%x + dt * &
             matmul(transpose(residual_jacobian%x), lambda%x) + dt * running%x
        if (any(.not. ieee_is_finite(current_adjoint%x))) &
             error stop 'non-finite ROM time-varying BDF1 adjoint state'
@@ -274,25 +275,25 @@ contains
     integer :: n_steps, step
 
     if (present(step_factor)) then
-       if (.not. step_factor%matches(dt, this%revision)) &
+       if (.not. step_factor%matches(dt, this%get_revision())) &
             error stop 'stale ROM BDF1 factor passed to projected adjoint'
     end if
     n_steps = running_state_gradient%get_ncols()
-    if (running_state_gradient%get_nrows() /= this%n_state .or. &
-         terminal_state_gradient%size() /= this%n_state .or. &
+    if (running_state_gradient%get_nrows() /= this%get_n_state() .or. &
+         terminal_state_gradient%size() /= this%get_n_state() .or. &
          size(time_jacobian) /= n_steps) then
        error stop 'ROM time-varying adjoint state size mismatch'
     end if
-    if (any(adjoint%get_dims() /= [this%n_state, n_steps + 1])) &
-         call adjoint%init(this%n_state, n_steps + 1)
+    if (any(adjoint%get_dims() /= [this%get_n_state(), n_steps + 1])) &
+         call adjoint%init(this%get_n_state(), n_steps + 1)
 
     call neko_scratch_registry%request_vector(running, running_index, &
-         this%n_state, .true.)
+         this%get_n_state(), .true.)
     call neko_scratch_registry%request_vector(next_adjoint, next_index, &
-         this%n_state, .true.)
+         this%get_n_state(), .true.)
     call neko_scratch_registry%request_vector(current_adjoint, current_index, &
-         this%n_state, .true.)
-    call neko_scratch_registry%request_vector(lambda, lambda_index, this%n_state, .true.)
+         this%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(lambda, lambda_index, this%get_n_state(), .true.)
     adjoint%x(:,n_steps+1) = terminal_state_gradient%x
     if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) then
        write(*,'(A)') 'ROM time-varying adjoint failure: non-finite terminal gradient'
@@ -306,7 +307,8 @@ contains
        else
           call this%solve_step_transpose(dt, next_adjoint, lambda)
        end if
-       current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + &
+       call this%apply_mass(lambda,current_adjoint,transpose_operator=.true.)
+       current_adjoint%x = current_adjoint%x + &
             dt * matmul(transpose(time_jacobian(step)%x), lambda%x) + dt * running%x
        if (any(.not. ieee_is_finite(current_adjoint%x))) then
           write(*,'(A,I0)') 'ROM time-varying adjoint failure: non-finite state at step ', step
@@ -345,11 +347,11 @@ contains
     integer :: n_steps, n_forward, step, k, e
 
     if (present(step_factor)) then
-       if (.not. step_factor%matches(dt, this%revision)) &
+       if (.not. step_factor%matches(dt, this%get_revision())) &
             error stop 'stale ROM BDF1 factor passed to tensor adjoint'
     end if
     n_steps = running_state_gradient%get_ncols()
-    e = this%n_state
+    e = this%get_n_state()
     n_forward = states%get_nrows()
     if (states%get_ncols() /= n_steps + 1 .or. &
          running_state_gradient%get_nrows() /= e .or. &
@@ -386,7 +388,8 @@ contains
        else
           call this%solve_step_transpose(dt, next_adjoint, lambda)
        end if
-       current_adjoint%x = matmul(transpose(this%mass%x), lambda%x) + &
+       call this%apply_mass(lambda,current_adjoint,transpose_operator=.true.)
+       current_adjoint%x = current_adjoint%x + &
             dt * matmul(transpose(fixed_linear%x), lambda%x) + dt * running%x
        do k = 1, n_forward
           current_adjoint%x = current_adjoint%x + dt * states%x(k,step) * &

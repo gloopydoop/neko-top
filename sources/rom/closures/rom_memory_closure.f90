@@ -12,7 +12,8 @@ module rom_memory_closure
   use lapack_interfaces, only: dgesvd, dgesv
   use logger, only: neko_log
   use utils, only: neko_error
-  use rom_model_export, only: rom_model_write_matrix_csv, rom_model_write_vector_csv
+  use rom_numeric_csv, only: rom_model_write_matrix_csv => rom_write_matrix_csv, &
+       rom_model_write_vector_csv => rom_write_vector_csv
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use rom_closure_contract, only: rom_history_operator_closure_t, &
        rom_closure_capabilities_t, &

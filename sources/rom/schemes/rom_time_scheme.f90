@@ -106,7 +106,7 @@ contains
     class(rom_bdf1_integrator_t), intent(inout) :: this
     class(rom_model_t), intent(in) :: model
     real(kind=rp), intent(in) :: dt
-    call this%factor_cache%prepare(model%mass, model%implicit_linear, dt, model%revision)
+    call model%prepare_bdf1_factor(this%factor_cache,dt)
   end subroutine rom_bdf1_integrator_prepare
 
   subroutine rom_bdf1_integrator_forward(this, model, initial_state, dt, &
@@ -129,10 +129,10 @@ contains
 
     if (present(success)) success = .false.
     n_steps = trajectory%states%get_ncols() - 1
-    if (trajectory%states%get_nrows() /= model%n_state .or. &
-         initial_state%size() /= model%n_state .or. n_steps < 0) &
+    if (trajectory%states%get_nrows() /= model%get_n_state() .or. &
+         initial_state%size() /= model%get_n_state() .or. n_steps < 0) &
          error stop 'ROM BDF1 trajectory size mismatch'
-    if (trajectory%model_revision /= model%revision .or. &
+    if (trajectory%model_revision /= model%get_revision() .or. &
          .not. allocated(trajectory%times) .or. .not. allocated(trajectory%relative_times)) &
          error stop 'ROM BDF1 trajectory has a stale model revision'
     if (present(basis_revision)) then
@@ -159,9 +159,9 @@ contains
        return
     end if
 
-    call neko_scratch_registry%request_vector(state, state_index, model%n_state, .true.)
-    call neko_scratch_registry%request_vector(residual, residual_index, model%n_state, .true.)
-    call neko_scratch_registry%request_vector(rhs, rhs_index, model%n_state, .true.)
+    call neko_scratch_registry%request_vector(state, state_index, model%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(residual, residual_index, model%get_n_state(), .true.)
+    call neko_scratch_registry%request_vector(rhs, rhs_index, model%get_n_state(), .true.)
     call this%prepare(model, dt)
     trajectory%states%x(:,1) = initial_state%x
     if (present(auxiliary)) then
@@ -198,7 +198,8 @@ contains
                step, ', max_abs_state=', maxval(abs(state%x))
           error stop 'non-finite ROM BDF1 residual'
        end if
-       rhs%x = matmul(model%mass%x, state%x) + dt * residual%x
+       call model%apply_mass(state,rhs)
+       rhs%x = rhs%x + dt * residual%x
        if (any(.not. ieee_is_finite(rhs%x))) then
           if (present(success)) exit
           write(*,'(A,I0)') 'ROM BDF1 failure: non-finite right-hand side at step ', step
@@ -248,20 +249,20 @@ contains
 
     if (present(success)) success = .false.
     n_steps = trajectory%states%get_ncols() - 1
-    if (trajectory%states%get_nrows() /= model%n_state .or. &
-         initial_state%size() /= model%n_state .or. n_steps < 0) &
+    if (trajectory%states%get_nrows() /= model%get_n_state() .or. &
+         initial_state%size() /= model%get_n_state() .or. n_steps < 0) &
          error stop 'ROM time-varying BDF1 trajectory size mismatch'
     if (.not. ieee_is_finite(dt) .or. dt <= 0.0_rp) &
          error stop 'ROM time-varying BDF1 timestep must be finite and positive'
-    call closure%validate_shape(model%n_state)
+    call closure%validate_shape(model%get_n_state())
     if (present(state_limit)) then
        if (.not. ieee_is_finite(state_limit) .or. state_limit <= 0.0_rp) &
             error stop 'invalid ROM time-varying BDF1 state limit'
     end if
-    call state%init(model%n_state); call residual%init(model%n_state)
-    call rhs%init(model%n_state); call closure_lift%init(model%n_state)
-    call closure_operator%init(model%n_state, model%n_state)
-    call step_lu%init(model%n_state, model%n_state)
+    call state%init(model%get_n_state()); call residual%init(model%get_n_state())
+    call rhs%init(model%get_n_state()); call closure_lift%init(model%get_n_state())
+    call closure_operator%init(model%get_n_state(), model%get_n_state())
+    call step_lu%init(model%get_n_state(), model%get_n_state())
     trajectory%states%x(:,1) = initial_state%x
     if (any(.not. ieee_is_finite(trajectory%states%x(:,1)))) then
        if (present(success)) then
@@ -273,7 +274,7 @@ contains
     end if
     do step = 1, n_steps
        call closure%interpolate_step(step,dt,closure_operator%x,closure_lift%x)
-       step_lu%x = model%mass%x - dt * model%implicit_linear%x + dt * closure_operator%x
+       call model%assemble_bdf1_matrix(dt,step_lu,closure_operator)
        if (any(.not. ieee_is_finite(step_lu%x))) error stop &
             'non-finite ROM time-varying BDF1 step matrix'
        call rom_dense_lu_factorize(step_lu, pivots)
@@ -283,7 +284,8 @@ contains
           if (present(success)) exit
           error stop 'non-finite ROM time-varying BDF1 residual'
        end if
-       rhs%x = matmul(model%mass%x, state%x) + dt * (residual%x - closure_lift%x)
+       call model%apply_mass(state,rhs)
+       rhs%x = rhs%x + dt * (residual%x - closure_lift%x)
        if (any(.not. ieee_is_finite(rhs%x))) then
           if (present(success)) exit
           error stop 'non-finite ROM time-varying BDF1 right-hand side'

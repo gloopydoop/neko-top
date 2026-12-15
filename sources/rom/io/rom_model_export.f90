@@ -1,6 +1,6 @@
-!> Output routines for exported reduced BDF1 systems.
-!! The ROM model remains independent of file formats and is supplied as a
-!! read-only source to these writers.
+!> Output metadata and closure data for exported reduced BDF1 systems.
+!! The model writes its own governing operator data; this module handles the
+!! surrounding trajectory/closure metadata and extension-specific exports.
 module rom_model_export
   use num_types, only: rp
   use vector, only: vector_t
@@ -10,6 +10,8 @@ module rom_model_export
        rom_time_varying_closure_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
+  use rom_numeric_csv, only: rom_model_write_matrix_csv => rom_write_matrix_csv, &
+       rom_model_write_vector_csv => rom_write_vector_csv
   implicit none
   private
 
@@ -49,7 +51,7 @@ contains
     type(rom_bdf1_export_context_t), intent(in) :: context
     class(rom_time_varying_closure_t), intent(in), optional :: closure
     class(rom_auxiliary_state_closure_t), intent(in), optional :: auxiliary
-    integer :: unit, ios, i, j, k, knot
+    integer :: unit, ios, i, j, knot
     real(kind=rp), allocatable :: closure_times(:), closure_operators(:,:,:), closure_lifts(:,:)
     character(len=1024) :: filename
     logical :: has_auxiliary_runtime
@@ -57,23 +59,15 @@ contains
     if (pe_rank /= 0) return
     if (len_trim(context%directory) == 0) &
          call neko_error('ROM BDF1 export context has an empty directory')
-    if (initial_state%size() /= this%n_state .or. n_steps < 0) &
+    if (initial_state%size() /= this%get_n_state() .or. n_steps < 0) &
          call neko_error('ROM BDF1 export context has inconsistent state dimensions')
     call mkdir(trim(context%directory))
-
-    filename = trim(context%directory)//'/H.csv'
-    call rom_model_write_matrix_csv(trim(filename), this%mass%x)
-    filename = trim(context%directory)//'/b.csv'
-    call rom_model_write_vector_csv(trim(filename), this%constant%x)
-    filename = trim(context%directory)//'/linear_explicit.csv'
-    call rom_model_write_matrix_csv(trim(filename), this%linear%x)
-    filename = trim(context%directory)//'/linear_implicit.csv'
-    call rom_model_write_matrix_csv(trim(filename), this%implicit_linear%x)
+    call this%write_operator_data(trim(context%directory))
     filename = trim(context%directory)//'/a0.csv'
     call rom_model_write_vector_csv(trim(filename), initial_state%x)
 
     if (present(closure)) then
-       call closure%validate_shape(this%n_state)
+       call closure%validate_shape(this%get_n_state())
        call closure%copy_reduced_data(context%time_start,closure_times, &
             closure_operators,closure_lifts)
        filename = trim(context%directory)//'/closure_times.csv'
@@ -86,8 +80,8 @@ contains
        if (ios /= 0) call neko_error('could not open ROM closure operator export')
        write(unit, '(A)') 'knot,i,j,value'
        do knot = 1, size(closure_operators,3)
-          do i = 1, this%n_state
-             do j = 1, this%n_state
+          do i = 1, this%get_n_state()
+             do j = 1, this%get_n_state()
                 write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') knot, i, j, &
                      closure_operators(i,j,knot)
              end do
@@ -99,7 +93,7 @@ contains
        if (ios /= 0) call neko_error('could not open ROM closure lift export')
        write(unit, '(A)') 'knot,i,value'
        do knot = 1, size(closure_lifts,2)
-          do i = 1, this%n_state
+          do i = 1, this%get_n_state()
              write(unit, '(I0,",",I0,",",ES27.16E3)') knot, i, &
                   closure_lifts(i,knot)
           end do
@@ -114,28 +108,11 @@ contains
        if (has_auxiliary_runtime) &
             call auxiliary%write_runtime_export(trim(context%directory))
     end if
-    filename = trim(context%directory)//'/Q.csv'
-    open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
-    if (ios /= 0) call neko_error('could not open ROM BDF1 quadratic export')
-    write(unit, '(A)') 'i,j,k,value'
-    if (allocated(this%quadratic)) then
-       do i = 1, this%n_state
-          do j = 1, this%n_state
-             do k = 1, this%n_state
-                if (this%quadratic(i)%x(j,k) == 0.0_rp) cycle
-                write(unit, '(I0,",",I0,",",I0,",",ES27.16E3)') &
-                     i, j, k, this%quadratic(i)%x(j,k)
-             end do
-          end do
-       end do
-    end if
-    close(unit)
-
     filename = trim(context%directory)//'/metadata.json'
     open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
     if (ios /= 0) call neko_error('could not open ROM BDF1 export metadata')
     write(unit, '(A)') '{'
-    write(unit, '(A,I0,A)') '  "n_state": ', this%n_state, ','
+    write(unit, '(A,I0,A)') '  "n_state": ', this%get_n_state(), ','
     write(unit, '(A,I0,A)') '  "trial_basis_rank": ', context%trial_basis_rank, ','
     write(unit, '(A,I0,A)') '  "test_basis_rank": ', context%test_basis_rank, ','
     write(unit, '(A,I0,A)') '  "forward_basis_rank": ', context%forward_basis_rank, ','
@@ -201,35 +178,5 @@ contains
        text = 'false'
     end if
   end function rom_model_json_logical
-
-  !> Write dense reduced rows using an explicit three-digit exponent.
-  subroutine rom_model_write_matrix_csv(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:, :)
-    integer :: unit, ios, i, j
-    open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
-    if (ios /= 0) call neko_error('could not open ROM BDF1 matrix export')
-    do i = 1, size(values,1)
-       do j = 1, size(values,2)
-          if (j > 1) write(unit, '(A)', advance='no') ','
-          write(unit, '(ES27.16E3)', advance='no') values(i,j)
-       end do
-       write(unit, '(A)') ''
-    end do
-    close(unit)
-  end subroutine rom_model_write_matrix_csv
-
-  !> Write a reduced vector in the reader-compatible one-column CSV form.
-  subroutine rom_model_write_vector_csv(filename, values)
-    character(len=*), intent(in) :: filename
-    real(kind=rp), intent(in) :: values(:)
-    integer :: unit, ios, i
-    open(newunit=unit, file=trim(filename), status='replace', action='write', iostat=ios)
-    if (ios /= 0) call neko_error('could not open ROM BDF1 vector export')
-    do i = 1, size(values)
-       write(unit, '(ES27.16E3)') values(i)
-    end do
-    close(unit)
-  end subroutine rom_model_write_vector_csv
 
 end module rom_model_export

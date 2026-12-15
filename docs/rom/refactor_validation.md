@@ -6605,3 +6605,35 @@ with independent per-instance log values and weights.
 - `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error
   `1.0598e-12`. `ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS.
   `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.
+
+
+## Reduced model coefficient ownership and BDF1 operations
+
+- Made `rom_model_t` coefficient matrices, vectors, dimensions, revision and
+  optional quadratic storage private. The integrator and adjoint now use
+  model-owned mass action, BDF1 matrix assembly, factor preparation, and
+  revision/dimension operations; export asks the model to write H/b/linear/Q.
+  Shared CSV formatting is in `rom_numeric_csv`; the metadata and closure
+  export remains in `rom_model_export`. No consumer outside `rom_model.f90`
+  reads the coefficient members.
+- Rebuilt `neko-top` and `ROM_rugby_ball_diagnostics` — PASS in
+  `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b`.
+- `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error
+  `1.0598e-12`. `ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS;
+  assembly error `2.7756e-17`, gradient FD `6.9215e-11`, state-dot error
+  `1.9003e-11`, zero-closure trajectory error 0.
+- `ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS, including
+  same-rank residual refresh, rank reduction and absent quadratic storage in a
+  linearised adjoint. `ROM_rugby_ball_reduced_system_export_diagnostic` — PASS
+  using output directory `/tmp/rom_model_private_export_diagnostic_f4a853a`.
+- `ROM_rugby_ball_memory_closure_owner_diagnostic ROM_low_Re_mini.case` from
+  `/tmp/rom_model_private_memory_diag_f4a853a` — PASS; fitted residual
+  `3.88345e-16`, active memory path and closure-free auxiliary storage check.
+- Source search confirms no model coefficient access outside `rom_model.f90`;
+  `git diff --check` — PASS. No discrete equation or numerical tolerance
+  changed. End-to-end MPMD comparison for this package remains to be run.
+  `python3 scripts/python/validate_mpmd_runtime.py` — BLOCKED before launch:
+  the configured Python at `/scratch/nobis/miniconda3/bin/python3` imports a
+  namespace-only `mpi4py` package and fails `from mpi4py import MPI`; related
+  pysemtools imports fail for the same missing extension. No MPMD execution is
+  claimed for this package.
