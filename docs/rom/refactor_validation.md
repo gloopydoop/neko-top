@@ -5186,3 +5186,22 @@ changing the production CASE initialization path.
   `rom_problem` time-grid member access. Adaptive and vector-potential
   diagnostics were updated and compile in the diagnostic build; their runtime
   paths were not rerun in this package.
+
+## Adaptive algebraic sensitivity mismatch reproduction (2026-12-15)
+
+Ran the actual production gradient diagnostic on the current source with its
+manufactured basis, first for all objectives and then for viscous dissipation
+alone. Both runs fail the existing mapped-chi directional derivative gate; no
+source formula or tolerance was changed. The all-objective result has its best
+mapped-chi absolute error `8.62e-9` at `epsilon=1e-3` (gate approximately
+`1.57e-11`). The viscous-only run reports FD `-2.106448e-6` and mapped-chi
+pairing `-1.731491e-6` at `epsilon=1e-5`. The manufactured two-mode basis also
+fails its pressure/admissibility projection diagnostic and triggers the
+explicit `exact_algebraic` experimental warning, so neither result is
+scientific acceptance evidence. The runs establish the numerical mismatch is
+present in the experimental production path and that the viscous-only result
+does not pass; they do not establish a correctable objective formula defect.
+The earlier attempt passing `trial_basis.bin` as the diagnostic's FOM mode
+file failed on the unsupported `.bin` format and is excluded. No valid
+admissible FOM `.fld` basis was present in the temporary fixtures, so isolating
+the exact cotangent source on an accepted basis remains open.
