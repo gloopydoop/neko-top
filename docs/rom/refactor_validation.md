@@ -6203,3 +6203,22 @@ completed Neko initialization but remained blocked without new log output for
 as passes or failures. The earlier recorded one-/two-rank CPU assembly
 comparisons remain the available evidence; this rerun did not clarify the
 device-local versus device-global contraction limitation.
+
+## ROM spatial-weight owner encapsulation
+
+- Changed `rom_problem_t%weights` to private. Added the cohesive operations
+  `local_spatial_size()` and `weighted_density_pairing_local()`; the latter
+  explicitly returns a rank-local mass-weighted density pairing, including on
+  device builds by synchronizing the owned measure to host. The audit and
+  production gradient diagnostic now use these operations, and the isolated
+  objective diagnostic owns its own prepared mask instead of mutating the
+  problem's integration measure.
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j4` — PASS on the
+  live checkout; this recompiled `neko-top` and all diagnostic executables.
+- `build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` —
+  PASS; raw values `1.523875`, `1.206875`, `0.1528500` and weighted sum
+  `6.515750` are unchanged.
+- This change narrows public state exposure but does not close §13: other
+  sensitivity accumulators remain public for test seams, the export view is
+  still broad, and the optimizer step remains large. The device pairing path
+  compiles but has not been run on a device backend.

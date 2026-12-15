@@ -337,8 +337,8 @@ program production_rom_gradient_diagnostic
           NEKO_COMM)
      optimizer_pairing = global_dot
      error_value = abs(fd - optimizer_pairing)
-     local_dot = sum(optimizer%rom_problem%weights%x * chi_gradient * (chi_plus - chi_minus) / &
-          (2.0_rp * epsilons(k)))
+     local_dot = optimizer%rom_problem%weighted_density_pairing_local( &
+          chi_gradient,(chi_plus-chi_minus)/(2.0_rp*epsilons(k)))
      call MPI_Allreduce(local_dot, global_dot, 1, MPI_REAL_PRECISION, MPI_SUM, &
           NEKO_COMM)
      chi_pairing = global_dot

@@ -99,7 +99,7 @@ contains
     this%initialized = .true.
     this%directory = trim(directory)
     this%vector_directory = trim(directory)//'/vectors'
-    this%n_local = rom%weights%size()
+    this%n_local = rom%local_spatial_size()
     this%n_constraints = 1
     this%rank_count = pe_size
     this%trial_rank = basis%n_modes

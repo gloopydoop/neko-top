@@ -52,6 +52,7 @@ module rom_problem
   use json_utils, only: json_get, json_get_or_default, json_get_or_lookup, &
        json_get_or_lookup_or_default, json_extract_item
   use vector, only: vector_t
+  use device, only: DEVICE_TO_HOST
   use scratch_registry, only: neko_scratch_registry
   use vector_math, only: vector_glsc2, vector_glsc3, vector_add2, &
        vector_add2s2, vector_copy, &
@@ -201,7 +202,7 @@ module rom_problem
      type(rom_objective_list_t), private :: objectives
 
      type(rom_overintegration_t), private :: convection_gl
-     type(vector_t) :: weights
+     type(vector_t), private :: weights
      type(vector_t), private :: scalar_diffusivity
      type(rom_lift_t), private :: lift
      type(rom_operators_t), private :: operators
@@ -284,6 +285,10 @@ module rom_problem
           rom_problem_get_performance_metrics
      procedure, pass(this), public :: set_time_grid => rom_problem_set_time_grid
      procedure, pass(this), public :: get_time_grid => rom_problem_get_time_grid
+     procedure, pass(this), public :: local_spatial_size => &
+          rom_problem_local_spatial_size
+     procedure, pass(this), public :: weighted_density_pairing_local => &
+          rom_problem_weighted_density_pairing_local
      procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
      procedure, pass(this), public :: get_outer_output_directory => &
           rom_problem_get_outer_output_directory
@@ -394,6 +399,31 @@ contains
     dt = this%dt
     n_steps = this%n_steps
   end subroutine rom_problem_get_time_grid
+
+  !> Number of spatial quadrature entries owned on this MPI rank.
+  pure function rom_problem_local_spatial_size(this) result(n)
+    class(rom_problem_t), intent(in) :: this
+    integer :: n
+    n = this%weights%size()
+  end function rom_problem_local_spatial_size
+
+  !> Rank-local mass-weighted pairing used by sensitivity diagnostics.
+  !! The caller performs the communicator reduction, matching the explicit
+  !! local/global contract used by the ROM spatial assembly kernels.
+  function rom_problem_weighted_density_pairing_local(this, gradient, direction) &
+       result(value)
+    class(rom_problem_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: gradient(:), direction(:)
+    real(kind=rp) :: value
+    integer :: n
+
+    n = this%weights%size()
+    if (size(gradient) /= n .or. size(direction) /= n) &
+         call neko_error('ROM weighted density pairing has inconsistent local sizes')
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call this%weights%copy_from(DEVICE_TO_HOST, sync=.true.)
+    value = sum(this%weights%x * gradient * direction)
+  end function rom_problem_weighted_density_pairing_local
 
   !> Return ordered functional headers and values from the objective owner.
   !! The optimizer consumes this interface without reaching into the list.

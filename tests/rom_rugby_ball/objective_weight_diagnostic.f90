@@ -112,10 +112,10 @@ program rom_objective_weight_diagnostic
   call problem%terminal_gradient%init(2)
   call problem%cost_sum_a%init(2)
   call problem%cost_sum_aa%init(2, 2)
-  call problem%weights%init(2); problem%weights%x = 1.0_rp
-  call objective_list%set_prepared_mask(1,problem%weights,2.0_rp)
-  call objective_list%set_prepared_mask(2,problem%weights,2.0_rp)
-  call objective_list%set_prepared_mask(3,problem%weights,2.0_rp)
+  call density%init(2); density%x = 1.0_rp
+  call objective_list%set_prepared_mask(1,density,2.0_rp)
+  call objective_list%set_prepared_mask(2,density,2.0_rp)
+  call objective_list%set_prepared_mask(3,density,2.0_rp)
   call duplicate_mask%init(2); duplicate_mask%x = [0.2_rp,0.9_rp]
   call objective_list%set_prepared_mask(4,duplicate_mask,0.6_rp)
   call objective_list%set_prepared_mask(5,duplicate_mask,0.6_rp)
