@@ -201,7 +201,7 @@ module brinkman_design
      !> Retrieve the sensitivity
      procedure, pass(this) :: get_sensitivity => brinkman_design_get_sensitivity
      !> Retrieve the mapped Brinkman coefficient used by the PDE.
-     procedure, pass(this) :: get_mapped_values => &
+     procedure, pass(this), public :: get_mapped_values => &
           brinkman_design_get_mapped_values
      !> Bind ROM-owned output writers to the mapping fields.
      procedure, pass(this), public :: configure_rom_outputs => &

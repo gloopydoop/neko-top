@@ -5564,3 +5564,23 @@ operations. `ROM_rugby_ball_diagnostics` rebuilt successfully after this
 change. The case-backed objective-definition, closure-list, and validation
 diagnostics were rerun successfully; their mapped constraint pairing error
 was `7.53226246e-8`.
+
+## Design-owned reduced coefficient mapping (2026-12-15)
+
+Added the generic `design_t%get_mapped_values` contract. Its identity default
+returns the design values; `brinkman_design_t` keeps its existing mapped-field
+implementation. `rom_problem_assemble_candidate` now requests the operator
+coefficient through this interface instead of selecting the Brinkman class.
+This preserves the current Brinkman coefficient path while moving mapping
+ownership behind the existing design abstraction.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_objective_definition_diagnostic
+  ROM_rugby_ball_sensitivity_correlation_diagnostic -j3` — PASS (CPU).
+- Case-backed `ROM_rugby_ball_objective_definition_diagnostic` — PASS; three
+  initialized FOM objective adapters and mapped-constraint pairing error
+  `7.53226246e-8`.
+- Runtime verification of the full candidate-assembly path is UNVERIFIED
+  because the current Python MPI runtime validation fails before MPMD launch,
+  as recorded above. Non-ROM pFUnit regressions are also unavailable because
+  pFUnit is not installed.

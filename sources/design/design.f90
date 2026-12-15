@@ -110,6 +110,11 @@ module design
      !! this identity default.
      procedure, public, pass(this) :: get_sensitivity => &
           design_get_sensitivity
+     !> Retrieve the coefficient field consumed by reduced physical operators.
+     !! The identity design uses its design variables; mapped designs may
+     !! provide a filtered or otherwise transformed field.
+     procedure, public, pass(this) :: get_mapped_values => &
+          design_get_mapped_values
 
      !> Apply the design's optimization-metric projection to vector or matrix
      !! sensitivities. The default design metric is the identity.
@@ -268,6 +273,12 @@ contains
     ! Identity-design default: map_backward leaves the supplied vector in
     ! design coordinates. Concrete mapped designs may replace it.
   end subroutine design_get_sensitivity
+
+  subroutine design_get_mapped_values(this, values)
+    class(design_t), intent(in) :: this
+    type(vector_t), intent(inout) :: values
+    call this%get_values(values)
+  end subroutine design_get_mapped_values
 
   subroutine design_project_sensitivity_vector(this, sensitivity)
     class(design_t), intent(inout) :: this

@@ -6,7 +6,6 @@
 module rom_problem
   use problem, only: problem_t
   use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
   use fluid_pnpn, only: fluid_pnpn_t
   use field, only: field_t, field_wrapper_t
@@ -1842,15 +1841,10 @@ contains
     integer :: n
     real(kind=rp) :: timer_start, forward_seconds, test_seconds
 
-    select type (des => design)
-    type is (brinkman_design_t)
-       n = des%size()
-       if (n /= this%weights%size()) call neko_error('ROM/design local size mismatch')
-       call neko_scratch_registry%request_vector(mapped, mapped_index, n, .true.)
-       call des%get_mapped_values(mapped)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
+    n = design%size()
+    if (n /= this%weights%size()) call neko_error('ROM/design local size mismatch')
+    call neko_scratch_registry%request_vector(mapped, mapped_index, n, .true.)
+    call design%get_mapped_values(mapped)
     if (this%basis_transform_adaptive .and. .not. this%adaptive_modes_frozen) then
        call rom_problem_update_adaptive_modes(this, mapped)
        call rom_problem_reassemble_adaptive_operators(this)
