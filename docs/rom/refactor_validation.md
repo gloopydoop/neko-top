@@ -5993,3 +5993,13 @@ gradient for finite values.
 This changes API visibility and diagnostics only; no numerical kernels or
 optimization behavior changed. The clean MPMD result at `d4f13d8` remains the
 latest integrated end-to-end verification.
+
+After fixing the smoke diagnostic to create its optional transformation fields
+when they are absent, it ran on an unmodified `ROM_low_Re_mini.case`. Its
+8-mode basis was reconstructed in `/tmp` from the two rank-local shards of the
+passing `rom_clean_final_mpmd_20261215` export; no repository fixtures were
+modified.
+
+- `cmake --build /tmp/rom_clean_build_integrated_d4f13d8 --target ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j4` — PASS.
+- One-rank `ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` — PASS; objective `2.31852092e+01`, raw density and mapped gradient finite.
+- The run emitted the existing warning that algebraic adaptive sensitivity is experimental/unverified. This is a lifecycle smoke, not admissibility, derivative-accuracy or scientific validation.
