@@ -197,6 +197,7 @@ program rom_closure_list_polymorphism_diagnostic
   use rom_closure_contract, only: rom_closure_t, &
        rom_closure_capabilities_t, rom_objective_contribution_closure_t
   use rom_closure_list, only: rom_closure_list_t
+  use rom_problem, only: rom_problem_t
   use rom_objective_list, only: rom_objective_list_t
   use rom_test_closure_component, only: manufactured_closure_t, &
        manufactured_linear_closure_t
@@ -208,7 +209,9 @@ program rom_closure_list_polymorphism_diagnostic
   use vector, only: vector_t
   implicit none
 
-  type(rom_closure_list_t) :: closures, inactive_closures
+  type(rom_closure_list_t), pointer :: closures
+  type(rom_closure_list_t) :: inactive_closures
+  type(rom_problem_t), target :: problem_owner
   type(rom_objective_list_t) :: objectives
   class(rom_closure_t), allocatable :: closure
   class(rom_closure_t), allocatable :: linear_closure
@@ -227,6 +230,7 @@ program rom_closure_list_polymorphism_diagnostic
   integer :: argc, i, ready_index, outer_index, knots_index
   character(len=1024) :: case_file
 
+  closures => problem_owner%closure_components()
   if (closures%size() /= 0) error stop 'empty closure list allocated entries'
   call closures%capabilities(capabilities)
   if (capabilities%auxiliary_state .or. capabilities%time_varying_reference) &
@@ -321,5 +325,6 @@ program rom_closure_list_polymorphism_diagnostic
   call implicit_closure%free()
   call closures%free()
   if (closures%size() /= 0) error stop 'closure list failed to release instances'
+  call problem_owner%free()
   write(*,'(A)') 'ROM test-only closure polymorphism passed'
 end program rom_closure_list_polymorphism_diagnostic

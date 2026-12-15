@@ -5855,4 +5855,7 @@ remaining public basis and numerical work arrays are encapsulated.
   weighted accumulator checks completed.
 - Runtime checks of the active-closure getter through the full URANS
   reference diagnostic were not rerun: its paired streamed FOM/POD fixture is
-  unavailable. That diagnostic compiles with the accessor.
+  unavailable. The closure-list polymorphism diagnostic was adapted to borrow
+  the owner through `rom_problem_t`; from `examples/ROM_low_Re_mini`, it passed
+  with both the CASE-created URANS instance and manufactured linear/objective
+  closures attached to that owner.
