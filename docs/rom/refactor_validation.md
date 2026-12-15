@@ -4980,6 +4980,11 @@ passed. The objective polymorphism diagnostic passed, and the weighted
 duplicate-instance diagnostic retained values `1.523875`, `0.252875`,
 `0.15285` and weighted total `6.51575`. This removes one optimizer reach-through
 but does not complete the optimizer simplification or public-interface review.
+The latest executable also completed a 2+2-rank, 0.05-second closure-free
+URANS-POD MPMD run with one ROM update and clean optimizer STOP. Its
+`optimization_data.csv` had 19 aligned columns across all four rows and all
+four output JSON files parsed. Full-order candidate validation was disabled;
+this checks logger integration only.
 
 ## Active auxiliary closure problem-level export follow-up
 
