@@ -18,6 +18,13 @@ Made the ROM BDF1 integrators, equation operator container, spatial overintegrat
 
 The runtime used the existing `pySEMTools` Python 3.10 environment, its OpenMPI 5.0.9 binding, and ADIOS2 2.11 libraries already linked by the mini Neko executable. No project or global dependencies were installed or changed.
 
+## Optimizer outer-step lifecycle extraction (2026-12-15)
+
+Moved FOM objective-weight synchronization and reference-log capture, timer reset, simulation/design indexing, basis refresh, ROM policy/output initialization and delayed audit initialization into `rom_optimizer_prepare_outer_step`. The order and MMA/validation policy are unchanged. This makes the main step's setup boundary explicit; its audit-heavy inner and candidate-validation logic remains in the main routine.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j3` — PASS (CPU).
+- Current-source 2 Python + 2 Neko MPMD after the extraction — PASS; four `Normal end.` markers, control `STOP`, two Neko control ranks finalized. Matching reference, candidate, and FOM-validation records compare exactly with the frozen fixture across all non-timing numerical fields (maximum absolute difference `0`). Artifacts: `/tmp/rom_optimizer_outer_setup_mpmd_20261215/`.
+
 ## URANS component-owned diagnostic output (2026-12-15)
 
 URANS now supplies `ready`, received outer iteration, and knot count through

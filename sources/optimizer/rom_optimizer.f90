@@ -416,6 +416,64 @@ contains
     call d%free(); call probe%free(); call directional_gradient%free()
   end subroutine rom_optimizer_lagged_fd
 
+  !> Establish the reference lifecycle and ROM basis for an outer step.
+  !! This keeps design indexing, basis refresh, output setup and audit setup
+  !! together before any inner MMA work begins.
+  subroutine rom_optimizer_prepare_outer_step(this, iter, problem, design, &
+       simulation, rom_outer, rom_policy, reference_objective, &
+       reference_available, reference_log_values, audit_active)
+    class(rom_optimizer_t), intent(inout) :: this
+    integer, intent(in) :: iter
+    class(problem_t), intent(inout) :: problem
+    class(design_t), intent(inout) :: design
+    type(simulation_t), intent(inout) :: simulation
+    integer, intent(out) :: rom_outer
+    type(rom_optimizer_policy_t), intent(out) :: rom_policy
+    real(kind=rp), intent(out) :: reference_objective
+    logical, intent(out) :: reference_available, audit_active
+    real(kind=rp), allocatable, intent(out) :: reference_log_values(:)
+    integer :: reference_log_size
+
+    call this%rom_problem%sync_objective_weights(problem)
+    reference_objective = 0.0_rp
+    reference_available = .false.
+    reference_log_size = problem%get_log_size(.true.)
+    if (reference_log_size > 0) then
+       allocate(reference_log_values(reference_log_size))
+       call problem%get_log_values(reference_log_values, .true.)
+       reference_objective = reference_log_values(1)
+       reference_available = .true.
+    end if
+
+    this%rom_forward_seconds = 0.0_rp
+    this%rom_adjoint_seconds = 0.0_rp
+    this%mma_seconds = 0.0_rp
+    this%full_order_seconds = 0.0_rp
+    call simulation%reset()
+    ! Optimizer index one corresponds to the design-zero FOM reference.
+    rom_outer = max(0, iter - 1)
+    call simulation%set_design_iteration(rom_outer)
+    if (.not. this%supplied_basis_for_step) &
+         call this%rom_problem%refresh(simulation)
+    call this%rom_problem%get_optimizer_policy(rom_policy)
+    if (this%enable_output) &
+         call this%rom_problem%initialize_outputs(design, simulation, rom_outer)
+
+    audit_active = this%diagnostic_audit .and. &
+         rom_policy%forward_constrained_enriched
+    ! The streamed basis must be available before the audit captures its
+    ! metadata and vector partition.
+    if (audit_active .and. .not. this%audit%initialized) then
+       call this%audit%init(trim(this%rom_problem%get_output_root())// &
+            '/diagnostic_audit', this%rom_problem, this%mma, &
+            this%outer_max_iterations, this%inner_iterations, this%tolerance, &
+            this%validation_tolerance, this%validation_gradient_tolerance, &
+            this%mma_scale, this%mma_auto_scale, this%mma_asyinit, &
+            this%mma_asyincr, this%mma_asydecr, this%mma_move_limit, &
+            this%mma_xmin, this%mma_xmax)
+    end if
+  end subroutine rom_optimizer_prepare_outer_step
+
   !> Run ROM MMA and full-order validation diagnostics for one iteration.
   function rom_optimizer_step(this, iter, problem, design, simulation) result(converged)
     class(rom_optimizer_t), intent(inout) :: this
@@ -466,7 +524,6 @@ contains
     real(kind=rp), allocatable :: objective_log_values_before(:)
     real(kind=rp), allocatable :: fom_initial_objective_values(:)
     real(kind=rp), allocatable :: fom_candidate_objective_values(:)
-    integer :: reference_log_size
     logical :: reference_available
     type(rom_validation_metrics_t) :: validation_metrics
     type(rom_evaluation_result_t) :: evaluation
@@ -480,48 +537,9 @@ contains
     character(len=32) :: exact_sensitivity_source
 
     if (.not. present(simulation)) call neko_error('rom_mma step requires simulation')
-    call this%rom_problem%sync_objective_weights(problem)
-    reference_objective = 0.0_rp
-    reference_available = .false.
-    reference_log_size = problem%get_log_size(.true.)
-    if (reference_log_size > 0) then
-       allocate(reference_log_values(reference_log_size))
-       call problem%get_log_values(reference_log_values, .true.)
-       reference_objective = reference_log_values(1)
-       reference_available = .true.
-    end if
-    this%rom_forward_seconds = 0.0_rp
-    this%rom_adjoint_seconds = 0.0_rp
-    this%mma_seconds = 0.0_rp
-    this%full_order_seconds = 0.0_rp
-    call simulation%reset()
-    ! The first ROM lifecycle is entered by the optimizer with index one,
-    ! while its reference state is the design-zero full-order solution.
-    ! Archive ROM/POD data by the physical design being integrated.
-    rom_outer = max(0, iter - 1)
-    ! The basis handoff runs before the ROM output streams are initialised.
-    ! Set the shared design index first so its admissibility diagnostics land
-    ! in the same outer_NNN directory as the Fortran/Python ROM artifacts.
-    call simulation%set_design_iteration(rom_outer)
-    if (.not. this%supplied_basis_for_step) then
-       call this%rom_problem%refresh(simulation)
-    end if
-    call this%rom_problem%get_optimizer_policy(rom_policy)
-    if (this%enable_output) call this%rom_problem%initialize_outputs(design, simulation, rom_outer)
-
-    ! The streamed/POD basis is not available during optimizer initialization.
-    ! Create the audit only after refresh (or an externally supplied basis), so
-    ! its metadata and vector partition describe the actual final basis.
-    if (this%diagnostic_audit .and. rom_policy%forward_constrained_enriched .and. &
-         .not. this%audit%initialized) then
-       call this%audit%init(trim(this%rom_problem%get_output_root())// &
-            '/diagnostic_audit', this%rom_problem, this%mma, &
-            this%outer_max_iterations, this%inner_iterations, this%tolerance, &
-            this%validation_tolerance, this%validation_gradient_tolerance, &
-            this%mma_scale, this%mma_auto_scale, this%mma_asyinit, &
-            this%mma_asyincr, this%mma_asydecr, this%mma_move_limit, &
-            this%mma_xmin, this%mma_xmax)
-    end if
+    call rom_optimizer_prepare_outer_step(this, iter, problem, design, &
+         simulation, rom_outer, rom_policy, reference_objective, &
+         reference_available, reference_log_values, audit_active)
 
     n = design%size(); m = problem%get_n_constraints()
     call x%init(n); call xold%init(n); call old_design%init(n)
@@ -533,8 +551,6 @@ contains
     first_update = 0.0_rp
     call design%get_values(x)
     call vector_copy(old_design, x)
-    audit_active = this%diagnostic_audit .and. rom_policy%forward_constrained_enriched
-
     ! Preserve the FOM mean-state adjoint gradient before any ROM mapping or
     ! Taylor probes alter design-side work vectors.  The unsteady FOM adjoint
     ! restores the window-mean primal in problem_run_backward_unsteady, so
