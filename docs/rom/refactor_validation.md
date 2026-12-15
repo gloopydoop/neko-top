@@ -5930,3 +5930,20 @@ This confirms the current source in a clean CPU build and representative
 end-to-end run. It does not close GPU/HIP/OpenCL, the integrated adaptive
 cotangent mismatch on the inadmissible manufactured basis, or the remaining
 architecture review items.
+
+## Mapped sensitivity facade for the optimizer (2026-12-15)
+
+Added `rom_problem_t%compute_mapped_sensitivity` to return the raw ROM density
+and the design-mapped gradient from one operation. It retains separate timing
+for spatial sensitivity and design mapping. The normal optimizer evaluation,
+fixed-basis evaluation and URANS directional check now use this cohesive
+operation; audit paths that explicitly compare exact and projected sources
+continue to request those raw densities independently.
+
+- `git diff --check` — PASS.
+- Incremental rebuild in the clean tree: `cmake --build /tmp/rom_clean_build_final_20261215 --target ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS.
+- Fresh 2 Python + 2 Neko CPU MPMD using the updated executable — PASS, four Neko `Normal end.` markers and control `STOP`. Objective/design/constraint records match the preceding clean-source run within `1e-12` after excluding timing columns.
+
+This reduces optimizer dependence on separate low-level ROM density and
+projection calls. Raw density access remains public for the explicit audit
+comparisons and still needs broader public-interface review.

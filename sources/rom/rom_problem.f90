@@ -293,6 +293,8 @@ module rom_problem
           rom_problem_end_basis_fd_diagnostic
      procedure, pass(this), public :: compute_sensitivity => &
           rom_problem_compute_sensitivity
+     procedure, pass(this), public :: compute_mapped_sensitivity => &
+          rom_problem_compute_mapped_sensitivity
      procedure, pass(this), public :: run_forward_unsteady => &
           rom_problem_run_forward_unsteady
      procedure, pass(this), public :: run_backward_unsteady => &
@@ -843,6 +845,36 @@ contains
     call this%compute_density(density)
     this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp) - timer_start
   end subroutine rom_problem_compute_sensitivity
+
+  !> Compute the raw ROM density and map it through the active Neko design.
+  !! Optimizer workflows receive both forms from one cohesive operation while
+  !! retaining separate timing for the spatial adjoint and design mapping.
+  subroutine rom_problem_compute_mapped_sensitivity(this, design, density, &
+       gradient, source, density_seconds, mapping_seconds)
+    class(rom_problem_t), intent(inout) :: this
+    class(design_t), intent(inout) :: design
+    type(vector_t), intent(inout) :: density, gradient
+    character(len=*), intent(in), optional :: source
+    real(kind=rp), intent(out), optional :: density_seconds, mapping_seconds
+    real(kind=rp) :: started, density_elapsed, mapping_elapsed
+
+    started = real(MPI_WTIME(),rp)
+    if (present(source)) then
+       if (.not. this%backward_ready) call neko_error( &
+            'ROM sensitivity requested before run_backward_unsteady')
+       call this%compute_density(density,source)
+       this%spatial_sensitivity_seconds = real(MPI_WTIME(),rp)-started
+    else
+       call this%compute_sensitivity(density)
+    end if
+    density_elapsed = real(MPI_WTIME(),rp)-started
+
+    started = real(MPI_WTIME(),rp)
+    call this%project_density(design,density,gradient)
+    mapping_elapsed = real(MPI_WTIME(),rp)-started
+    if (present(density_seconds)) density_seconds = density_elapsed
+    if (present(mapping_seconds)) mapping_seconds = mapping_elapsed
+  end subroutine rom_problem_compute_mapped_sensitivity
 
 
 

@@ -233,7 +233,8 @@ contains
     call density%init(n)
     call projected_gradient%init(n)
     call this%rom_problem%compute(design, objective, final_state)
-    call this%rom_problem%compute_sensitivity(density)
+    call this%rom_problem%compute_mapped_sensitivity( &
+         design,density,projected_gradient)
     call constraint_values%init(problem%get_n_constraints())
     call constraint_sensitivities%init(problem%get_n_constraints(),n)
     call problem%evaluate_constraints(design,constraint_values, &
@@ -249,7 +250,6 @@ contains
        if (NEKO_BCKND_DEVICE .eq. 1) call density%copy_from(DEVICE_TO_HOST, sync=.true.)
        chi_gradient = density%x
     end if
-    call this%rom_problem%project_density(design, density, projected_gradient)
     if (NEKO_BCKND_DEVICE .eq. 1) call projected_gradient%copy_from( &
          DEVICE_TO_HOST, sync=.true.)
     gradient = projected_gradient%x
@@ -654,8 +654,8 @@ contains
        call design%update_design(x)
        call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
        call this%rom_problem%get_evaluation_result(evaluation)
-       call this%rom_problem%compute_sensitivity(density)
-       call this%rom_problem%project_density(design, density, df0dx)
+       call this%rom_problem%compute_mapped_sensitivity( &
+            design,density,df0dx)
        call taylor_x%free(); call taylor_direction%free()
     end if
     if (audit_active) then
@@ -1094,9 +1094,9 @@ contains
     if (allocated(state)) call rom_optimizer_check_finite_vector( &
          trim(label)//' state',state)
 
-    started = real(MPI_WTIME(),rp)
-    call this%rom_problem%compute_sensitivity(density)
-    this%rom_adjoint_seconds = real(MPI_WTIME(),rp)-started
+    call this%rom_problem%compute_mapped_sensitivity(design,density,gradient, &
+         density_seconds=this%rom_adjoint_seconds, &
+         mapping_seconds=started)
     call rom_optimizer_check_finite_vector(trim(label)//' raw density',density%x)
 
     if (this%unconstrained_problem) then
@@ -1112,10 +1112,7 @@ contains
        call design%project_sensitivity(constraint_gradient)
     end if
 
-    started = real(MPI_WTIME(),rp)
-    call this%rom_problem%project_density(design,density,gradient)
-    this%design_mapping_seconds = this%design_mapping_seconds + &
-         real(MPI_WTIME(),rp)-started
+    this%design_mapping_seconds = this%design_mapping_seconds + started
     call rom_optimizer_check_finite_vector(trim(label)//' density',gradient%x)
     call rom_optimizer_check_finite_vector(trim(label)//' constraint',constraints%x)
     call rom_optimizer_check_finite_vector( &
