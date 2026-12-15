@@ -6501,3 +6501,11 @@ with independent per-instance log values and weights.
   the preceding ledger. GPU/HIP/OpenCL execution is unavailable and remains
   unverified; this change makes reduction state explicit but does not add
   backend-specific local device kernels.
+- A separate current-versus-`70ed5fd` common-CASE comparison attempt used the
+  short 0.05 s canonical URANS fixture and the `aac8eaf` example executable in
+  `/tmp/rom_final_common_case_candidate_aac8eaf/`. Neko reached adjoint output
+  setup and continued consuming CPU, but produced no further log progress in
+  five minutes. It was interrupted before any `Normal end.` marker; the
+  baseline run was not started. This comparison is UNVERIFIED, not a numerical
+  failure, and does not replace the completed feature MPMD or earlier frozen
+  comparisons listed above.
