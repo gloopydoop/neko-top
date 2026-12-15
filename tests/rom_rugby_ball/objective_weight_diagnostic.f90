@@ -12,12 +12,16 @@ program rom_objective_weight_diagnostic
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t
   use rom_basis, only: rom_basis_t
+  use rom_lift, only: rom_lift_t
+  use rom_time_scheme, only: rom_trajectory_t
   use rom_objective_list, only: rom_objective_list_t
   use utils, only: neko_error
   implicit none
 
   type(rom_problem_t), target :: problem
   type(rom_basis_t), pointer :: basis
+  type(rom_lift_t), pointer :: lift_owner
+  type(rom_trajectory_t), pointer :: trajectory_owner
   type(rom_objective_list_t), pointer :: objective_list
   type(rom_evaluation_result_t) :: evaluation
   type(objective_rom_definition_t) :: definitions(5)
@@ -42,6 +46,8 @@ program rom_objective_weight_diagnostic
   call neko_init()
   objective_list => problem%objective_functions()
   basis => problem%basis_owner()
+  lift_owner => problem%lift_owner()
+  trajectory_owner => problem%trajectory_owner()
 
   dt = 0.5_rp
   tolerance = 1.0e-6_rp*dt
@@ -97,10 +103,10 @@ program rom_objective_weight_diagnostic
        objective_list%matches_definition(4,definitions(1))) &
        call neko_error('repeated ROM objective identity ignored its mask or time window')
 
-  call problem%trajectory%init(2, n_steps, problem%rom%revision, &
+  call trajectory_owner%init(2, n_steps, problem%rom%revision, &
        basis%active_value_revision, time_start, dt, &
        basis_storage_revision=basis%active_storage_revision)
-  problem%trajectory%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
+  trajectory_owner%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
        0.7_rp, 0.3_rp], [2, 3])
   call problem%running_gradient%init(2, 2)
   call problem%terminal_gradient%init(2)
@@ -117,7 +123,7 @@ program rom_objective_weight_diagnostic
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(basis%velocity_modes(3,2), basis%test_velocity_modes(3,2))
   do i = 1, 3
-     call problem%lift%velocity_vectors(i)%init(2); problem%lift%velocity_vectors(i)%x = 0.0_rp
+     call lift_owner%velocity_vectors(i)%init(2); lift_owner%velocity_vectors(i)%x = 0.0_rp
      do j = 1, 2
         call basis%velocity_modes(i,j)%init(2)
         call basis%test_velocity_modes(i,j)%init(2)
@@ -225,7 +231,7 @@ program rom_objective_weight_diagnostic
   call objective_list%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
   call objective_list%prepare_basis_cotangents( &
-       problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
+       trajectory_owner%states,time_start,dt,n_steps,1.0_rp)
 
   ! Exercise the actual polymorphic list accumulation for two independent
   ! viscous instances with different masks and time windows. Compare the
@@ -239,11 +245,11 @@ program rom_objective_weight_diagnostic
                 [0.07_rp*real(i+j+c,rp),-0.03_rp*real(2*i+j+c,rp)]
         end do
      end do
-     call problem%lift%velocity_vectors(i)%init(2)
-     problem%lift%velocity_vectors(i)%x = [0.02_rp*i,-0.01_rp*i]
+     call lift_owner%velocity_vectors(i)%init(2)
+     lift_owner%velocity_vectors(i)%x = [0.02_rp*i,-0.01_rp*i]
      do c = 1,3
-        call problem%lift%gradient_vectors(i,c)%init(2)
-        problem%lift%gradient_vectors(i,c)%x = &
+        call lift_owner%gradient_vectors(i,c)%init(2)
+        lift_owner%gradient_vectors(i,c)%x = &
              [0.01_rp*real(i+c,rp),0.015_rp*real(i-c,rp)]
      end do
   end do
@@ -282,7 +288,7 @@ program rom_objective_weight_diagnostic
   call objective_list%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
   call objective_list%prepare_basis_cotangents( &
-       problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
+       trajectory_owner%states,time_start,dt,n_steps,1.0_rp)
   call objective_list%get_log_headers(objective_headers)
   call objective_list%get_log_values(objective_log)
   expected = 2.0_rp*objective_list%value(1) + &
@@ -352,7 +358,7 @@ contains
     call objective_list%set_weight(4,second_weight)
     call problem%compute_objectives(objective)
     call objective_list%prepare_basis_cotangents( &
-         problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
+         trajectory_owner%states,time_start,dt,n_steps,1.0_rp)
     do i = 1,2
        do c = 1,3
           cotangent_mode_values(c,i)%x = 0.0_rp
@@ -362,7 +368,7 @@ contains
        end do
     end do
     call objective_list%accumulate_adaptive_basis_cotangent( &
-         basis,problem%lift,cotangent_chi,cotangent_mode_values, &
+         basis,lift_owner,cotangent_chi,cotangent_mode_values, &
          cotangent_mode_gradients,cotangent_product,cotangent_product_two)
     do i = 1,2
        do c = 1,3

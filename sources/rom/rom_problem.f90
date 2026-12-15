@@ -141,7 +141,7 @@ module rom_problem
      type(rom_model_t) :: rom
      type(rom_adjoint_output_workspace_t), private :: adjoint_output_workspace
      type(rom_bdf1_integrator_t), private :: time_scheme, enriched_time_scheme
-     type(rom_trajectory_t) :: trajectory
+     type(rom_trajectory_t), private :: trajectory
      type(rom_basis_t), private :: basis
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
      type(rom_closure_list_t), private :: closures
@@ -203,7 +203,7 @@ module rom_problem
      type(rom_overintegration_t), private :: convection_gl
      type(vector_t) :: weights
      type(vector_t), private :: scalar_diffusivity
-     type(rom_lift_t) :: lift
+     type(rom_lift_t), private :: lift
      type(rom_operators_t), private :: operators
      type(rom_adaptive_mode_cotangent_workspace_t), private :: adaptive_mode_cotangents
      ! Global overlap contractions from the processed E basis to the original
@@ -270,6 +270,8 @@ module rom_problem
      procedure, pass(this), public :: objective_functions => &
           rom_problem_objective_functions
      procedure, pass(this), public :: basis_owner => rom_problem_basis_owner
+     procedure, pass(this), public :: lift_owner => rom_problem_lift_owner
+     procedure, pass(this), public :: trajectory_owner => rom_problem_trajectory_owner
      procedure, pass(this), public :: closure_components => &
           rom_problem_closure_components
      procedure, pass(this), public :: validate_objective_log => &
@@ -337,6 +339,20 @@ contains
     type(rom_basis_t), pointer :: owner
     owner => this%basis
   end function rom_problem_basis_owner
+
+  !> Borrow problem-owned lift storage for diagnostics and specialized adapters.
+  function rom_problem_lift_owner(this) result(owner)
+    class(rom_problem_t), target, intent(inout) :: this
+    type(rom_lift_t), pointer :: owner
+    owner => this%lift
+  end function rom_problem_lift_owner
+
+  !> Borrow the current trajectory for diagnostics; invalidated by the next run.
+  function rom_problem_trajectory_owner(this) result(owner)
+    class(rom_problem_t), target, intent(inout) :: this
+    type(rom_trajectory_t), pointer :: owner
+    owner => this%trajectory
+  end function rom_problem_trajectory_owner
 
   !> Borrow the cohesive closure-list owner while this problem remains alive.
   function rom_problem_closure_components(this) result(components)
