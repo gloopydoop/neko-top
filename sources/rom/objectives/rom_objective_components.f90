@@ -623,8 +623,11 @@ contains
   subroutine rom_objective_get_log_headers(this, headers)
     class(rom_objective_t), intent(in) :: this
     character(len=*), intent(out) :: headers(:)
-    if (size(headers) > 0) headers(1) = trim(this%instance_name)
-    if (size(headers) > 1) headers(2) = trim(this%instance_name)//'.weight'
+    ! Preserve the authoritative FOM functional labels, including repeated
+    ! labels for multiple instances of one objective type. `instance_name`
+    ! remains unique inside the reduced list for value accumulation.
+    if (size(headers) > 0) headers(1) = trim(this%source_name)
+    if (size(headers) > 1) headers(2) = trim(this%source_name)//'.weight'
   end subroutine rom_objective_get_log_headers
 
   subroutine rom_objective_get_log_values(this, values)

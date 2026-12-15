@@ -63,7 +63,7 @@ program objective_polymorphism_diagnostic
        call neko_error('ROM objective list required a closure when none was active')
   call objectives%get_log_headers(headers)
   call objectives%get_log_values(log_values)
-  if (trim(headers(1)) == trim(headers(3)) .or. &
+  if (trim(headers(1)) /= trim(headers(3)) .or. &
        abs(log_values(2)-1.0_rp) > 1.0e-14_rp .or. &
        abs(log_values(4)-2.5_rp) > 1.0e-14_rp) &
        call neko_error('polymorphic ROM objective logging lost per-instance identity')

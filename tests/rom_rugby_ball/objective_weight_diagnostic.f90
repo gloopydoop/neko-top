@@ -298,7 +298,7 @@ program rom_objective_weight_diagnostic
        abs(objective_list%value(1)-objective_list%value(4)) < 1.0e-8_rp .or. &
        abs(objective_list%domain(1)-2.0_rp) > 1.0e-14_rp .or. &
        abs(objective_list%domain(4)-0.6_rp) > 1.0e-14_rp .or. &
-       trim(objective_headers(1)) == trim(objective_headers(7)) .or. &
+       trim(objective_headers(1)) /= trim(objective_headers(7)) .or. &
        abs(objective_log(1)-objective_list%value(1)) > 1.0e-14_rp .or. &
        abs(objective_log(7)-objective_list%value(4)) > 1.0e-14_rp .or. &
        abs(objective_log(8)-5.0_rp) > 1.0e-14_rp .or. &

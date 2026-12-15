@@ -6232,3 +6232,43 @@ device-local versus device-global contraction limitation.
   run directly from the current `build` tree as listed above. The aggregate
   target compiles the remaining diagnostics but does not register them with
   CTest in this configuration.
+
+## Duplicate objective log identity and integrated CASE verification
+
+The focused duplicate-instance MPMD exposed a real adapter defect: reduced
+objective log headers were suffixed to make repeated instances unique, while
+the initialized Neko-TOP objective list intentionally emitted the same
+functional label for each instance. This caused
+`FOM and ROM objective log ordering differs` before candidate evaluation.
+Internal `instance_name` remains unique for the reduced value map; public log
+headers now use the authoritative `source_name`, preserving the existing FOM
+header contract. The list diagnostic now checks repeated labels together
+with independent per-instance log values and weights.
+
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j4` — PASS after
+  the source fix.
+- `build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` —
+  PASS; raw values `1.523875`, `1.206875`, `0.1528500`, weighted sum
+  `6.515750`.
+- `build/tests/rom_rugby_ball/ROM_rugby_ball_objective_polymorphism_diagnostic`
+  — PASS; duplicate labels and separate values/weights.
+- From a temporary CASE directory copied from `ROM_low_Re_mini.case`,
+  `OMP_NUM_THREADS=1 .../ROM_rugby_ball_objective_definition_diagnostic
+  ROM_low_Re_mini.case` — PASS; `NATIVE_ROM_OBJECTIVE_DEFINITIONS_PASSED 3`.
+- Current-library 2 Python + 2 Neko CPU MPMD — PASS. Temporary CASE used
+  `time.end_time=0.05`, two viscous instances (weights 150 and 40; second uses
+  `objective_domain` and ends at 0.025), two Brinkman instances (weights 150
+  and 20; second uses `objective_domain` and ends at 0.035), and an adjoint
+  stream interval of 1 so the short enriched basis is nonempty. The optimizer
+  limit was set to one iteration. Log:
+  `/tmp/rom_current_mpmd_duplicate_2x2_max1/mpmd.log`; generated
+  `optimization_data.csv` has separate columns/values for both repeated
+  objective kinds with the exact repeated labels from the FOM logger. Four
+  `Normal end.` markers were present; the existing failed-validation
+  candidate-retention and one-iteration warning remained unchanged.
+- Two bounded fixture attempts are not passes: 1+1 and 2+2 at the default
+  `i_stream=80` reached FOM completion but had no enriched-adjoint snapshots
+  in 10 steps. The first unbounded CASE also retained `max_iterations=100`;
+  it was stopped after confirming the log-order fix and rerun successfully
+  with the one-iteration limit. No source baselines or example CASE files
+  were modified.
