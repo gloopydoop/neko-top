@@ -270,15 +270,18 @@ program rom_closure_list_polymorphism_diagnostic
   allocate(manufactured_linear_closure_t::linear_closure)
   call closures%append(linear_closure)
   if (allocated(linear_closure)) error stop 'linear closure append did not transfer ownership'
-  if (closures%size() /= 2 .or. .not. closures%has_type('manufactured') .or. &
+  allocate(manufactured_linear_closure_t::linear_closure)
+  call closures%append(linear_closure)
+  if (allocated(linear_closure)) error stop 'second linear closure append failed'
+  if (closures%size() /= 3 .or. .not. closures%has_type('manufactured') .or. &
        .not. closures%has_type('manufactured_linear')) &
-       error stop 'polymorphic closure instance was not retained'
+       error stop 'repeated polymorphic closure instances were not retained'
   call closures%capabilities(capabilities)
   if (.not. capabilities%explicit_residual .or. &
        .not. capabilities%exact_discrete_adjoint) &
        error stop 'polymorphic closure capabilities were not aggregated'
   if (.not. closures%capability_cardinality_valid()) &
-       error stop 'one objective and one linear closure should compose'
+       error stop 'one objective and repeated linear closures should compose'
   call molecular%init(1,1)
   call explicit_linear%init(1,1)
   call implicit_closure%init(1,1)
@@ -287,8 +290,8 @@ program rom_closure_list_polymorphism_diagnostic
   implicit_closure%x = 0.0_rp
   call closures%add_operator_contributions( &
        molecular,explicit_linear,implicit_closure)
-  if (abs(explicit_linear%x(1,1)-10.0_rp) > 1.0e-12_rp .or. &
-       abs(implicit_closure%x(1,1)+6.0_rp) > 1.0e-12_rp) &
+  if (abs(explicit_linear%x(1,1)-20.0_rp) > 1.0e-12_rp .or. &
+       abs(implicit_closure%x(1,1)+12.0_rp) > 1.0e-12_rp) &
        error stop 'independent closure residual contributions did not compose'
   reference_preparation_calls = 0
   call closures%prepare_reference(simulation,basis,weights,lift,mass,trial_mass, &

@@ -91,8 +91,9 @@ contains
             i,item_parameters)
        call json_get(item_parameters,'type',closure_type)
        closure_type = trim(adjustl(closure_type))
-       if (this%has_type(closure_type)) call neko_error( &
-            'duplicate ROM closure type '//closure_type)
+       ! Each CASE item is an independent mathematical instance. Repeated
+       ! types are valid when their capabilities compose; specialized
+       ! singleton capabilities are checked after construction below.
        call rom_create_closure(this%items(i)%instance,closure_type, &
             basis_transform,item_parameters,parameters)
     end do

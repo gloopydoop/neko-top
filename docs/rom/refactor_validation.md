@@ -6272,3 +6272,21 @@ with independent per-instance log values and weights.
   it was stopped after confirming the log-order fix and rerun successfully
   with the one-iteration limit. No source baselines or example CASE files
   were modified.
+
+## Repeated same-type closure instances
+
+- Removed the closure-list configuration rule that rejected repeated closure
+  type names. Factory construction now retains each CASE entry as an
+  independent instance; existing capability cardinality validation remains
+  in force for auxiliary-state, time-varying, and objective-contribution
+  capabilities that their current consumers cannot compose.
+- Extended the test-only polymorphism diagnostic to attach two independent
+  manufactured linear closures of the same type. Their explicit and implicit
+  reduced residual contributions sum to `20` and `-12`, respectively; the
+  separate objective-capable test instance remains valid.
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j4` — PASS.
+- `build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic
+  examples/ROM_low_Re_mini/ROM_low_Re_mini.case` — PASS.
+- This removes an artificial type-level restriction but does not close
+  auxiliary-state or time-varying closure composition, nor does the test yet
+  exercise duplicate built-in closures from CASE configuration.
