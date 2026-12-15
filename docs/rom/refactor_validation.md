@@ -1,5 +1,14 @@
 # ROM refactor validation record
 
+## Polymorphic extension smoke diagnostics (2026-12-15)
+
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS; a test-only reduced objective is attached and evaluated through the normal list interface.
+- `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS; a manufactured closure is attached through the normal list interface and empty-closure behavior is checked.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_basis_transform_contract_diagnostic` — PASS; algebraic JVP/VJP relative error `3.47e-18`; separate-module transformation error `6.94e-18`.
+
+These are focused extension-point checks; they do not prove all composition
+capabilities or projected/vector-potential production derivatives.
+
 ## Hide ROM implementation diagnostics behind snapshots (2026-12-15)
 
 Made the adaptive projection audit counters and per-phase timing/solve counters

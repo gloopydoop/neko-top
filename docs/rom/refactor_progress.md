@@ -25,12 +25,13 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits on `ROM_REFACTOR_LUNA` include `432458d` (grouped private time
-grid), `e807387` (objective basis cotangent finite differences), `d17778b`
-(private objective accumulator), and `b452a59` (candidate assessment extraction
-and native contraction audit). The current objective continuation alignment
-change and its verification are recorded in the accompanying validation
-ledger. Preserve pre-existing unrelated untracked user assets.
+Latest commits on `ROM_REFACTOR_LUNA` include `0c33c3b` (objective weight
+refresh diagnostic), `1860903` (private lifecycle state), `acdb19c` (private
+performance internals), `4d88371` (filtered objective weight synchronization),
+`432458d` (grouped private time grid), `e807387` (objective basis cotangent
+finite differences), `d17778b` (private objective accumulator), and `b452a59`
+(candidate assessment extraction and native contraction audit). Preserve
+pre-existing unrelated untracked user assets.
 
 ## Next implementation focus
 
