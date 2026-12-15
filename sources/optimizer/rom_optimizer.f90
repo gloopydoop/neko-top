@@ -62,7 +62,7 @@ module rom_optimizer
      real(kind=rp) :: mma_xmin = 0.0_rp
      real(kind=rp) :: mma_xmax = 1.0_rp
      type(rom_diagnostic_audit_t) :: audit
-     logical :: enable_output = .true.
+     logical, private :: enable_output = .true.
      logical :: supplied_basis_for_step = .false.
      logical :: validation_log_initialized = .false.
      logical :: rom_log_initialized = .false.
@@ -86,6 +86,8 @@ module rom_optimizer
           rom_optimizer_evaluate_fixed_basis
      procedure, pass(this), public :: step_from_basis => &
           rom_optimizer_step_from_basis
+     procedure, pass(this), public :: set_output_enabled => &
+          rom_optimizer_set_output_enabled
      procedure, pass(this) :: step => rom_optimizer_step
      procedure, pass(this) :: validate => rom_optimizer_validate
      procedure, pass(this) :: write => rom_optimizer_write
@@ -96,6 +98,15 @@ module rom_optimizer
   end type rom_optimizer_t
 
 contains
+
+  !> Enable or disable optimizer and ROM diagnostic output.
+  !! This controls writes only; candidate evaluation and sensitivity
+  !! calculations follow the same path in either mode.
+  subroutine rom_optimizer_set_output_enabled(this, enabled)
+    class(rom_optimizer_t), intent(inout) :: this
+    logical, intent(in) :: enabled
+    this%enable_output = enabled
+  end subroutine rom_optimizer_set_output_enabled
 
   !> Read base optimizer, MMA, ROM and full-order validation settings.
   subroutine rom_optimizer_init_from_json(this, parameters, problem, design, &

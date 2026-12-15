@@ -91,7 +91,7 @@ program production_rom_step_diagnostic
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
-  optimizer%enable_output = engineering_mode
+  call optimizer%set_output_enabled(engineering_mode)
   if (.not. engineering_mode) optimizer%inner_iterations = 1
   optimizer%rom_problem%basis%rank_forward = 1
   optimizer%rom_problem%basis%rank_adjoint = 1

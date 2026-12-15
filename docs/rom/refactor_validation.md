@@ -5317,3 +5317,16 @@ avoids invoking the full ROM residual or experimental algebraic transform.
   `1.7347e-18`, `1.0842e-19`, and `3.0570e-13`.
 - This validates each objective's isolated basis cotangent. It does not repair
   or pass the failed integrated adaptive design derivative documented above.
+
+## Optimizer output control interface (2026-12-15)
+
+Made the optimizer's output toggle private and exposed `set_output_enabled` as
+the operational switch used by diagnostics. The control affects write paths;
+the candidate evaluation and sensitivity calls remain unconditional. Updated
+the URANS reference and production-step diagnostics to use the setter.
+
+- `cmake --build build --target ROM_rugby_ball_URANS_FF_reference_diagnostic
+  ROM_rugby_ball_production_rom_step_diagnostic -j2` — PASS (CPU).
+- Runtime equivalence was not rerun here. The URANS MPMD fixture remains
+  unavailable as noted in the closure validation record; the production-step
+  target compiled but its full MPMD run was not part of this bounded change.
