@@ -5635,12 +5635,13 @@ diagnostic passed after this adjustment.
 
 ## Objective continuation provenance and CPU assembly regression (2026-12-15)
 
-The ROM objective list now records the original initialized FOM objective index
-for each reduced adapter. This retains the exact relationship when auxiliary
-FOM functionals are omitted from the reduced list. Weight refresh validates
-the saved FOM count and each mapped objective identity before applying the
-current continuation weight. Directly configured test lists retain the
-identity-search fallback; appending an objective invalidates any saved mapping.
+The ROM objective list now records the initialized FOM-position-to-adapter
+map, with zero entries for auxiliary FOM functionals. This retains the exact
+relationship when auxiliary functionals are omitted from the reduced list.
+Weight refresh validates the saved FOM count, every mapped objective identity,
+and that every unmapped FOM slot remains auxiliary before applying current
+continuation weights. Directly configured test lists retain the identity
+search fallback; appending an objective invalidates any saved mapping.
 
 - `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic
   ROM_rugby_ball_objective_weight_diagnostic
