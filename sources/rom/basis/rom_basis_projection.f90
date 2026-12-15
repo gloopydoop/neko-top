@@ -410,22 +410,24 @@ contains
   !! configured tolerance.  With strict mode disabled it emits an explicit
   !! engineering-approximation warning.
   subroutine rom_project_basis(simulation, basis, n_modes, n_fields, &
-       velocity_projector, basis_family)
+       velocity_projector, basis_family, scientifically_admissible)
     type(simulation_t), intent(inout) :: simulation
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
     class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+    logical, intent(out), optional :: scientifically_admissible
+    if (present(scientifically_admissible)) scientifically_admissible = .false.
 
     if (present(velocity_projector)) then
        call rom_project_basis_with_projector(simulation, basis, n_modes, &
-            n_fields, velocity_projector, basis_family)
+            n_fields, velocity_projector, basis_family, scientifically_admissible)
     else
        select type (fluid => simulation%fluid)
        type is (fluid_pnpn_t)
           call rom_project_basis_with_projector(simulation, basis, n_modes, &
-               n_fields, fluid%bcs_vel_projector, 'forward')
+               n_fields, fluid%bcs_vel_projector, 'forward', scientifically_admissible)
        class default
           call neko_error('ROM basis handoff requires a Pn/Pn fluid')
        end select
@@ -433,13 +435,14 @@ contains
   end subroutine rom_project_basis
 
   subroutine rom_project_basis_with_projector(simulation, basis, n_modes, n_fields, &
-       velocity_projector, basis_family)
+       velocity_projector, basis_family, scientifically_admissible)
     type(simulation_t), intent(inout) :: simulation
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+    logical, intent(out), optional :: scientifically_admissible
     character(len=:), allocatable :: projection
     character(len=16) :: family
     type(json_file) :: rom_parameters
@@ -452,10 +455,10 @@ contains
     select case (trim(projection))
     case ('direct_pod', 'direct', 'none')
        call rom_direct_pod_basis(simulation, basis, n_modes, n_fields, &
-            velocity_projector, family)
+            velocity_projector, family, scientifically_admissible)
     case ('pressure', 'legacy', 'velocity_inlet_xmin')
        call rom_project_basis_pressure(simulation, basis, n_modes, n_fields, &
-            velocity_projector, family)
+            velocity_projector, family, scientifically_admissible)
     case default
        call neko_error('ROM admissibility_projection must be direct_pod or pressure')
     end select
@@ -471,13 +474,14 @@ contains
   !! performed on this path.  Coupled velocity--scalar columns are kept in
   !! their original ordering and are orthonormalised together afterwards.
   subroutine rom_direct_pod_basis(simulation, basis, n_modes, n_fields, &
-       velocity_projector, basis_family)
+       velocity_projector, basis_family, scientifically_admissible)
     type(simulation_t), intent(inout) :: simulation
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+    logical, intent(out), optional :: scientifically_admissible
     type(field_t), pointer :: u_work, v_work, w_work, divergence
     type(field_t), pointer :: bc_u, bc_v, bc_w
     type(field_t), pointer :: p_work, p_rhs, f_x, f_y, f_z
@@ -681,6 +685,8 @@ contains
        call neko_error('direct_pod ROM basis failed the continuity/BC gate; see '&
             //trim(diagnostics_file))
     end if
+    if (present(scientifically_admissible)) &
+         scientifically_admissible = .not. failed
     if (failed) call neko_log%warning('direct_pod ROM basis has nonzero '&
          //'assembled continuity residual; proceeding as an engineering '&
          //'pressure-free approximation. It is not scientifically admissible; see '&
@@ -737,13 +743,14 @@ contains
 
   !> Read projection settings and enforce the ROM basis admissibility policy.
   subroutine rom_project_basis_pressure(simulation, basis, n_modes, n_fields, &
-       velocity_projector, basis_family)
+       velocity_projector, basis_family, scientifically_admissible)
     type(simulation_t), intent(inout) :: simulation
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
     integer, intent(in), optional :: n_fields
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+    logical, intent(out), optional :: scientifically_admissible
     real(kind=rp), allocatable :: velocity_basis(:, :), scalar_basis(:, :)
     integer, allocatable :: kept_indices(:)
     real(kind=rp) :: scalar_weight
@@ -775,7 +782,8 @@ contains
        ! scalar columns still have exactly the same mode ordering.
        call rom_restrict_scalar_basis(simulation, scalar_basis, old_modes)
        call rom_project_basis_velocity(simulation, velocity_basis, n_modes, &
-            kept_indices, scalar_basis, scalar_weight, velocity_projector, family)
+            kept_indices, scalar_basis, scalar_weight, velocity_projector, family, &
+            scientifically_admissible)
        if (n_modes < 1) call neko_error('coupled projection removed every ROM mode')
        deallocate(basis)
        allocate(basis(4*n,n_modes))
@@ -786,12 +794,14 @@ contains
        return
     end if
     call rom_project_basis_velocity(simulation, basis, n_modes, &
-         velocity_projector = velocity_projector, basis_family = family)
+         velocity_projector = velocity_projector, basis_family = family, &
+         scientifically_admissible = scientifically_admissible)
   end subroutine rom_project_basis_pressure
 
   !> Apply the velocity-only admissibility handoff used by the common basis.
   subroutine rom_project_basis_velocity(simulation, basis, n_modes, kept_indices, &
-       scalar_basis, scalar_weight, velocity_projector, basis_family)
+       scalar_basis, scalar_weight, velocity_projector, basis_family, &
+       scientifically_admissible)
     type(simulation_t), intent(inout) :: simulation
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
@@ -800,6 +810,7 @@ contains
     real(kind=rp), intent(in), optional :: scalar_weight
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in), optional :: basis_family
+    logical, intent(out), optional :: scientifically_admissible
     real(kind=rp) :: pressure_abs_tol, pressure_rel_tol
     integer :: pressure_max_iter, projection_outer_iterations
     real(kind=rp) :: admissibility_tolerance
@@ -841,7 +852,7 @@ contains
             pressure_rel_tol, pressure_max_iter, admissibility_tolerance, &
             projection_outer_iterations, diagnostics_file, strict_admissibility, &
             kept_indices, scalar_basis, scalar_weight, velocity_projector, family, &
-            simulation%current_design_iteration)
+            simulation%current_design_iteration, scientifically_admissible)
     class default
        call neko_error('ROM admissibility projection requires a Pn/Pn fluid')
     end select
@@ -1056,7 +1067,7 @@ contains
        projection_rel_tol, projection_max_iter, admissibility_tolerance, &
        projection_outer_iterations, diagnostics_file, strict_admissibility, &
        kept_indices, scalar_basis, scalar_weight, velocity_projector, basis_family, &
-       outer_iteration)
+       outer_iteration, scientifically_admissible)
     type(fluid_pnpn_t), intent(inout), target :: fluid
     real(kind=rp), allocatable, intent(inout) :: basis(:, :)
     integer, intent(inout) :: n_modes
@@ -1072,6 +1083,7 @@ contains
     class(vector_bc_projector_t), target, intent(inout), optional :: velocity_projector
     character(len=*), intent(in) :: basis_family
     integer, intent(in) :: outer_iteration
+    logical, intent(out), optional :: scientifically_admissible
     type(rom_projection_scratch_t) :: scratch
     type(rom_projection_mode_diagnostics_t) :: mode_result
     type(rom_projection_ax_t) :: projection_ax
@@ -1287,6 +1299,7 @@ contains
          admissibility_tolerance, projection_failed, gate_failed_modes)
 
     if (projection_failed) then
+       if (present(scientifically_admissible)) scientifically_admissible = .false.
        if (diagnostic_open) then
           flush(diagnostic_unit)
           close(diagnostic_unit)
@@ -1379,6 +1392,8 @@ contains
             pressure_converged, final_mode_index)
        return
     end if
+
+    if (present(scientifically_admissible)) scientifically_admissible = .true.
 
     ! Pressure projection changes the metric, and can make nearly dependent
     ! enrichment columns collapse.  Rebuild the common basis using the same

@@ -6067,8 +6067,20 @@ admissible based on retained rank. Its projection may continue through the
 documented engineering fallback, so adaptive algebraic results from that path
 are explicitly labeled as an inconclusive fixture. A Terra read-only trace
 confirmed that the existing mismatch cannot establish an error in the
-admissible adaptive method. The test target rebuilt successfully in the clean
-Release tree. A runtime attempt emitted the new label and the pressure
-projection's engineering-fallback warning, then was interrupted during the
-expensive adaptive finite-difference loop; it does not verify the derivative.
+admissible adaptive method. `rom_project_basis` now optionally returns the
+actual scientific gate result from its native pressure and direct-POD paths;
+the diagnostic skips its finite-difference loop only when that gate fails.
+
+- Clean Release build of `neko-top`, the production gradient diagnostic, and
+  the basis-transform contract diagnostic — PASS.
+- `cmake --build /tmp/rom_clean_build_b59e30f --target ROM_rugby_ball_diagnostics -j4`
+  — PASS; all diagnostic executables rebuilt against the extended optional
+  projection result.
+- `OMP_NUM_THREADS=1 ROM_rugby_ball_production_rom_gradient_diagnostic
+  ROM_low_Re_mini.case unused viscous manufactured adaptive` from
+  `/tmp/rom_gradient_gate_check` — exit 0 after the pressure fallback warning
+  and explicit `INCONCLUSIVE` message; no derivative was calculated.
+- Basis-transform contract diagnostic — PASS; JVP/VJP error `3.4694e-18`,
+  separate-module extension error `6.9389e-18`.
+
 An admissible integrated fixture and directional check remain open.

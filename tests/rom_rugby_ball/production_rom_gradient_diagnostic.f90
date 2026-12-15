@@ -57,7 +57,7 @@ program production_rom_gradient_diagnostic
   real(kind=rp) :: time_start, time_end, dt
   integer :: argc, n, n_modes, n_fields, r, mode, i, k
   integer :: passing_chi_steps, passing_design_steps
-  logical :: found, adaptive_basis
+  logical :: found, adaptive_basis, basis_scientifically_admissible
   character(len=32) :: sensitivity_mode
   character(len=1024) :: case_file, modes_path, objective_mode, basis_source
 
@@ -77,10 +77,6 @@ program production_rom_gradient_diagnostic
        call neko_error('Sensitivity mode must be fixed or adaptive')
 
   call neko_init()
-  if (pe_rank == 0 .and. adaptive_basis .and. &
-       trim(basis_source) == 'manufactured') write(*,'(A)') &
-       'INCONCLUSIVE FIXTURE: the manufactured adaptive basis can continue '// &
-       'through the configured engineering projection fallback'
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   ! Initialize only the spatial objects.  The normal unsteady simulation
@@ -223,10 +219,23 @@ program production_rom_gradient_diagnostic
      n_modes = r
      call parameters%update( &
           'optimization.solver.rom.basis.projection.type', 'pressure', found)
-     call rom_project_basis(simulation, basis, n_modes, n_fields)
+     call rom_project_basis(simulation, basis, n_modes, n_fields, &
+          scientifically_admissible=basis_scientifically_admissible)
      if (n_modes /= r) call neko_error( &
           'Manufactured gradient fixture lost a mode during projection')
      call psi%free(); call grad_x%free(); call grad_y%free(); call grad_z%free()
+     if (adaptive_basis .and. .not. basis_scientifically_admissible) then
+        if (pe_rank == 0) write(*,'(A)') &
+             'INCONCLUSIVE: adaptive directional check skipped because the '// &
+             'manufactured basis failed the native admissibility gate'
+        call u%free(); call v%free(); call w%free()
+        deallocate(basis)
+        call optimizer%free(); call problem%free(); call design%free()
+        deallocate(design)
+        call simulation%free()
+        call neko_finalize()
+        stop 0
+     end if
   else
      call modes_data%init()
      call modes_file%init(trim(modes_path))
