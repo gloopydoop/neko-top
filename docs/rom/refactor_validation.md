@@ -6084,3 +6084,21 @@ the diagnostic skips its finite-difference loop only when that gate fails.
   separate-module extension error `6.9389e-18`.
 
 An admissible integrated fixture and directional check remain open.
+
+## Private problem-owned basis and borrowed owner access (2026-12-15)
+
+Made `rom_problem_t%basis` private. Specialized diagnostics and the audit now
+borrow the basis through `basis_owner()`; the problem retains lifecycle
+ownership, and callers must not retain the pointer across reinitialization or
+teardown.
+
+- `cmake --build /tmp/rom_clean_build_b59e30f --target neko-top ROM_rugby_ball_diagnostics -j4`
+  — PASS; all diagnostic executables rebuilt.
+- Objective-weight/duplicate-instance diagnostic — PASS; raw objective values
+  and weighted total unchanged.
+- Basis-transform contract diagnostic — PASS; JVP/VJP error `3.4694e-18`,
+  separate-module extension error `6.9389e-18`.
+
+This reduces direct state exposure but still provides diagnostic owners mutable
+access to basis internals. Remaining public problem state and the large
+optimizer step are open.

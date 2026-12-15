@@ -6,6 +6,7 @@
 !! the MMA update, the objective weights, or candidate acceptance.
 module rom_diagnostic_audit
   use rom_problem, only: rom_problem_t, rom_optimizer_policy_t
+  use rom_basis, only: rom_basis_t
   use design, only: design_t
   use mma, only: mma_t
   use num_types, only: rp
@@ -79,7 +80,7 @@ contains
        mma_asyincr, mma_asydecr, mma_move_limit, mma_xmin, mma_xmax)
     class(rom_diagnostic_audit_t), intent(inout) :: this
     character(len=*), intent(in) :: directory
-    type(rom_problem_t), intent(in) :: rom
+    type(rom_problem_t), target, intent(inout) :: rom
     type(mma_t), intent(in) :: mma
     integer, intent(in) :: outer_max_iterations, inner_iterations
     real(kind=rp), intent(in) :: solver_tolerance, validation_tolerance
@@ -90,8 +91,10 @@ contains
     integer :: ios, unit
     character(len=:), allocatable :: source_revision, source_dirty
     type(rom_optimizer_policy_t) :: rom_policy
+    type(rom_basis_t), pointer :: basis
 
     call this%free()
+    basis => rom%basis_owner()
     this%enabled = .true.
     this%initialized = .true.
     this%directory = trim(directory)
@@ -99,9 +102,9 @@ contains
     this%n_local = rom%weights%size()
     this%n_constraints = 1
     this%rank_count = pe_size
-    this%trial_rank = rom%basis%n_modes
-    this%test_rank = rom%basis%test_rank()
-    this%enriched_rank = rom%basis%get_enriched_adjoint_rank()
+    this%trial_rank = basis%n_modes
+    this%test_rank = basis%test_rank()
+    this%enriched_rank = basis%get_enriched_adjoint_rank()
     call rom%get_optimizer_policy(rom_policy)
     call rom%get_time_grid(this%time_start,this%time_end,this%dt,this%n_steps)
     this%formulation = trim(rom_policy%formulation)
@@ -143,17 +146,17 @@ contains
             trim(rom_policy%formulation), '",'
        write(unit, '(A,A,A)') '  "sensitivity_source": "', &
             trim(rom_policy%sensitivity_source), '",'
-       write(unit, '(A,I0,A)') '  "trial_basis_rank": ', rom%basis%n_modes, ','
-       write(unit, '(A,I0,A)') '  "test_basis_rank": ', rom%basis%test_rank(), ','
+       write(unit, '(A,I0,A)') '  "trial_basis_rank": ', basis%n_modes, ','
+       write(unit, '(A,I0,A)') '  "test_basis_rank": ', basis%test_rank(), ','
        write(unit, '(A,I0,A)') '  "enriched_adjoint_rank": ', &
-            rom%basis%get_enriched_adjoint_rank(), ','
+            basis%get_enriched_adjoint_rank(), ','
        write(unit, '(A,ES24.16,A)') '  "time_start": ', this%time_start, ','
        write(unit, '(A,ES24.16,A)') '  "time_end": ', this%time_end, ','
        write(unit, '(A,ES24.16,A)') '  "dt": ', this%dt, ','
        write(unit, '(A,I0,A)') '  "n_steps": ', this%n_steps, ','
        write(unit, '(A,I0,A)') '  "substeps": ', rom_policy%substeps, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
-            rom%basis%scalar_metric_weight, ','
+            basis%scalar_metric_weight, ','
        write(unit, '(A,I0,A)') '  "outer_max_iterations": ', &
             this%outer_max_iterations, ','
        write(unit, '(A,I0,A)') '  "inner_iterations": ', this%inner_iterations, ','

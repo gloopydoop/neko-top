@@ -17,6 +17,7 @@ program vector_potential_rom_directional_diagnostic
   use brinkman_design, only: brinkman_design_t
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_basis, only: rom_basis_t
   use rom_problem, only: rom_optimizer_policy_t
   use field, only: field_t
   use operators, only: div
@@ -38,7 +39,8 @@ program vector_potential_rom_directional_diagnostic
   real(kind=rp), parameter :: objective_tol = 2.0e-5_rp
   type(simulation_t) :: simulation
   type(problem_t) :: problem
-  type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_t), target :: optimizer
+  type(rom_basis_t), pointer :: basis_owner
   type(rom_optimizer_policy_t) :: rom_policy
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
@@ -145,6 +147,7 @@ program vector_potential_rom_directional_diagnostic
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
+  basis_owner => optimizer%rom_problem%basis_owner()
   time_start = real(simulation%neko_case%time%start_time, rp)
   time_end = real(simulation%neko_case%time%end_time, rp)
   dt = real(simulation%neko_case%time%dt, rp)
@@ -155,8 +158,8 @@ program vector_potential_rom_directional_diagnostic
   if (rom_policy%basis_transform /= 'vector_potential' .or. &
        .not. rom_policy%differentiate_basis .or. &
        rom_policy%sensitivity_source /= 'exact_galerkin' .or. &
-       optimizer%rom_problem%basis%basis_forward /= 'forward' .or. &
-       optimizer%rom_problem%basis%basis_adjoint /= 'forward' .or. &
+       basis_owner%basis_forward /= 'forward' .or. &
+       basis_owner%basis_adjoint /= 'forward' .or. &
        abs(rom_policy%basis_transform_tau-1.0_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('Vector-potential diagnostic did not select exact differentiation')
@@ -239,10 +242,10 @@ program vector_potential_rom_directional_diagnostic
   deallocate(final_state)
   if (.not. all(ieee_is_finite(objective_gradient%x))) &
        call neko_error('Nonfinite ROM objective gradient at interior design')
-  reference_mode => optimizer%rom_problem%basis%reference_trial_mode(1)
+  reference_mode => basis_owner%reference_trial_mode(1)
   reference_divergence_ratio = mode_divergence_ratio(reference_mode)
   nullify(reference_mode)
-  select type (transform => optimizer%rom_problem%basis%transformer)
+  select type (transform => basis_owner%transformer)
   type is (rom_vector_potential_basis_transform_t)
      poisson_true_residual = maxval(transform%potential%solve_true_residual)
   class default
@@ -283,10 +286,10 @@ program vector_potential_rom_directional_diagnostic
      deallocate(final_state)
      call get_mapped_design(design, mapped_plus)
      do c = 1, 3
-        mode_plus(:,c) = optimizer%rom_problem%basis%velocity_modes(c,1)%x
+        mode_plus(:,c) = basis_owner%velocity_modes(c,1)%x
      end do
      plus_divergence_ratio = mode_divergence_ratio( &
-          optimizer%rom_problem%basis%velocity_modes(:,1))
+          basis_owner%velocity_modes(:,1))
 
      call design%update_design(xminus)
      call optimizer%evaluate_fixed_basis(design, objective_minus, &
@@ -297,11 +300,11 @@ program vector_potential_rom_directional_diagnostic
      deallocate(final_state)
      call get_mapped_design(design, mapped_minus)
      do c = 1, 3
-        mode_minus(:,c) = optimizer%rom_problem%basis%velocity_modes(c,1)%x
+        mode_minus(:,c) = basis_owner%velocity_modes(c,1)%x
         mode_fd(c)%x = (mode_plus(:,c)-mode_minus(:,c))/(2.0_rp*epsilons(k))
      end do
      minus_divergence_ratio = mode_divergence_ratio( &
-          optimizer%rom_problem%basis%velocity_modes(:,1))
+          basis_owner%velocity_modes(:,1))
      fd = (objective_plus-objective_minus)/(2.0_rp*epsilons(k))
 
      ! Local B check: d(R A)/d(direction) is obtained by applying the stored
@@ -309,11 +312,11 @@ program vector_potential_rom_directional_diagnostic
      ! feasible design direction and R=D0/D.
      do i = 1, design%size()
         ratio_direction%x(i) = -tau * &
-             optimizer%rom_problem%basis%transformer%reference_D%x(i) / &
+             basis_owner%transformer%reference_D%x(i) / &
              (1.0_rp + tau*mapped0%x(i))**2 * &
              (mapped_plus%x(i)-mapped_minus%x(i))/(2.0_rp*epsilons(k))
      end do
-     select type (transform => optimizer%rom_problem%basis%transformer)
+     select type (transform => basis_owner%transformer)
      type is (rom_vector_potential_basis_transform_t)
         mode_map = transform%forward_map(1)
         call transform%potential%apply(mode_map, ratio_direction, mode_tangent)
@@ -389,10 +392,10 @@ contains
     local_err = 0.0_rp
     local_ref = 0.0_rp
     do mode_index = 1, n_modes
-       reference_mode => opt%rom_problem%basis%reference_trial_mode(mode_index)
+       reference_mode => basis_owner%reference_trial_mode(mode_index)
        do comp = 1, 3
           local_err = local_err + sum(( &
-               opt%rom_problem%basis%velocity_modes(comp,mode_index)%x - &
+               basis_owner%velocity_modes(comp,mode_index)%x - &
                reference_mode(comp)%x)**2)
           local_ref = local_ref + sum(reference_mode(comp)%x**2)
        end do
@@ -417,7 +420,7 @@ contains
                cos(0.237_rp*real(point+17*comp,rp))
        end do
     end do
-    select type (transform => opt%rom_problem%basis%transformer)
+    select type (transform => basis_owner%transformer)
     type is (rom_vector_potential_basis_transform_t)
        potential_index = transform%forward_map(1)
        call transform%potential%apply(potential_index, factor, correction)

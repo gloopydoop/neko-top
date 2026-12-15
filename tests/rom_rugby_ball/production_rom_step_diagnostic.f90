@@ -5,6 +5,7 @@ program production_rom_step_diagnostic
   use design, only: design_t, design_factory
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_basis, only: rom_basis_t
   use rom_basis_projection, only: rom_project_basis
   use fluid_pnpn, only: fluid_pnpn_t
   use file, only: file_t
@@ -25,7 +26,8 @@ program production_rom_step_diagnostic
 
   type(simulation_t) :: simulation
   type(problem_t) :: problem
-  type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_t), target :: optimizer
+  type(rom_basis_t), pointer :: basis_owner
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
   type(file_t) :: modes_file
@@ -91,11 +93,12 @@ program production_rom_step_diagnostic
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
+  basis_owner => optimizer%rom_problem%basis_owner()
   call optimizer%set_output_enabled(engineering_mode)
   if (.not. engineering_mode) optimizer%inner_iterations = 1
-  optimizer%rom_problem%basis%rank_forward = 1
-  optimizer%rom_problem%basis%rank_adjoint = 1
-  optimizer%rom_problem%basis%rank_enriched = 2
+  basis_owner%rank_forward = 1
+  basis_owner%rank_adjoint = 1
+  basis_owner%rank_enriched = 2
   time_start = real(simulation%neko_case%time%start_time, rp)
   ! Engineering mode exercises the real reduced forward/adjoint, MMA,
   ! full-order refresh, objective and sensitivity path on an explicitly
@@ -118,9 +121,9 @@ program production_rom_step_diagnostic
 
   n = fluid%u%dof%size()
   if (trim(basis_source) == 'manufactured') then
-     optimizer%rom_problem%basis%rank_forward = 2
-     optimizer%rom_problem%basis%rank_adjoint = 2
-     optimizer%rom_problem%basis%rank_enriched = 4
+     basis_owner%rank_forward = 2
+     basis_owner%rank_adjoint = 2
+     basis_owner%rank_enriched = 4
      r = 2
      allocate(basis(3*n, r))
      call build_manufactured_basis(fluid, basis, n)

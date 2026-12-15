@@ -11,11 +11,13 @@ program rom_objective_weight_diagnostic
        functional_window_contains_mixed, functional_window_measure
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t
+  use rom_basis, only: rom_basis_t
   use rom_objective_list, only: rom_objective_list_t
   use utils, only: neko_error
   implicit none
 
   type(rom_problem_t), target :: problem
+  type(rom_basis_t), pointer :: basis
   type(rom_objective_list_t), pointer :: objective_list
   type(rom_evaluation_result_t) :: evaluation
   type(objective_rom_definition_t) :: definitions(5)
@@ -39,6 +41,7 @@ program rom_objective_weight_diagnostic
 
   call neko_init()
   objective_list => problem%objective_functions()
+  basis => problem%basis_owner()
 
   dt = 0.5_rp
   tolerance = 1.0e-6_rp*dt
@@ -95,8 +98,8 @@ program rom_objective_weight_diagnostic
        call neko_error('repeated ROM objective identity ignored its mask or time window')
 
   call problem%trajectory%init(2, n_steps, problem%rom%revision, &
-       problem%basis%active_value_revision, time_start, dt, &
-       basis_storage_revision=problem%basis%active_storage_revision)
+       basis%active_value_revision, time_start, dt, &
+       basis_storage_revision=basis%active_storage_revision)
   problem%trajectory%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
        0.7_rp, 0.3_rp], [2, 3])
   call problem%running_gradient%init(2, 2)
@@ -112,14 +115,14 @@ program rom_objective_weight_diagnostic
   call objective_list%set_prepared_mask(5,duplicate_mask,0.6_rp)
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
-  allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
+  allocate(basis%velocity_modes(3,2), basis%test_velocity_modes(3,2))
   do i = 1, 3
      call problem%lift%velocity_vectors(i)%init(2); problem%lift%velocity_vectors(i)%x = 0.0_rp
      do j = 1, 2
-        call problem%basis%velocity_modes(i,j)%init(2)
-        call problem%basis%test_velocity_modes(i,j)%init(2)
-        problem%basis%velocity_modes(i,j)%x = 0.1_rp * real(i+j, rp)
-        problem%basis%test_velocity_modes(i,j)%x = problem%basis%velocity_modes(i,j)%x
+        call basis%velocity_modes(i,j)%init(2)
+        call basis%test_velocity_modes(i,j)%init(2)
+        basis%velocity_modes(i,j)%x = 0.1_rp * real(i+j, rp)
+        basis%test_velocity_modes(i,j)%x = basis%velocity_modes(i,j)%x
      end do
   end do
 
@@ -227,12 +230,12 @@ program rom_objective_weight_diagnostic
   ! Exercise the actual polymorphic list accumulation for two independent
   ! viscous instances with different masks and time windows. Compare the
   ! combined cotangent with the sum of each instance evaluated alone.
-  allocate(problem%basis%velocity_gradients(3,2,3))
+  allocate(basis%velocity_gradients(3,2,3))
   do i = 1,3
      do j = 1,2
         do c = 1,3
-           call problem%basis%velocity_gradients(i,j,c)%init(2)
-           problem%basis%velocity_gradients(i,j,c)%x = &
+           call basis%velocity_gradients(i,j,c)%init(2)
+           basis%velocity_gradients(i,j,c)%x = &
                 [0.07_rp*real(i+j+c,rp),-0.03_rp*real(2*i+j+c,rp)]
         end do
      end do
@@ -359,7 +362,7 @@ contains
        end do
     end do
     call objective_list%accumulate_adaptive_basis_cotangent( &
-         problem%basis,problem%lift,cotangent_chi,cotangent_mode_values, &
+         basis,problem%lift,cotangent_chi,cotangent_mode_values, &
          cotangent_mode_gradients,cotangent_product,cotangent_product_two)
     do i = 1,2
        do c = 1,3
