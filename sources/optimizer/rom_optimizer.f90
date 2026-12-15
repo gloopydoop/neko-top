@@ -1070,6 +1070,13 @@ contains
             call constraints%copy_from(HOST_TO_DEVICE,sync=.true.)
     else
        call problem%evaluate_constraints(design,constraints,constraint_gradient)
+       ! Native constraint objects provide the derivative through their
+       ! Neko-TOP design mapping. Match mma_optimizer's final Brinkman
+       ! quadrature projection before passing this Jacobian to MMA.
+       select type (des => design)
+       type is (brinkman_design_t)
+          call des%project_sensitivity(constraint_gradient)
+       end select
     end if
 
     started = real(MPI_WTIME(),rp)

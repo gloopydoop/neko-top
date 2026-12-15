@@ -5066,3 +5066,29 @@ records were compared. The full CASE and environment are preserved under
 This supports source-frozen parity for the common reference and first update
 on this short engineering fixture. It does not cover later MMA iterations or
 broader scientific admissibility.
+
+## Native design-only constraint sensitivity mapping (2026-12-15)
+
+The ROM candidate workflow previously evaluated native Neko-TOP constraint
+objects but passed their Brinkman Jacobian directly to MMA without the final
+`brinkman_design_t%project_sensitivity` operation used by `mma_optimizer` and
+by the FOM candidate sensitivity path. `rom_optimizer_evaluate_rom_state` now
+applies that same projection after `problem%evaluate_constraints`; the native
+constraint list still owns value evaluation and design-map derivatives.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini -j4` — PASS (CPU).
+- A one-inner-iteration, 0.05-second mini CASE with the existing native volume
+  constraint (`mask_name=optimization_domain`, `limit=0.01`, `is_max=false`)
+  completed through 2 Python + 2 Neko ranks with four `Normal end.` markers and
+  control `STOP`; isolated output is
+  `/tmp/rom_native_constraint_projected_mpmd/`.
+- The initial constraint residual is `-4.9322267e-2`; predicted and FOM
+  candidate residuals match exactly (`-4.5344459e-2`). The normalized
+  constraint-gradient discrepancy is exactly `0`, confirming the same mapped
+  Jacobian is used in the ROM and FOM candidate paths.
+- This short CASE's objective and objective-gradient errors are `2.18e-2` and
+  `1.42e-1`, so the overall ROM validation fails. The candidate is retained
+  under the configured policy. This is evidence for constraint reuse/mapping,
+  not a scientific validation pass. Two earlier temporary runs used infeasible
+  minimum-volume limits and stopped at the expected native feasibility check;
+  they were not treated as passing runs.
