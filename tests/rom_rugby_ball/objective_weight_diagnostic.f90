@@ -18,13 +18,15 @@ program rom_objective_weight_diagnostic
   type(rom_problem_t), target :: problem
   type(rom_objective_list_t), pointer :: objective_list
   type(rom_evaluation_result_t) :: evaluation
-  type(objective_rom_definition_t) :: definitions(4)
+  type(objective_rom_definition_t) :: definitions(5)
   type(vector_t) :: density, duplicate_mask
   type(vector_t), allocatable :: cotangent_mode_values(:,:)
   type(vector_t), allocatable :: cotangent_mode_gradients(:,:,:)
   type(vector_t) :: cotangent_chi, cotangent_product, cotangent_product_two
-  character(len=80) :: objective_headers(8)
-  real(kind=rp) :: objective_log(8)
+  real(kind=rp), allocatable :: both_direct_density(:), first_direct_density(:)
+  real(kind=rp), allocatable :: second_direct_density(:)
+  character(len=80) :: objective_headers(10)
+  real(kind=rp) :: objective_log(10)
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
   real(kind=rp), allocatable :: both_cotangent(:,:,:,:), first_cotangent(:,:,:,:)
@@ -76,11 +78,16 @@ program rom_objective_weight_diagnostic
   definitions(4)%weight = 0.0_rp
   definitions(4)%mask_name = 'local_zone'
   definitions(4)%start_time = 0.0_dp; definitions(4)%end_time = 0.5_dp
+  definitions(5)%supported = .true.; definitions(5)%kind = 'brinkman_dissipation'
+  definitions(5)%weight = 0.0_rp
+  definitions(5)%mask_name = 'local_zone'
+  definitions(5)%start_time = 0.0_dp; definitions(5)%end_time = 0.5_dp
   call objective_list%configure_definitions(definitions)
   call objective_list%set_window(1,0.0_rp,1.0_rp)
   call objective_list%set_window(2,0.0_rp,1.0_rp)
   call objective_list%set_window(3,0.0_rp,1.0_rp)
   call objective_list%set_window(4,0.0_rp,0.5_rp)
+  call objective_list%set_window(5,0.0_rp,0.5_rp)
   if (.not. objective_list%matches_definition(1,definitions(1)) .or. &
        .not. objective_list%matches_definition(4,definitions(4)) .or. &
        objective_list%matches_definition(1,definitions(4)) .or. &
@@ -102,6 +109,7 @@ program rom_objective_weight_diagnostic
   call objective_list%set_prepared_mask(3,problem%weights,2.0_rp)
   call duplicate_mask%init(2); duplicate_mask%x = [0.2_rp,0.9_rp]
   call objective_list%set_prepared_mask(4,duplicate_mask,0.6_rp)
+  call objective_list%set_prepared_mask(5,duplicate_mask,0.6_rp)
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
@@ -126,6 +134,9 @@ program rom_objective_weight_diagnostic
        0.4_rp,[-0.1_rp,0.25_rp],reshape([0.8_rp,-0.02_rp,-0.02_rp,0.6_rp],[2,2]))
   call objective_list%set_quadratic_terms(4, &
        1.1_rp,[0.3_rp,0.1_rp],reshape([0.4_rp,0.03_rp,0.03_rp,0.7_rp],[2,2]))
+  call objective_list%set_quadratic_terms(5, &
+       0.9_rp,[0.1_rp,-0.15_rp], &
+       reshape([0.6_rp,0.02_rp,0.02_rp,0.3_rp],[2,2]))
 
   ! All three objectives are configured, but all have zero optimization
   ! weight.  Raw physical values must still be accumulated and the weighted
@@ -135,7 +146,8 @@ program rom_objective_weight_diagnostic
   call problem%get_evaluation_result(evaluation)
   raw_v = evaluation%objective_values%get('viscous_dissipation') + &
        evaluation%objective_values%get('viscous_dissipation [4]')
-  raw_b = evaluation%objective_values%get('brinkman_dissipation')
+  raw_b = evaluation%objective_values%get('brinkman_dissipation') + &
+       evaluation%objective_values%get('brinkman_dissipation [5]')
   raw_s = evaluation%objective_values%get('scalar_mixing')
   if (min(raw_v, raw_b, raw_s) <= 0.0_rp) call neko_error( &
        'zero-weight objective did not retain a raw physical value')
@@ -198,7 +210,8 @@ program rom_objective_weight_diagnostic
 
   if (abs(evaluation%objective_values%get('viscous_dissipation') + &
        evaluation%objective_values%get('viscous_dissipation [4]') - raw_v) > 1.0e-14_rp .or. &
-       abs(evaluation%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_values%get('brinkman_dissipation') + &
+       evaluation%objective_values%get('brinkman_dissipation [5]') - raw_b) > 1.0e-14_rp .or. &
        abs(evaluation%objective_values%get('scalar_mixing') - raw_s) > 1.0e-14_rp) call neko_error( &
        'raw ROM objective accumulator was retained across evaluations')
 
@@ -252,6 +265,15 @@ program rom_objective_weight_diagnostic
        maxval(abs(second_cotangent)) <= 1.0e-12_rp .or. &
        maxval(abs(first_cotangent-second_cotangent)) <= 1.0e-10_rp) &
        call neko_error('duplicate objective basis cotangents lost independent weights, masks, or windows')
+  allocate(both_direct_density(2),first_direct_density(2),second_direct_density(2))
+  call capture_duplicate_direct_density(2.0_rp,5.0_rp,both_direct_density)
+  call capture_duplicate_direct_density(2.0_rp,0.0_rp,first_direct_density)
+  call capture_duplicate_direct_density(0.0_rp,5.0_rp,second_direct_density)
+  if (maxval(abs(both_direct_density-first_direct_density-second_direct_density)) > &
+       1.0e-12_rp .or. maxval(abs(first_direct_density)) <= 1.0e-12_rp .or. &
+       maxval(abs(second_direct_density)) <= 1.0e-12_rp .or. &
+       maxval(abs(first_direct_density-second_direct_density)) <= 1.0e-10_rp) &
+       call neko_error('duplicate direct-design objective sensitivities lost instance-specific data')
   call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
   call objective_list%set_weight(1,2.0_rp)
   call objective_list%set_weight(4,5.0_rp)
@@ -296,6 +318,7 @@ program rom_objective_weight_diagnostic
   end do
   deallocate(cotangent_mode_values,cotangent_mode_gradients)
   deallocate(both_cotangent,first_cotangent,second_cotangent)
+  deallocate(both_direct_density,first_direct_density,second_direct_density)
   call neko_finalize()
 
 contains
@@ -346,5 +369,16 @@ contains
        end do
     end do
   end subroutine capture_duplicate_cotangent
+
+  subroutine capture_duplicate_direct_density(first_weight, second_weight, values)
+    real(kind=rp), intent(in) :: first_weight, second_weight
+    real(kind=rp), intent(out) :: values(2)
+    call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
+    call objective_list%set_weight(2,first_weight)
+    call objective_list%set_weight(5,second_weight)
+    call problem%compute_objectives(objective)
+    call problem%compute_density(density)
+    values = density%x
+  end subroutine capture_duplicate_direct_density
 
 end program rom_objective_weight_diagnostic
