@@ -6523,6 +6523,8 @@ with independent per-instance log values and weights.
   instances retain separate weights, masks, windows, and quadratic data.
 - Rebuilt `ROM_rugby_ball_objective_weight_diagnostic` in the fresh Release
   build at `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b` — PASS.
+- Rebuilt the complete `ROM_rugby_ball_diagnostics` target in the same build
+  tree — PASS.
 - Ran the diagnostic with `OMP_NUM_THREADS=1` — PASS. All centered finite
   differences matched the summed running/terminal state gradients within
   `2e-8 * max(1, |gradient|)`; existing raw objective values remain
