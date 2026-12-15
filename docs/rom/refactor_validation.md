@@ -6124,3 +6124,27 @@ direct access to these problem components.
 Making the model component private initially exposed a default-kind mismatch in
 the new revision accessor. The accessor now preserves `integer(i8)`, matching
 `rom_model_t%revision`; the final rebuild and runtime diagnostic passed.
+
+## Fresh clean build at source `70ed5fd` and MPMD environment check
+
+Configured and built a detached worktree from the committed source so the
+ignored example executable in the shared checkout was not overwritten.
+
+- `cmake --build /tmp/rom_final_build_70ed5fd --target neko-top
+  ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS from an empty build
+  tree; the executable was linked at
+  `/tmp/rom_final_worktree_70ed5fd/examples/ROM_low_Re_mini/neko`.
+- Fresh-tree objective-weight runtime diagnostic — PASS; raw values
+  `1.523875`, `1.206875`, `0.1528500`, weighted total `6.515750`.
+- Fresh-tree basis-transform contract diagnostic — PASS; JVP/VJP error
+  `3.4694e-18`, separate-module implementation error `6.9389e-18`.
+- A temporary ADIOS2 2.11 Python 3.13 wheel plus system OpenMPI `mpi4py`
+  passed the runtime preflight when paired with pySEMTools. It is serial-only,
+  however; its ADIOS constructor rejects the `mpi4py` communicator required by
+  state recovery. The installed MPI-enabled ADIOS2 Python bindings target
+  Python 3.10, where no compatible `mpi4py` is available. Two isolated MPMD
+  attempts therefore stopped before numerical work and were terminated. No
+  dependencies or shared CASE files were changed.
+
+Final-source 2 Python + 2 Neko MPMD comparison remains UNVERIFIED. Earlier
+successful MPMD evidence from `d4f13d8` does not apply to the current source.
