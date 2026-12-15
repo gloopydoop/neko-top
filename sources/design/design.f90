@@ -39,6 +39,7 @@ module design
   use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
+  use field_output, only: field_output_t
   use utils, only: neko_error, filename_suffix
   use comm, only: neko_comm
   use mpi_f08, only: MPI_Allreduce, MPI_INTEGER, MPI_SUM
@@ -115,6 +116,9 @@ module design
      !! provide a filtered or otherwise transformed field.
      procedure, public, pass(this) :: get_mapped_values => &
           design_get_mapped_values
+     !> Bind the design-owned fields written by ROM output streams.
+     procedure, public, pass(this) :: configure_rom_outputs => &
+          design_configure_rom_outputs
 
      !> Apply the design's optimization-metric projection to vector or matrix
      !! sensitivities. The default design metric is the identity.
@@ -279,6 +283,12 @@ contains
     type(vector_t), intent(inout) :: values
     call this%get_values(values)
   end subroutine design_get_mapped_values
+
+  subroutine design_configure_rom_outputs(this, design_output, sensitivity_output)
+    class(design_t), intent(in) :: this
+    type(field_output_t), intent(inout) :: design_output, sensitivity_output
+    call neko_error('ROM design and sensitivity output is not implemented for this design')
+  end subroutine design_configure_rom_outputs
 
   subroutine design_project_sensitivity_vector(this, sensitivity)
     class(design_t), intent(inout) :: this

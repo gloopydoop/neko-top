@@ -5584,3 +5584,16 @@ ownership behind the existing design abstraction.
   because the current Python MPI runtime validation fails before MPMD launch,
   as recorded above. Non-ROM pFUnit regressions are also unavailable because
   pFUnit is not installed.
+
+## Design-owned ROM field-output binding (2026-12-15)
+
+Moved the design/sensitivity field binding operation onto `design_t`, with a
+clear unsupported-design error in its default and the existing Brinkman field
+lists in the Brinkman override. `rom_output_t` now asks the selected design to
+bind those streams and no longer imports or selects `brinkman_design_t`.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_diagnostics -j3` — PASS (CPU).
+- Runtime verification of the full ROM output initialization is UNVERIFIED;
+  the current-source 2+2 MPMD run is blocked before launch by Python runtime
+  validation, as recorded above.

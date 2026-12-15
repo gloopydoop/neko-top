@@ -7,7 +7,6 @@ module rom_output
   use field_output, only: field_output_t
   use field, only: field_wrapper_t
   use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use simulation_m, only: simulation_t
   use comm, only: pe_rank
   use utils, only: mkdir, neko_error
@@ -172,12 +171,7 @@ contains
          path=trim(this%outer_directory)//'/', format='fld')
     call this%sensitivity_output%init('sensitivity', 1, precision=sp, &
          path=trim(this%outer_directory)//'/', format='fld')
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%configure_rom_outputs(this%design_output, this%sensitivity_output)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
+    call design%configure_rom_outputs(this%design_output, this%sensitivity_output)
 
     if (this%write_trajectory_fields) then
        call this%adjoint_velocity(1)%init(simulation%fluid%u%dof, 'ROM_adj_u')
