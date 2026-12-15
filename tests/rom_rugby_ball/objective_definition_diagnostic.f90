@@ -147,6 +147,7 @@ program rom_objective_definition_diagnostic
   saved_constraint_sensitivities = constraint_sensitivities%x
 
   call rom_problem%init_from_json(parameters,fom_problem)
+  call rom_problem%sync_objective_weights(fom_problem)
   if (rom_problem%objectives%size() /= n_objectives) &
        call neko_error('ROM objective count differs from initialized FOM list')
   if (rom_problem%objectives%get_log_size() < 2*n_objectives) &

@@ -34,6 +34,11 @@ FOM objectives are interleaved with ROM-supported objectives.
 - `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; four independent objective instances retain their own windows, masks, and values.
 - `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS; native objective adapter initialization and mapped constraint pairing (`7.53e-8` absolute error).
 
+The objective-definition diagnostic now explicitly invokes ROM weight
+synchronization against its initialized FOM problem, and was rerun successfully.
+Its fixture contains three non-auxiliary objectives, so it covers the refresh
+operation but does not exercise an auxiliary objective interleaved in the list.
+
 The native CASE has no interleaved auxiliary objective, so runtime verification
 of that specific continuation ordering remains open. No continuation values
 or objective mathematics were changed.
