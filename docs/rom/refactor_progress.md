@@ -75,3 +75,5 @@ device; record exact commands, hardware/toolchain, results, and any unverified
 items in `refactor_validation.md`. Do not claim GPU support based only on
 compilation or CPU results. Continue the other open §16/§17 acceptance items
 after or alongside this verification; the refactor remains incomplete.
+
+| POD–ROM trajectory diagnostics | IMPLEMENTED; partial configuration coverage | Commit `1fdfe8a` adds direct original-POD-to-active-ROM projection, compact output, plotting, metadata, and focused synthetic tests. CUDA E:E enabled/disabled trajectory invariance and offline projection passed; Python tests pass. F:F/F:A probes hit the existing basis-row and objective-warning formatter errors documented in `refactor_validation.md`; F:E and adaptive revisions remain unverified. HIP is unavailable and untested. |

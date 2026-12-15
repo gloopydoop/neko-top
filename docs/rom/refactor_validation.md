@@ -6878,3 +6878,19 @@ outputs are under `/tmp/rom-traj-disabled-20261215` and
 After sourcing `prepare.env`, the repository MPMD helper added the matching
 ADIOS2 library path and the Python runtime preflight passed. Command:
 `set -a; source ./prepare.env; set +a; source scripts/mpmd_run_helpers.sh; mpmd_configure_local_runtime "$PWD"; mpmd_validate_python_runtime "$PWD"; mpmd_validate_neko_adios2`. It selected the configured pySEMTools Python 3.10, imported MPI-enabled ADIOS2 bindings and pySEMTools, and confirmed the linked Neko build includes ADIOS2. A direct validator call without the helper's library-path setup failed to locate `libadios2_core_mpi.so.2.11`; that is not a failure of the configured MPMD path. A new final-source MPMD run has not yet been performed.
+
+## Additional formulation probes (2026-12-15)
+
+An F:F URANS mini-case retry passed Python recovery and then stopped in the
+existing `rom_basis_reader` check with `ROM basis rows do not match local
+velocity fields`; this is not evidence about the diagnostic projection. A
+separate-POD F:A short run stopped in the existing objective-window warning
+formatter (`sources/problem/problem.f90:594`, Fortran `End of record`) because
+the shortened run did not sample the Scalar Mixing objective. Neither
+configuration is marked verified. These probes are under
+`/tmp/rom-traj-FF-retry-20261215` and `/tmp/rom-traj-FA-pod-20261215`.
+
+The URANS diagnostic coefficient writer now creates `rom_output/outer_NNN`
+before writing its optional coefficient CSVs, since that directory may not
+exist when those are the first diagnostic artifacts. This does not alter POD
+processing or the ROM basis.

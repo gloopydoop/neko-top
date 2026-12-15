@@ -1023,12 +1023,14 @@ def main() -> None:
                     )
                 write_time_coefficients(comm, coeffs, header, cfg.write_modes)
                 if cfg.trajectory_diagnostics_enabled:
+                    diagnostic_outer = os.path.join(
+                        "rom_output", f"outer_{outer_design_id:03d}"
+                    )
+                    os.makedirs(diagnostic_outer, exist_ok=True)
                     write_time_coefficients(
                         comm, coeffs, header, False,
-                        file_name=os.path.join(
-                            "rom_output", f"outer_{outer_design_id:03d}",
-                            "forward_pod_coefficients.csv",
-                        ),
+                        file_name=os.path.join(diagnostic_outer,
+                                               "forward_pod_coefficients.csv"),
                     )
                 pod_iteration += 1
                 write_singular_values(
@@ -1131,11 +1133,14 @@ def main() -> None:
                             file_name=f"adjoint_pod_time_coeffs_{output_tag}.csv",
                         )
                         if cfg.trajectory_diagnostics_enabled:
+                            diagnostic_outer = os.path.join(
+                                "rom_output", f"outer_{outer_design_id:03d}"
+                            )
+                            os.makedirs(diagnostic_outer, exist_ok=True)
                             write_time_coefficients(
                                 comm, adjoint_coeffs, adjoint_header, False,
                                 file_name=os.path.join(
-                                    "rom_output", output_tag,
-                                    "adjoint_pod_coefficients.csv",
+                                    diagnostic_outer, "adjoint_pod_coefficients.csv",
                                 ),
                             )
                         write_singular_values(
