@@ -6593,3 +6593,15 @@ with independent per-instance log values and weights.
 - Rebuilt and ran `memory_closure_owner_diagnostic` with
   `ROM_low_Re_mini.case` after relinking — PASS, including closure-free
   auxiliary-storage absence and active memory forward/adjoint checks.
+
+
+## Remove unreferenced Euler adjoint path
+
+- Removed the unused `rom_adjoint_euler` routine and public export. A full
+  `sources` and `tests` search found no call sites; the production time scheme
+  and adjoints use BDF1.
+- Rebuilt `neko-top` and `ROM_rugby_ball_diagnostics` in
+  `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b` — PASS.
+- `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error
+  `1.0598e-12`. `ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS.
+  `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.

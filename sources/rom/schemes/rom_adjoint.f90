@@ -1,4 +1,4 @@
-!> Discrete adjoints for reduced Euler and BDF1 trajectories.
+!> Discrete adjoints for reduced BDF1 trajectories.
 !! Exact forward-space and independent projected recursions share dense solve
 !! and model derivative primitives, while retaining distinct equations.
 module rom_adjoint
@@ -15,7 +15,7 @@ module rom_adjoint
   use utils, only: neko_error
   implicit none
   private
-  public :: rom_adjoint_euler, rom_adjoint_bdf1, rom_adjoint_bdf1_projected, &
+  public :: rom_adjoint_bdf1, rom_adjoint_bdf1_projected, &
        rom_adjoint_bdf1_tensor, rom_adjoint_physical_coefficients, &
        rom_adjoint_output_workspace_t
 
@@ -73,61 +73,6 @@ contains
     call this%coefficients%free()
     if (allocated(this%pivots)) deallocate(this%pivots)
   end subroutine rom_adjoint_output_free
-
-  subroutine rom_adjoint_euler(this, states, dt, &
-       running_state_gradient, terminal_state_gradient, adjoint)
-    class(rom_model_t), intent(in) :: this
-    type(matrix_t), intent(in) :: states, running_state_gradient
-    real(kind=rp), intent(in) :: dt
-    type(vector_t), intent(in) :: terminal_state_gradient
-    type(matrix_t), intent(inout) :: adjoint
-    type(vector_t), pointer :: state, running, terminal, next_adjoint, current_adjoint
-    type(matrix_t), pointer :: jacobian, transition
-    integer :: state_index, running_index, terminal_index, next_index, current_index
-    integer :: jacobian_index, transition_index
-    integer :: n_steps, step, i
-
-    n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. &
-         running_state_gradient%get_nrows() /= this%n_state .or. &
-         running_state_gradient%get_ncols() /= n_steps .or. &
-         terminal_state_gradient%size() /= this%n_state) then
-       error stop 'ROM adjoint state size mismatch'
-    end if
-    if (any(adjoint%get_dims() /= [this%n_state, n_steps + 1])) &
-         call adjoint%init(this%n_state, n_steps + 1)
-    call neko_scratch_registry%request_vector(state, state_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(running, running_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(next_adjoint, next_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(current_adjoint, current_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(terminal, terminal_index, this%n_state, .true.)
-    terminal%x = terminal_state_gradient%x
-    adjoint%x(:,n_steps+1) = terminal%x
-    if (any(.not. ieee_is_finite(adjoint%x(:,n_steps+1)))) then
-       error stop 'non-finite ROM adjoint terminal state'
-    end if
-    call neko_scratch_registry%request_matrix(jacobian, jacobian_index, &
-         this%n_state, this%n_state, .true.)
-    call neko_scratch_registry%request_matrix(transition, transition_index, &
-         this%n_state, this%n_state, .true.)
-    do step = n_steps, 1, -1
-       state%x = states%x(:,step)
-       next_adjoint%x = adjoint%x(:,step+1)
-       running%x = running_state_gradient%x(:,step)
-       call this%jacobian_state(state, jacobian)
-       transition%x = dt * jacobian%x
-       do i = 1, this%n_state
-          transition%x(i,i) = transition%x(i,i) + 1.0_rp
-       end do
-       current_adjoint%x = matmul(transpose(transition%x), next_adjoint%x) + dt * running%x
-       adjoint%x(:,step) = current_adjoint%x
-    end do
-    call neko_scratch_registry%relinquish_vector([state_index, running_index, &
-         terminal_index, next_index, current_index])
-    call neko_scratch_registry%relinquish_matrix([jacobian_index, transition_index])
-    nullify(state); nullify(running); nullify(terminal); nullify(next_adjoint)
-    nullify(current_adjoint); nullify(jacobian); nullify(transition)
-  end subroutine rom_adjoint_euler
 
   !> Discrete adjoint of the first-order Neko Pn/Pn BDF1 map.
   !! P4A keeps this exact recursion at the existing P4B interface boundary;
