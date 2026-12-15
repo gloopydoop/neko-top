@@ -6146,5 +6146,45 @@ ignored example executable in the shared checkout was not overwritten.
   attempts therefore stopped before numerical work and were terminated. No
   dependencies or shared CASE files were changed.
 
-Final-source 2 Python + 2 Neko MPMD comparison remains UNVERIFIED. Earlier
-successful MPMD evidence from `d4f13d8` does not apply to the current source.
+At the time of this entry, final-source 2 Python + 2 Neko MPMD remained
+UNVERIFIED. The runtime gap was resolved by building an isolated MPI-enabled
+ADIOS2 Python binding and selecting the parallel HDF5 wrapper; results follow.
+
+## Fresh clean parallel-HDF5 build and final-source CPU MPMD (source `70ed5fd`)
+
+Rebuilt the committed source in an empty detached worktree. The first
+configuration found serial system HDF5; a short MPMD run reached the
+optimizer's HDF5 checkpoint guard and exited before optimization. Reconfigured
+a second empty build tree to use the linked parallel HDF5 2.0.0 install
+(`HDF5_ROOT` and its `h5fc` wrapper), then rebuilt the application and full
+ROM diagnostics aggregate.
+
+- Clean Release build of `neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini`
+  — PASS; source SHA `70ed5fd4a3b15ed2f0c95635d77fe02aa3d99f75`, build tree
+  `/tmp/rom_final_build_hdf5_70ed5fd`.
+- Fresh objective-weight diagnostic — PASS; raw values
+  `1.523875`, `1.206875`, `0.1528500`, weighted total `6.515750`.
+- Fresh test-only objective polymorphism — PASS.
+- Fresh basis transformation contract — PASS; JVP/VJP error
+  `3.4694e-18`, separate-module implementation error `6.9389e-18`.
+- Fresh operator-cache revision diagnostic — PASS; equal-space ownership and
+  projected-cache revision checks passed.
+- Fresh CASE-backed objective-definition/design-constraint diagnostic — PASS;
+  three FOM definitions, mapped constraint pairing error `7.53226246e-8`.
+- Fresh exact reduced BDF1 adjoint — PASS; FD relative error `1.0598e-12`.
+- Fresh rectangular sensitivity-correlation diagnostic — PASS (`r=2`, `e=3`,
+  three steps).
+- Fresh test-only closure-list diagnostic with `ROM_low_Re_mini.case` — PASS.
+- Fresh 2 Python + 2 Neko CPU MPMD on the 0.05-second mini case — PASS:
+  four Neko `Normal end.` markers, one control `STOP`, and both Neko control
+  ranks finalized. Artifacts: `/tmp/rom_final_mpmd_hdf5.SdkRFR/`.
+- Compared `optimization_data.csv` against the matching current-source fixture
+  `/tmp/rom_clean_final_mpmd_20261215/`: all non-timing numerical fields match
+  within `1e-12`; the only non-numerical mismatch is candidate status
+  (`kept_unvalidated` versus the fixture's `unchecked`). The existing one-iteration
+  optimizer warning/retain-candidate policy remains visible.
+
+The first long production-window (15-second) MPMD attempt was stopped at 5.6%
+because it would have taken substantially longer than the short representative
+case; it is not counted as a run. A separate short run with the serial-HDF5
+binary is also not counted. GPU/HIP/OpenCL execution remains unverified.
