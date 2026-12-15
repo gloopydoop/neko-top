@@ -6301,3 +6301,36 @@ with independent per-instance log values and weights.
   relative error `1.06e-12`; transformation JVP/VJP error `3.47e-18` and
   separate-module dispatch error `6.94e-18`; objective polymorphism passed;
   objective-weight raw values and weighted sum remained unchanged.
+
+## Fresh clean build and current-source duplicate-objective MPMD (HEAD `026c25c`)
+
+- Configured an empty Release tree at `/tmp/rom_current_clean_c698fc3` with
+  linked Neko 1.99.9, JSON-Fortran 9.3.1, ADIOS2 2.11.0, parallel HDF5 2.0.0,
+  and OpenMPI. The command completed successfully with the Python MPMD
+  runtime dependency available. `cmake --build
+  /tmp/rom_current_clean_c698fc3 --target neko-top
+  ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS. The separately
+  attached closure-list diagnostic target was then built — PASS.
+- Fresh binaries passed the repeated same-type closure factory/list
+  polymorphism diagnostic, objective polymorphism, objective-weight values
+  (`1.523875`, `1.206875`, `0.1528500`, weighted sum `6.515750`), exact BDF1
+  adjoint (relative FD error `1.0598e-12`), and transform contract (JVP/VJP
+  `3.4694e-18`, separate-module dispatch `6.9389e-18`).
+- Relinked the fresh mini executable to `/tmp/rom_current_clean_c698fc3/neko`
+  because this repository's example target writes its executable into the
+  source example directory even with an out-of-tree build. The source-tree
+  ignored executable was restored from the previously isolated
+  `/tmp/rom_current_mpmd_duplicate/neko`; no tracked file was changed.
+- Fresh-binary 2 Python + 2 Neko CPU MPMD with the duplicate-objective CASE
+  completed the FOM, ROM, candidate-validation, and control-finalization
+  paths. Log `/tmp/rom_current_clean_c698fc3_mpmd/mpmd.log` has four
+  `Normal end.` markers and the controller STOP. `optimization_data.csv`
+  contains 23 columns including repeated viscous and Brinkman labels; the
+  one-iteration candidate follows the existing failed-validation retention
+  policy. Comparing the complete CSV row arrays (including both duplicate
+  columns) against `/tmp/rom_current_mpmd_duplicate_2x2_max1/` gives zero
+  difference in all 19 non-timing columns across four records.
+- This confirms CPU behavior for the objective duplicates against a fresh
+  executable. It does not close adaptive mapped-gradient, multi-capability
+  closure, full spatial ownership, device/MPI, or broad baseline-equivalence
+  requirements.
