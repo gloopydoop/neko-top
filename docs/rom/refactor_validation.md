@@ -5509,3 +5509,50 @@ CASEs already use the correct nesting and were left alone.
   examples/URANS_EE_production/URANS_EE_production.case` — PASS; the
   reformatted URANS CASE constructs and dispatches its closure list.
 - `git diff --check` — PASS.
+
+## Closure capability cardinality and non-ROM MMA regression availability (2026-12-15)
+
+Rebuilt and reran `ROM_rugby_ball_closure_list_polymorphism_diagnostic` on
+both `examples/URANS_EE_production/URANS_EE_production.case` and
+`examples/ROM_low_Re_mini/ROM_low_Re_mini.case`; both passed. The test attaches
+a manufactured objective-capable closure through the normal list owner,
+verifies duplicate active specialized capability rejection, and confirms an
+inactive closure does not count toward singleton capability limits. The
+configuration validator also rejects multiple active auxiliary-state,
+time-varying, and objective-contribution capabilities before their singular
+runtime pointers are requested. These checks do not establish composability;
+the current BDF1 and objective paths still support only one of each specialized
+capability.
+
+- `cmake --build build --target ROM_rugby_ball_closure_list_polymorphism_diagnostic -j2` — PASS (CPU).
+- Both case-backed diagnostic invocations above — PASS.
+- Attempted to enable the repository's non-ROM MMA regression target with
+  `cmake -S . -B build -DBUILD_TESTING=ON`; CMake stopped because `PFUNIT` is
+  not installed (`PFUNITConfig.cmake` / `pfunit-config.cmake` unavailable).
+  Restored `BUILD_TESTING=OFF` and reconfigured successfully. The non-ROM MMA
+  regression is UNVERIFIED; no reference files were touched.
+
+## Generic optimizer FOM sensitivity retrieval (2026-12-15)
+
+Removed the optimizer's remaining `select type (brinkman_design_t)` sensitivity
+retrievals. It now obtains the generic Neko-TOP objective sensitivity as the
+identity-design fallback and dispatches through `design_t%get_sensitivity`;
+Brinkman overrides that method with its existing mapped sensitivity. The same
+dispatch supplies the raw diagnostic gradient before metric projection. This
+keeps the existing FOM and mapping operations while removing a concrete design
+class dependency from the optimizer.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_objective_definition_diagnostic
+  ROM_rugby_ball_sensitivity_correlation_diagnostic
+  ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic -j3` — PASS (CPU).
+- Sensitivity-correlation diagnostic — PASS (`r=2`, `e=3`, 3 steps).
+- Reduced BDF1 adjoint finite-difference diagnostic — PASS (relative error
+  `1.0598e-12`).
+- CASE-backed objective-definition/constraint-mapping diagnostic — PASS when
+  launched from `examples/ROM_low_Re_mini` so `box.nmsh` resolves.
+- Fresh 2 Python + 2 Neko MPMD rerun — UNVERIFIED: the system Python lacks
+  `adios2`/`pysemtools`; the available Conda Python has an unusable
+  `mpi4py.MPI` import. The run stopped in the runtime validator before MPI
+  launch. No candidate results were produced. The earlier saved MPMD comparison
+  predates this source change and is not used as verification for it.

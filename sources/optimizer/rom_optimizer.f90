@@ -10,7 +10,6 @@ module rom_optimizer
   use mma, only: mma_t
   use problem, only: problem_t
   use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use constraint, only: constraint_t
   use dummy_constraint, only: dummy_constraint_t
   use simulation_m, only: simulation_t
@@ -542,13 +541,9 @@ contains
     ! this sensitivity is the regularized mean-only objective derivative.
     if (this%inner_iterations == 0 .and. .not. audit_active) then
        call fom_initial_gradient%init(n)
-       select type (des_initial => design)
-       type is (brinkman_design_t)
-          call des_initial%get_sensitivity(fom_initial_gradient)
-          call des_initial%project_sensitivity(fom_initial_gradient)
-       class default
-          call problem%get_objective_sensitivities(fom_initial_gradient)
-       end select
+       call problem%get_objective_sensitivities(fom_initial_gradient)
+       call design%get_sensitivity(fom_initial_gradient)
+       call design%project_sensitivity(fom_initial_gradient)
     end if
 
     call this%rom_problem%get_evaluation_result(evaluation)
@@ -593,16 +588,12 @@ contains
        initial_constraints = fom_initial_constraints%x
        call problem%get_constraint_sensitivities(fom_initial_constraint_raw)
        call matrix_copy(fom_initial_constraint_gradient, fom_initial_constraint_raw)
-       select type (des_initial => design)
-       type is (brinkman_design_t)
-          call des_initial%get_sensitivity(fom_initial_raw)
-          call vector_copy(fom_initial_gradient, fom_initial_raw)
-          call des_initial%project_sensitivity(fom_initial_gradient)
-          call des_initial%project_sensitivity(fom_initial_constraint_gradient)
-       class default
-          call problem%get_objective_sensitivities(fom_initial_gradient)
-          call vector_copy(fom_initial_raw, fom_initial_gradient)
-       end select
+       call problem%get_objective_sensitivities(fom_initial_gradient)
+       call vector_copy(fom_initial_raw, fom_initial_gradient)
+       call design%get_sensitivity(fom_initial_raw)
+       call vector_copy(fom_initial_gradient, fom_initial_raw)
+       call design%project_sensitivity(fom_initial_gradient)
+       call design%project_sensitivity(fom_initial_constraint_gradient)
        call fom_initial_gradient%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_initial_raw%copy_from(DEVICE_TO_HOST, sync=.true.)
        call fom_initial_constraint_gradient%copy_from(DEVICE_TO_HOST, sync=.true.)
@@ -1153,28 +1144,16 @@ contains
     if (this%enable_output) call simulation%write_forward(iteration)
     call problem%compute_sensitivity(design,simulation)
     if (this%enable_output) call simulation%write_adjoint(iteration)
-    select type (des => design)
-    type is (brinkman_design_t)
-       if (audit_active) then
-          if (.not. present(audit_raw_gradient) .or. &
-              .not. present(audit_gradient) .or. &
-              .not. present(audit_raw_constraint_gradient) .or. &
-              .not. present(audit_constraint_gradient)) &
-               call neko_error('missing FOM candidate audit workspaces')
-          call des%get_sensitivity(audit_raw_gradient)
-       end if
-       call des%get_sensitivity(objective_gradient)
-    class default
-       call problem%get_objective_sensitivities(objective_gradient)
-       if (audit_active) then
-          if (.not. present(audit_raw_gradient) .or. &
-              .not. present(audit_gradient) .or. &
-              .not. present(audit_raw_constraint_gradient) .or. &
-              .not. present(audit_constraint_gradient)) &
-               call neko_error('missing FOM candidate audit workspaces')
-          call vector_copy(audit_raw_gradient,objective_gradient)
-       end if
-    end select
+    call problem%get_objective_sensitivities(objective_gradient)
+    call design%get_sensitivity(objective_gradient)
+    if (audit_active) then
+       if (.not. present(audit_raw_gradient) .or. &
+           .not. present(audit_gradient) .or. &
+           .not. present(audit_raw_constraint_gradient) .or. &
+           .not. present(audit_constraint_gradient)) &
+            call neko_error('missing FOM candidate audit workspaces')
+       call vector_copy(audit_raw_gradient,objective_gradient)
+    end if
     call design%project_sensitivity(objective_gradient)
     call problem%get_constraint_sensitivities(constraint_gradient)
     if (audit_active) &
