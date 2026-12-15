@@ -6509,3 +6509,8 @@ with independent per-instance log values and weights.
   baseline run was not started. This comparison is UNVERIFIED, not a numerical
   failure, and does not replace the completed feature MPMD or earlier frozen
   comparisons listed above.
+- A closure-free 0.01 s E:E variant of the same comparison was then run at
+  `/tmp/rom_final_common_short_candidate_aac8eaf/`; it likewise remained at
+  adjoint output setup while consuming CPU and was interrupted after three
+  minutes. It is also UNVERIFIED, not a numerical failure; its baseline run was
+  not started.
