@@ -222,6 +222,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     integer, intent(out) :: auxiliary_count, time_varying_count, objective_count
     integer :: i
+    type(rom_closure_capabilities_t) :: item_capabilities
     auxiliary_count = 0
     time_varying_count = 0
     objective_count = 0
@@ -229,18 +230,13 @@ contains
        do i = 1,size(this%items)
           if (.not. allocated(this%items(i)%instance)) cycle
           if (.not. this%items(i)%instance%is_active()) cycle
-          select type (item => this%items(i)%instance)
-          class is (rom_auxiliary_state_closure_t)
-             auxiliary_count = auxiliary_count+1
-          end select
-          select type (item => this%items(i)%instance)
-          class is (rom_time_varying_closure_t)
-             time_varying_count = time_varying_count+1
-          end select
-          select type (item => this%items(i)%instance)
-          class is (rom_objective_contribution_closure_t)
-             objective_count = objective_count+1
-          end select
+          call this%items(i)%instance%capabilities(item_capabilities)
+          if (item_capabilities%auxiliary_state) &
+               auxiliary_count = auxiliary_count+1
+          if (item_capabilities%time_varying_reference) &
+               time_varying_count = time_varying_count+1
+          if (item_capabilities%objective_contribution) &
+               objective_count = objective_count+1
        end do
     end if
   end subroutine rom_closure_list_count_singleton_capabilities

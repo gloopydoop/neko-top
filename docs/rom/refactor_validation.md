@@ -5876,3 +5876,16 @@ and required problem state in its view.
 The large exporter view is smaller and references cohesive owners, but some
 problem configuration and initial-state data remain in it; full output and
 public-state ownership review remains open.
+
+## Closure cardinality from active capabilities (2026-12-15)
+
+Singleton-composition validation now counts the active instances' declared
+`auxiliary_state`, `time_varying_reference` and `objective_contribution`
+capabilities. It no longer enumerates the corresponding specialized closure
+base classes just to determine whether a composition is supported. Existing
+specialized operation interfaces still dispatch the actual mathematical terms,
+and the current cardinality limits remain unchanged pending multi-instance
+BDF1/adjoint support.
+
+- `cmake --build build --target ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_rugby_ball_diagnostics -j4` — PASS.
+- `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic examples/ROM_low_Re_mini/ROM_low_Re_mini.case` — PASS, including composition of an objective-capable and independent linear closure, rejection of duplicate objective capability, and ignoring inactive instances.
