@@ -6222,3 +6222,13 @@ device-local versus device-global contraction limitation.
   sensitivity accumulators remain public for test seams, the export view is
   still broad, and the optimizer step remains large. The device pairing path
   compiles but has not been run on a device backend.
+- After the owner change, the built current-checkout diagnostics also passed:
+  `ROM_rugby_ball_basis_transform_contract_diagnostic` (JVP/VJP errors
+  `3.4694e-18`, separate-module dispatch error `6.9389e-18`),
+  `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` (relative FD error
+  `1.0598e-12`), `ROM_rugby_ball_objective_polymorphism_diagnostic`, and
+  `ROM_rugby_ball_closure_list_polymorphism_diagnostic` against a temporary
+  copy of `ROM_low_Re_mini.case` and its mesh. The objective weight test was
+  run directly from the current `build` tree as listed above. The aggregate
+  target compiles the remaining diagnostics but does not register them with
+  CTest in this configuration.
