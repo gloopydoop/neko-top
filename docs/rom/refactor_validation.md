@@ -5823,3 +5823,36 @@ still open for a broader ownership refactor.
 - Current two-rank CPU packed-versus-legacy assembly check — PASS; maximum
   relative error `2.06e-16`, within `5e-13`, including rectangular Petrov
   contractions.
+
+## Private objective and closure list components (2026-12-15)
+
+Made the objective and closure list components private on `rom_problem_t` and
+provided two owner-level borrowed accessors for diagnostics that need list
+operations. The objective-definition, objective-weight, production-gradient,
+and URANS reference diagnostics now use those accessors rather than naming the
+problem components. The diagnostic fixture asserts that an omitted closure
+list produces zero runtime instances. Borrowed pointers remain valid only
+while their owning ROM problem is alive; this package does not claim that the
+remaining public basis and numerical work arrays are encapsulated.
+
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic
+  ROM_rugby_ball_objective_weight_diagnostic
+  ROM_rugby_ball_production_rom_gradient_diagnostic
+  ROM_rugby_ball_URANS_FF_reference_diagnostic -j4` — PASS (CPU).
+- `cmake --build build --target ROM_rugby_ball_diagnostics -j4` — PASS; all
+  ROM diagnostic targets compiled against the private owner components.
+- No-argument objective polymorphism, basis-transform contract, time-varying
+  BDF1 closure, and reduced BDF1 adjoint diagnostics — PASS. Duplicate objective
+  dispatch passed; transform JVP/VJP errors were `3.47e-18` and `6.94e-18`;
+  closure gradient FD error was `6.92e-11`; reduced adjoint FD error was
+  `1.06e-12`.
+- From `examples/ROM_low_Re_mini`,
+  `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case`
+  — PASS; three initialized FOM objective definitions and native constraint
+  pairing check passed, and the empty closure-list assertion passed.
+- `../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic`
+  — PASS; independent duplicate viscous objective windows/masks/weights and
+  weighted accumulator checks completed.
+- Runtime checks of the active-closure getter through the full URANS
+  reference diagnostic were not rerun: its paired streamed FOM/POD fixture is
+  unavailable. That diagnostic compiles with the accessor.

@@ -18,6 +18,8 @@ program rom_objective_definition_diagnostic
   use matrix, only: matrix_t
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t
+  use rom_objective_list, only: rom_objective_list_t
+  use rom_closure_list, only: rom_closure_list_t
   use rom_output, only: rom_output_t, rom_output_metadata_t, &
        rom_output_diagnostics_t
   use user, only: user_setup
@@ -28,7 +30,9 @@ program rom_objective_definition_diagnostic
   type(json_file) :: parameters, design_parameters, constraint_parameters
   type(simulation_t) :: simulation
   type(problem_t) :: fom_problem
-  type(rom_problem_t) :: rom_problem
+  type(rom_problem_t), target :: rom_problem
+  type(rom_objective_list_t), pointer :: objective_list
+  type(rom_closure_list_t), pointer :: closure_list
   type(rom_output_t) :: diagnostic_output
   type(rom_output_metadata_t) :: output_metadata
   type(rom_output_diagnostics_t) :: output_diagnostics
@@ -147,19 +151,23 @@ program rom_objective_definition_diagnostic
   saved_constraint_sensitivities = constraint_sensitivities%x
 
   call rom_problem%init_from_json(parameters,fom_problem)
+  objective_list => rom_problem%objective_functions()
+  closure_list => rom_problem%closure_components()
+  if (closure_list%size() /= 0) call neko_error( &
+       'empty CASE closure list created a runtime closure instance')
   call rom_problem%sync_objective_weights(fom_problem)
-  call rom_problem%objectives%validate_fom_log(fom_problem)
-  if (rom_problem%objectives%size() /= n_objectives) &
+  call objective_list%validate_fom_log(fom_problem)
+  if (objective_list%size() /= n_objectives) &
        call neko_error('ROM objective count differs from initialized FOM list')
-  if (rom_problem%objectives%get_log_size() < 2*n_objectives) &
+  if (objective_list%get_log_size() < 2*n_objectives) &
        call neko_error('ROM objective list omitted functional log fields')
   call basis_states%init(2,3)
   basis_states%x = 0.0_rp
-  call rom_problem%objectives%prepare_basis_cotangents( &
+  call objective_list%prepare_basis_cotangents( &
        basis_states,0.0_rp,0.1_rp,2,1.0_rp)
   do i = 1,n_objectives
-     kind = rom_problem%objectives%instance_kind(i)
-     workspace_arrays = rom_problem%objectives%basis_cotangent_workspace_arrays(i)
+     kind = objective_list%instance_kind(i)
+     workspace_arrays = objective_list%basis_cotangent_workspace_arrays(i)
      if (trim(kind) == 'scalar_mixing') then
         if (workspace_arrays /= 0) call neko_error( &
              'scalar objective allocated an unrelated velocity cotangent workspace')
@@ -167,10 +175,10 @@ program rom_objective_definition_diagnostic
         call neko_error('active velocity objective did not own its cotangent moments')
      end if
   end do
-  allocate(log_headers(rom_problem%objectives%get_log_size()), &
-       log_values(rom_problem%objectives%get_log_size()))
-  call rom_problem%objectives%get_log_headers(log_headers)
-  call rom_problem%objectives%get_log_values(log_values)
+  allocate(log_headers(objective_list%get_log_size()), &
+       log_values(objective_list%get_log_size()))
+  call objective_list%get_log_headers(log_headers)
+  call objective_list%get_log_values(log_values)
   if (any(.not. ieee_is_finite(log_values))) &
        call neko_error('ROM objective log returned nonfinite values')
 
@@ -178,11 +186,11 @@ program rom_objective_definition_diagnostic
      call fom_problem%get_rom_objective_definition(i,definition)
      if (.not. definition%supported) call neko_error( &
           'native objective is unsupported by the ROM adapter: '//trim(definition%kind))
-     kind = rom_problem%objectives%instance_kind(i)
+     kind = objective_list%instance_kind(i)
      if (trim(kind) /= trim(definition%kind) .or. &
-          abs(rom_problem%objectives%weight(i)-definition%weight) > &
+          abs(objective_list%weight(i)-definition%weight) > &
           10.0_rp*epsilon(1.0_rp) .or. &
-          abs(rom_problem%objectives%window_start_at(i)- &
+          abs(objective_list%window_start_at(i)- &
           real(definition%start_time,rp)) > 10.0_rp*epsilon(1.0_rp)) &
           call neko_error('ROM adapter differs from initialized FOM objective')
      if (allocated(definition%name)) then
@@ -204,12 +212,12 @@ program rom_objective_definition_diagnostic
 
   ! Weight synchronization must restore the authoritative continuation value.
   do i = 1,n_objectives
-     call rom_problem%objectives%set_weight(i,-real(i,rp))
+     call objective_list%set_weight(i,-real(i,rp))
   end do
   call rom_problem%sync_objective_weights(fom_problem)
   do i = 1,n_objectives
      call fom_problem%get_rom_objective_definition(i,definition)
-     if (rom_problem%objectives%weight(i) /= definition%weight) &
+     if (objective_list%weight(i) /= definition%weight) &
           call neko_error('ROM objective weight sync lost the FOM continuation value')
   end do
 

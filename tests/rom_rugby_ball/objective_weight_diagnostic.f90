@@ -11,10 +11,12 @@ program rom_objective_weight_diagnostic
        functional_window_contains_mixed, functional_window_measure
   use objective, only: objective_rom_definition_t
   use rom_problem, only: rom_problem_t, rom_evaluation_result_t
+  use rom_objective_list, only: rom_objective_list_t
   use utils, only: neko_error
   implicit none
 
-  type(rom_problem_t) :: problem
+  type(rom_problem_t), target :: problem
+  type(rom_objective_list_t), pointer :: objective_list
   type(rom_evaluation_result_t) :: evaluation
   type(objective_rom_definition_t) :: definitions(4)
   type(vector_t) :: density, duplicate_mask
@@ -29,6 +31,7 @@ program rom_objective_weight_diagnostic
   integer :: i, j
 
   call neko_init()
+  objective_list => problem%objective_functions()
 
   dt = 0.5_rp
   tolerance = 1.0e-6_rp*dt
@@ -68,15 +71,15 @@ program rom_objective_weight_diagnostic
   definitions(4)%weight = 0.0_rp
   definitions(4)%mask_name = 'local_zone'
   definitions(4)%start_time = 0.0_dp; definitions(4)%end_time = 0.5_dp
-  call problem%objectives%configure_definitions(definitions)
-  call problem%objectives%set_window(1,0.0_rp,1.0_rp)
-  call problem%objectives%set_window(2,0.0_rp,1.0_rp)
-  call problem%objectives%set_window(3,0.0_rp,1.0_rp)
-  call problem%objectives%set_window(4,0.0_rp,0.5_rp)
-  if (.not. problem%objectives%matches_definition(1,definitions(1)) .or. &
-       .not. problem%objectives%matches_definition(4,definitions(4)) .or. &
-       problem%objectives%matches_definition(1,definitions(4)) .or. &
-       problem%objectives%matches_definition(4,definitions(1))) &
+  call objective_list%configure_definitions(definitions)
+  call objective_list%set_window(1,0.0_rp,1.0_rp)
+  call objective_list%set_window(2,0.0_rp,1.0_rp)
+  call objective_list%set_window(3,0.0_rp,1.0_rp)
+  call objective_list%set_window(4,0.0_rp,0.5_rp)
+  if (.not. objective_list%matches_definition(1,definitions(1)) .or. &
+       .not. objective_list%matches_definition(4,definitions(4)) .or. &
+       objective_list%matches_definition(1,definitions(4)) .or. &
+       objective_list%matches_definition(4,definitions(1))) &
        call neko_error('repeated ROM objective identity ignored its mask or time window')
 
   call problem%trajectory%init(2, n_steps, problem%rom%revision, &
@@ -89,11 +92,11 @@ program rom_objective_weight_diagnostic
   call problem%cost_sum_a%init(2)
   call problem%cost_sum_aa%init(2, 2)
   call problem%weights%init(2); problem%weights%x = 1.0_rp
-  call problem%objectives%set_prepared_mask(1,problem%weights,2.0_rp)
-  call problem%objectives%set_prepared_mask(2,problem%weights,2.0_rp)
-  call problem%objectives%set_prepared_mask(3,problem%weights,2.0_rp)
+  call objective_list%set_prepared_mask(1,problem%weights,2.0_rp)
+  call objective_list%set_prepared_mask(2,problem%weights,2.0_rp)
+  call objective_list%set_prepared_mask(3,problem%weights,2.0_rp)
   call duplicate_mask%init(2); duplicate_mask%x = [0.2_rp,0.9_rp]
-  call problem%objectives%set_prepared_mask(4,duplicate_mask,0.6_rp)
+  call objective_list%set_prepared_mask(4,duplicate_mask,0.6_rp)
   call problem%lambda_sum%init(2); problem%lambda_sum%x = 0.0_rp
   call problem%correlation%init(2, 2); problem%correlation%x = 0.0_rp
   allocate(problem%basis%velocity_modes(3,2), problem%basis%test_velocity_modes(3,2))
@@ -107,16 +110,16 @@ program rom_objective_weight_diagnostic
      end do
   end do
 
-  call problem%objectives%set_quadratic_terms(1, &
+  call objective_list%set_quadratic_terms(1, &
        0.8_rp,[0.2_rp,-0.1_rp],reshape([1.2_rp,0.1_rp,0.1_rp,0.9_rp],[2,2]))
 
-  call problem%objectives%set_quadratic_terms(2, &
+  call objective_list%set_quadratic_terms(2, &
        0.6_rp,[0.15_rp,-0.2_rp], &
        reshape([0.7_rp,0.05_rp,0.05_rp,0.5_rp],[2,2]))
 
-  call problem%objectives%set_quadratic_terms(3, &
+  call objective_list%set_quadratic_terms(3, &
        0.4_rp,[-0.1_rp,0.25_rp],reshape([0.8_rp,-0.02_rp,-0.02_rp,0.6_rp],[2,2]))
-  call problem%objectives%set_quadratic_terms(4, &
+  call objective_list%set_quadratic_terms(4, &
        1.1_rp,[0.3_rp,0.1_rp],reshape([0.4_rp,0.03_rp,0.03_rp,0.7_rp],[2,2]))
 
   ! All three objectives are configured, but all have zero optimization
@@ -179,9 +182,9 @@ program rom_objective_weight_diagnostic
   call problem%get_evaluation_result(evaluation)
   if (abs(evaluation%objective - objective) > 1.0e-14_rp .or. &
        abs(evaluation%objective_values%get('viscous_dissipation') - &
-       problem%objectives%value(1)) > 1.0e-14_rp .or. &
+       objective_list%value(1)) > 1.0e-14_rp .or. &
        abs(evaluation%objective_values%get('viscous_dissipation [4]') - &
-       problem%objectives%value(4)) > 1.0e-14_rp .or. &
+       objective_list%value(4)) > 1.0e-14_rp .or. &
        abs(evaluation%objective_weights%get('viscous_dissipation') - 120.0_rp) > &
        1.0e-14_rp .or. &
        abs(evaluation%objective_weights%get('viscous_dissipation [4]') - &
@@ -197,28 +200,28 @@ program rom_objective_weight_diagnostic
   ! Duplicate instances of one native objective kind retain independent
   ! weights, masks, windows, reduced coefficients, and values.
   call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
-  call problem%objectives%set_weight(1,2.0_rp)
-  call problem%objectives%set_weight(4,5.0_rp)
+  call objective_list%set_weight(1,2.0_rp)
+  call objective_list%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
-  call problem%objectives%prepare_basis_cotangents( &
+  call objective_list%prepare_basis_cotangents( &
        problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
-  call problem%objectives%get_log_headers(objective_headers)
-  call problem%objectives%get_log_values(objective_log)
-  expected = 2.0_rp*problem%objectives%value(1) + &
-       5.0_rp*problem%objectives%value(4)
-  if (problem%objectives%value(1) <= 0.0_rp .or. &
-       problem%objectives%value(4) <= 0.0_rp .or. &
-       abs(problem%objectives%value(1)-problem%objectives%value(4)) < 1.0e-8_rp .or. &
-       abs(problem%objectives%domain(1)-2.0_rp) > 1.0e-14_rp .or. &
-       abs(problem%objectives%domain(4)-0.6_rp) > 1.0e-14_rp .or. &
+  call objective_list%get_log_headers(objective_headers)
+  call objective_list%get_log_values(objective_log)
+  expected = 2.0_rp*objective_list%value(1) + &
+       5.0_rp*objective_list%value(4)
+  if (objective_list%value(1) <= 0.0_rp .or. &
+       objective_list%value(4) <= 0.0_rp .or. &
+       abs(objective_list%value(1)-objective_list%value(4)) < 1.0e-8_rp .or. &
+       abs(objective_list%domain(1)-2.0_rp) > 1.0e-14_rp .or. &
+       abs(objective_list%domain(4)-0.6_rp) > 1.0e-14_rp .or. &
        trim(objective_headers(1)) == trim(objective_headers(7)) .or. &
-       abs(objective_log(1)-problem%objectives%value(1)) > 1.0e-14_rp .or. &
-       abs(objective_log(7)-problem%objectives%value(4)) > 1.0e-14_rp .or. &
+       abs(objective_log(1)-objective_list%value(1)) > 1.0e-14_rp .or. &
+       abs(objective_log(7)-objective_list%value(4)) > 1.0e-14_rp .or. &
        abs(objective_log(8)-5.0_rp) > 1.0e-14_rp .or. &
-       problem%objectives%basis_cotangent_workspace_arrays(1) /= 2 .or. &
-       problem%objectives%basis_cotangent_workspace_arrays(2) /= 2 .or. &
-       problem%objectives%basis_cotangent_workspace_arrays(3) /= 0 .or. &
-       problem%objectives%basis_cotangent_workspace_arrays(4) /= 2 .or. &
+       objective_list%basis_cotangent_workspace_arrays(1) /= 2 .or. &
+       objective_list%basis_cotangent_workspace_arrays(2) /= 2 .or. &
+       objective_list%basis_cotangent_workspace_arrays(3) /= 0 .or. &
+       objective_list%basis_cotangent_workspace_arrays(4) /= 2 .or. &
        abs(objective-expected) > 1.0e-12_rp*max(1.0_rp,abs(expected))) &
        call neko_error('duplicate ROM objectives lost independent data or allocated inactive workspaces')
 
@@ -237,15 +240,15 @@ contains
     real(kind=rp), intent(in) :: viscous, brinkman, scalar
     integer :: i
     character(len=32) :: kind
-    do i = 1,problem%objectives%size()
-       kind = problem%objectives%instance_kind(i)
+    do i = 1,objective_list%size()
+       kind = objective_list%instance_kind(i)
        select case (trim(kind))
        case ('viscous_dissipation')
-          call problem%objectives%set_weight(i,viscous)
+          call objective_list%set_weight(i,viscous)
        case ('brinkman_dissipation')
-          call problem%objectives%set_weight(i,brinkman)
+          call objective_list%set_weight(i,brinkman)
        case ('scalar_mixing')
-          call problem%objectives%set_weight(i,scalar)
+          call objective_list%set_weight(i,scalar)
        end select
     end do
   end subroutine set_test_objective_weights

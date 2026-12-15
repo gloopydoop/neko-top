@@ -7,6 +7,7 @@ program production_rom_gradient_diagnostic
   use brinkman_design, only: brinkman_design_t
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_objective_list, only: rom_objective_list_t
   use rom_basis_projection, only: rom_project_basis
   use fluid_pnpn, only: fluid_pnpn_t
   use file, only: file_t
@@ -29,7 +30,8 @@ program production_rom_gradient_diagnostic
 
   type(simulation_t) :: simulation
   type(problem_t) :: problem
-  type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_t), target :: optimizer
+  type(rom_objective_list_t), pointer :: objective_list
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
   type(file_t) :: modes_file
@@ -135,29 +137,30 @@ program production_rom_gradient_diagnostic
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
+  objective_list => optimizer%rom_problem%objective_functions()
   select case (trim(objective_mode))
   case ('all')
      continue
   case ('viscous')
      selected_weight = 0.0_rp
-     do i = 1,optimizer%rom_problem%objectives%size()
-        if (optimizer%rom_problem%objectives%instance_kind(i) == &
+     do i = 1,objective_list%size()
+        if (objective_list%instance_kind(i) == &
              'viscous_dissipation') then
            selected_weight = selected_weight+ &
-                optimizer%rom_problem%objectives%weight(i)
+                objective_list%weight(i)
         else
-           call optimizer%rom_problem%objectives%set_weight(i,0.0_rp)
+           call objective_list%set_weight(i,0.0_rp)
         end if
      end do
   case ('brinkman')
      selected_weight = 0.0_rp
-     do i = 1,optimizer%rom_problem%objectives%size()
-        if (optimizer%rom_problem%objectives%instance_kind(i) == &
+     do i = 1,objective_list%size()
+        if (objective_list%instance_kind(i) == &
              'brinkman_dissipation') then
            selected_weight = selected_weight+ &
-                optimizer%rom_problem%objectives%weight(i)
+                objective_list%weight(i)
         else
-           call optimizer%rom_problem%objectives%set_weight(i,0.0_rp)
+           call objective_list%set_weight(i,0.0_rp)
         end if
      end do
   case default

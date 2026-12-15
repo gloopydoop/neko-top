@@ -9,6 +9,7 @@ program urans_ff_reference_diagnostic
   use brinkman_design, only: brinkman_design_t
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_closure_list, only: rom_closure_list_t
   use json_module, only: json_file
   use json_utils, only: json_get
   use json_utils_ext, only: json_read_file
@@ -24,7 +25,8 @@ program urans_ff_reference_diagnostic
   type(simulation_t) :: simulation
   type(fluid_pnpn_t), pointer :: fluid
   type(problem_t) :: problem
-  type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_t), target :: optimizer
+  type(rom_closure_list_t), pointer :: closure_list
   class(design_t), allocatable :: design
   type(json_file) :: parameters, design_parameters
   type(vector_t) :: x0, direction, density, directional_gradient, xpert
@@ -93,11 +95,12 @@ program urans_ff_reference_diagnostic
   call simulation%set_design_iteration(0)
   call simulation%reset()
   call optimizer%rom_problem%refresh(simulation)
+  closure_list => optimizer%rom_problem%closure_components()
   allocate(closure_diagnostic_headers( &
-       optimizer%rom_problem%closures%diagnostic_size()))
+       closure_list%diagnostic_size()))
   allocate(closure_diagnostic_values(size(closure_diagnostic_headers)))
-  call optimizer%rom_problem%closures%diagnostic_headers(closure_diagnostic_headers)
-  call optimizer%rom_problem%closures%diagnostic_values(closure_diagnostic_values)
+  call closure_list%diagnostic_headers(closure_diagnostic_headers)
+  call closure_list%diagnostic_values(closure_diagnostic_values)
   ready_index = 0; outer_index = 0; knots_index = 0
   do i = 1,size(closure_diagnostic_headers)
      select case (trim(closure_diagnostic_headers(i)))

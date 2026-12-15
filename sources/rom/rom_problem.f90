@@ -145,7 +145,7 @@ module rom_problem
      type(rom_trajectory_t) :: trajectory
      type(rom_basis_t) :: basis
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
-     type(rom_closure_list_t) :: closures
+     type(rom_closure_list_t), private :: closures
      ! Borrowed mathematical capabilities for BDF1 and functional evaluation.
      ! Lifetime and CASE construction belong to `closures`.
      class(rom_auxiliary_state_closure_t), pointer, private :: auxiliary_closure => null()
@@ -199,7 +199,7 @@ module rom_problem
      real(kind=rp), private :: density = 1.0_rp
 
      logical, private :: has_scalar = .false.
-     type(rom_objective_list_t) :: objectives
+     type(rom_objective_list_t), private :: objectives
 
      type(rom_overintegration_t), private :: convection_gl
      type(vector_t) :: weights
@@ -268,6 +268,10 @@ module rom_problem
           rom_problem_get_evaluation_result
      procedure, pass(this), public :: get_objective_log => &
           rom_problem_get_objective_log
+     procedure, pass(this), public :: objective_functions => &
+          rom_problem_objective_functions
+     procedure, pass(this), public :: closure_components => &
+          rom_problem_closure_components
      procedure, pass(this), public :: validate_objective_log => &
           rom_problem_validate_objective_log
      procedure, pass(this), public :: get_optimizer_policy => &
@@ -315,6 +319,22 @@ module rom_problem
   end type rom_problem_t
 
 contains
+
+  !> Borrow the cohesive objective-list owner while this problem remains alive.
+  !! Direct component access is private; diagnostics that need list-level
+  !! inspection use this single functional-owner interface.
+  function rom_problem_objective_functions(this) result(functionals)
+    class(rom_problem_t), target, intent(inout) :: this
+    type(rom_objective_list_t), pointer :: functionals
+    functionals => this%objectives
+  end function rom_problem_objective_functions
+
+  !> Borrow the cohesive closure-list owner while this problem remains alive.
+  function rom_problem_closure_components(this) result(components)
+    class(rom_problem_t), target, intent(inout) :: this
+    type(rom_closure_list_t), pointer :: components
+    components => this%closures
+  end function rom_problem_closure_components
 
   !> Bind a supplied discrete time interval for reduced workflow diagnostics.
   !! Production initialisation resolves this once from the CASE file.
