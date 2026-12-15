@@ -6552,3 +6552,16 @@ with independent per-instance log values and weights.
   have current-source 1+1 CPU MPMD evidence in the earlier feature record;
   all feature additions still lack same-configuration frozen-baseline
   comparisons.
+
+## Current-checkout basis representation and revision checks
+
+- Ran `ROM_rugby_ball_overintegration_ownership_diagnostic ROM_low_Re_mini.case`
+  from the example directory — PASS. Equal trial/test velocity and scalar
+  GL modes/gradients share their pointer tables; independent spaces retain
+  separate tables. Neko initialized the 1536-element CPU CASE successfully.
+- Ran `ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS. It reports
+  the two-mode cross-mass SVD and completes basis ownership and projected-cache
+  revision checks, including rank-preserving value changes.
+- The first overintegration diagnostic invocation omitted its required CASE
+  argument and returned the documented usage error; it is not counted as a
+  test result. The subsequent CASE-backed invocation passed.
