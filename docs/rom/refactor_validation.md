@@ -6340,3 +6340,10 @@ with independent per-instance log values and weights.
   (full-stress policy error and both projection errors `0`); memory closure
   owner — PASS (fit relative residual `3.88345e-16`); spatial closure owner
   — PASS (both retained-rank fit checks passed).
+- Remaining fresh-tree focused checks: time-varying BDF1 closure passed with
+  derivative relative error `6.9215e-11`, state-dot error `1.9003e-11`, Taylor
+  error `3.2394e-12`, and zero-closure trajectory error `0`; basis ownership
+  and same-rank operator-cache invalidation passed; rectangular sensitivity
+  correlation/density passed (`r=2`, `e=3`, 3 steps); scalar objective
+  equivalence passed with ROM/Neko value error `4.86e-16` and reduced-derivative
+  error `1.31e-9`.
