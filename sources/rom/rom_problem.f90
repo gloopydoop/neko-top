@@ -94,6 +94,10 @@ module rom_problem
      integer :: inner_iterations = 1
      logical :: forward_constrained_enriched = .false.
      logical :: experimental_algebraic = .false.
+     logical :: basis_transform_adaptive = .false.
+     logical :: differentiate_basis = .false.
+     character(len=32) :: basis_transform = 'none'
+     real(kind=rp) :: basis_transform_tau = 1.0_rp
      logical :: closure_frozen_basis_only = .false.
      logical :: closure_directional_fd_check = .false.
      logical :: closure_time_varying_reference = .false.
@@ -158,9 +162,9 @@ module rom_problem
      ! Opt-in design-dependent physical velocity modes.  Reference modes are
      ! retained separately so each candidate is re-anchored to the accepted
      ! outer basis rather than compounded from the previous candidate.
-     logical :: basis_transform_adaptive = .false.
-     character(len=32) :: basis_transform = 'none'
-     logical :: differentiate_basis = .false.
+     logical, private :: basis_transform_adaptive = .false.
+     character(len=32), private :: basis_transform = 'none'
+     logical, private :: differentiate_basis = .false.
      logical :: experimental_algebraic = .false.
      ! Diagnostic mode: evaluate candidate design terms with spatial modes held
      ! fixed at the current candidate, then resume adaptation when cleared.
@@ -170,7 +174,7 @@ module rom_problem
      logical :: validate_full_order = .true.
      real(kind=rp) :: validation_tolerance = 5.0e-2_rp
      real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
-     real(kind=rp) :: basis_transform_tau = 1.0_rp
+     real(kind=rp), private :: basis_transform_tau = 1.0_rp
      ! Reference vector potentials are constructed once at the outer basis
      ! handoff and reused for every candidate in that inner cycle.
      type(simulation_t), pointer :: simulation => null()
@@ -729,6 +733,10 @@ contains
     policy%inner_iterations = this%inner_iterations
     policy%forward_constrained_enriched = this%forward_constrained_enriched
     policy%experimental_algebraic = this%experimental_algebraic
+    policy%basis_transform_adaptive = this%basis_transform_adaptive
+    policy%basis_transform = this%basis_transform
+    policy%differentiate_basis = this%differentiate_basis
+    policy%basis_transform_tau = this%basis_transform_tau
     block
       type(rom_closure_capabilities_t) :: closure_capabilities
       call this%closures%capabilities(closure_capabilities)

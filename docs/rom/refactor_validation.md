@@ -1,5 +1,16 @@
 # ROM refactor validation record
 
+## Grouped basis-transform policy ownership (2026-12-15)
+
+Made the resolved transformation type, adaptive-mode switch, differentiation
+switch, and `tau` private members of `rom_problem_t`. Added these values to its
+existing `rom_optimizer_policy_t` snapshot and migrated the two diagnostics
+that read them directly. Production numerical code remains inside the problem
+owner and sees no policy change.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_vector_potential_rom_directional_diagnostic ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j3` — PASS.
+- Runtime of those two executables remains UNVERIFIED in this checkout because their archived one-rank and coupled POD basis fixtures are not available in the active example directory.
+
 ## Separate reference-trajectory export view (2026-12-15)
 
 Split trajectory CSV binding from the larger reduced-system export view. The

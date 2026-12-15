@@ -17,6 +17,7 @@ program vector_potential_rom_directional_diagnostic
   use brinkman_design, only: brinkman_design_t
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
+  use rom_problem, only: rom_optimizer_policy_t
   use field, only: field_t
   use operators, only: div
   use math, only: glsc3
@@ -38,6 +39,7 @@ program vector_potential_rom_directional_diagnostic
   type(simulation_t) :: simulation
   type(problem_t) :: problem
   type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_policy_t) :: rom_policy
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
   type(json_file) :: parameters, design_parameters
@@ -147,14 +149,15 @@ program vector_potential_rom_directional_diagnostic
   time_end = real(simulation%neko_case%time%end_time, rp)
   dt = real(simulation%neko_case%time%dt, rp)
   call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
+  call optimizer%rom_problem%get_optimizer_policy(rom_policy)
   if (dt <= 0.0_rp) &
        call neko_error('Vector-potential diagnostic has an invalid ROM time grid')
-  if (optimizer%rom_problem%basis_transform /= 'vector_potential' .or. &
-       .not. optimizer%rom_problem%differentiate_basis .or. &
+  if (rom_policy%basis_transform /= 'vector_potential' .or. &
+       .not. rom_policy%differentiate_basis .or. &
        optimizer%rom_problem%sensitivity_source /= 'exact_galerkin' .or. &
        optimizer%rom_problem%basis%basis_forward /= 'forward' .or. &
        optimizer%rom_problem%basis%basis_adjoint /= 'forward' .or. &
-       abs(optimizer%rom_problem%basis_transform_tau-1.0_rp) > &
+       abs(rom_policy%basis_transform_tau-1.0_rp) > &
        10.0_rp*epsilon(1.0_rp)) &
        call neko_error('Vector-potential diagnostic did not select exact differentiation')
   if (design%size() /= fluid%u%dof%size()) call neko_error( &
@@ -264,7 +267,7 @@ program vector_potential_rom_directional_diagnostic
   if (vector_glsc2(direction,direction) <= tiny(1.0_rp)) &
        call neko_error('Reference candidate has no feasible diagnostic direction')
   epsilons = [1.0e-4_rp, 1.0e-5_rp, 1.0e-6_rp]
-  tau = optimizer%rom_problem%basis_transform_tau
+  tau = rom_policy%basis_transform_tau
   best_mode_error = huge(1.0_rp)
   best_objective_error = huge(1.0_rp)
 

@@ -12,7 +12,7 @@ program adaptive_sensitivity_smoke_diagnostic
   use design, only: design_t, design_factory
   use problem, only: problem_t
   use rom_optimizer, only: rom_optimizer_t
-  use rom_problem, only: rom_performance_metrics_t
+  use rom_problem, only: rom_performance_metrics_t, rom_optimizer_policy_t
   use json_module, only: json_file
   use json_utils, only: json_get
   use json_utils_ext, only: json_read_file
@@ -28,6 +28,7 @@ program adaptive_sensitivity_smoke_diagnostic
   type(simulation_t) :: simulation
   type(problem_t) :: problem
   type(rom_optimizer_t) :: optimizer
+  type(rom_optimizer_policy_t) :: rom_policy
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
   type(json_file) :: parameters, design_parameters
@@ -99,10 +100,11 @@ program adaptive_sensitivity_smoke_diagnostic
   dt = real(simulation%neko_case%time%dt, rp)
   call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
   call optimizer%rom_problem%get_time_grid(time_start,time_end,dt,n_steps)
+  call optimizer%rom_problem%get_optimizer_policy(rom_policy)
   if (dt <= 0.0_rp .or. n_steps < 1) &
        call neko_error('Smoke case has an invalid ROM time grid')
-  if (.not. optimizer%rom_problem%experimental_algebraic .or. &
-       .not. optimizer%rom_problem%differentiate_basis .or. &
+  if (.not. rom_policy%experimental_algebraic .or. &
+       .not. rom_policy%differentiate_basis .or. &
        optimizer%rom_problem%sensitivity_source /= 'exact_algebraic') &
        call neko_error('Smoke setup did not select exact algebraic sensitivity')
 
