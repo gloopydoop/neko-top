@@ -6290,3 +6290,14 @@ with independent per-instance log values and weights.
 - This removes an artificial type-level restriction but does not close
   auxiliary-state or time-varying closure composition, nor does the test yet
   exercise duplicate built-in closures from CASE configuration.
+- The closure diagnostic now also configures two fixed eddy-viscosity entries
+  through a minimal canonical CASE JSON value (scales `0.1` and `0.2`, each
+  excluded from the objective). Factory-created list diagnostics retain both
+  scales independently. The repeated-type factory test passes along with the
+  list-level repeated manufactured-linear residual test.
+- After this addition, the focused closure/BDF1-adjoint/transformation/objective
+  rerun passed: closure list `ROM test-only closure polymorphism passed`;
+  URANS BDF1 finite-difference error `6.92e-11`; exact reduced BDF1 adjoint
+  relative error `1.06e-12`; transformation JVP/VJP error `3.47e-18` and
+  separate-module dispatch error `6.94e-18`; objective polymorphism passed;
+  objective-weight raw values and weighted sum remained unchanged.

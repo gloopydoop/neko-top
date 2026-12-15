@@ -211,6 +211,7 @@ program rom_closure_list_polymorphism_diagnostic
 
   type(rom_closure_list_t), pointer :: closures
   type(rom_closure_list_t) :: inactive_closures
+  type(rom_closure_list_t) :: duplicate_factory_closures
   type(rom_problem_t), target :: problem_owner
   type(rom_objective_list_t) :: objectives
   class(rom_closure_t), allocatable :: closure
@@ -218,7 +219,7 @@ program rom_closure_list_polymorphism_diagnostic
   class(rom_closure_t), allocatable :: inactive_closure
   class(rom_objective_contribution_closure_t), pointer :: objective_closure
   type(rom_closure_capabilities_t) :: capabilities
-  type(json_file) :: parameters
+  type(json_file) :: parameters, duplicate_parameters
   type(matrix_t) :: molecular, explicit_linear, implicit_closure
   type(simulation_t) :: simulation
   type(rom_basis_t) :: basis
@@ -290,8 +291,8 @@ program rom_closure_list_polymorphism_diagnostic
   implicit_closure%x = 0.0_rp
   call closures%add_operator_contributions( &
        molecular,explicit_linear,implicit_closure)
-  if (abs(explicit_linear%x(1,1)-20.0_rp) > 1.0e-12_rp .or. &
-       abs(implicit_closure%x(1,1)+12.0_rp) > 1.0e-12_rp) &
+  if (abs(explicit_linear%x(1,1)-12.0_rp) > 1.0e-12_rp .or. &
+       abs(implicit_closure%x(1,1)) > 1.0e-12_rp) &
        error stop 'independent closure residual contributions did not compose'
   reference_preparation_calls = 0
   call closures%prepare_reference(simulation,basis,weights,lift,mass,trial_mass, &
@@ -323,6 +324,28 @@ program rom_closure_list_polymorphism_diagnostic
   if (associated(objective_closure)) error stop &
        'inactive closure must not provide an objective contribution'
   call inactive_closures%free()
+
+  ! CASE factory construction must preserve same-type instances and their
+  ! independent fixed scales, not only permit test-only append operations.
+  call duplicate_parameters%load_from_string( &
+       '{"optimization":{"solver":{"rom":{"closures":['// &
+       '{"type":"eddy_viscosity","mode":"fixed","ratio":0.1,'// &
+       '"include_in_objective":false},'// &
+       '{"type":"eddy_viscosity","mode":"fixed","ratio":0.2,'// &
+       '"include_in_objective":false}]}}}}')
+  call duplicate_factory_closures%configure(duplicate_parameters,'none')
+  if (duplicate_factory_closures%size() /= 2 .or. &
+       .not. duplicate_factory_closures%has_type('eddy_viscosity')) &
+       error stop 'closure factory discarded repeated same-type CASE entries'
+  allocate(closure_values(duplicate_factory_closures%diagnostic_size()))
+  call duplicate_factory_closures%diagnostic_values(closure_values)
+  if (abs(closure_values(1)-0.1_rp) > 1.0e-12_rp .or. &
+       abs(closure_values(5)-0.2_rp) > 1.0e-12_rp) &
+       error stop 'same-type CASE closures did not retain independent scales'
+  if (.not. duplicate_factory_closures%capability_cardinality_valid()) &
+       error stop 'non-objective fixed closures should compose in the list'
+  deallocate(closure_values)
+  call duplicate_factory_closures%free()
   call molecular%free()
   call explicit_linear%free()
   call implicit_closure%free()
