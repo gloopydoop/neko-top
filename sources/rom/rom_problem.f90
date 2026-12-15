@@ -254,7 +254,7 @@ module rom_problem
      logical, private :: objectives_ready = .false.
      logical, private :: backward_ready = .false.
 
-     type(rom_output_t) :: output
+     type(rom_output_t), private :: output
    contains
      procedure, pass(this), public :: init_from_json => rom_problem_init_from_json
      procedure, pass(this), public :: free => rom_problem_free

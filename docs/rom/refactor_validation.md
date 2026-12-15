@@ -5631,3 +5631,15 @@ sensitivity field.
   after this source change in the preceding validation run. The audit's
   production `local-B` runtime path remains UNVERIFIED because its accepted
   basis fixture is unavailable.
+
+## Hide ROM output owner from the public problem state (2026-12-15)
+
+Made `rom_problem_t%output` private. The component is initialized and consumed
+inside the ROM problem owner; source search found no external `rom_problem%output`
+accesses. This keeps field stream storage behind the problem lifecycle without
+changing output scheduling.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+  ROM_low_Re_mini -j3` — PASS (CPU).
+- Runtime output initialization remains UNVERIFIED pending a supported MPMD
+  Python runtime.
