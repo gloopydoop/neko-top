@@ -66,6 +66,9 @@ module rom_urans_closure
      procedure, public :: reference_is_ready => rom_urans_closure_is_ready
      procedure, public :: uses_full_stress => rom_urans_closure_uses_molecular_full_stress
      procedure, public :: capabilities => rom_urans_closure_capabilities
+     procedure, public :: diagnostic_size => rom_urans_closure_diagnostic_size
+     procedure, public :: diagnostic_headers => rom_urans_closure_diagnostic_headers
+     procedure, public :: diagnostic_values => rom_urans_closure_diagnostic_values
   end type rom_urans_closure_t
 
 contains
@@ -152,6 +155,31 @@ contains
     capabilities%overintegrated_quadrature = .true.
     capabilities%required_history_outer_iterations = 1
   end subroutine rom_urans_closure_capabilities
+
+  integer function rom_urans_closure_diagnostic_size(this)
+    class(rom_urans_closure_t), intent(in) :: this
+    rom_urans_closure_diagnostic_size = 3
+  end function rom_urans_closure_diagnostic_size
+
+  subroutine rom_urans_closure_diagnostic_headers(this, headers)
+    class(rom_urans_closure_t), intent(in) :: this
+    character(len=*), intent(out) :: headers(:)
+    if (size(headers) /= 3) call neko_error( &
+         'URANS closure diagnostics require three output fields')
+    headers(1) = 'urans.ready'
+    headers(2) = 'urans.received_outer'
+    headers(3) = 'urans.knots'
+  end subroutine rom_urans_closure_diagnostic_headers
+
+  subroutine rom_urans_closure_diagnostic_values(this, values)
+    class(rom_urans_closure_t), intent(in) :: this
+    real(kind=rp), intent(out) :: values(:)
+    if (size(values) /= 3) call neko_error( &
+         'URANS closure diagnostics require three output fields')
+    values(1) = merge(1.0_rp,0.0_rp,this%ready)
+    values(2) = real(this%outer_id,rp)
+    values(3) = real(this%knot_count(),rp)
+  end subroutine rom_urans_closure_diagnostic_values
 
   !> Project the streamed closure using the active basis/lift representation.
   subroutine rom_urans_closure_project_basis(this, weights, basis, lift)

@@ -167,7 +167,9 @@ program rom_closure_list_polymorphism_diagnostic
   type(rom_lift_t) :: lift
   type(vector_t) :: weights, constant, initial
   type(matrix_t) :: mass, trial_mass, linear, implicit_linear, quadratic(0)
-  integer :: argc
+  character(len=128), allocatable :: closure_headers(:)
+  real(kind=rp), allocatable :: closure_values(:)
+  integer :: argc, i, ready_index, outer_index, knots_index
   character(len=1024) :: case_file
 
   if (closures%size() /= 0) error stop 'empty closure list allocated entries'
@@ -182,6 +184,25 @@ program rom_closure_list_polymorphism_diagnostic
   call closures%configure(parameters,'none')
   if (.not. closures%has_type('urans')) &
        error stop 'canonical CASE closure factory did not construct URANS instance'
+  allocate(closure_headers(closures%diagnostic_size()), &
+       closure_values(closures%diagnostic_size()))
+  call closures%diagnostic_headers(closure_headers)
+  call closures%diagnostic_values(closure_values)
+  ready_index = 0; outer_index = 0; knots_index = 0
+  do i = 1,size(closure_headers)
+     select case (trim(closure_headers(i)))
+     case ('urans.ready'); ready_index = i
+     case ('urans.received_outer'); outer_index = i
+     case ('urans.knots'); knots_index = i
+     end select
+  end do
+  if (min(ready_index,outer_index,knots_index) < 1) error stop &
+       'URANS component diagnostics are absent from the closure list'
+  if (closure_values(ready_index) /= 0.0_rp .or. &
+       closure_values(outer_index) /= -1.0_rp .or. &
+       closure_values(knots_index) /= 0.0_rp) error stop &
+       'URANS closure diagnostics reported an unexpected empty lifecycle state'
+  deallocate(closure_headers,closure_values)
   call closures%free()
   if (closures%size() /= 0) error stop 'factory closure release failed'
   allocate(manufactured_closure_t::closure)

@@ -1,5 +1,19 @@
 # ROM refactor validation record
 
+## URANS component-owned diagnostic output (2026-12-15)
+
+URANS now supplies `ready`, received outer iteration, and knot count through
+the closure diagnostic interface. The URANS F:F reference diagnostic reads
+those fields from `rom_closure_list_t` rather than a concrete closure member on
+`rom_problem_t`; it also no longer calls a removed ROM output setter. The
+closure-list polymorphism diagnostic checks the generic headers and initial
+lifecycle values.
+
+- `cmake --build build --target ROM_rugby_ball_URANS_FF_reference_diagnostic -j2` — PASS.
+- `cmake --build build --target ROM_rugby_ball_closure_list_polymorphism_diagnostic -j2` — PASS.
+- `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS.
+- The URANS F:F MPMD reference runtime remains UNVERIFIED; the required external recovery fixture is unavailable.
+
 ## Grouped basis-transform policy ownership (2026-12-15)
 
 Made the resolved transformation type, adaptive-mode switch, differentiation

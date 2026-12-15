@@ -32,6 +32,8 @@ program urans_ff_reference_diagnostic
   type(field_t), pointer :: design_field
   real(kind=rp), allocatable :: gradient(:), chi_gradient(:), final_state(:)
   real(kind=rp), allocatable :: fom_riesz(:), rom_riesz(:), mass_diag(:)
+  real(kind=rp), allocatable :: closure_diagnostic_values(:)
+  character(len=128), allocatable :: closure_diagnostic_headers(:)
   real(kind=rp) :: objective, objective_plus, objective_minus, constraint
   real(kind=rp) :: base_constraint
   real(kind=rp) :: fd, adjoint_pairing, relative_error, epsilon_fd
@@ -42,7 +44,8 @@ program urans_ff_reference_diagnostic
   real(kind=rp) :: local_fom_norm, fom_norm, local_rom_norm, rom_norm
   real(kind=rp) :: local_cross, cross, cosine
   real(kind=rp) :: local_diff, diff_norm, relative_l2
-  integer :: argc, i, n
+  integer :: argc, i, n, ready_index, outer_index, knots_index
+  logical :: closure_enabled
   logical :: found
   character(len=1024) :: case_file
 
@@ -74,7 +77,6 @@ program urans_ff_reference_diagnostic
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
   optimizer%enable_output = .false.
-  call optimizer%rom_problem%set_output_enabled(.false.)
 
   ! This executes one DNS reference forward and full-space adjoint. The
   ! URANS-POD peer then sends the physical F:F basis and direct closure knots.
@@ -91,13 +93,30 @@ program urans_ff_reference_diagnostic
   call simulation%set_design_iteration(0)
   call simulation%reset()
   call optimizer%rom_problem%refresh(simulation)
-  if (optimizer%rom_problem%urans_closure%is_enabled()) then
-     if (.not. optimizer%rom_problem%urans_closure%is_ready()) call neko_error( &
-          'URANS diagnostic did not receive and assemble the closure knots')
-     if (optimizer%rom_problem%urans_closure%received_outer_id() /= 0) call neko_error( &
-          'URANS diagnostic received closure for an unexpected outer design')
-     if (optimizer%rom_problem%urans_closure%knot_count() /= 2) call neko_error( &
-          'URANS mini diagnostic requires exactly two complete closure windows')
+  allocate(closure_diagnostic_headers( &
+       optimizer%rom_problem%closures%diagnostic_size()))
+  allocate(closure_diagnostic_values(size(closure_diagnostic_headers)))
+  call optimizer%rom_problem%closures%diagnostic_headers(closure_diagnostic_headers)
+  call optimizer%rom_problem%closures%diagnostic_values(closure_diagnostic_values)
+  ready_index = 0; outer_index = 0; knots_index = 0
+  do i = 1,size(closure_diagnostic_headers)
+     select case (trim(closure_diagnostic_headers(i)))
+     case ('urans.ready'); ready_index = i
+     case ('urans.received_outer'); outer_index = i
+     case ('urans.knots'); knots_index = i
+     end select
+  end do
+  closure_enabled = ready_index > 0
+  if (closure_enabled) then
+     if (outer_index < 1 .or. knots_index < 1) call neko_error( &
+          'URANS closure diagnostics omitted required state fields')
+     closure_enabled = closure_diagnostic_values(ready_index) > 0.5_rp
+     if (closure_enabled) then
+        if (closure_diagnostic_values(outer_index) /= 0.0_rp) call neko_error( &
+             'URANS diagnostic received closure for an unexpected outer design')
+        if (closure_diagnostic_values(knots_index) /= 2.0_rp) call neko_error( &
+             'URANS mini diagnostic requires exactly two complete closure windows')
+     end if
   end if
 
   allocate(gradient(n))
@@ -206,10 +225,10 @@ program urans_ff_reference_diagnostic
   call xpert%free()
   if (pe_rank == 0) then
      write(*,'(A)') 'URANS F:F reference diagnostic; objective_statistics=mean_only'
-     if (optimizer%rom_problem%urans_closure%is_enabled()) then
+     if (closure_enabled) then
        write(*,'(A,I0,A,I0)') 'closure_outer_id=', &
-             optimizer%rom_problem%urans_closure%received_outer_id(), &
-             ' knots=', optimizer%rom_problem%urans_closure%knot_count()
+             int(closure_diagnostic_values(outer_index)), ' knots=', &
+             int(closure_diagnostic_values(knots_index))
      else
         write(*,'(A)') 'closure_mode=off; basis transport remains enabled'
      end if
