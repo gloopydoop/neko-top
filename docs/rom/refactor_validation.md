@@ -5859,3 +5859,20 @@ remaining public basis and numerical work arrays are encapsulated.
   the owner through `rom_problem_t`; from `examples/ROM_low_Re_mini`, it passed
   with both the CASE-created URANS instance and manufactured linear/objective
   closures attached to that owner.
+
+## Reduced-system export view owner references (2026-12-15)
+
+`rom_problem_export_view_t` now borrows the basis, governing operators and lift
+owners rather than copying their many metadata, matrix and vector members into
+a second flattened snapshot. The exporter still borrows materialized trial and
+test dictionaries through the basis API and keeps only export-specific settings
+and required problem state in its view.
+
+- `git diff --check` — PASS for the changed Fortran sources.
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_diagnostics -j4` — PASS; current app and full diagnostics aggregate built.
+- `ROM_rugby_ball_reduced_system_export_diagnostic /tmp/rom_export_owner_diagnostic_20261215` — PASS; final state `(1.56812111e-1, -2.29023982e-1)`.
+- Fresh isolated 2 Python + 2 Neko CPU MPMD using the rebuilt executable — completed with optimizer checkpoint, control STOP and no runtime error. Metadata JSON schemas match the prior passing fixture. Exported reference/evaluation H, Q and b differ by at most `2.01e-13`; objective, design and constraint records agree within `1e-12` after excluding elapsed-time columns. Direct-POD continuity and one-iteration optimizer non-convergence warnings are present in both fixture classes and remain unrelated/open.
+
+The large exporter view is smaller and references cohesive owners, but some
+problem configuration and initial-state data remain in it; full output and
+public-state ownership review remains open.

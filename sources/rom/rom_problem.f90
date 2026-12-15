@@ -1082,64 +1082,21 @@ contains
 
     view%reduced_system_export_directory = this%reduced_system_export_directory
     if (associated(this%simulation)) view%simulation => this%simulation
+    view%basis => this%basis
+    view%operators => this%operators
+    view%lift => this%lift
     call this%basis%bind_trial_dictionary(view%basis_modes)
     call this%basis%bind_test_dictionary(view%test_basis_modes)
-    view%mass => this%operators%mass
-    view%trial_mass => this%operators%trial_mass
-    view%enriched_mass => this%operators%enriched_mass
-    view%fixed_linear => this%operators%fixed_linear
-    view%fixed_implicit => this%operators%fixed_implicit
-    view%candidate_brinkman => this%operators%candidate_brinkman
-    if (allocated(this%operators%quadratic)) view%quadratic => this%operators%quadratic
-    view%family_cross_mass => this%operators%family_cross_mass
-    view%fixed_constant => this%operators%fixed_constant
     view%initial_state => this%initial_state
-    view%candidate_brinkman_lift => this%operators%candidate_brinkman_lift
     view%weights => this%weights
-    view%scalar_lift => this%lift%scalar_vector
-    view%lift_velocity => this%lift%velocity_vectors
     view%closures => this%closures
-    if (allocated(this%basis%pod_overlap_forward)) &
-         view%pod_overlap_forward => this%basis%pod_overlap_forward
-    if (allocated(this%basis%pod_overlap_adjoint)) &
-         view%pod_overlap_adjoint => this%basis%pod_overlap_adjoint
-    if (allocated(this%basis%cross_mass_singular_values)) &
-         view%cross_mass_singular_values => this%basis%cross_mass_singular_values
-    if (allocated(this%basis%forward_family_indices)) &
-         view%forward_family_indices => this%basis%forward_family_indices
-    if (allocated(this%basis%adjoint_family_indices)) &
-         view%adjoint_family_indices => this%basis%adjoint_family_indices
-
-    view%basis_n_rows = this%basis%n_rows
-    view%basis_n_modes = this%basis%n_modes
-    view%basis_n_fields = this%basis%n_fields
-    view%test_basis_n_rows = this%basis%test_row_count()
-    view%test_basis_n_modes = this%basis%test_rank()
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
     view%dealias = this%dealias
     view%differentiate_basis = this%differentiate_basis
     view%dealias_gl_order = this%dealias_gl_order
-    view%enriched_adjoint_rank = this%basis%get_enriched_adjoint_rank()
-    view%rank_forward = this%basis%rank_forward
-    view%rank_adjoint = this%basis%rank_adjoint
-    view%rank_enriched = this%basis%rank_enriched
-    view%dictionary_n_forward = this%basis%dictionary_n_forward
-    view%dictionary_n_adjoint = this%basis%dictionary_n_adjoint
-    view%dictionary_numerical_rank = this%basis%dictionary_numerical_rank
-    view%active_trial_mass_rank = this%basis%active_trial_mass_rank
-    view%active_test_mass_rank = this%basis%active_test_mass_rank
-    view%cross_mass_retained_rank = this%basis%cross_mass_retained_rank
     view%n_steps = this%n_steps
     view%substeps = this%substeps
-    view%dictionary_mass_condition = this%basis%dictionary_mass_condition
-    view%dictionary_cross_mass_condition = this%basis%dictionary_cross_mass_condition
-    view%active_trial_mass_condition = this%basis%active_trial_mass_condition
-    view%active_test_mass_condition = this%basis%active_test_mass_condition
-    view%cross_mass_sigma_min = this%basis%cross_mass_sigma_min
-    view%cross_mass_sigma_max = this%basis%cross_mass_sigma_max
-    view%cross_mass_condition = this%basis%cross_mass_condition
-    view%scalar_metric_weight = this%basis%scalar_metric_weight
     view%time_start = this%time_start
     view%time_end = this%time_end
     view%dt = this%dt
@@ -1147,8 +1104,6 @@ contains
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
     view%admissibility_tolerance = this%admissibility_tolerance
-    view%basis_forward = this%basis%basis_forward
-    view%basis_adjoint = this%basis%basis_adjoint
     view%basis_transform = this%basis_transform
     view%formulation = this%formulation
     view%sensitivity_source = this%sensitivity_source
