@@ -6576,3 +6576,20 @@ with independent per-instance log values and weights.
   diagnostic with `ROM_low_Re_mini.case` from the example directory — PASS;
   it reports `MEMORY_CLOSURE_OWNER_PASSED`, preserving the existing active
   memory update and exact discrete-adjoint finite-difference check.
+
+## Remove unused reduced forward-Euler path
+
+- Removed `rom_model_t%forward_euler` and its implementation from
+  `sources/rom/schemes/rom_model.f90`. A full `sources` and `tests` search
+  found no callers; production advances through the concrete BDF1 integrator.
+- `git diff --check` and the `forward_euler(` caller search — PASS (no
+  remaining declarations or references).
+- Rebuilt `neko-top` and the complete `ROM_rugby_ball_diagnostics` target in
+  `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b` — PASS.
+- Reduced exact BDF1 adjoint diagnostic — PASS, relative FD error
+  `1.0598e-12`. Time-varying BDF1 closure diagnostic — PASS, assembly error
+  `2.7756e-17`, FD error `6.9215e-11`, state-dot error `1.9003e-11`, and
+  zero-closure trajectory error 0. Basis/cache revision diagnostic — PASS.
+- Rebuilt and ran `memory_closure_owner_diagnostic` with
+  `ROM_low_Re_mini.case` after relinking — PASS, including closure-free
+  auxiliary-storage absence and active memory forward/adjoint checks.

@@ -49,7 +49,6 @@ module rom_model
      procedure, public :: jacobian_state => rom_model_jacobian_state
      procedure, public :: jacobian_residual_state => rom_model_jacobian_residual_state
      procedure, public :: explicit_residual => rom_model_explicit_residual
-     procedure, public :: forward_euler => rom_model_forward_euler
      procedure, public :: init_linearized_adjoint => rom_model_init_linearized_adjoint
      procedure, public :: solve_mass => rom_model_solve_mass
      procedure, public :: solve_mass_transpose => rom_model_solve_mass_transpose
@@ -256,32 +255,6 @@ contains
     end if
   end subroutine rom_model_jacobian_residual_state
 
-  !> Integrate the reduced model with explicit forward Euler steps.
-  subroutine rom_model_forward_euler(this, initial_state, dt, states)
-    class(rom_model_t), intent(in) :: this
-    type(vector_t), intent(in) :: initial_state
-    real(kind=rp), intent(in) :: dt
-    type(matrix_t), intent(inout) :: states
-    type(vector_t), pointer :: state, rhs
-    integer :: state_index, rhs_index
-    integer :: n_steps, step
-
-    n_steps = states%get_ncols() - 1
-    if (states%get_nrows() /= this%n_state .or. initial_state%size() /= this%n_state) &
-         error stop 'ROM trajectory size mismatch'
-    call neko_scratch_registry%request_vector(state, state_index, this%n_state, .true.)
-    call neko_scratch_registry%request_vector(rhs, rhs_index, this%n_state, .true.)
-    states%x(:,1) = initial_state%x
-    do step = 1, n_steps
-       state%x = states%x(:,step)
-       call this%rhs(state, rhs)
-       states%x(:,step+1) = states%x(:,step) + dt * rhs%x
-    end do
-    call neko_scratch_registry%relinquish_vector([state_index, rhs_index])
-    nullify(state); nullify(rhs)
-  end subroutine rom_model_forward_euler
-
-  !> Integrate the reduced model with explicit forward Euler steps.
   !> Solve the transpose reduced mass system.
   subroutine rom_model_solve_mass_transpose(this, rhs, solution)
     class(rom_model_t), intent(in) :: this
