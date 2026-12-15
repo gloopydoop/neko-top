@@ -6435,3 +6435,35 @@ with independent per-instance log values and weights.
 - These runs verify the imported feature paths on CPU. They do not replace the
   remaining clean final-source 2+2 baseline comparison, broader gradient and
   closure-composition acceptance, or unavailable GPU/HIP verification.
+
+## Clean-build final-source independent-POD MPMD
+
+- Built `ROM_REFACTOR_LUNA` at source `d7db0a8e646e8ccd0bf7bf18461b9c2b17ec80e9`
+  from a fresh Release build directory
+  `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b` using OpenMPI 5.0.9,
+  Neko 1.99.9, ADIOS2 2.11, JSON-Fortran 9.3.1, and parallel HDF5 2.0.0.
+  Targets `neko-top`, `ROM_low_Re_mini`, `ROM_rugby_ball_diagnostics`, and
+  `ROM_rugby_ball_closure_list_polymorphism_diagnostic` built successfully.
+  The clean-build objective-polymorphism, transformation-contract,
+  operator-cache-revision, time-varying BDF1 closure, and closure-list
+  polymorphism diagnostics passed. See the preceding clean-build record for
+  commands and numerical errors.
+- Ran a fresh 2 Python + 2 Neko CPU MPMD with the clean-built executable and
+  the independent velocity/scalar POD CASE in
+  `/tmp/rom_final_clean_build_independent_2p2_20261215/`. The matching
+  `pod_state_recover.py` driver completed; all four MPI ranks reported
+  `Normal end.`. `independent_basis_metadata.json` records independent
+  velocity and scalar components for both forward and adjoint bases (rank 2
+  each), and separate velocity/scalar reference exports were written. The
+  existing one-inner-iteration MMA limit was reached as configured. The
+  candidate ROM objective was `2.2793450503971723e+01`, FOM candidate
+  objective `2.2761966580115303e+01`; this short run exercises the feature
+  handoff and recovery path, not gradient accuracy or baseline equivalence.
+- An initial launch paired this `urans_pod` CASE with `urans_pod_state_recover.py`
+  and was rejected by the startup type guard before solver computation. The
+  rerun with the CASE-matched `pod_state_recover.py` passed. This is a runner
+  selection correction, not a source change.
+- This adds a final-source 2+2 integrated check for the restack independent
+  POD feature. A same-configuration final-source comparison against the
+  frozen baseline, other imported feature paths at 2+2 ranks, broader
+  scientific gradient coverage, and GPU/HIP execution remain open.
