@@ -239,8 +239,9 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
     if not isinstance(rom, dict):
         rom = {}
     rom_schema = resolve_rom_config(rom)
-    closure_by_type = rom_schema["closures"]
-    urans_closure = closure_by_type.get("urans")
+    closure_instances = rom_schema["closures"]
+    urans_closures = [item for item in closure_instances if item["type"] == "urans"]
+    urans_closure = urans_closures[0] if urans_closures else None
     rom_closure_enabled = urans_closure is not None
     objective_statistics = (
         urans_closure["objective_statistics"]
@@ -398,7 +399,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             )
         # Supported basis family is selected by the Fortran ROM contract.
         # The Python window-statistics peer does not impose an F:F restriction.
-        if "eddy_viscosity" in closure_by_type:
+        if any(item["type"] == "eddy_viscosity" for item in closure_instances):
             raise ValueError("URANS closure cannot be combined with eddy_viscosity")
         transform_type = rom_schema["basis_transform"]
         if transform_type != "none" or rom_schema["differentiate_basis"]:

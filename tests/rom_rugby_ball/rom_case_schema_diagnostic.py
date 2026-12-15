@@ -75,7 +75,7 @@ def main() -> None:
     defaults = resolve_rom_config({})
     assert defaults["basis_forward"] == defaults["basis_adjoint"] == "forward"
     assert defaults["basis_transform"] == "none" and defaults["history_depth"] == 3
-    assert defaults["closures"] == {} and defaults["substeps"] == 1
+    assert defaults["closures"] == [] and defaults["substeps"] == 1
     assert resolve_rom_config({"closures": [{"type": "urans"}]})["history_depth"] == 1
     assert resolve_rom_config({"closures": [{"type": "memory"}]})["history_depth"] == 1
     assert resolve_rom_config({"closures": [{"type": "spatial"}]})["history_depth"] == 1
@@ -136,15 +136,24 @@ def main() -> None:
         [{"type": "spatial", "relative_cutoff": 0.0}],
         [{"type": "urans"}],
     )
-    assert [next(iter(validate_rom_closures(value))) for value in closure_examples] == [
+    assert [validate_rom_closures(value)[0]["type"] for value in closure_examples] == [
         "eddy_viscosity", "eddy_viscosity", "eddy_viscosity", "eddy_viscosity",
         "memory", "spatial", "urans"
     ]
     fixed_objective = validate_rom_closures([
         {"type": "eddy_viscosity", "mode": "fixed", "ratio": 2.0,
          "include_in_objective": True}
-    ])["eddy_viscosity"]
+    ])[0]
     assert fixed_objective["include_in_objective"] is True
+    repeated_fixed = validate_rom_closures([
+        {"type": "eddy_viscosity", "mode": "fixed", "ratio": 0.1,
+         "include_in_objective": False},
+        {"type": "eddy_viscosity", "mode": "fixed", "ratio": 0.2,
+         "include_in_objective": False},
+    ])
+    assert [item["ratio"] for item in repeated_fixed] == [0.1, 0.2]
+    repeated_resolved = resolve_rom_config({"closures": repeated_fixed})
+    assert [item["ratio"] for item in repeated_resolved["closures"]] == [0.1, 0.2]
     for invalid, expected_path in (
         ([{"type": "memory", "tau": "0.1"}],
          "optimization.solver.rom.closures[0].tau"),
@@ -171,6 +180,12 @@ def main() -> None:
         [{"type": "eddy_viscosity", "mode": "fixed", "ratio": "2.0"}],
         [{"type": "memory", "enabled": True}],
         [{"type": "urans"}, {"type": "spatial"}],
+        [{"type": "eddy_viscosity", "mode": "fixed", "ratio": 0.1},
+         {"type": "eddy_viscosity", "mode": "fixed", "ratio": 0.2}],
+        [{"type": "eddy_viscosity", "mode": "fit", "max_ratio": 10.0,
+         "include_in_objective": False},
+         {"type": "eddy_viscosity", "mode": "fit", "max_ratio": 20.0,
+         "include_in_objective": False}],
         [{"type": "spatial"}, {"type": "spatial"}],
     ):
         try:

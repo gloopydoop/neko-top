@@ -21,12 +21,17 @@ ROM_CLOSURE_FIELDS = {
 }
 
 
-def validate_rom_closures(value: object) -> dict[str, dict]:
-    """Validate and resolve the canonical list of active ROM closures."""
+def validate_rom_closures(value: object) -> list[dict]:
+    """Validate and resolve the canonical list of active ROM closures.
+
+    Preserve instances in CASE order: closures with the same mathematical type
+    can have independent parameters. Specialized closure capabilities that the
+    current Python recovery path cannot compose remain rejected below.
+    """
 
     if not isinstance(value, list):
         raise ValueError("optimization.solver.rom.closures must be an array")
-    resolved: dict[str, dict] = {}
+    resolved: list[dict] = []
 
     def number(
         item: Mapping, path: str, key: str, default: float | None = None
@@ -51,8 +56,6 @@ def validate_rom_closures(value: object) -> dict[str, dict]:
         kind = entry["type"].strip()
         if kind not in ROM_CLOSURE_FIELDS:
             raise ValueError(f"{path}.type has unsupported value {kind!r}")
-        if kind in resolved:
-            raise ValueError(f"{path}.type duplicates active closure {kind!r}")
         unknown = set(entry) - ROM_CLOSURE_FIELDS[kind]
         if unknown:
             raise ValueError(f"unsupported {path} fields: {sorted(unknown)}")
@@ -90,15 +93,38 @@ def validate_rom_closures(value: object) -> dict[str, dict]:
             if statistics not in ("mean_only", "reference"):
                 raise ValueError(f"{path}.objective_statistics must be mean_only or reference")
             item["objective_statistics"] = statistics
-        resolved[kind] = item
+        resolved.append(item)
 
-    active = set(resolved)
+    active = {item["type"] for item in resolved}
     if len(active) > 1:
         raise ValueError(
             "optimization.solver.rom.closures has unsupported combination: "
             + ", ".join(sorted(active))
         )
+    by_type: dict[str, list[dict]] = {}
+    for item in resolved:
+        by_type.setdefault(item["type"], []).append(item)
+    for kind, instances in by_type.items():
+        if len(instances) < 2:
+            continue
+        # The Python recovery peer currently has no instance-indexed streams
+        # for these stateful/specialized closures. Plain fixed eddy-viscosity
+        # corrections with no objective contribution are additive reduced
+        # operators and need no Python-side closure payload.
+        if kind != "eddy_viscosity" or any(
+            item["mode"] != "fixed" or item.get("include_in_objective", True)
+            for item in instances
+        ):
+            raise ValueError(
+                "optimization.solver.rom.closures currently supports repeated "
+                "instances only for fixed eddy_viscosity with "
+                "include_in_objective=false"
+            )
     return resolved
+
+
+def _closure_instances(closures: list[dict], kind: str) -> list[dict]:
+    return [item for item in closures if item["type"] == kind]
 
 
 def derive_rom_basis_pair(forward: str, adjoint: str) -> tuple[str, str]:
@@ -279,12 +305,13 @@ def resolve_rom_config(rom_cfg: object) -> dict:
         if (isinstance(factor, bool) or not isinstance(factor, (int, float)) or
                 not math.isfinite(float(factor)) or not 0.0 <= float(factor) <= 1.0):
             raise ValueError("basis.history.forgetting_factor must be finite and in [0, 1]")
-    default_depth = 1 if set(closures) & {"urans", "memory", "spatial"} else 3
+    closure_types = {item["type"] for item in closures}
+    default_depth = 1 if closure_types & {"urans", "memory", "spatial"} else 3
     depth = history.get("depth", default_depth)
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
         raise ValueError("basis.history.depth must be a positive integer")
-    if "memory" in closures or "spatial" in closures:
-        closure = next(iter(closures))
+    if "memory" in closure_types or "spatial" in closure_types:
+        closure = next(kind for kind in ("memory", "spatial") if kind in closure_types)
         path = closure_path(closure)
         if (forward, adjoint) not in (("forward", "forward"),
                                       ("enriched", "enriched")):
@@ -301,15 +328,14 @@ def resolve_rom_config(rom_cfg: object) -> dict:
                 f"{path} ({closure}) requires "
                 "optimization.solver.rom.basis.history.depth=1"
             )
-    if "eddy_viscosity" in closures:
-        eddy = closures["eddy_viscosity"]
+    for eddy in _closure_instances(closures, "eddy_viscosity"):
         active = eddy["mode"] == "fit" or eddy.get("ratio", 0.0) != 0.0
         if active and transform != "none":
             raise ValueError(
                 f"{closure_path('eddy_viscosity')} requires a fixed basis "
                 "(optimization.solver.rom.basis.transformation.type=none)"
             )
-    if "urans" in closures:
+    if "urans" in closure_types:
         path = closure_path("urans")
         if (forward, adjoint) not in (("forward", "forward"),
                                       ("enriched", "enriched")):

@@ -6347,3 +6347,22 @@ with independent per-instance log values and weights.
   correlation/density passed (`r=2`, `e=3`, 3 steps); scalar objective
   equivalence passed with ROM/Neko value error `4.86e-16` and reduced-derivative
   error `1.31e-9`.
+
+## Python closure-list configuration consistency
+
+- Changed the Python canonical resolver to preserve closure instances in CASE
+  order instead of converting them into a type-keyed map. Callers now query the
+  list by capability/type and retain all same-type configuration entries.
+- The Python recovery path deliberately retains its existing compatibility
+  limits: it accepts repeated fixed eddy-viscosity entries only when every
+  entry sets `include_in_objective=false`; it still rejects mixed closure types,
+  repeated fitted/objective-contributing eddy closures, and repeated
+  stateful/specialized closures because the stream/recovery path does not own
+  per-instance payloads for those cases. Fortran list composition remains the
+  authoritative ROM numerical path.
+- `PYTHONPATH=scripts/python python3
+  tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six canonical
+  CASE files, repeated fixed entries retain independent `0.1` and `0.2` ratios,
+  and unsupported combinations remain rejected).
+- `python3 -m py_compile` on the resolver, both recovery callers, and schema
+  diagnostic — PASS. No Python state-recovery numerical algorithm changed.
