@@ -6366,3 +6366,16 @@ with independent per-instance log values and weights.
   and unsupported combinations remain rejected).
 - `python3 -m py_compile` on the resolver, both recovery callers, and schema
   diagnostic — PASS. No Python state-recovery numerical algorithm changed.
+
+## Equal-space GL staging ownership
+
+- Rebuilt and ran `ROM_rugby_ball_overintegration_ownership_diagnostic` from
+  `/tmp/rom_current_clean_c698fc3` against `ROM_low_Re_mini.case`, from the
+  example directory required by its relative mesh path — PASS
+  (`ROM_OVERINTEGRATION_OWNERSHIP_PASSED`). The test checks velocity/scalar GL
+  modes and gradients alias for equal trial/test spaces, and do not alias when
+  independent test data are supplied.
+- An initial invocation from the repository root failed only because the CASE
+  resolves `box.nmsh` relative to the example directory; rerunning in the
+  correct directory completed the diagnostic. This verifies GL sharing, but
+  does not close the broader GLL/reference/staging ownership review.
