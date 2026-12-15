@@ -6003,3 +6003,21 @@ modified.
 - `cmake --build /tmp/rom_clean_build_integrated_d4f13d8 --target ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic -j4` — PASS.
 - One-rank `ROM_rugby_ball_adaptive_sensitivity_smoke_diagnostic ROM_low_Re_mini.case trial_basis.bin` — PASS; objective `2.31852092e+01`, raw density and mapped gradient finite.
 - The run emitted the existing warning that algebraic adaptive sensitivity is experimental/unverified. This is a lifecycle smoke, not admissibility, derivative-accuracy or scientific validation.
+
+## Independent same-kind objective cotangents
+
+Extended `objective_weight_diagnostic.f90` to exercise the objective-list
+adaptive basis cotangent interface for two viscous objective instances. Their
+weights, masks, reduced terms and windows differ. The diagnostic evaluates the
+combined list and each instance alone, checks the combined cotangent against
+the isolated sum (`1e-12` absolute tolerance), and confirms both isolated
+contributions are nonzero and distinct (`1e-10` separation threshold).
+
+- `cmake --build /tmp/rom_clean_build_integrated_d4f13d8 --target ROM_rugby_ball_objective_weight_diagnostic -j4` — PASS.
+- `ROM_rugby_ball_objective_weight_diagnostic` — PASS.
+- `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.
+- `git diff --check` — PASS.
+
+This verifies independent list-level basis cotangents in the manufactured
+reduced setup. It does not replace the open integrated full sensitivity and
+adaptive mapped-gradient checks.
