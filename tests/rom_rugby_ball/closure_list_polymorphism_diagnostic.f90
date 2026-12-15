@@ -1,6 +1,7 @@
 !> Verify empty closure storage and normal polymorphic list attachment.
 module rom_test_closure_component
   use rom_closure_contract, only: rom_closure_t, &
+       rom_linear_operator_closure_t, &
        rom_objective_contribution_closure_t, &
        rom_closure_capabilities_t, &
        rom_closure_compatibility_t
@@ -13,7 +14,7 @@ module rom_test_closure_component
   use rom_lift, only: rom_lift_t
   implicit none
   private
-  public :: manufactured_closure_t
+  public :: manufactured_closure_t, manufactured_linear_closure_t
   integer, public :: reference_preparation_calls = 0
   integer, public :: calibration_calls = 0
   real(kind=rp), public :: calibrated_fit_start = -1.0_rp, calibrated_fit_end = -1.0_rp
@@ -34,7 +35,59 @@ module rom_test_closure_component
      procedure :: calibrate_reference => manufactured_calibrate_reference
      procedure :: free => manufactured_free
   end type manufactured_closure_t
+
+  !> A separate linear-only instance demonstrates ordinary closure composition
+  !! without adding another production closure or auxiliary capability.
+  type, extends(rom_linear_operator_closure_t) :: manufactured_linear_closure_t
+     logical :: active = .true.
+     real(kind=rp) :: explicit_scale = 0.5_rp
+     real(kind=rp) :: implicit_scale = 1.5_rp
+   contains
+     procedure :: closure_type => manufactured_linear_type
+     procedure :: is_active => manufactured_linear_active
+     procedure :: capabilities => manufactured_linear_capabilities
+     procedure :: validate_configuration => manufactured_linear_validate
+     procedure :: add_operator_contribution => manufactured_linear_operator
+     procedure :: free => manufactured_linear_free
+  end type manufactured_linear_closure_t
 contains
+  function manufactured_linear_type(this) result(name)
+    class(manufactured_linear_closure_t), intent(in) :: this
+    character(len=32) :: name
+    name = 'manufactured_linear'
+  end function manufactured_linear_type
+
+  logical function manufactured_linear_active(this)
+    class(manufactured_linear_closure_t), intent(in) :: this
+    manufactured_linear_active = this%active
+  end function manufactured_linear_active
+
+  subroutine manufactured_linear_capabilities(this, capabilities)
+    class(manufactured_linear_closure_t), intent(in) :: this
+    type(rom_closure_capabilities_t), intent(out) :: capabilities
+    capabilities%explicit_residual = .true.
+    capabilities%exact_discrete_adjoint = .true.
+    capabilities%projected_adjoint = .true.
+  end subroutine manufactured_linear_capabilities
+
+  subroutine manufactured_linear_validate(this, compatibility, parameters)
+    class(manufactured_linear_closure_t), intent(in) :: this
+    type(rom_closure_compatibility_t), intent(in) :: compatibility
+    type(json_file), intent(inout) :: parameters
+  end subroutine manufactured_linear_validate
+
+  subroutine manufactured_linear_operator(this, molecular, explicit_linear, implicit_linear)
+    class(manufactured_linear_closure_t), intent(in) :: this
+    type(matrix_t), intent(in) :: molecular
+    type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
+    explicit_linear%x = explicit_linear%x + this%explicit_scale*molecular%x
+    implicit_linear%x = implicit_linear%x + this%implicit_scale*molecular%x
+  end subroutine manufactured_linear_operator
+
+  subroutine manufactured_linear_free(this)
+    class(manufactured_linear_closure_t), intent(inout) :: this
+  end subroutine manufactured_linear_free
+
   function manufactured_type(this) result(name)
     class(manufactured_closure_t), intent(in) :: this
     character(len=32) :: name
@@ -145,7 +198,8 @@ program rom_closure_list_polymorphism_diagnostic
        rom_closure_capabilities_t, rom_objective_contribution_closure_t
   use rom_closure_list, only: rom_closure_list_t
   use rom_objective_list, only: rom_objective_list_t
-  use rom_test_closure_component, only: manufactured_closure_t
+  use rom_test_closure_component, only: manufactured_closure_t, &
+       manufactured_linear_closure_t
   use rom_test_closure_component, only: reference_preparation_calls, &
        calibration_calls, calibrated_fit_start, calibrated_fit_end
   use simulation_m, only: simulation_t
@@ -157,6 +211,7 @@ program rom_closure_list_polymorphism_diagnostic
   type(rom_closure_list_t) :: closures, inactive_closures
   type(rom_objective_list_t) :: objectives
   class(rom_closure_t), allocatable :: closure
+  class(rom_closure_t), allocatable :: linear_closure
   class(rom_closure_t), allocatable :: inactive_closure
   class(rom_objective_contribution_closure_t), pointer :: objective_closure
   type(rom_closure_capabilities_t) :: capabilities
@@ -208,14 +263,18 @@ program rom_closure_list_polymorphism_diagnostic
   allocate(manufactured_closure_t::closure)
   call closures%append(closure)
   if (allocated(closure)) error stop 'closure append did not transfer ownership'
-  if (closures%size() /= 1 .or. .not. closures%has_type('manufactured')) &
+  allocate(manufactured_linear_closure_t::linear_closure)
+  call closures%append(linear_closure)
+  if (allocated(linear_closure)) error stop 'linear closure append did not transfer ownership'
+  if (closures%size() /= 2 .or. .not. closures%has_type('manufactured') .or. &
+       .not. closures%has_type('manufactured_linear')) &
        error stop 'polymorphic closure instance was not retained'
   call closures%capabilities(capabilities)
   if (.not. capabilities%explicit_residual .or. &
        .not. capabilities%exact_discrete_adjoint) &
        error stop 'polymorphic closure capabilities were not aggregated'
   if (.not. closures%capability_cardinality_valid()) &
-       error stop 'one objective-capable closure should be a valid list'
+       error stop 'one objective and one linear closure should compose'
   call molecular%init(1,1)
   call explicit_linear%init(1,1)
   call implicit_closure%init(1,1)
@@ -224,9 +283,9 @@ program rom_closure_list_polymorphism_diagnostic
   implicit_closure%x = 0.0_rp
   call closures%add_operator_contributions( &
        molecular,explicit_linear,implicit_closure)
-  if (abs(explicit_linear%x(1,1)-8.0_rp) > 1.0e-12_rp .or. &
-       abs(implicit_closure%x(1,1)+12.0_rp) > 1.0e-12_rp) &
-       error stop 'generic closure residual contribution dispatch failed'
+  if (abs(explicit_linear%x(1,1)-10.0_rp) > 1.0e-12_rp .or. &
+       abs(implicit_closure%x(1,1)+6.0_rp) > 1.0e-12_rp) &
+       error stop 'independent closure residual contributions did not compose'
   reference_preparation_calls = 0
   call closures%prepare_reference(simulation,basis,weights,lift,mass,trial_mass, &
        constant,linear,implicit_linear,quadratic,initial,0.1_rp,1,0.0_rp,0, &

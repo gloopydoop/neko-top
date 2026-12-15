@@ -5695,6 +5695,22 @@ than a claim that the full public ROM problem surface has been closed.
   retry prepended the matching `/scratch/nobis/opt/openmpi-5.0.9/bin` and
   `lib` paths; the failed attempt was preserved separately.
 
+## Independent linear closure composition diagnostic (2026-12-15)
+
+Extended the test-only polymorphism fixture with a second implementation of
+the linear-operator closure capability. Both independently configured list
+instances contribute different explicit and implicit blocks; the diagnostic
+checks their summed results and confirms the existing one-objective-capability
+compatibility rule still accepts one objective closure plus a linear-only
+closure. No production closure combination or new scientific model was added.
+
+- `cmake --build build --target
+  ROM_rugby_ball_closure_list_polymorphism_diagnostic -j2` — PASS (CPU).
+- `OMP_NUM_THREADS=1
+  ./build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic
+  examples/ROM_low_Re_mini/ROM_low_Re_mini.case` — PASS; output
+  `ROM test-only closure polymorphism passed`.
+
 Canonical CASE and legacy-path checks on the same source:
 
 - `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six
