@@ -562,9 +562,11 @@ contains
        call rom%project_density(design, exact_density_probe, exact_gradient_probe)
        call rom%project_density(design, projected_density_probe, projected_gradient_probe)
        call design%map_backward(exact_density_probe)
+       call vector_copy(exact_localB_gradient,exact_density_probe)
        call design%get_sensitivity(exact_localB_gradient)
        call design%convert_to_directional_derivative(exact_localB_gradient)
        call design%map_backward(projected_density_probe)
+       call vector_copy(projected_localB_gradient,projected_density_probe)
        call design%get_sensitivity(projected_localB_gradient)
        call design%convert_to_directional_derivative(projected_localB_gradient)
        if (NEKO_BCKND_DEVICE .eq. 1) then

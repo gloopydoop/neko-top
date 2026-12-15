@@ -5560,16 +5560,19 @@ class dependency from the optimizer.
 The diagnostic audit's raw-to-directional gradient conversion also no longer
 selects `brinkman_design_t`; after `design%map_backward`, it uses the same
 polymorphic `get_sensitivity` and `convert_to_directional_derivative`
-operations. `ROM_rugby_ball_diagnostics` rebuilt successfully after this
-change. The case-backed objective-definition, closure-list, and validation
-diagnostics were rerun successfully; their mapped constraint pairing error
-was `7.53226246e-8`.
+operations. It seeds the destination from the post-map density first, matching
+the base design method's identity-preserving contract while allowing Brinkman
+to overwrite it with its stored mapped sensitivity. `ROM_rugby_ball_diagnostics`
+rebuilt successfully after this change. The case-backed objective-definition,
+closure-list, and validation diagnostics were rerun successfully; their mapped
+constraint pairing error was `7.53226246e-8`.
 
 ## Design-owned reduced coefficient mapping (2026-12-15)
 
-Added the generic `design_t%get_mapped_values` contract. Its identity default
-returns the design values; `brinkman_design_t` keeps its existing mapped-field
-implementation. `rom_problem_assemble_candidate` now requests the operator
+Added the generic `design_t%get_mapped_values` contract. Its default fails
+closed so a design must explicitly opt into the Brinkman ROM coefficient
+contract; `brinkman_design_t` keeps its existing mapped-field implementation.
+`rom_problem_assemble_candidate` now requests the operator
 coefficient through this interface instead of selecting the Brinkman class.
 This preserves the current Brinkman coefficient path while moving mapping
 ownership behind the existing design abstraction.
@@ -5614,3 +5617,17 @@ Canonical CASE and legacy-path checks on the same source:
 - Source scan found no `urans_closure.mode`, obsolete `petrov_galerkin`
   branches, or objective-name enumeration in `rom_problem`, `rom_operators`,
   ROM sensitivity, optimizer, ROM output, and diagnostic audit modules.
+
+## Identity-preserving design fallback in diagnostic audit (2026-12-15)
+
+Before dispatching `design%get_sensitivity`, the audit now copies the
+post-`map_backward` density into its output buffer. This preserves the base
+design's documented identity behavior and lets mapped designs replace it with
+their owned sensitivity. Brinkman still overwrites from its native mapped
+sensitivity field.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics -j3` — PASS (CPU).
+- The Brinkman case-backed objective-definition mapping diagnostic passed
+  after this source change in the preceding validation run. The audit's
+  production `local-B` runtime path remains UNVERIFIED because its accepted
+  basis fixture is unavailable.
