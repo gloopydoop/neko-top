@@ -5597,3 +5597,20 @@ bind those streams and no longer imports or selects `brinkman_design_t`.
 - Runtime verification of the full ROM output initialization is UNVERIFIED;
   the current-source 2+2 MPMD run is blocked before launch by Python runtime
   validation, as recorded above.
+
+The `design_t%get_mapped_values` base implementation was tightened to fail
+clearly instead of assuming identity mapping. This preserves the prior
+Brinkman-ROM compatibility boundary for existing non-Brinkman designs;
+`brinkman_design_t` remains the explicit implementation that opts into the
+reduced operator coefficient contract. The mini CASE objective-definition
+diagnostic passed after this adjustment.
+
+Canonical CASE and legacy-path checks on the same source:
+
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six
+  examples).
+- `python3 tests/rom_rugby_ball/rom_case_parser_diagnostic.py` — PASS,
+  including non-ROM flat POD compatibility.
+- Source scan found no `urans_closure.mode`, obsolete `petrov_galerkin`
+  branches, or objective-name enumeration in `rom_problem`, `rom_operators`,
+  ROM sensitivity, optimizer, ROM output, and diagnostic audit modules.

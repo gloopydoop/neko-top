@@ -281,7 +281,7 @@ contains
   subroutine design_get_mapped_values(this, values)
     class(design_t), intent(in) :: this
     type(vector_t), intent(inout) :: values
-    call this%get_values(values)
+    call neko_error('ROM operator coefficient mapping is not implemented for this design')
   end subroutine design_get_mapped_values
 
   subroutine design_configure_rom_outputs(this, design_output, sensitivity_output)
