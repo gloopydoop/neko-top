@@ -3,7 +3,8 @@
 !! method can live in its own module and be registered here without changing
 !! any existing concrete transformation.
 module rom_basis_transform_factory
-  use rom_basis_transform, only: rom_basis_transform_t, &
+  use rom_basis_transform, only: rom_basis_transform_t
+  use rom_builtin_basis_transforms, only: &
        rom_none_basis_transform_t, rom_algebraic_basis_transform_t, &
        rom_projected_basis_transform_t, rom_vector_potential_basis_transform_t
   use utils, only: neko_error

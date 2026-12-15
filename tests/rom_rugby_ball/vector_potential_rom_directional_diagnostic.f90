@@ -7,7 +7,7 @@
 !! compares the complete ROM objective directional derivative with a central
 !! finite difference. This is a fixed-basis diagnostic; it does not run MMA.
 program vector_potential_rom_directional_diagnostic
-  use rom_basis_transform, only: rom_vector_potential_basis_transform_t
+  use rom_builtin_basis_transforms, only: rom_vector_potential_basis_transform_t
   use neko, only: neko_init, neko_finalize
   use neko_top, only: neko_top_register_types
   use user, only: user_setup

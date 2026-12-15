@@ -6672,3 +6672,33 @@ with independent per-instance log values and weights.
   pysemtools imports. No available interpreter can run the Python side of the
   MPMD harness without modifying/installing dependencies, so final-source
   MPMD and baseline comparisons remain unverified.
+
+
+## Separate basis transformation contract from built-in implementations
+
+- Reduced `rom_basis_transform.f90` to the abstract transformation contract
+  and shared design/velocity-column operations. Moved all existing none,
+  algebraic, projected and vector-potential concrete types and their unchanged
+  numerical procedures into `rom_builtin_basis_transforms.f90`. The factory
+  imports these built-ins separately. Concrete type definitions are no longer
+  exported by the abstract module; tests that inspect vector-potential state
+  now import the built-in implementation module explicitly.
+- A procedure-body comparison between the pre-change source at `2ae7ebe` and
+  the two final modules confirms all 16 moved concrete procedures are
+  byte-identical. No transform equations or compatibility conditions changed.
+- `rom_basis_t` and all transform dispatch call sites continue to use only
+  `rom_basis_transform_t`; the manufactured test-only transform remains in its
+  own module. A future transform can implement the base contract in a new
+  module and add only factory registration, with no edit to existing concrete
+  types or the basis owner.
+- CPU Release build of `neko-top`, `ROM_low_Re_mini` and the complete
+  `ROM_rugby_ball_diagnostics` target in
+  `/tmp/neko-top-rom-model-private-2ae7ebe-clean` — PASS.
+- `ROM_rugby_ball_basis_transform_contract_diagnostic` — PASS; algebraic
+  JVP/VJP relative error `3.4694e-18`, separate-module transform error
+  `6.9389e-18`. Rebuilt and ran
+  `ROM_rugby_ball_vector_potential_manufactured_diagnostic ROM_low_Re_mini.case`
+  — PASS; runtime reference and pullback errors both `0.0`, with the existing
+  Poisson/curl diagnostics unchanged. The projected runtime directional test
+  retains its existing initialization convergence limitation; this package
+  did not attempt to alter that numerical method.

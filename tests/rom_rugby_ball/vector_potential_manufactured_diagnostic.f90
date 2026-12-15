@@ -18,8 +18,8 @@ program vector_potential_manufactured_diagnostic
   use math, only: glsc3
   use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST
   use rom_vector_potential, only: rom_vector_potential_t
-  use rom_basis_transform, only: rom_basis_transform_t, &
-       rom_vector_potential_basis_transform_t
+  use rom_basis_transform, only: rom_basis_transform_t
+  use rom_builtin_basis_transforms, only: rom_vector_potential_basis_transform_t
   use rom_basis_transform_factory, only: rom_create_basis_transform
   use num_types, only: rp
   use comm, only: pe_rank
