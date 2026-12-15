@@ -6,7 +6,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 
 | Specification | Status | Remaining acceptance work |
 |---|---|---|
-| §§2–3, 8 | PARTIAL | Objective adapters and governing-operator separation are in place; separate finite-difference checks now pass for viscous and Brinkman objective mode cotangents. The integrated adaptive mapped-gradient mismatch persists on the experimental manufactured basis (including viscous-only), which fails the admissibility projection gate; its coupling/source remains unresolved. Complete per-instance sensitivity ownership and multi-window/mask end-to-end coverage remain open. |
+| §§2–3, 8 | PARTIAL | Objective adapters and governing-operator separation are in place; separate finite-difference checks now pass for viscous and Brinkman objective mode cotangents. FOM weight synchronization now follows the same auxiliary-objective filter as adapter construction; the interleaved-auxiliary continuation case still needs a dedicated runtime fixture. The integrated adaptive mapped-gradient mismatch persists on the experimental manufactured basis (including viscous-only), which fails the admissibility projection gate; its coupling/source remains unresolved. Complete per-instance sensitivity ownership and multi-window/mask end-to-end coverage remain open. |
 | §4 | PARTIAL | Factory-created closure list and capability dispatch exist; singleton auxiliary/time-varying/objective contributions remain restricted. Active auxiliary problem-level export and supported streamed fitting combinations need valid integrated fixtures. |
 | §5 | PARTIAL | Generic auxiliary trajectory state and exact BDF1/adjoint paths pass focused checks; closure composition and integrated auxiliary-state checks remain open. Linearised adjoint has no cubic zero tensor (verified). |
 | §§6–7 | PARTIAL | Transformation operations are polymorphic and equal-space storage is shared; projected runtime pairing, provenance/recycling and full spatial-copy ownership review remain open. |
@@ -25,12 +25,12 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits on `ROM_REFACTOR_LUNA` include `d17778b` (private objective
-accumulator), `b452a59` (candidate assessment extraction and native contraction
-audit), and `c4e6278` (optimizer output setting). The current grouped time-grid
-ownership change is in progress and its build/diagnostic evidence is recorded
-in the accompanying validation ledger. The working tree contains only
-pre-existing unrelated untracked user assets.
+Latest commits on `ROM_REFACTOR_LUNA` include `432458d` (grouped private time
+grid), `e807387` (objective basis cotangent finite differences), `d17778b`
+(private objective accumulator), and `b452a59` (candidate assessment extraction
+and native contraction audit). The current objective continuation alignment
+change and its verification are recorded in the accompanying validation
+ledger. Preserve pre-existing unrelated untracked user assets.
 
 ## Next implementation focus
 
@@ -38,6 +38,7 @@ Continue with a substantive remaining architecture item. Highest-priority open
 technical issues are the reproduced adaptive cotangent mismatch, further
 optimizer workflow decomposition and public-state ownership, closure capability
 composition/active auxiliary integration, projection and basis-provenance
-review, and backend-consistent local contraction semantics. Do not mark the
-refactor complete until §19 has been checked against final source and the
-specified integrated numerical evidence is present.
+review, and backend-consistent local contraction semantics. The architectural
+acceptance checklist remains partial; do not mark the refactor complete until
+§19 has been checked against final source and the specified integrated
+numerical evidence is present.

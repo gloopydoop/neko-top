@@ -1,5 +1,21 @@
 # ROM refactor validation record
 
+## Filtered FOM objective continuation alignment (2026-12-15)
+
+`rom_objective_list_sync_weights` now advances through the authoritative FOM
+objective list while skipping auxiliary functionals, matching the filtering
+used to construct ROM adapters. It also errors if the filtered list length
+changes after ROM initialization. This fixes an index mismatch when auxiliary
+FOM objectives are interleaved with ROM-supported objectives.
+
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_objective_weight_diagnostic -j2` — PASS.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; four independent objective instances retain their own windows, masks, and values.
+- `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS; native objective adapter initialization and mapped constraint pairing (`7.53e-8` absolute error).
+
+The native CASE has no interleaved auxiliary objective, so runtime verification
+of that specific continuation ordering remains open. No continuation values
+or objective mathematics were changed.
+
 ## Fixed eddy-viscosity objective option (2026-12-14)
 
 The canonical CASE validators now permit `include_in_objective` for fixed as

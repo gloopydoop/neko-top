@@ -357,14 +357,36 @@ contains
     class(rom_objective_list_t), intent(inout) :: this
     class(problem_t), intent(in) :: problem
     type(objective_rom_definition_t) :: definition
-    integer :: i
+    integer :: i, fom_index
+    logical :: found_adapter
     if (.not. allocated(this%items)) return
+    fom_index = 0
     do i = 1,size(this%items)
-       call problem%get_rom_objective_definition(i,definition)
+       ! The ROM list intentionally omits auxiliary FOM functionals. Walk the
+       ! authoritative list with the same filter used during configure(), so
+       ! continuation updates remain aligned when those functionals are
+       ! interleaved with ROM-supported objectives.
+       found_adapter = .false.
+       do while (fom_index < problem%get_n_objectives())
+          fom_index = fom_index+1
+          call problem%get_rom_objective_definition(fom_index,definition)
+          if (.not. definition%auxiliary) then
+             found_adapter = .true.
+             exit
+          end if
+       end do
+       if (.not. found_adapter) call neko_error( &
+            'native ROM objective list became shorter after initialization')
        if (.not. definition%supported .or. &
             trim(definition%kind) /= trim(this%items(i)%objective%kind())) &
             call neko_error('native ROM objective order changed after initialization')
        call this%items(i)%objective%set_weight(definition%weight)
+    end do
+    do while (fom_index < problem%get_n_objectives())
+       fom_index = fom_index+1
+       call problem%get_rom_objective_definition(fom_index,definition)
+       if (.not. definition%auxiliary) call neko_error( &
+            'native ROM objective list grew after initialization')
     end do
   end subroutine rom_objective_list_sync_weights
 
