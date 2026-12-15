@@ -77,6 +77,10 @@ module rom_closure_contract
           has_history_operator
      procedure(rom_history_copy_operator_if), deferred, public :: &
           copy_history_operator
+     procedure(rom_projected_residual_active_if), deferred, public :: &
+          has_projected_residual_adjoint
+     procedure(rom_projected_residual_add_if), deferred, public :: &
+          add_projected_residual_adjoint
   end type rom_history_operator_closure_t
 
   !> Capability for a frozen closure whose reduced linear term varies by step.
@@ -265,6 +269,17 @@ module rom_closure_contract
        class(rom_history_operator_closure_t), intent(in) :: this
        real(kind=rp), allocatable, intent(out) :: operator(:,:)
      end subroutine rom_history_copy_operator_if
+     logical function rom_projected_residual_active_if(this)
+       import :: rom_history_operator_closure_t
+       class(rom_history_operator_closure_t), intent(in) :: this
+     end function rom_projected_residual_active_if
+     subroutine rom_projected_residual_add_if(this, trial_mass, cross_mass, &
+          adjoint_linear)
+       import :: rom_history_operator_closure_t, matrix_t
+       class(rom_history_operator_closure_t), intent(in) :: this
+       type(matrix_t), intent(in) :: trial_mass, cross_mass
+       type(matrix_t), intent(inout) :: adjoint_linear
+     end subroutine rom_projected_residual_add_if
      subroutine rom_time_varying_validate(this, n_state)
        import :: rom_time_varying_closure_t
        class(rom_time_varying_closure_t), intent(in) :: this

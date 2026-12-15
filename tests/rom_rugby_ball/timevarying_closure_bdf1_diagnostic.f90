@@ -7,6 +7,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   use vector, only: vector_t
   use rom_model, only: rom_model_t
   use rom_urans_closure, only: rom_urans_closure_t
+  use rom_memory_closure, only: rom_memory_closure_t
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure
@@ -43,6 +44,7 @@ program rom_timevarying_closure_bdf1_diagnostic
 
   call neko_init()
   call check_deviatoric_strain_builder()
+  call check_projected_memory_residual()
   call check_urans_closure_assembly()
   call make_closure_data(knot_times, knot_k, knot_lift)
   call closure%init_reduced(t_start, knot_times, knot_k, knot_lift)
@@ -151,6 +153,67 @@ program rom_timevarying_closure_bdf1_diagnostic
   call neko_finalize()
 
 contains
+
+  subroutine check_projected_memory_residual()
+    type(rom_memory_closure_t) :: memory
+    type(matrix_t) :: trial_mass, cross_mass, adjoint_linear
+    type(matrix_t) :: mass, linear, implicit_linear, quadratic(2)
+    type(vector_t) :: constant
+    real(kind=rp), allocatable :: explicit_operator(:,:), history_operator(:,:)
+    real(kind=rp), allocatable :: target(:,:), predicted_samples(:,:)
+    real(kind=rp) :: times(3), reference(2,3), initial(2), expected
+    real(kind=rp) :: h(2,2), b(2,1), x(2,1), y(2,1), z(2), det
+    integer :: indices(1), retained, i
+    real(kind=rp) :: relative_error
+
+    call memory%configure(.true.,.false.,0.2_rp,0.0_rp,.true.)
+    call mass%init(2,2); call linear%init(2,2)
+    call implicit_linear%init(2,2); call constant%init(2)
+    do i = 1,2
+       call quadratic(i)%init(2,2)
+       quadratic(i)%x = 0.0_rp
+    end do
+    mass%x = reshape([2.0_rp,0.2_rp,0.2_rp,1.5_rp],[2,2])
+    linear%x = reshape([-0.7_rp,0.1_rp,0.2_rp,-0.4_rp],[2,2])
+    implicit_linear%x = 0.0_rp
+    constant%x = [0.03_rp,-0.02_rp]
+    times = [0.0_rp,0.1_rp,0.2_rp]
+    reference(:,1) = [0.0_rp,0.0_rp]
+    reference(:,2) = [0.1_rp,0.04_rp]
+    reference(:,3) = [0.19_rp,0.09_rp]
+    initial = reference(:,1)
+    indices = [1]
+    call memory%fit(mass%x,constant%x,linear%x,implicit_linear%x, &
+         quadratic,initial,0.1_rp,2,times,reference,indices)
+    call memory%copy_fit_result(explicit_operator,history_operator,target, &
+         predicted_samples,retained,relative_error)
+    call trial_mass%init(2,2); trial_mass%x = mass%x
+    call cross_mass%init(2,1); cross_mass%x(:,1) = [0.7_rp,-0.25_rp]
+    call adjoint_linear%init(1,1); adjoint_linear%x = 0.0_rp
+    call memory%add_projected_residual_adjoint( &
+         trial_mass,cross_mass,adjoint_linear)
+
+    h = mass%x
+    b = cross_mass%x
+    det = h(1,1)*h(2,2)-h(1,2)*h(2,1)
+    x(1,1) = (h(2,2)*b(1,1)-h(1,2)*b(2,1))/det
+    x(2,1) = (-h(2,1)*b(1,1)+h(1,1)*b(2,1))/det
+    z = matmul(explicit_operator,x(:,1))
+    y(1,1) = (h(2,2)*z(1)-h(1,2)*z(2))/det
+    y(2,1) = (-h(2,1)*z(1)+h(1,1)*z(2))/det
+    expected = dot_product(b(:,1),y(:,1))
+    if (.not. ieee_is_finite(expected) .or. &
+         abs(adjoint_linear%x(1,1)-expected) > &
+         1.0e-12_rp*max(1.0_rp,abs(expected))) call neko_error( &
+         'projected memory residual does not match B^T H^-1 C H^-1 B')
+    call memory%free()
+    call trial_mass%free(); call cross_mass%free(); call adjoint_linear%free()
+    call mass%free(); call linear%free(); call implicit_linear%free()
+    call constant%free()
+    do i = 1,2
+       call quadratic(i)%free()
+    end do
+  end subroutine check_projected_memory_residual
 
   subroutine check_deviatoric_strain_builder()
     integer, parameter :: nq = 2

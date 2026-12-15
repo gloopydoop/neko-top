@@ -23,6 +23,7 @@ module rom_memory_closure
   type, extends(rom_history_operator_closure_t), public :: rom_memory_closure_t
      logical, private :: enabled = .false.
      logical, private :: use_history = .true.
+     logical, private :: project_adjoint_closure = .false.
      real(kind=rp), private :: tau = 0.1_rp
      real(kind=rp), private :: relative_ridge = 0.01_rp
      real(kind=rp), private :: relative_error = 0.0_rp
@@ -45,6 +46,10 @@ module rom_memory_closure
           rom_memory_closure_configure_from_json
      procedure, public :: is_enabled => rom_memory_closure_is_enabled
      procedure, public :: uses_history => rom_memory_closure_uses_history
+     procedure, public :: has_projected_residual_adjoint => &
+          rom_memory_closure_has_projected_residual_adjoint
+     procedure, public :: add_projected_residual_adjoint => &
+          rom_memory_closure_add_projected_residual_adjoint
      procedure, public :: history_timescale => rom_memory_closure_history_timescale
      procedure, public :: validate_configuration => &
           rom_memory_closure_validate_configuration
@@ -119,21 +124,35 @@ contains
     if (compatibility%basis_forward_modes > 0 .and. &
          stream_rank /= compatibility%basis_forward_modes) call neko_error( &
          'memory_closure requires matching forward recovery and ROM ranks')
-    if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
-         trim(compatibility%basis_adjoint) == 'forward') .or. &
-         (trim(compatibility%basis_forward) == 'enriched' .and. &
-         trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
-         'memory_closure supports only F:F and E:E')
-    if (.not. compatibility%scale_forward_adjoint_modes .and. &
-         trim(compatibility%formulation) /= 'forward_galerkin' .and. &
-         trim(compatibility%formulation) /= 'enriched_galerkin') call neko_error( &
-         'memory_closure requires a square matching Galerkin basis')
+    if (this%project_adjoint_closure) then
+       if (this%use_history) call neko_error( &
+            'projected memory residual closure requires use_history=false')
+       if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+            (trim(compatibility%basis_adjoint) == 'adjoint' .or. &
+             trim(compatibility%basis_adjoint) == 'enriched')) .or. &
+            (trim(compatibility%basis_forward) == 'enriched' .and. &
+             trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+            'projected memory residual supports F:A, F:E and E:E')
+       if (trim(compatibility%sensitivity_source) /= 'projected_adjoint') &
+            call neko_error('projected memory residual requires projected_adjoint sensitivity')
+    else
+       if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
+            trim(compatibility%basis_adjoint) == 'forward') .or. &
+            (trim(compatibility%basis_forward) == 'enriched' .and. &
+             trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
+            'memory_closure supports only F:F and E:E without projected residual mode')
+       if (.not. compatibility%scale_forward_adjoint_modes .and. &
+            trim(compatibility%formulation) /= 'forward_galerkin' .and. &
+            trim(compatibility%formulation) /= 'enriched_galerkin') call neko_error( &
+            'memory_closure requires a square matching Galerkin basis')
+    end if
     if (trim(compatibility%basis_transform) /= 'none' .or. &
          compatibility%differentiate_basis .or. &
          compatibility%history_outer_iterations /= 1 .or. &
          compatibility%diagnostic_audit .or. &
          (trim(compatibility%sensitivity_source) /= 'exact_galerkin' .and. &
-          .not. compatibility%scale_forward_adjoint_modes) .or. &
+          .not. compatibility%scale_forward_adjoint_modes .and. &
+          .not. this%project_adjoint_closure) .or. &
          trim(compatibility%time_scheme) /= 'bdf1') call neko_error( &
          'memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
   end subroutine rom_memory_closure_validate_configuration
@@ -147,15 +166,18 @@ contains
     capabilities%explicit_residual = .true.
     capabilities%auxiliary_state = this%use_history
     capabilities%exact_discrete_adjoint = .true.
+    capabilities%projected_adjoint = this%project_adjoint_closure
     capabilities%streamed_recovery = .true.
     capabilities%overintegrated_quadrature = .true.
     capabilities%required_history_outer_iterations = 1
   end subroutine rom_memory_closure_capabilities
 
-  subroutine rom_memory_closure_configure(this, enabled, use_history, tau, relative_ridge)
+  subroutine rom_memory_closure_configure(this, enabled, use_history, tau, relative_ridge, &
+       project_adjoint_closure)
     class(rom_memory_closure_t), intent(inout) :: this
     logical, intent(in) :: enabled, use_history
     real(kind=rp), intent(in) :: tau, relative_ridge
+    logical, intent(in), optional :: project_adjoint_closure
     if (enabled .and. use_history) then
        if (.not. ieee_is_finite(tau) .or. tau <= 0.0_rp) &
             call neko_error('memory_closure history requires positive finite tau')
@@ -167,20 +189,28 @@ contains
     this%use_history = use_history
     this%tau = tau
     this%relative_ridge = relative_ridge
+    this%project_adjoint_closure = .false.
+    if (present(project_adjoint_closure)) &
+         this%project_adjoint_closure = project_adjoint_closure
+    if (this%enabled .and. this%project_adjoint_closure .and. use_history) &
+         call neko_error('projected memory residual closure requires use_history=false')
   end subroutine rom_memory_closure_configure
 
   subroutine rom_memory_closure_configure_from_json(this, parameters)
     class(rom_memory_closure_t), intent(inout) :: this
     type(json_file), intent(inout) :: parameters
-    logical :: enabled, use_history
+    logical :: enabled, use_history, project_adjoint_closure
     real(kind=rp) :: tau, relative_ridge
     if (parameters%valid_path('enabled')) call neko_error( &
          'closures[].enabled is not used; presence activates the memory closure')
     enabled = .true.
     call json_get_or_default(parameters, 'use_history',use_history,.true.)
+    call json_get_or_default(parameters,'project_adjoint_closure', &
+         project_adjoint_closure,.false.)
     call json_get_or_default(parameters, 'tau',tau,0.1_rp)
     call json_get_or_default(parameters, 'relative_ridge',relative_ridge,0.01_rp)
-    call this%configure(enabled,use_history,tau,relative_ridge)
+    call this%configure(enabled,use_history,tau,relative_ridge, &
+         project_adjoint_closure)
   end subroutine rom_memory_closure_configure_from_json
 
   !> Store the runtime part of the frozen temporal memory closure.
@@ -274,6 +304,54 @@ contains
          error stop 'ROM memory history operator requested before fitting'
     operator = this%history_operator
   end subroutine rom_memory_closure_copy_history_operator
+
+  logical function rom_memory_closure_has_projected_residual_adjoint(this)
+    class(rom_memory_closure_t), intent(in) :: this
+    rom_memory_closure_has_projected_residual_adjoint = &
+         this%enabled .and. this%project_adjoint_closure
+  end function rom_memory_closure_has_projected_residual_adjoint
+
+  !> Add B^T H^-1 C H^-1 B to the projected-adjoint residual Jacobian.
+  !! H is the trial mass, B is trial-by-test, and C is the fitted explicit
+  !! residual operator owned by this closure. Projected residual use is
+  !! restricted to use_history=false during configuration.
+  subroutine rom_memory_closure_add_projected_residual_adjoint(this, &
+       trial_mass, cross_mass, adjoint_linear)
+    class(rom_memory_closure_t), intent(in) :: this
+    type(matrix_t), intent(in) :: trial_mass, cross_mass
+    type(matrix_t), intent(inout) :: adjoint_linear
+    real(kind=rp), allocatable :: h(:,:), x(:,:), y(:,:)
+    integer, allocatable :: pivots(:)
+    integer :: r, e, info
+
+    if (.not. this%has_projected_residual_adjoint() .or. &
+         .not. allocated(this%explicit_operator)) call neko_error( &
+         'projected memory residual requested before closure fitting')
+    r = size(this%explicit_operator,1)
+    e = cross_mass%get_ncols()
+    if (r < 1 .or. size(this%explicit_operator,2) /= r .or. &
+         trial_mass%get_nrows() /= r .or. trial_mass%get_ncols() /= r .or. &
+         cross_mass%get_nrows() /= r .or. e < 1 .or. &
+         adjoint_linear%get_nrows() /= e .or. &
+         adjoint_linear%get_ncols() /= e .or. &
+         any(.not. ieee_is_finite(trial_mass%x)) .or. &
+         any(.not. ieee_is_finite(cross_mass%x)) .or. &
+         any(.not. ieee_is_finite(this%explicit_operator))) &
+         call neko_error('projected memory residual received inconsistent operators')
+    allocate(h(r,r),x(r,e),y(r,e),pivots(r))
+    h = trial_mass%x
+    x = cross_mass%x
+    call dgesv(r,e,h,r,pivots,x,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(x))) call neko_error( &
+         'projected memory residual first trial-mass solve failed')
+    y = matmul(this%explicit_operator,x)
+    h = trial_mass%x
+    call dgesv(r,e,h,r,pivots,y,r,info)
+    if (info /= 0 .or. any(.not. ieee_is_finite(y))) call neko_error( &
+         'projected memory residual second trial-mass solve failed')
+    adjoint_linear%x = adjoint_linear%x + matmul(transpose(cross_mass%x),y)
+    deallocate(h,x,y,pivots)
+  end subroutine rom_memory_closure_add_projected_residual_adjoint
 
   !> Report whether the enabled closure still needs its one-time reference fit.
   logical function rom_memory_closure_needs_fit(this)
@@ -556,8 +634,10 @@ contains
          call neko_error('memory closure requires forward-family indices')
     indices = basis%forward_family_indices
     rf = size(indices)
-    call basis%project_reference_trajectory(simulation,weights,lift,times,reference, &
-         expected_rank=rf)
+    ! Project every streamed recovery mode into the active trial basis. The
+    ! retained ROM rank may be smaller after boundary/admissibility projection;
+    ! its coordinates are still a valid reference for the fitted residual.
+    call basis%project_reference_trajectory(simulation,weights,lift,times,reference)
     nt = size(times)
     call this%project_reference(trial_mass,reference)
     if (any(.not. ieee_is_finite(times))) &

@@ -56,6 +56,10 @@ module rom_closure_list
      procedure :: memory_history => rom_closure_list_memory_history
      procedure :: prepare_memory_runtime => rom_closure_list_prepare_memory_runtime
      procedure :: copy_memory_history_operator => rom_closure_list_copy_memory_history
+     procedure :: has_projected_residual_adjoint => &
+          rom_closure_list_has_projected_residual_adjoint
+     procedure :: add_projected_residual_adjoint => &
+          rom_closure_list_add_projected_residual_adjoint
      procedure :: summary => rom_closure_list_summary
      procedure :: diagnostic_size => rom_closure_list_diagnostic_size
      procedure :: diagnostic_headers => rom_closure_list_diagnostic_headers
@@ -442,6 +446,43 @@ contains
        end select
     end do
   end subroutine rom_closure_list_copy_memory_history
+
+  logical function rom_closure_list_has_projected_residual_adjoint(this)
+    class(rom_closure_list_t), intent(in) :: this
+    integer :: i
+    rom_closure_list_has_projected_residual_adjoint = .false.
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
+       select type (closure => this%items(i)%instance)
+       class is (rom_history_operator_closure_t)
+          if (closure%has_projected_residual_adjoint()) then
+             rom_closure_list_has_projected_residual_adjoint = .true.
+             return
+          end if
+       end select
+    end do
+  end function rom_closure_list_has_projected_residual_adjoint
+
+  subroutine rom_closure_list_add_projected_residual_adjoint(this, trial_mass, &
+       cross_mass, adjoint_linear)
+    class(rom_closure_list_t), intent(in) :: this
+    type(matrix_t), intent(in) :: trial_mass, cross_mass
+    type(matrix_t), intent(inout) :: adjoint_linear
+    integer :: i
+    if (.not. allocated(this%items)) return
+    do i = 1,size(this%items)
+       if (.not. allocated(this%items(i)%instance)) cycle
+       if (.not. this%items(i)%instance%is_active()) cycle
+       select type (closure => this%items(i)%instance)
+       class is (rom_history_operator_closure_t)
+          if (closure%has_projected_residual_adjoint()) &
+               call closure%add_projected_residual_adjoint( &
+               trial_mass,cross_mass,adjoint_linear)
+       end select
+    end do
+  end subroutine rom_closure_list_add_projected_residual_adjoint
 
   function rom_closure_list_summary(this) result(summary)
     class(rom_closure_list_t), intent(in) :: this

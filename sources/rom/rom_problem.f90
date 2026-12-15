@@ -1327,6 +1327,7 @@ contains
     class(rom_problem_t), intent(inout) :: this
     type(matrix_t) :: convection_jacobian(size(this%trajectory%states%x,1))
     type(matrix_t) :: projected_lambda_history
+    type(matrix_t) :: projected_linear, projected_cross_mass
     type(rom_closure_capabilities_t) :: closure_capabilities
     integer :: e, r, k
     logical :: need_exact_adjoint, need_projected_adjoint
@@ -1378,6 +1379,28 @@ contains
 
     if (need_projected_adjoint) then
        call this%adjoint%init(e, this%n_steps + 1)
+       if (this%closures%has_projected_residual_adjoint()) then
+          call projected_linear%init(e,e)
+          projected_linear%x = this%operators%enriched_fixed_linear%x
+          if (this%has_scalar) then
+             call rom_assemble_cross_mass(this%weights, &
+                  this%basis%test_velocity_modes,this%basis%velocity_modes, &
+                  projected_cross_mass, &
+                  scalar_trial_modes=this%basis%test_scalar_modes, &
+                  scalar_test_modes=this%basis%scalar_modes, &
+                  scalar_weight=this%basis%scalar_metric_weight)
+          else
+             call rom_assemble_cross_mass(this%weights, &
+                  this%basis%test_velocity_modes,this%basis%velocity_modes, &
+                  projected_cross_mass)
+          end if
+          if (projected_cross_mass%get_nrows() /= r .or. &
+               projected_cross_mass%get_ncols() /= e) call neko_error( &
+               'projected closure cross mass must have trial-by-test orientation')
+          call this%closures%add_projected_residual_adjoint( &
+               this%operators%trial_mass,projected_cross_mass,projected_linear)
+          call projected_cross_mass%free()
+       end if
        if (need_projected_correlations) then
           call this%enriched_lambda_sum%init(e)
           call this%enriched_correlation%init(e, r)
@@ -1445,17 +1468,33 @@ contains
        ! multipliers only when projected sensitivity or audit needs them.
        timer_start = real(MPI_WTIME(),rp)
        if (need_projected_correlations) then
-          call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-               this%trajectory%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
-               convection_jacobian, this%adjoint, projected_lambda_history, &
-               this%enriched_time_scheme%factor_cache)
+          if (allocated(projected_linear%x)) then
+             call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
+                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  this%enriched_terminal_gradient, projected_linear, &
+                  convection_jacobian, this%adjoint, projected_lambda_history, &
+                  this%enriched_time_scheme%factor_cache)
+          else
+             call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
+                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
+                  convection_jacobian, this%adjoint, projected_lambda_history, &
+                  this%enriched_time_scheme%factor_cache)
+          end if
        else
-          call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-               this%trajectory%states, this%dt, this%enriched_running_gradient, &
-               this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
-               convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
+          if (allocated(projected_linear%x)) then
+             call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
+                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  this%enriched_terminal_gradient, projected_linear, &
+                  convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
+          else
+             call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
+                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
+                  convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
+          end if
        end if
+       call projected_linear%free()
        this%projected_adjoint_integration_seconds = real(MPI_WTIME(),rp) - timer_start
     end if
 

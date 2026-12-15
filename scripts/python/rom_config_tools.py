@@ -15,7 +15,8 @@ SUPPORTED_BASIS_PAIRS = (
 SUPPORTED_BASIS_TRANSFORMS = ("none", "algebraic", "projected", "vector_potential")
 ROM_CLOSURE_FIELDS = {
     "eddy_viscosity": {"type", "mode", "ratio", "max_ratio", "include_in_objective"},
-    "memory": {"type", "tau", "relative_ridge", "use_history"},
+    "memory": {"type", "tau", "relative_ridge", "use_history",
+                "project_adjoint_closure"},
     "spatial": {"type", "relative_cutoff"},
     "urans": {"type", "objective_statistics"},
 }
@@ -85,6 +86,13 @@ def validate_rom_closures(value: object) -> list[dict]:
                 raise ValueError(f"{path}.relative_ridge must be nonnegative")
             if "use_history" in item and not isinstance(item["use_history"], bool):
                 raise ValueError(f"{path}.use_history must be a JSON boolean")
+            if ("project_adjoint_closure" in item and
+                    not isinstance(item["project_adjoint_closure"], bool)):
+                raise ValueError(f"{path}.project_adjoint_closure must be a JSON boolean")
+            if item.get("project_adjoint_closure", False) and item.get("use_history", True):
+                raise ValueError(
+                    f"{path}.project_adjoint_closure requires use_history=false"
+                )
         elif kind == "spatial":
             if number(item, path, "relative_cutoff", 0.0) < 0:
                 raise ValueError(f"{path}.relative_cutoff must be nonnegative")
@@ -333,6 +341,24 @@ def resolve_rom_config(rom_cfg: object) -> dict:
                 not math.isfinite(float(factor)) or not 0.0 <= float(factor) <= 1.0):
             raise ValueError("basis.history.forgetting_factor must be finite and in [0, 1]")
     closure_types = {item["type"] for item in closures}
+    projected_memory = any(
+        item["type"] == "memory" and item.get("project_adjoint_closure", False)
+        for item in closures
+    )
+    if projected_memory:
+        allowed_projected_pairs = {
+            ("forward", "adjoint"), ("forward", "enriched")
+        }
+        if scale_forward_adjoint_modes:
+            allowed_projected_pairs.add(("enriched", "enriched"))
+        if (forward, adjoint) not in allowed_projected_pairs:
+            raise ValueError(
+                "projected memory residual closure requires F:A, F:E, or scaled E:E"
+            )
+        if transform != "none" or differentiate:
+            raise ValueError("projected memory residual closure requires a fixed basis")
+        if sensitivity != "projected_adjoint":
+            raise ValueError("projected memory residual closure requires projected-adjoint sensitivity")
     default_depth = 1 if closure_types & {"urans", "memory", "spatial"} else 3
     depth = history.get("depth", default_depth)
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
@@ -340,8 +366,13 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     if "memory" in closure_types or "spatial" in closure_types:
         closure = next(kind for kind in ("memory", "spatial") if kind in closure_types)
         path = closure_path(closure)
-        if (forward, adjoint) not in (("forward", "forward"),
-                                      ("enriched", "enriched")):
+        valid_memory_projected = closure == "memory" and projected_memory
+        if valid_memory_projected:
+            valid_pair = (forward, adjoint) in allowed_projected_pairs
+        else:
+            valid_pair = (forward, adjoint) in (("forward", "forward"),
+                                                ("enriched", "enriched"))
+        if not valid_pair:
             raise ValueError(
                 f"{path} ({closure}) supports only F:F and E:E"
             )
