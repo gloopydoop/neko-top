@@ -6018,6 +6018,32 @@ contributions are nonzero and distinct (`1e-10` separation threshold).
 - `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.
 - `git diff --check` — PASS.
 
+## Fresh clean verification of source `b59e30f` (2026-12-15)
+
+A new Release build was configured in an empty build tree with the linked
+OpenMPI 5.0.9 wrappers, Neko 1.99.9, ADIOS2 2.11.0, JSON-Fortran 9.3.1, and
+the HDF5 2.0.0 wrapper. The first configure attempt used `BUILD_TESTING=ON`
+and stopped because pFUnit is unavailable; the supported ROM-diagnostics
+configuration uses `BUILD_TESTING=OFF` and `BUILD_ROM_RUGBY_BALL_DIAGNOSTICS=ON`.
+
+- `cmake --build /tmp/rom_clean_build_b59e30f --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS from the fresh tree.
+- Fresh-tree objective-weight and objective-polymorphism diagnostics — PASS; duplicate viscous and Brinkman instances retain independent values and direct/cotangent contributions.
+- Fresh-tree sensitivity-correlation diagnostic — PASS for exact and rectangular projected densities.
+- Fresh-tree transformation contract — PASS; JVP/VJP errors `3.4694e-18` and separate-module extension error `6.9389e-18`.
+- Fresh-tree closure-list polymorphism diagnostic — PASS with `ROM_low_Re_mini.case`.
+- Fresh-tree operator-cache diagnostic — PASS, including a linearized adjoint with no allocated quadratic storage.
+- Fresh-tree exact BDF1 adjoint diagnostic — PASS, relative finite-difference error `1.0598e-12`.
+- Fresh-tree time-varying closure BDF1 diagnostic — PASS; closure derivative error `6.9215e-11`, state-dot error `1.9003e-11`, Taylor error `3.2394e-12`, and zero-closure trajectory error `0`.
+- Fresh-tree FOM objective-definition/design-constraint diagnostic — PASS; mapped constraint pairing error `7.53226246e-8`.
+- Fresh-tree reduced-system exporter diagnostic — PASS when supplied an existing temporary output directory.
+- Canonical CASE schema diagnostic — PASS for six examples.
+
+The current-source 2 Python + 2 Neko MPMD remains UNVERIFIED. The runtime
+validator stops before launch because `/scratch/nobis/miniconda3/bin/python3`
+cannot import `mpi4py.MPI`; the available ParaView Python runtimes have MPICH,
+while the linked Neko executable uses OpenMPI. The last passing clean MPMD at
+`d4f13d8` predates the current source, and is not used as final-source evidence.
+
 This verifies independent list-level basis cotangents in the manufactured
 reduced setup. It does not replace the open integrated full sensitivity and
 adaptive mapped-gradient checks.
