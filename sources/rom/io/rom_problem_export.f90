@@ -19,9 +19,21 @@ module rom_problem_export
   implicit none
   private
   public :: rom_problem_export_view_t
+  public :: rom_reference_trajectory_export_view_t
   public :: rom_problem_export_reduced_system
   public :: rom_problem_export_reference_trajectory
   public :: rom_problem_json_logical
+
+  !> Narrow borrowed view for the trajectory-only CSV export.
+  !! The reduced-system export has a larger, independent view; keeping these
+  !! separate avoids binding objective, closure, basis and operator state when
+  !! only the reference state history is written.
+  type :: rom_reference_trajectory_export_view_t
+     character(len=:), allocatable :: directory
+     type(matrix_t), pointer :: states => null()
+     integer :: n_steps = 0
+     real(kind=rp) :: time_start = 0.0_rp, dt = 0.0_rp
+  end type rom_reference_trajectory_export_view_t
 
   type :: rom_problem_export_view_t
      character(len=:), allocatable :: reduced_system_export_directory
@@ -31,7 +43,6 @@ module rom_problem_export
      type(matrix_t), pointer :: fixed_linear => null(), fixed_implicit => null()
      type(matrix_t), pointer :: candidate_brinkman => null()
      type(matrix_t), pointer :: quadratic(:) => null()
-     type(matrix_t), pointer :: states => null()
      type(matrix_t), pointer :: family_cross_mass => null()
      type(vector_t), pointer :: fixed_constant => null(), initial_state => null()
      type(vector_t), pointer :: candidate_brinkman_lift => null()
@@ -549,12 +560,12 @@ contains
 
   !> Export the trajectory produced by the same reduced BDF1 call.
   subroutine rom_problem_export_reference_trajectory(view)
-    type(rom_problem_export_view_t), intent(in) :: view
+    type(rom_reference_trajectory_export_view_t), intent(in) :: view
     integer :: unit, step, mode, r
     character(len=512) :: filename
     if (pe_rank /= 0) return
     r = view%states%get_nrows()
-    filename = trim(view%reduced_system_export_directory)//'/reference_trajectory.csv'
+    filename = trim(view%directory)//'/reference_trajectory.csv'
     open(newunit=unit, file=trim(filename), status='replace', action='write')
     write(unit, '(A)', advance='no') 'step,time'
     do mode = 1, r

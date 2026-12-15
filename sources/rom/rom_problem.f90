@@ -29,6 +29,7 @@ module rom_problem
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
   use rom_problem_export, only: rom_problem_export_view_t, &
+       rom_reference_trajectory_export_view_t, &
        rom_problem_export_reduced_system, rom_problem_export_reference_trajectory
   use rom_output, only: rom_output_t, rom_output_metadata_t, &
        rom_output_diagnostics_t
@@ -275,6 +276,8 @@ module rom_problem
      procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
      procedure, pass(this), public :: get_outer_output_directory => &
           rom_problem_get_outer_output_directory
+     procedure, pass(this), private :: bind_reference_trajectory_export_view => &
+          rom_problem_bind_reference_trajectory_export_view
      procedure, pass(this), public :: begin_basis_fd_diagnostic => &
           rom_problem_begin_basis_fd_diagnostic
      procedure, pass(this), public :: freeze_basis_fd_diagnostic => &
@@ -820,6 +823,7 @@ contains
     type(matrix_t), pointer :: enriched_implicit
     type(rom_bdf1_export_context_t) :: export_context
     type(rom_problem_export_view_t) :: export_view
+    type(rom_reference_trajectory_export_view_t) :: trajectory_export_view
     integer :: candidate_constant_index, candidate_linear_index
     integer :: candidate_implicit_index
     integer :: enriched_implicit_index
@@ -978,8 +982,8 @@ contains
     nullify(candidate_constant); nullify(candidate_linear); nullify(candidate_implicit)
     this%forward_ready = .true.
     if (this%export_reduced_system .and. .not. this%reference_trajectory_exported) then
-       call rom_problem_bind_export_view(this, export_view)
-       call rom_problem_export_reference_trajectory(export_view)
+       call this%bind_reference_trajectory_export_view(trajectory_export_view)
+       call rom_problem_export_reference_trajectory(trajectory_export_view)
        this%reference_trajectory_exported = .true.
     end if
     if (this%write_trajectory_fields .and. this%output%is_initialized()) &
@@ -1055,7 +1059,6 @@ contains
     view%fixed_implicit => this%operators%fixed_implicit
     view%candidate_brinkman => this%operators%candidate_brinkman
     if (allocated(this%operators%quadratic)) view%quadratic => this%operators%quadratic
-    view%states => this%trajectory%states
     view%family_cross_mass => this%operators%family_cross_mass
     view%fixed_constant => this%operators%fixed_constant
     view%initial_state => this%initial_state
@@ -1127,6 +1130,17 @@ contains
     view%formulation = this%formulation
     view%sensitivity_source = this%sensitivity_source
   end subroutine rom_problem_bind_export_view
+
+  !> Bind only the state and time-grid data needed by the trajectory CSV.
+  subroutine rom_problem_bind_reference_trajectory_export_view(this, view)
+    class(rom_problem_t), intent(inout), target :: this
+    type(rom_reference_trajectory_export_view_t), intent(out) :: view
+    view%directory = this%reduced_system_export_directory
+    view%states => this%trajectory%states
+    view%n_steps = this%n_steps
+    view%time_start = this%time_start
+    view%dt = this%dt
+  end subroutine rom_problem_bind_reference_trajectory_export_view
 
 
 

@@ -7,6 +7,8 @@ program rom_reduced_system_export_diagnostic
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_model_export, only: rom_bdf1_export_context_t, &
        rom_model_export_bdf1_system
+  use rom_problem_export, only: rom_reference_trajectory_export_view_t, &
+       rom_problem_export_reference_trajectory
   use rom_urans_closure, only: rom_urans_closure_t
   use rom_memory_closure, only: rom_memory_closure_t
   use utils, only: neko_error
@@ -21,7 +23,9 @@ program rom_reduced_system_export_diagnostic
   type(rom_urans_closure_t) :: urans_closure
   type(rom_memory_closure_t) :: memory_closure
   type(rom_bdf1_export_context_t) :: export_context
-  type(matrix_t) :: mass, linear, implicit_linear, states
+  type(rom_reference_trajectory_export_view_t) :: trajectory_view
+  type(matrix_t) :: mass, linear, implicit_linear
+  type(matrix_t), target :: states
   type(matrix_t), allocatable :: quadratic(:)
   type(vector_t) :: constant, initial_state
   character(len=1024) :: output_directory
@@ -78,6 +82,19 @@ program rom_reduced_system_export_diagnostic
   call rom_model_export_bdf1_system(model, initial_state, dt, n_steps, export_context)
   call verify_no_auxiliary_export(trim(export_context%directory))
   call integrate_model(model, initial_state, dt, states)
+  trajectory_view%directory = trim(output_directory)
+  trajectory_view%states => states
+  trajectory_view%n_steps = n_steps
+  trajectory_view%time_start = export_context%time_start
+  trajectory_view%dt = dt
+  call rom_problem_export_reference_trajectory(trajectory_view)
+  block
+    logical :: exists
+    inquire(file=trim(output_directory)//'/reference_trajectory.csv',exist=exists)
+    if (.not. exists) call neko_error( &
+         'narrow ROM trajectory exporter omitted reference_trajectory.csv')
+  end block
+  nullify(trajectory_view%states)
   write(*,'(A,2(1X,ES16.8))') 'export diagnostic final state:', states%x(:,n_steps+1)
 
   call urans_closure%free(); call memory_closure%free()

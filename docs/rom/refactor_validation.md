@@ -1,5 +1,19 @@
 # ROM refactor validation record
 
+## Separate reference-trajectory export view (2026-12-15)
+
+Split trajectory CSV binding from the larger reduced-system export view. The
+trajectory routine now receives only its output directory, state matrix, step
+count, start time, and time step; it no longer binds basis dictionaries,
+operators, objective/closure diagnostics, weights, lifts, or simulation data.
+
+- `cmake --build build --target ROM_rugby_ball_reduced_system_export_diagnostic -j2` — PASS.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_reduced_system_export_diagnostic /tmp/rom-export-view-20261215` — PASS; trajectory CSV created and nonempty; final state `[1.56812111e-1, -2.29023982e-1]`.
+
+The system-export view remains large because its metadata and binary outputs
+consume the full basis/operator state. Further decomposition needs component
+export interfaces and remains open.
+
 ## Polymorphic extension smoke diagnostics (2026-12-15)
 
 - `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS; a test-only reduced objective is attached and evaluated through the normal list interface.
