@@ -6102,14 +6102,15 @@ teardown.
 This reduces direct state exposure but still provides diagnostic owners mutable
 access to basis internals. Remaining public problem state and the large
 optimizer step are open.
-# Problem-owned lift and trajectory privacy
+## Private problem-owned lift, trajectory and reduced model (2026-12-15)
 
 The ROM problem now keeps its lift and current trajectory components private
 and exposes borrowed owner accessors for specialized diagnostics. The borrowed
 trajectory is valid only until the next problem run; both borrowed references
-are scoped to the lifetime of their owning problem. Migrated the objective
-weight diagnostic to these accessors instead of reaching through public problem
-components.
+are scoped to the lifetime of their owning problem. The reduced model itself is
+private; the synthetic trajectory test obtains only its current revision
+through the problem API. Migrated the objective-weight diagnostic away from
+direct access to these problem components.
 
 - `cmake --build /tmp/rom_clean_build_b59e30f --target
   ROM_rugby_ball_diagnostics -j4` — PASS (current working tree).
@@ -6119,3 +6120,7 @@ components.
   JVP/VJP error `3.4694e-18`, separate-module implementation error
   `6.9389e-18`.
 - `git diff --check` — PASS.
+
+Making the model component private initially exposed a default-kind mismatch in
+the new revision accessor. The accessor now preserves `integer(i8)`, matching
+`rom_model_t%revision`; the final rebuild and runtime diagnostic passed.

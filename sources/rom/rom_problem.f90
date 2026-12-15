@@ -138,7 +138,7 @@ module rom_problem
   end type rom_performance_metrics_t
 
   type :: rom_problem_t
-     type(rom_model_t) :: rom
+     type(rom_model_t), private :: rom
      type(rom_adjoint_output_workspace_t), private :: adjoint_output_workspace
      type(rom_bdf1_integrator_t), private :: time_scheme, enriched_time_scheme
      type(rom_trajectory_t), private :: trajectory
@@ -272,6 +272,8 @@ module rom_problem
      procedure, pass(this), public :: basis_owner => rom_problem_basis_owner
      procedure, pass(this), public :: lift_owner => rom_problem_lift_owner
      procedure, pass(this), public :: trajectory_owner => rom_problem_trajectory_owner
+     procedure, pass(this), public :: get_model_revision => &
+          rom_problem_get_model_revision
      procedure, pass(this), public :: closure_components => &
           rom_problem_closure_components
      procedure, pass(this), public :: validate_objective_log => &
@@ -353,6 +355,12 @@ contains
     type(rom_trajectory_t), pointer :: owner
     owner => this%trajectory
   end function rom_problem_trajectory_owner
+
+  !> Report the revision used to validate the current reduced trajectory.
+  integer(i8) function rom_problem_get_model_revision(this)
+    class(rom_problem_t), intent(in) :: this
+    rom_problem_get_model_revision = this%rom%revision
+  end function rom_problem_get_model_revision
 
   !> Borrow the cohesive closure-list owner while this problem remains alive.
   function rom_problem_closure_components(this) result(components)

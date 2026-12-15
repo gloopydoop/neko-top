@@ -103,7 +103,7 @@ program rom_objective_weight_diagnostic
        objective_list%matches_definition(4,definitions(1))) &
        call neko_error('repeated ROM objective identity ignored its mask or time window')
 
-  call trajectory_owner%init(2, n_steps, problem%rom%revision, &
+  call trajectory_owner%init(2, n_steps, problem%get_model_revision(), &
        basis%active_value_revision, time_start, dt, &
        basis_storage_revision=basis%active_storage_revision)
   trajectory_owner%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
