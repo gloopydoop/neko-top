@@ -5556,3 +5556,11 @@ class dependency from the optimizer.
   `mpi4py.MPI` import. The run stopped in the runtime validator before MPI
   launch. No candidate results were produced. The earlier saved MPMD comparison
   predates this source change and is not used as verification for it.
+
+The diagnostic audit's raw-to-directional gradient conversion also no longer
+selects `brinkman_design_t`; after `design%map_backward`, it uses the same
+polymorphic `get_sensitivity` and `convert_to_directional_derivative`
+operations. `ROM_rugby_ball_diagnostics` rebuilt successfully after this
+change. The case-backed objective-definition, closure-list, and validation
+diagnostics were rerun successfully; their mapped constraint pairing error
+was `7.53226246e-8`.

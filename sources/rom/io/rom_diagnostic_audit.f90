@@ -7,7 +7,6 @@
 module rom_diagnostic_audit
   use rom_problem, only: rom_problem_t, rom_optimizer_policy_t
   use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use mma, only: mma_t
   use num_types, only: rp
   use vector, only: vector_t
@@ -563,21 +562,11 @@ contains
        call rom%project_density(design, exact_density_probe, exact_gradient_probe)
        call rom%project_density(design, projected_density_probe, projected_gradient_probe)
        call design%map_backward(exact_density_probe)
-       select type (des => design)
-       type is (brinkman_design_t)
-          call des%get_sensitivity(exact_localB_gradient)
-          call des%convert_to_directional_derivative(exact_localB_gradient)
-       class default
-          call neko_error('ROM local-B diagnostic requires a Brinkman design')
-       end select
+       call design%get_sensitivity(exact_localB_gradient)
+       call design%convert_to_directional_derivative(exact_localB_gradient)
        call design%map_backward(projected_density_probe)
-       select type (des => design)
-       type is (brinkman_design_t)
-          call des%get_sensitivity(projected_localB_gradient)
-          call des%convert_to_directional_derivative(projected_localB_gradient)
-       class default
-          call neko_error('ROM local-B diagnostic requires a Brinkman design')
-       end select
+       call design%get_sensitivity(projected_localB_gradient)
+       call design%convert_to_directional_derivative(projected_localB_gradient)
        if (NEKO_BCKND_DEVICE .eq. 1) then
           call xbase%copy_from(DEVICE_TO_HOST, sync=.true.)
           call exact_gradient_probe%copy_from(DEVICE_TO_HOST, sync=.true.)
