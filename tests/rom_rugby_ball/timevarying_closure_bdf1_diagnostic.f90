@@ -10,7 +10,8 @@ program rom_timevarying_closure_bdf1_diagnostic
   use rom_adjoint, only: rom_adjoint_bdf1
   use rom_time_scheme, only: rom_bdf1_integrator_t, rom_trajectory_t
   use rom_assembly, only: rom_assemble_urans_closure
-  use rom_assembly, only: rom_build_symmetric_strains
+  use rom_assembly, only: rom_build_symmetric_strains, &
+       rom_build_deviatoric_strains
   use comm, only: NEKO_COMM, pe_rank, MPI_EXTRA_PRECISION
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_COMM_SIZE, MPI_SUM
   use device, only: HOST_TO_DEVICE
@@ -41,6 +42,7 @@ program rom_timevarying_closure_bdf1_diagnostic
   integer :: i, step
 
   call neko_init()
+  call check_deviatoric_strain_builder()
   call check_urans_closure_assembly()
   call make_closure_data(knot_times, knot_k, knot_lift)
   call closure%init_reduced(t_start, knot_times, knot_k, knot_lift)
@@ -149,6 +151,52 @@ program rom_timevarying_closure_bdf1_diagnostic
   call neko_finalize()
 
 contains
+
+  subroutine check_deviatoric_strain_builder()
+    integer, parameter :: nq = 2
+    type(vector_t) :: gradients(3,1,3), lift_gradients(3,3)
+    type(vector_t) :: strains(6,1), lift_strains(6)
+    integer :: component, direction
+
+    do component = 1, 3
+       do direction = 1, 3
+          call gradients(component,1,direction)%init(nq)
+          call lift_gradients(component,direction)%init(nq)
+          gradients(component,1,direction)%x = 0.0_rp
+          lift_gradients(component,direction)%x = 0.0_rp
+       end do
+    end do
+    do component = 1, 6
+       call strains(component,1)%init(nq)
+       call lift_strains(component)%init(nq)
+    end do
+    gradients(1,1,1)%x = 1.0_rp
+    gradients(2,1,2)%x = 2.0_rp
+    gradients(3,1,3)%x = 3.0_rp
+    gradients(1,1,2)%x = 2.0_rp
+    lift_gradients(1,1)%x = 2.0_rp
+    lift_gradients(2,2)%x = 1.0_rp
+    lift_gradients(3,3)%x = 0.0_rp
+    call rom_build_deviatoric_strains(gradients, lift_gradients, strains, lift_strains)
+    if (maxval(abs(strains(1,1)%x + 1.0_rp)) > 1.0e-14_rp .or. &
+         maxval(abs(strains(2,1)%x)) > 1.0e-14_rp .or. &
+         maxval(abs(strains(3,1)%x - 1.0_rp)) > 1.0e-14_rp .or. &
+         maxval(abs(lift_strains(1)%x - 1.0_rp)) > 1.0e-14_rp .or. &
+         maxval(abs(lift_strains(2)%x)) > 1.0e-14_rp .or. &
+         maxval(abs(lift_strains(3)%x + 1.0_rp)) > 1.0e-14_rp .or. &
+         maxval(abs(strains(4,1)%x - 1.0_rp)) > 1.0e-14_rp) &
+         call neko_error('ROM deviatoric strain builder has an incorrect trace-free result')
+    do component = 1, 3
+       do direction = 1, 3
+          call gradients(component,1,direction)%free()
+          call lift_gradients(component,direction)%free()
+       end do
+    end do
+    do component = 1, 6
+       call strains(component,1)%free()
+       call lift_strains(component)%free()
+    end do
+  end subroutine check_deviatoric_strain_builder
 
   subroutine check_urans_closure_assembly()
     integer, parameter :: nq = 5, nmode = 2

@@ -11,7 +11,7 @@ module rom_urans_closure
   use utils, only: neko_error
   use state_recover, only: state_recover_t
   use neko_ext, only: field_to_vector
-  use rom_assembly, only: rom_build_symmetric_strains, rom_assemble_urans_closure
+  use rom_assembly, only: rom_build_deviatoric_strains, rom_assemble_urans_closure
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -483,7 +483,7 @@ contains
           call strain_modes(c,i)%init(n)
        end do
     end do
-    call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+    call rom_build_deviatoric_strains(velocity_gradients, lift_gradients, &
          strain_modes, lift_strain)
 
     allocate(reduced_operators(r,r,n_knots), reduced_lifts(r,n_knots))

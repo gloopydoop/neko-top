@@ -55,6 +55,7 @@ module rom_assembly
   public :: rom_assemble_scalar_diffusion_petrov
   public :: rom_assemble_urans_closure
   public :: rom_build_symmetric_strains
+  public :: rom_build_deviatoric_strains
   public :: rom_glsc2_assembly_contribution
   public :: rom_glsc3_assembly_contribution
   public :: rom_reduce_buffer
@@ -1600,6 +1601,44 @@ contains
     call vector_add3(lift_strain(6), lift_gradients(1,3), lift_gradients(3,1))
     call vector_cmult(lift_strain(6), 0.5_rp)
   end subroutine rom_build_symmetric_strains
+
+  !> Form the trace-free symmetric strain S_d = sym(grad u) - I div(u)/3.
+  !! Isotropic stress belongs in pressure/residual treatment, not the
+  !! Boussinesq eddy-viscosity operator.
+  subroutine rom_build_deviatoric_strains(velocity_gradients, lift_gradients, &
+       strain_modes, lift_strain)
+    type(vector_t), intent(in) :: velocity_gradients(:, :, :), lift_gradients(:, :)
+    type(vector_t), intent(inout) :: strain_modes(:, :), lift_strain(:)
+    type(vector_t) :: trace
+    integer :: n, n_modes, mode
+
+    n_modes = size(velocity_gradients,2)
+    if (size(velocity_gradients,1) /= 3 .or. &
+         size(velocity_gradients,3) /= 3 .or. n_modes < 1 .or. &
+         size(lift_gradients,1) /= 3 .or. size(lift_gradients,2) /= 3 .or. &
+         size(strain_modes,1) /= 6 .or. size(strain_modes,2) /= n_modes .or. &
+         size(lift_strain) /= 6) error stop 'ROM deviatoric strain shape mismatch'
+    n = velocity_gradients(1,1,1)%size()
+    if (n < 1) error stop 'ROM deviatoric strain is empty'
+    call trace%init(n)
+    call rom_build_symmetric_strains(velocity_gradients, lift_gradients, &
+         strain_modes, lift_strain)
+    do mode = 1, n_modes
+       call vector_add3(trace, strain_modes(1,mode), strain_modes(2,mode))
+       call vector_add2(trace, strain_modes(3,mode))
+       call vector_cmult(trace, -1.0_rp / 3.0_rp)
+       call vector_add2(strain_modes(1,mode), trace)
+       call vector_add2(strain_modes(2,mode), trace)
+       call vector_add2(strain_modes(3,mode), trace)
+    end do
+    call vector_add3(trace, lift_strain(1), lift_strain(2))
+    call vector_add2(trace, lift_strain(3))
+    call vector_cmult(trace, -1.0_rp / 3.0_rp)
+    call vector_add2(lift_strain(1), trace)
+    call vector_add2(lift_strain(2), trace)
+    call vector_add2(lift_strain(3), trace)
+    call trace%free()
+  end subroutine rom_build_deviatoric_strains
 
   !> Assemble one frozen URANS closure knot on the final, fixed F:F basis.
   !! The packed strain fields are S components in order xx, yy, zz, xy,
