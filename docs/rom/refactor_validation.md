@@ -6059,3 +6059,16 @@ basis cotangents and direct design sensitivities for same-kind objectives.
 - `ROM_rugby_ball_objective_weight_diagnostic` — PASS with both duplicate
   viscous and duplicate Brinkman instances active in turn.
 - `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS.
+
+## Manufactured adaptive gradient fixture is explicitly inconclusive (2026-12-15)
+
+The production gradient diagnostic no longer calls its manufactured basis
+admissible based on retained rank. Its projection may continue through the
+documented engineering fallback, so adaptive algebraic results from that path
+are explicitly labeled as an inconclusive fixture. A Terra read-only trace
+confirmed that the existing mismatch cannot establish an error in the
+admissible adaptive method. The test target rebuilt successfully in the clean
+Release tree. A runtime attempt emitted the new label and the pressure
+projection's engineering-fallback warning, then was interrupted during the
+expensive adaptive finite-difference loop; it does not verify the derivative.
+An admissible integrated fixture and directional check remain open.

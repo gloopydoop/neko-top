@@ -77,6 +77,10 @@ program production_rom_gradient_diagnostic
        call neko_error('Sensitivity mode must be fixed or adaptive')
 
   call neko_init()
+  if (pe_rank == 0 .and. adaptive_basis .and. &
+       trim(basis_source) == 'manufactured') write(*,'(A)') &
+       'INCONCLUSIVE FIXTURE: the manufactured adaptive basis can continue '// &
+       'through the configured engineering projection fallback'
   call neko_top_register_types()
   parameters = json_read_file(trim(case_file))
   ! Initialize only the spatial objects.  The normal unsteady simulation
@@ -178,9 +182,10 @@ program production_rom_gradient_diagnostic
   call v%init(fluid%dm_Xh, 'production_rom_gradient_v')
   call w%init(fluid%dm_Xh, 'production_rom_gradient_w')
   if (trim(basis_source) == 'manufactured') then
-     ! The stream-function columns are the explicitly admissible, forward-only
-     ! diagnostic baseline.  The production projection is still called here;
-     ! a basis is handed to the ROM only if its native weak/BC/mass gate passes.
+     ! These manufactured stream-function columns are only a directional
+     ! diagnostic fixture. The production projection may continue through its
+     ! configured engineering fallback when the native pressure/weak-continuity/
+     ! boundary gate fails. Retained rank alone does not establish admissibility.
      r = 2
      allocate(basis(n_fields*n, r))
      call psi%init(fluid%dm_Xh, 'production_rom_gradient_psi')
@@ -220,7 +225,7 @@ program production_rom_gradient_diagnostic
           'optimization.solver.rom.basis.projection.type', 'pressure', found)
      call rom_project_basis(simulation, basis, n_modes, n_fields)
      if (n_modes /= r) call neko_error( &
-          'Manufactured admissible basis lost a mode during projection')
+          'Manufactured gradient fixture lost a mode during projection')
      call psi%free(); call grad_x%free(); call grad_y%free(); call grad_z%free()
   else
      call modes_data%init()
@@ -278,7 +283,8 @@ program production_rom_gradient_diagnostic
        1.0e-5_rp, 1.0e-6_rp])
   if (pe_rank == 0) write(*,'(A,ES12.4,A,ES12.4)') &
        'Production ROM baseline objective/constraint = ', objective, ' / ', constraint
-  if (pe_rank == 0 .and. adaptive_basis) write(*,'(A)') &
+  if (pe_rank == 0 .and. adaptive_basis .and. &
+       trim(basis_source) /= 'manufactured') write(*,'(A)') &
        'Production ROM gradient test includes the adaptive algebraic basis cotangent'
 
   best_scaled_error = huge(1.0_rp)
