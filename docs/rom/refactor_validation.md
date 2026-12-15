@@ -5217,6 +5217,30 @@ second time step of full-order candidate validation, without a preceding
 diagnostic in the captured log. This is recorded as a failed run and remains
 unresolved; the validation-disabled rerun does not cover that FOM path.
 
+## Closure-free URANS-POD recovery (2026-12-15)
+
+Ran the same 0.05-second mini case with `rom.closures=[]` and only disabled
+full-order candidate validation. Python selected URANS-POD from the recovery
+configuration, exchanged the reference forward/adjoint trajectory, and
+completed basis handoff; Neko reported `closures=none`, assembled the reduced
+model, advanced the ROM/MMA candidate, and stopped normally. The active-
+closure comparison is the same one-inner case in
+`/tmp/rom_polymorphic_design_mpmd_20261215/` (its later full-order validation
+attempt failed as recorded above).
+
+- 2 Python + 2 Neko ranks; four `Normal end.` markers and control `STOP` — PASS.
+- Forward and adjoint basis files compare bit-for-bit between closure-free and
+  active-closure runs: both forward ranks (shape `663552 x 1`) and both
+  adjoint ranks (shape `663552 x 8`) have maximum absolute difference `0`.
+- The closure-free run's optimizer record reports the expected one-step
+  nonconvergence; no closure calibration or transport contribution is claimed.
+- Artifacts: `/tmp/rom_closure_free_urans_mpmd_20261215/`.
+
+This verifies the supported recovery distinction on this CPU fixture: the
+window-averaged URANS-POD trajectory and resulting basis do not require a
+reduced turbulent-transport closure. It does not establish accuracy of the
+closure-free ROM trajectory.
+
 ## Native design-only constraint sensitivity mapping (2026-12-15)
 
 The ROM candidate workflow previously evaluated native Neko-TOP constraint
