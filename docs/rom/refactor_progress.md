@@ -25,7 +25,11 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits: `73b48fe` (verification limits recorded), `70ed5fd` (private reduced model), `ab99d10`
+Latest commits: `dd52b01` (current-checkout owner diagnostics rerun),
+`68dc929` (private spatial measure and local pairing API), `b5b92ad` (assembly
+diagnostic attempt recorded), `f4fd992` (closure derivative diagnostics),
+`e77c02d` (source review and MPMD evidence), `73b48fe` (verification limits
+recorded), `70ed5fd` (private reduced model), `ab99d10`
 (private lift and trajectory), `4db5b8a` (private basis owner),
 `4628ce3` (basis admissibility status),
 `7d85e35` (inadmissible adaptive fixture labeled and gated),
