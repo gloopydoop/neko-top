@@ -6514,3 +6514,17 @@ with independent per-instance log values and weights.
   adjoint output setup while consuming CPU and was interrupted after three
   minutes. It is also UNVERIFIED, not a numerical failure; its baseline run was
   not started.
+
+## Duplicate objective state-gradient finite differences
+
+- Extended `objective_weight_diagnostic.f90` to perturb both reduced state
+  coordinates at the first state time (covered by both viscous instances) and
+  the second state time (covered only by the full-window instance). The
+  instances retain separate weights, masks, windows, and quadratic data.
+- Rebuilt `ROM_rugby_ball_objective_weight_diagnostic` in the fresh Release
+  build at `/tmp/neko-top-rom-final-clean-d7db0a8-openmpi5b` — PASS.
+- Ran the diagnostic with `OMP_NUM_THREADS=1` — PASS. All centered finite
+  differences matched the summed running/terminal state gradients within
+  `2e-8 * max(1, |gradient|)`; existing raw objective values remain
+  `1.523875`, `1.206875`, `0.1528500`, with weighted total `6.515750`.
+- `git diff --check` — PASS.

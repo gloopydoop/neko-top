@@ -35,6 +35,7 @@ program rom_objective_weight_diagnostic
   real(kind=rp) :: objective_log(10)
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
+  real(kind=rp) :: fd_step, fd_value, analytic_value, center_value, saved_state
   real(kind=rp), allocatable :: both_cotangent(:,:,:,:), first_cotangent(:,:,:,:)
   real(kind=rp), allocatable :: second_cotangent(:,:,:,:)
   real(kind=rp) :: dt, tolerance
@@ -308,6 +309,35 @@ program rom_objective_weight_diagnostic
        objective_list%basis_cotangent_workspace_arrays(4) /= 2 .or. &
        abs(objective-expected) > 1.0e-12_rp*max(1.0_rp,abs(expected))) &
        call neko_error('duplicate ROM objectives lost independent data or allocated inactive workspaces')
+
+  ! Check the combined state derivative against finite differences at one
+  ! time included by both instances and one included only by the full-window
+  ! instance. This exercises the actual list evaluator with distinct masks,
+  ! windows, weights, and quadratic data.
+  fd_step = 1.0e-6_rp
+  call problem%compute_objectives(center_value)
+  do i = 1,2
+     do j = 1,2
+        saved_state = trajectory_owner%states%x(i,j+1)
+        trajectory_owner%states%x(i,j+1) = saved_state+fd_step
+        call problem%compute_objectives(fd_value)
+        analytic_value = fd_value
+        trajectory_owner%states%x(i,j+1) = saved_state-fd_step
+        call problem%compute_objectives(fd_value)
+        fd_value = (analytic_value-fd_value)/(2.0_rp*fd_step)
+        trajectory_owner%states%x(i,j+1) = saved_state
+        call problem%compute_objectives(center_value)
+        if (j < 2) then
+           analytic_value = dt*problem%running_gradient%x(i,j+1)
+        else
+           analytic_value = problem%terminal_gradient%x(i)
+        end if
+        if (abs(fd_value-analytic_value) > &
+             2.0e-8_rp*max(1.0_rp,abs(analytic_value))) &
+             call neko_error('duplicate objective state derivative failed finite difference')
+     end do
+  end do
+  call problem%compute_objectives(objective)
 
   write(*,'(A,3(ES14.6,1X),A,ES14.6)') &
        'ROM zero-weight raw values (viscous brinkman scalar) / signed total = ', &
