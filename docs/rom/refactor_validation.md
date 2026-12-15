@@ -1,5 +1,20 @@
 # ROM refactor validation record
 
+## Problem-state encapsulation and current-source CPU MPMD (2026-12-15)
+
+Made the ROM BDF1 integrators, equation operator container, spatial overintegration and scalar-diffusion storage, adaptive cotangent workspace, reduced adjoint model, initial state, and resolved configuration private members of `rom_problem_t`. Audit metadata now obtains `substeps` and the experimental formulation selection through `rom_optimizer_policy_t`. Existing diagnostics still use direct access to selected test fixtures (basis, functional lists, quadrature weights, lift, trajectory and adjoint accumulation arrays), so the production object surface is smaller but not yet minimal.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j3` — PASS (CPU).
+- Runtime `ROM_rugby_ball_objective_weight_diagnostic` — PASS; weighted/duplicate objective fixture reports raw values `1.523875`, `0.252875`, `0.15285`, weighted sum `6.51575`.
+- Runtime test-only objective polymorphism — PASS.
+- Runtime basis transform JVP/VJP diagnostic — PASS; relative error `3.4694e-18`; separate-module transform error `6.9389e-18`.
+- Runtime reduced BDF1 adjoint finite-difference diagnostic — PASS; relative error `1.0598e-12`.
+- Runtime rectangular sensitivity correlation/density diagnostic — PASS (`r=2`, `e=3`, 3 steps).
+- Runtime test-only closure list diagnostic with `ROM_low_Re_mini.case` — PASS.
+- Current-source 2 Python + 2 Neko mini-case MPMD completed in `/tmp/rom_polymorphic_design_mpmd_final_20261215/` (four `Normal end.` markers, control `STOP`). Compared to `/tmp/rom_polymorphic_design_mpmd_20261215/`, the FOM candidate total objective differs by `2.06e-13`, ROM reference and candidate totals by `2.48e-10` and `1.16e-10`, individual logged objectives by at most `1.73e-12`, and candidate design step is identical. These ROM totals exceed the earlier observed frozen parity of `1.07e-14`; this run is evidence of successful execution, not a passing frozen comparison. A repeated same-source run and diagnosis remain required.
+
+The runtime used the existing `pySEMTools` Python 3.10 environment, its OpenMPI 5.0.9 binding, and ADIOS2 2.11 libraries already linked by the mini Neko executable. No project or global dependencies were installed or changed.
+
 ## URANS component-owned diagnostic output (2026-12-15)
 
 URANS now supplies `ready`, received outer iteration, and knot count through

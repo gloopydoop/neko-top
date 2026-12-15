@@ -151,7 +151,7 @@ contains
        write(unit, '(A,ES24.16,A)') '  "time_end": ', this%time_end, ','
        write(unit, '(A,ES24.16,A)') '  "dt": ', this%dt, ','
        write(unit, '(A,I0,A)') '  "n_steps": ', this%n_steps, ','
-       write(unit, '(A,I0,A)') '  "substeps": ', rom%substeps, ','
+       write(unit, '(A,I0,A)') '  "substeps": ', rom_policy%substeps, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
             rom%basis%scalar_metric_weight, ','
        write(unit, '(A,I0,A)') '  "outer_max_iterations": ', &
@@ -524,6 +524,7 @@ contains
     logical :: feasible
     character(len=32) :: direction_name, exact_density_source
     character(len=512) :: direction_file, base_design_file
+    type(rom_optimizer_policy_t) :: rom_policy
 
     if (.not. this%enabled) return
     call x_reference%copy_from(DEVICE_TO_HOST, sync=.true.)
@@ -543,8 +544,9 @@ contains
     call exact_localB_gradient%init(x_reference%size())
     call projected_localB_gradient%init(x_reference%size())
 
+    call rom%get_optimizer_policy(rom_policy)
     exact_density_source = 'exact_galerkin'
-    if (rom%experimental_algebraic) exact_density_source = 'exact_algebraic'
+    if (rom_policy%experimental_algebraic) exact_density_source = 'exact_algebraic'
 
     do direction = 1, 2
        ! The reference design is a 0/1 corner.  Use the midpoint of the first

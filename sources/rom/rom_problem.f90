@@ -90,6 +90,7 @@ module rom_problem
   !! output state and performance measurements remain with their owners.
   type :: rom_optimizer_policy_t
      integer :: inner_iterations = 1
+     integer :: substeps = 1
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: forward_constrained_enriched = .false.
@@ -139,8 +140,8 @@ module rom_problem
 
   type :: rom_problem_t
      type(rom_model_t) :: rom
-     type(rom_adjoint_output_workspace_t) :: adjoint_output_workspace
-     type(rom_bdf1_integrator_t) :: time_scheme, enriched_time_scheme
+     type(rom_adjoint_output_workspace_t), private :: adjoint_output_workspace
+     type(rom_bdf1_integrator_t), private :: time_scheme, enriched_time_scheme
      type(rom_trajectory_t) :: trajectory
      type(rom_basis_t) :: basis
      ! Frozen across inner iterations, cleared when the fixed basis is rebuilt.
@@ -151,66 +152,66 @@ module rom_problem
      class(rom_objective_contribution_closure_t), pointer, private :: objective_closure => null()
      character(len=64), private :: formulation = 'forward_galerkin'
      character(len=32), private :: sensitivity_source = 'exact_galerkin'
-     logical :: dealias = .false.
-     integer :: dealias_gl_order = 0
-     logical :: forward_constrained_enriched = .false.
+     logical, private :: dealias = .false.
+     integer, private :: dealias_gl_order = 0
+     logical, private :: forward_constrained_enriched = .false.
      ! Opt-in design-dependent physical velocity modes.  Reference modes are
      ! retained separately so each candidate is re-anchored to the accepted
      ! outer basis rather than compounded from the previous candidate.
      logical, private :: basis_transform_adaptive = .false.
      character(len=32), private :: basis_transform = 'none'
      logical, private :: differentiate_basis = .false.
-     logical :: experimental_algebraic = .false.
+     logical, private :: experimental_algebraic = .false.
      ! Diagnostic mode: evaluate candidate design terms with spatial modes held
      ! fixed at the current candidate, then resume adaptation when cleared.
-     logical :: adaptive_modes_frozen = .false.
-     logical :: diagnostic_audit = .false.
-     logical :: audit_exact_algebraic = .false.
-     logical :: validate_full_order = .true.
-     real(kind=rp) :: validation_tolerance = 5.0e-2_rp
-     real(kind=rp) :: validation_gradient_tolerance = 5.0e-2_rp
+     logical, private :: adaptive_modes_frozen = .false.
+     logical, private :: diagnostic_audit = .false.
+     logical, private :: audit_exact_algebraic = .false.
+     logical, private :: validate_full_order = .true.
+     real(kind=rp), private :: validation_tolerance = 5.0e-2_rp
+     real(kind=rp), private :: validation_gradient_tolerance = 5.0e-2_rp
      real(kind=rp), private :: basis_transform_tau = 1.0_rp
      ! Reference vector potentials are constructed once at the outer basis
      ! handoff and reused for every candidate in that inner cycle.
-     type(simulation_t), pointer :: simulation => null()
+     type(simulation_t), pointer, private :: simulation => null()
 
-     integer :: inner_iterations = 1
+     integer, private :: inner_iterations = 1
      ! Actual ranks after the received POD blocks have been projected and
      ! orthonormalised.
-     integer :: history_outer_iterations = 3
-     real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
+     integer, private :: history_outer_iterations = 3
+     real(kind=rp), private :: admissibility_tolerance = 1.0e-8_rp
      logical, private :: enable_output = .true.
      logical, private :: rom_ready = .false.
-     logical :: write_trajectory_fields = .false.
-     real(kind=rp) :: trajectory_output_interval = 0.5_rp
-     logical :: export_reduced_system = .false.
-     character(len=:), allocatable :: reduced_system_export_directory
-     logical :: reduced_system_exported = .false.
-     integer :: reduced_system_export_count = 0
-     logical :: reference_trajectory_exported = .false.
+     logical, private :: write_trajectory_fields = .false.
+     real(kind=rp), private :: trajectory_output_interval = 0.5_rp
+     logical, private :: export_reduced_system = .false.
+     character(len=:), allocatable, private :: reduced_system_export_directory
+     logical, private :: reduced_system_exported = .false.
+     integer, private :: reduced_system_export_count = 0
+     logical, private :: reference_trajectory_exported = .false.
 
-     integer :: substeps = 1
+     integer, private :: substeps = 1
      integer, private :: n_steps = 0
      real(kind=rp), private :: dt = 0.0_rp
      real(kind=rp), private :: time_start = 0.0_rp
      real(kind=rp), private :: time_end = 0.0_rp
-     real(kind=rp) :: viscosity = 0.0_rp
-     real(kind=rp) :: density = 1.0_rp
+     real(kind=rp), private :: viscosity = 0.0_rp
+     real(kind=rp), private :: density = 1.0_rp
 
-     logical :: has_scalar = .false.
+     logical, private :: has_scalar = .false.
      type(rom_objective_list_t) :: objectives
 
-     type(rom_overintegration_t) :: convection_gl
+     type(rom_overintegration_t), private :: convection_gl
      type(vector_t) :: weights
-     type(vector_t) :: scalar_diffusivity
+     type(vector_t), private :: scalar_diffusivity
      type(rom_lift_t) :: lift
-     type(rom_operators_t) :: operators
-     type(rom_adaptive_mode_cotangent_workspace_t) :: adaptive_mode_cotangents
+     type(rom_operators_t), private :: operators
+     type(rom_adaptive_mode_cotangent_workspace_t), private :: adaptive_mode_cotangents
      ! Global overlap contractions from the processed E basis to the original
      ! streamed POD families.  These compact matrices preserve coefficient
      ! provenance without reconstructing Neko's distributed spatial layout.
-     type(rom_model_t) :: enriched_adjoint_model
-     type(vector_t) :: initial_state
+     type(rom_model_t), private :: enriched_adjoint_model
+     type(vector_t), private :: initial_state
      class(rom_time_varying_closure_t), pointer, private :: time_varying_closure => null()
 
      ! Diagnostics for the explicitly selected algebraic experimental ROM.
@@ -243,10 +244,11 @@ module rom_problem
      real(kind=rp), private :: potential_poisson_solves = 0.0_rp
      real(kind=rp), private :: potential_transform_seconds = 0.0_rp
      real(kind=rp), private :: potential_transpose_seconds = 0.0_rp
-     type(matrix_t) :: adjoint, lambda_history, running_gradient, correlation, cost_sum_aa
+     type(matrix_t), private :: adjoint, lambda_history
+     type(matrix_t) :: running_gradient, correlation, cost_sum_aa
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
-     type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
-     type(vector_t) :: enriched_terminal_gradient, enriched_lambda_sum
+     type(matrix_t), private :: enriched_running_gradient, exact_adjoint, enriched_correlation
+     type(vector_t), private :: enriched_terminal_gradient, enriched_lambda_sum
      type(rom_objective_values_t), private :: objective_values
      ! A direct test seam remains for isolated objective diagnostics that
      ! construct a ROM without running its forward state machine.
@@ -720,6 +722,7 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_optimizer_policy_t), intent(out) :: policy
     policy%inner_iterations = this%inner_iterations
+    policy%substeps = this%substeps
     policy%formulation = this%formulation
     policy%sensitivity_source = this%sensitivity_source
     policy%forward_constrained_enriched = this%forward_constrained_enriched
