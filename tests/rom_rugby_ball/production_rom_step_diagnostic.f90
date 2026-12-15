@@ -37,6 +37,7 @@ program production_rom_step_diagnostic
   logical :: found, engineering_mode
   logical :: converged
   real(kind=rp) :: retained_change, engineering_horizon
+  real(kind=rp) :: time_start, time_end, dt
   character(len=1024) :: case_file, modes_path, basis_source, argument
   integer :: step, n_projected, n_outer, clock_start, clock_end, clock_rate
   integer :: engineering_unit
@@ -95,27 +96,25 @@ program production_rom_step_diagnostic
   optimizer%rom_problem%basis%rank_forward = 1
   optimizer%rom_problem%basis%rank_adjoint = 1
   optimizer%rom_problem%basis%rank_enriched = 2
-  optimizer%rom_problem%time_start = real(simulation%neko_case%time%start_time, rp)
+  time_start = real(simulation%neko_case%time%start_time, rp)
   ! Engineering mode exercises the real reduced forward/adjoint, MMA,
   ! full-order refresh, objective and sensitivity path on an explicitly
   ! supplied basis. It intentionally does not call project_rom_basis: this
   ! diagnostic is for an inadmissible basis and is never scientific evidence.
   if (engineering_mode) then
-     optimizer%rom_problem%time_end = real(simulation%neko_case%time%end_time, rp)
+     time_end = real(simulation%neko_case%time%end_time, rp)
   else
-     optimizer%rom_problem%time_end = min(real(simulation%neko_case%time%end_time, rp), &
-          optimizer%rom_problem%time_start + 0.1_rp)
+     time_end = min(real(simulation%neko_case%time%end_time, rp), time_start + 0.1_rp)
   end if
-  simulation%neko_case%time%end_time = optimizer%rom_problem%time_end
+  simulation%neko_case%time%end_time = time_end
   ! The adjoint case is constructed from the original case during
   ! simulation%init.  Keep the bounded diagnostic horizon consistent for
   ! both full-order loops; otherwise validation silently launches the
   ! production three-second adjoint after the shortened forward run.
   simulation%adjoint_case%time%start_time = simulation%neko_case%time%start_time
   simulation%adjoint_case%time%end_time = simulation%neko_case%time%end_time
-  optimizer%rom_problem%dt = real(simulation%neko_case%time%dt, rp)
-  optimizer%rom_problem%n_steps = nint((optimizer%rom_problem%time_end - &
-       optimizer%rom_problem%time_start) / optimizer%rom_problem%dt)
+  dt = real(simulation%neko_case%time%dt, rp)
+  call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
 
   n = fluid%u%dof%size()
   if (trim(basis_source) == 'manufactured') then

@@ -5163,3 +5163,26 @@ preserving the distinction between per-instance logging and total values.
 - `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic`
   — PASS; raw aggregate values `1.523875`, `0.252875`, `0.15285`, weighted
   total `6.51575`.
+
+## ROM time-grid ownership
+
+`rom_problem_t` now keeps `time_start`, `time_end`, `dt`, and `n_steps`
+private. Supplied-basis diagnostics bind the four related values through
+`set_time_grid`, which validates finite increasing bounds and positive `dt`;
+`get_time_grid` returns the complete resolved interval as one snapshot. The
+diagnostic audit copies that grouped snapshot into its own export record. This
+removes direct external reads/writes of the problem's time-grid storage without
+changing the production CASE initialization path.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+  ROM_low_Re_mini -j4` — PASS (CPU).
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic`
+  — PASS; its setter/getter check returned `[0, 1]`, `dt=0.5`, and `2` steps,
+  with raw objective values `1.523875`, `0.252875`, `0.15285` and weighted
+  total `6.51575`.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_validation_diagnostic`
+  — PASS.
+- `rg` across `sources` and `tests/rom_rugby_ball` found no remaining direct
+  `rom_problem` time-grid member access. Adaptive and vector-potential
+  diagnostics were updated and compile in the diagnostic build; their runtime
+  paths were not rerun in this package.

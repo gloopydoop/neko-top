@@ -23,6 +23,8 @@ program rom_objective_weight_diagnostic
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
   real(kind=rp) :: dt, tolerance
+  real(kind=rp) :: time_start, time_end
+  integer :: n_steps
   real(kind=dp) :: start_dp, end_dp
   integer :: i, j
 
@@ -47,10 +49,11 @@ program rom_objective_weight_diagnostic
        0.5_rp-tolerance, dt)) &
        call neko_error('mixed-kind full-order functional window failed')
 
-  problem%n_steps = 2
-  problem%dt = 0.5_rp
-  problem%time_start = 0.0_rp
-  problem%time_end = 1.0_rp
+  call problem%set_time_grid(0.0_rp,1.0_rp,0.5_rp)
+  call problem%get_time_grid(time_start,time_end,dt,n_steps)
+  if (time_start /= 0.0_rp .or. time_end /= 1.0_rp .or. &
+       dt /= 0.5_rp .or. n_steps /= 2) &
+       call neko_error('ROM time-grid setter/getter changed the supplied interval')
   problem%forward_ready = .true.
   definitions(1)%supported = .true.; definitions(1)%kind = 'viscous_dissipation'
   definitions(1)%weight = 0.0_rp
@@ -67,8 +70,8 @@ program rom_objective_weight_diagnostic
   call problem%objectives%set_window(3,0.0_rp,1.0_rp)
   call problem%objectives%set_window(4,0.0_rp,0.5_rp)
 
-  call problem%trajectory%init(2, problem%n_steps, problem%rom%revision, &
-       problem%basis%active_value_revision, problem%time_start, problem%dt, &
+  call problem%trajectory%init(2, n_steps, problem%rom%revision, &
+       problem%basis%active_value_revision, time_start, dt, &
        basis_storage_revision=problem%basis%active_storage_revision)
   problem%trajectory%states%x = reshape([0.0_rp, 0.0_rp, 0.4_rp, -0.2_rp, &
        0.7_rp, 0.3_rp], [2, 3])
@@ -189,8 +192,7 @@ program rom_objective_weight_diagnostic
   call problem%objectives%set_weight(4,5.0_rp)
   call problem%compute_objectives(objective)
   call problem%objectives%prepare_basis_cotangents( &
-       problem%trajectory%states,problem%time_start,problem%dt, &
-       problem%n_steps,1.0_rp)
+       problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
   call problem%objectives%get_log_headers(objective_headers)
   call problem%objectives%get_log_values(objective_log)
   expected = 2.0_rp*problem%objectives%value(1) + &

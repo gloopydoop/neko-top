@@ -52,6 +52,7 @@ program production_rom_gradient_diagnostic
   real(kind=rp) :: best_epsilon
   real(kind=rp) :: best_design_epsilon
   real(kind=rp) :: selected_weight
+  real(kind=rp) :: time_start, time_end, dt
   integer :: argc, n, n_modes, n_fields, r, mode, i, k
   integer :: passing_chi_steps, passing_design_steps
   logical :: found, adaptive_basis
@@ -162,14 +163,10 @@ program production_rom_gradient_diagnostic
   case default
      call neko_error('Unknown production ROM objective diagnostic mode')
   end select
-  optimizer%rom_problem%time_start = real(simulation%neko_case%time%start_time, rp)
-  optimizer%rom_problem%time_end = real(simulation%neko_case%time%end_time, rp)
-  optimizer%rom_problem%dt = real(simulation%neko_case%time%dt, rp)
-  optimizer%rom_problem%n_steps = nint((optimizer%rom_problem%time_end - &
-       optimizer%rom_problem%time_start) / optimizer%rom_problem%dt)
-  if (optimizer%rom_problem%n_steps < 1 .or. optimizer%rom_problem%dt <= 0.0_rp) then
-     call neko_error('Production ROM diagnostic has an invalid time grid')
-  end if
+  time_start = real(simulation%neko_case%time%start_time, rp)
+  time_end = real(simulation%neko_case%time%end_time, rp)
+  dt = real(simulation%neko_case%time%dt, rp)
+  call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
 
   n = fluid%u%dof%size()
   n_fields = 3

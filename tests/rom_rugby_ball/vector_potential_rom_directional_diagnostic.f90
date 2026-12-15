@@ -57,6 +57,7 @@ program vector_potential_rom_directional_diagnostic
   real(kind=rp) :: poisson_true_residual
   real(kind=rp) :: reference_divergence_ratio, plus_divergence_ratio
   real(kind=rp) :: minus_divergence_ratio
+  real(kind=rp) :: time_start, time_end, dt
   real(kind=rp) :: epsilons(3), tau
   real(kind=rp) :: configured_tau
   integer :: argc, n, nranks, ierr, unit, file_bytes, expected_bytes
@@ -142,14 +143,11 @@ program vector_potential_rom_directional_diagnostic
   call design_factory(design, design_parameters, simulation)
   call problem%init(parameters, design, simulation)
   call optimizer%init_from_json(parameters, problem, design, simulation)
-  optimizer%rom_problem%time_start = &
-       real(simulation%neko_case%time%start_time, rp)
-  optimizer%rom_problem%time_end = real(simulation%neko_case%time%end_time, rp)
-  optimizer%rom_problem%dt = real(simulation%neko_case%time%dt, rp)
-  optimizer%rom_problem%n_steps = nint((optimizer%rom_problem%time_end - &
-       optimizer%rom_problem%time_start) / optimizer%rom_problem%dt)
-  if (optimizer%rom_problem%dt <= 0.0_rp .or. &
-       optimizer%rom_problem%n_steps < 1) &
+  time_start = real(simulation%neko_case%time%start_time, rp)
+  time_end = real(simulation%neko_case%time%end_time, rp)
+  dt = real(simulation%neko_case%time%dt, rp)
+  call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
+  if (dt <= 0.0_rp) &
        call neko_error('Vector-potential diagnostic has an invalid ROM time grid')
   if (optimizer%rom_problem%basis_transform /= 'vector_potential' .or. &
        .not. optimizer%rom_problem%differentiate_basis .or. &

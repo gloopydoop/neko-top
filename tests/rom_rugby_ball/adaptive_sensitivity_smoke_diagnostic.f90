@@ -34,8 +34,8 @@ program adaptive_sensitivity_smoke_diagnostic
   type(vector_t) :: density
   type(rom_performance_metrics_t) :: performance_metrics
   real(kind=rp), allocatable :: basis(:, :), final_state(:)
-  real(kind=rp) :: objective
-  integer :: argc, n, nranks, ierr, unit, file_bytes, expected_bytes
+  real(kind=rp) :: objective, time_start, time_end, dt
+  integer :: argc, n, nranks, ierr, unit, file_bytes, expected_bytes, n_steps
   logical :: found
   character(len=1024) :: case_file, basis_file
 
@@ -94,14 +94,12 @@ program adaptive_sensitivity_smoke_diagnostic
   call optimizer%init_from_json(parameters, problem, design, simulation)
   ! The supplied-basis diagnostic path does not enter the usual optimizer
   ! lifecycle that binds the ROM time grid, so bind it from the unchanged case.
-  optimizer%rom_problem%time_start = &
-       real(simulation%neko_case%time%start_time, rp)
-  optimizer%rom_problem%time_end = real(simulation%neko_case%time%end_time, rp)
-  optimizer%rom_problem%dt = real(simulation%neko_case%time%dt, rp)
-  optimizer%rom_problem%n_steps = nint((optimizer%rom_problem%time_end - &
-       optimizer%rom_problem%time_start) / optimizer%rom_problem%dt)
-  if (optimizer%rom_problem%dt <= 0.0_rp .or. &
-       optimizer%rom_problem%n_steps < 1) &
+  time_start = real(simulation%neko_case%time%start_time, rp)
+  time_end = real(simulation%neko_case%time%end_time, rp)
+  dt = real(simulation%neko_case%time%dt, rp)
+  call optimizer%rom_problem%set_time_grid(time_start,time_end,dt)
+  call optimizer%rom_problem%get_time_grid(time_start,time_end,dt,n_steps)
+  if (dt <= 0.0_rp .or. n_steps < 1) &
        call neko_error('Smoke case has an invalid ROM time grid')
   if (.not. optimizer%rom_problem%experimental_algebraic .or. &
        .not. optimizer%rom_problem%differentiate_basis .or. &

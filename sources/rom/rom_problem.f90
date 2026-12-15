@@ -190,10 +190,10 @@ module rom_problem
      logical :: reference_trajectory_exported = .false.
 
      integer :: substeps = 1
-     integer :: n_steps = 0
-     real(kind=rp) :: dt = 0.0_rp
-     real(kind=rp) :: time_start = 0.0_rp
-     real(kind=rp) :: time_end = 0.0_rp
+     integer, private :: n_steps = 0
+     real(kind=rp), private :: dt = 0.0_rp
+     real(kind=rp), private :: time_start = 0.0_rp
+     real(kind=rp), private :: time_end = 0.0_rp
      real(kind=rp) :: viscosity = 0.0_rp
      real(kind=rp) :: density = 1.0_rp
 
@@ -268,6 +268,8 @@ module rom_problem
           rom_problem_get_optimizer_policy
      procedure, pass(this), public :: get_performance_metrics => &
           rom_problem_get_performance_metrics
+     procedure, pass(this), public :: set_time_grid => rom_problem_set_time_grid
+     procedure, pass(this), public :: get_time_grid => rom_problem_get_time_grid
      procedure, pass(this), public :: get_output_root => rom_problem_get_output_root
      procedure, pass(this), public :: get_outer_output_directory => &
           rom_problem_get_outer_output_directory
@@ -305,6 +307,32 @@ module rom_problem
   end type rom_problem_t
 
 contains
+
+  !> Bind a supplied discrete time interval for reduced workflow diagnostics.
+  !! Production initialisation resolves this once from the CASE file.
+  subroutine rom_problem_set_time_grid(this, time_start, time_end, dt)
+    class(rom_problem_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: time_start, time_end, dt
+    if (.not. ieee_is_finite(time_start) .or. .not. ieee_is_finite(time_end) .or. &
+         .not. ieee_is_finite(dt) .or. dt <= 0.0_rp .or. time_end <= time_start) &
+         call neko_error('ROM time grid requires finite increasing bounds and positive dt')
+    this%time_start = time_start
+    this%time_end = time_end
+    this%dt = dt
+    this%n_steps = nint((time_end-time_start)/dt)
+    if (this%n_steps < 1) call neko_error('ROM time grid has no time steps')
+  end subroutine rom_problem_set_time_grid
+
+  !> Return the interval as one cohesive value for numerical diagnostics.
+  subroutine rom_problem_get_time_grid(this, time_start, time_end, dt, n_steps)
+    class(rom_problem_t), intent(in) :: this
+    real(kind=rp), intent(out) :: time_start, time_end, dt
+    integer, intent(out) :: n_steps
+    time_start = this%time_start
+    time_end = this%time_end
+    dt = this%dt
+    n_steps = this%n_steps
+  end subroutine rom_problem_get_time_grid
 
   !> Return ordered functional headers and values from the objective owner.
   !! The optimizer consumes this interface without reaching into the list.

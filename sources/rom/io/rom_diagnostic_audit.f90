@@ -39,6 +39,8 @@ module rom_diagnostic_audit
      integer :: enriched_rank = 0
      integer :: n_steps = 0
      real(kind=rp) :: dt = 0.0_rp
+     real(kind=rp) :: time_start = 0.0_rp
+     real(kind=rp) :: time_end = 0.0_rp
      character(len=:), allocatable :: formulation
      character(len=:), allocatable :: gradient_source
      integer :: outer_max_iterations = 0
@@ -100,8 +102,7 @@ contains
     this%trial_rank = rom%basis%n_modes
     this%test_rank = rom%basis%test_rank()
     this%enriched_rank = rom%basis%get_enriched_adjoint_rank()
-    this%n_steps = rom%n_steps
-    this%dt = rom%dt
+    call rom%get_time_grid(this%time_start,this%time_end,this%dt,this%n_steps)
     this%formulation = trim(rom%formulation)
     this%gradient_source = trim(rom%sensitivity_source)
     this%outer_max_iterations = outer_max_iterations
@@ -144,10 +145,10 @@ contains
        write(unit, '(A,I0,A)') '  "test_basis_rank": ', rom%basis%test_rank(), ','
        write(unit, '(A,I0,A)') '  "enriched_adjoint_rank": ', &
             rom%basis%get_enriched_adjoint_rank(), ','
-       write(unit, '(A,ES24.16,A)') '  "time_start": ', rom%time_start, ','
-       write(unit, '(A,ES24.16,A)') '  "time_end": ', rom%time_end, ','
-       write(unit, '(A,ES24.16,A)') '  "dt": ', rom%dt, ','
-       write(unit, '(A,I0,A)') '  "n_steps": ', rom%n_steps, ','
+       write(unit, '(A,ES24.16,A)') '  "time_start": ', this%time_start, ','
+       write(unit, '(A,ES24.16,A)') '  "time_end": ', this%time_end, ','
+       write(unit, '(A,ES24.16,A)') '  "dt": ', this%dt, ','
+       write(unit, '(A,I0,A)') '  "n_steps": ', this%n_steps, ','
        write(unit, '(A,I0,A)') '  "substeps": ', rom%substeps, ','
        write(unit, '(A,ES24.16,A)') '  "scalar_metric_weight": ', &
             rom%basis%scalar_metric_weight, ','
