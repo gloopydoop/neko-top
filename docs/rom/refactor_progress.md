@@ -56,3 +56,22 @@ and final-source frozen-baseline comparisons. The architectural acceptance
 checklist remains partial; do not mark the refactor complete until §19 has
 been checked against final source and the specified integrated numerical
 evidence is present.
+
+## Resume note: GPU verification
+
+Paused at user request while awaiting access to a GPU machine. At resume, read
+`docs/rom/FINAL_ARCHITECTURAL_REFACTOR.md`, this progress ledger, and
+`docs/rom/refactor_validation.md`; inspect the live branch and working tree
+before changing anything. Latest known HEAD is `97749e3`. CPU clean build and
+focused diagnostics are recorded in the validation ledger. No GPU/HIP execution
+has been performed or verified. The available CPU build has device-aware code
+paths, but this is not GPU evidence.
+
+Once the user provides GPU access, first identify the accelerator, compiler,
+Neko/HIP build configuration, MPI/device runtime, and available test data.
+Then perform a clean GPU/HIP configure and build in an isolated build directory;
+run the focused ROM diagnostics and a representative ROM case on the actual
+device; record exact commands, hardware/toolchain, results, and any unverified
+items in `refactor_validation.md`. Do not claim GPU support based only on
+compilation or CPU results. Continue the other open §16/§17 acceptance items
+after or alongside this verification; the refactor remains incomplete.
