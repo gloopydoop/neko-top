@@ -25,6 +25,11 @@ module rom_objective_list
   type :: rom_objective_list_t
      private
      type(rom_objective_wrapper_t), allocatable :: items(:)
+     ! FOM indices are captured when adapters are constructed from an
+     ! initialized problem. Auxiliary FOM functionals are intentionally
+     ! absent from items, so the mapping preserves their interleaving.
+     integer, allocatable :: fom_indices(:)
+     integer :: fom_objective_count = -1
    contains
      procedure :: configure => rom_objective_list_configure
      procedure :: configure_definitions => rom_objective_list_configure_definitions
@@ -127,6 +132,7 @@ contains
     class(problem_t), intent(in) :: problem
     type(objective_rom_definition_t), allocatable :: definitions(:)
     type(objective_rom_definition_t) :: definition
+    integer, allocatable :: fom_indices(:)
     integer :: n_objectives, n_adapters, i, adapter_index
 
     n_objectives = problem%get_n_objectives()
@@ -141,14 +147,20 @@ contains
     if (n_adapters < 1) &
          call neko_error('rom_mma requires an initialized supported objective')
     allocate(definitions(n_adapters))
+    allocate(fom_indices(n_adapters))
     adapter_index = 0
     do i = 1,n_objectives
        call problem%get_rom_objective_definition(i,definition)
        if (definition%auxiliary) cycle
        adapter_index = adapter_index+1
        definitions(adapter_index) = definition
+       fom_indices(adapter_index) = i
     end do
     call this%configure_definitions(definitions)
+    ! configure_definitions calls free(), so install the provenance map only
+    ! after the polymorphic adapter instances have been replaced.
+    call move_alloc(fom_indices,this%fom_indices)
+    this%fom_objective_count = n_objectives
   end subroutine rom_objective_list_configure
 
   subroutine rom_objective_list_configure_definitions(this, definitions)
@@ -198,6 +210,8 @@ contains
     end do
     if (allocated(this%items)) deallocate(this%items)
     call move_alloc(expanded,this%items)
+    if (allocated(this%fom_indices)) deallocate(this%fom_indices)
+    this%fom_objective_count = -1
     call move_alloc(objective,this%items(n+1)%objective)
     if (len_trim(this%items(n+1)%objective%get_instance_name()) == 0) &
          call this%items(n+1)%objective%set_instance_name( &
@@ -214,11 +228,14 @@ contains
   subroutine rom_objective_list_free(this)
     class(rom_objective_list_t), intent(inout) :: this
     integer :: i
-    if (.not. allocated(this%items)) return
-    do i = 1,size(this%items)
-       call this%items(i)%free()
-    end do
-    deallocate(this%items)
+    if (allocated(this%items)) then
+       do i = 1,size(this%items)
+          call this%items(i)%free()
+       end do
+       deallocate(this%items)
+    end if
+    if (allocated(this%fom_indices)) deallocate(this%fom_indices)
+    this%fom_objective_count = -1
   end subroutine rom_objective_list_free
 
   integer function rom_objective_list_size(this)
@@ -418,6 +435,22 @@ contains
     integer :: i, fom_index
     logical :: found_adapter
     if (.not. allocated(this%items)) return
+    if (allocated(this%fom_indices)) then
+       if (size(this%fom_indices) /= size(this%items) .or. &
+            this%fom_objective_count /= problem%get_n_objectives()) &
+            call neko_error('native ROM objective list changed after initialization')
+       do i = 1,size(this%items)
+          fom_index = this%fom_indices(i)
+          if (fom_index < 1 .or. fom_index > this%fom_objective_count) &
+               call neko_error('native ROM objective mapping is invalid')
+          call problem%get_rom_objective_definition(fom_index,definition)
+          if (definition%auxiliary .or. &
+               .not. this%items(i)%objective%matches_definition(definition)) &
+               call neko_error('native ROM objective identity/order changed after initialization')
+          call this%items(i)%objective%set_weight(definition%weight)
+       end do
+       return
+    end if
     fom_index = 0
     do i = 1,size(this%items)
        ! The ROM list intentionally omits auxiliary FOM functionals. Walk the

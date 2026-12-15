@@ -5633,6 +5633,41 @@ Brinkman-ROM compatibility boundary for existing non-Brinkman designs;
 reduced operator coefficient contract. The mini CASE objective-definition
 diagnostic passed after this adjustment.
 
+## Objective continuation provenance and CPU assembly regression (2026-12-15)
+
+The ROM objective list now records the original initialized FOM objective index
+for each reduced adapter. This retains the exact relationship when auxiliary
+FOM functionals are omitted from the reduced list. Weight refresh validates
+the saved FOM count and each mapped objective identity before applying the
+current continuation weight. Directly configured test lists retain the
+identity-search fallback; appending an objective invalidates any saved mapping.
+
+- `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic
+  ROM_rugby_ball_objective_weight_diagnostic
+  ROM_rugby_ball_objective_polymorphism_diagnostic -j3` — PASS (CPU).
+- Case-backed `ROM_rugby_ball_objective_definition_diagnostic` — PASS; three
+  initialized FOM objective adapters, including the FOM auxiliary objective,
+  and mapped-constraint pairing error `7.53226246e-8`.
+- `ROM_rugby_ball_objective_weight_diagnostic` — PASS; duplicate-instance
+  weights, masks, windows, reduced coefficients, values, and cotangent
+  workspaces remain independent.
+- `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS with its
+  test-only functional implementation.
+- `ROM_rugby_ball_overintegration_ownership_diagnostic` with
+  `ROM_low_Re_mini.case` — PASS (`ROM_OVERINTEGRATION_OWNERSHIP_PASSED`).
+- The CPU assembly regression passed on one rank with the same mini-case mesh
+  and a temporary checkpoint-recovery CASE (no source CASE was modified):
+  packed-versus-legacy relative errors were at most `3.47e-16`, below the
+  diagnostic tolerance `5e-13`, including rectangular Petrov assembly. The
+  original URANS-POD CASE starts an SST stream and is not a standalone input
+  for this diagnostic. The two-rank case remains covered by the existing
+  frozen regression record, not rerun in this package.
+- A runtime fixture with an auxiliary FOM objective between two supported
+  CASE objectives remains unavailable: the current `problem_read_objectives`
+  appends the augmented-Lagrangian auxiliary after the CASE objective loop.
+  The stored index mapping supports such gaps, but that exact order is not
+  demonstrated by a production runtime fixture.
+
 Canonical CASE and legacy-path checks on the same source:
 
 - `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six
