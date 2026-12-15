@@ -6815,3 +6815,9 @@ roundoff scale. Logs are `/tmp/rom-cpu-after-reduction-n{1,2}.log` and
 path at the same linked Neko source revision. The isolated first Neko configure
 with ADIOS2 enabled failed only at final link due to unresolved ADIOS2/C++ ABI
 symbols; no ADIOS2 files or environment were modified.
+
+## MPMD Python runtime recheck with the configured environment (2026-12-15)
+
+After sourcing `prepare.env`, the repository MPMD helper added the matching
+ADIOS2 library path and the Python runtime preflight passed. Command:
+`set -a; source ./prepare.env; set +a; source scripts/mpmd_run_helpers.sh; mpmd_configure_local_runtime "$PWD"; mpmd_validate_python_runtime "$PWD"; mpmd_validate_neko_adios2`. It selected the configured pySEMTools Python 3.10, imported MPI-enabled ADIOS2 bindings and pySEMTools, and confirmed the linked Neko build includes ADIOS2. A direct validator call without the helper's library-path setup failed to locate `libadios2_core_mpi.so.2.11`; that is not a failure of the configured MPMD path. A new final-source MPMD run has not yet been performed.
