@@ -4980,3 +4980,18 @@ passed. The objective polymorphism diagnostic passed, and the weighted
 duplicate-instance diagnostic retained values `1.523875`, `0.252875`,
 `0.15285` and weighted total `6.51575`. This removes one optimizer reach-through
 but does not complete the optimizer simplification or public-interface review.
+
+## Active auxiliary closure problem-level export follow-up
+
+On the current build, `ROM_rugby_ball_reduced_system_export_diagnostic` passed
+and emitted parseable `metadata.json` and `auxiliary_state.json`; the
+closure-list polymorphism diagnostic passed with the mini CASE. This confirms
+the reduced-system owner path only. Three isolated 2+2-rank streamed-POD
+problem-level attempts did not reach active-memory export: the first two
+selected E:E dictionaries (ROM ranks 15 and 29) that differed from streamed
+POD ranks 8 and 15, respectively, and were rejected by the memory closure's
+equal-rank compatibility check; the shortened F:F attempt stopped earlier
+with `ROM basis rows do not match local velocity fields`. No CASE, baseline,
+or source was modified. Problem-level active auxiliary export remains
+UNVERIFIED; the next useful fixture needs a recovery layout compatible with
+the memory closure's F:F rank and local field-row contract.
