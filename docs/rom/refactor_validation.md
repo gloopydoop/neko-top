@@ -6175,6 +6175,12 @@ ROM diagnostics aggregate.
 - Fresh rectangular sensitivity-correlation diagnostic — PASS (`r=2`, `e=3`,
   three steps).
 - Fresh test-only closure-list diagnostic with `ROM_low_Re_mini.case` — PASS.
+- Fresh time-varying BDF1 closure derivative diagnostic — PASS; closure
+  derivative relative error `6.9215e-11`, state-dot error `1.9003e-11`,
+  Taylor error `3.2394e-12`, and zero-closure trajectory error `0`.
+- Fresh linearized-model/cache diagnostic — PASS; equal-space ownership and
+  projected-cache revision checks passed, including absence of allocated
+  quadratic storage for the linearized adjoint model.
 - Fresh 2 Python + 2 Neko CPU MPMD on the 0.05-second mini case — PASS:
   four Neko `Normal end.` markers, one control `STOP`, and both Neko control
   ranks finalized. Artifacts: `/tmp/rom_final_mpmd_hdf5.SdkRFR/`.
