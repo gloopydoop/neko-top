@@ -6565,3 +6565,14 @@ with independent per-instance log values and weights.
 - The first overintegration diagnostic invocation omitted its required CASE
   argument and returned the documented usage error; it is not counted as a
   test result. The subsequent CASE-backed invocation passed.
+
+## Closure-free auxiliary trajectory storage
+
+- Extended `memory_closure_owner_diagnostic.f90` with a zero-closure BDF1
+  trajectory assertion: the generic auxiliary-state flag remains false and
+  no auxiliary matrix is allocated when no auxiliary rank is requested.
+- Rebuilt `ROM_rugby_ball_memory_closure_owner_diagnostic` — PASS.
+- The first no-argument invocation stopped at its usage guard. Ran the
+  diagnostic with `ROM_low_Re_mini.case` from the example directory — PASS;
+  it reports `MEMORY_CLOSURE_OWNER_PASSED`, preserving the existing active
+  memory update and exact discrete-adjoint finite-difference check.

@@ -298,6 +298,10 @@ program rom_memory_closure_owner_diagnostic
     call dynamic_initial%init(1); dynamic_initial%x = 1.0_rp
     call dynamic_model%init(dynamic_mass,dynamic_constant,dynamic_linear, &
          dynamic_quadratic,dynamic_implicit)
+    call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp)
+    if (trajectory%has_auxiliary_state .or. &
+         allocated(trajectory%auxiliary_states%x)) &
+         call neko_error('closure-free BDF1 trajectory allocated auxiliary state storage')
     call auxiliary%set_runtime([1],reshape([0.3_rp],[1,1]),0.5_rp)
     call trajectory%init(1,2,dynamic_model%revision,0_i8,0.0_rp,0.1_rp, &
          auxiliary_state_rank=1)
