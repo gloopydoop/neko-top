@@ -64,10 +64,10 @@ program adaptive_sensitivity_smoke_diagnostic
   if (.not. found) call neko_error('Could not select a forward test basis')
   if (parameters%valid_path('optimization.solver.rom.closures')) &
        call parameters%remove('optimization.solver.rom.closures')
-  call parameters%update('optimization.solver.rom.basis.transformation.type', &
+  call parameters%add('optimization.solver.rom.basis.transformation.type', &
        'algebraic', found)
   if (.not. found) call neko_error('Could not select algebraic mode adaptation')
-  call parameters%update('optimization.solver.rom.basis.transformation.differentiate', &
+  call parameters%add('optimization.solver.rom.basis.transformation.differentiate', &
        .true., found)
   if (.not. found) call neko_error('Could not enable basis differentiation')
   call parameters%update('optimization.solver.rom.output.enabled', .false., found)
