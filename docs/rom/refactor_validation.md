@@ -6379,3 +6379,22 @@ with independent per-instance log values and weights.
   resolves `box.nmsh` relative to the example directory; rerunning in the
   correct directory completed the diagnostic. This verifies GL sharing, but
   does not close the broader GLL/reference/staging ownership review.
+
+## Built-in repeated closure composition through CPU MPMD
+
+- Ran a fresh-build 2 Python + 2 Neko MPMD in
+  `/tmp/rom_duplicate_fixed_eddy_mpmd_current/` with two fixed closure entries
+  (`ratio=0.1` and `0.2`, both `include_in_objective=false`), then a control in
+  `/tmp/rom_single_equivalent_eddy_mpmd_current/` with one fixed entry at
+  `ratio=0.3`. Both runs completed with four `Normal end.` markers, controller
+  STOP, and four CSV records.
+- The CASEs used the same short URANS-POD reference window and the same
+  pressure-free `direct_pod` engineering basis fixture, which reports its
+  existing continuity-admissibility warning. This is a closure-list and
+  residual-assembly equivalence check only, not a scientific validation of
+  that basis or an adjoint-gradient check.
+- Comparing `optimization_data.csv` row by row across all non-timing columns
+  found only six roundoff-level differences, maximum absolute difference
+  `6.94e-18`. This exercises repeated built-in closure construction, Python
+  CASE resolution, residual summation, and objective exclusion in the
+  integrated CPU workflow.
