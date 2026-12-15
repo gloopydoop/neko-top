@@ -20,15 +20,20 @@ program rom_objective_weight_diagnostic
   type(rom_evaluation_result_t) :: evaluation
   type(objective_rom_definition_t) :: definitions(4)
   type(vector_t) :: density, duplicate_mask
+  type(vector_t), allocatable :: cotangent_mode_values(:,:)
+  type(vector_t), allocatable :: cotangent_mode_gradients(:,:,:)
+  type(vector_t) :: cotangent_chi, cotangent_product, cotangent_product_two
   character(len=80) :: objective_headers(8)
   real(kind=rp) :: objective_log(8)
   real(kind=rp) :: objective, expected, raw_v, raw_b, raw_s
   real(kind=rp) :: running_norm
+  real(kind=rp), allocatable :: both_cotangent(:,:,:,:), first_cotangent(:,:,:,:)
+  real(kind=rp), allocatable :: second_cotangent(:,:,:,:)
   real(kind=rp) :: dt, tolerance
   real(kind=rp) :: time_start, time_end
   integer :: n_steps
   real(kind=dp) :: start_dp, end_dp
-  integer :: i, j
+  integer :: i, j, c
 
   call neko_init()
   objective_list => problem%objective_functions()
@@ -205,6 +210,54 @@ program rom_objective_weight_diagnostic
   call problem%compute_objectives(objective)
   call objective_list%prepare_basis_cotangents( &
        problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
+
+  ! Exercise the actual polymorphic list accumulation for two independent
+  ! viscous instances with different masks and time windows. Compare the
+  ! combined cotangent with the sum of each instance evaluated alone.
+  allocate(problem%basis%velocity_gradients(3,2,3))
+  do i = 1,3
+     do j = 1,2
+        do c = 1,3
+           call problem%basis%velocity_gradients(i,j,c)%init(2)
+           problem%basis%velocity_gradients(i,j,c)%x = &
+                [0.07_rp*real(i+j+c,rp),-0.03_rp*real(2*i+j+c,rp)]
+        end do
+     end do
+     call problem%lift%velocity_vectors(i)%init(2)
+     problem%lift%velocity_vectors(i)%x = [0.02_rp*i,-0.01_rp*i]
+     do c = 1,3
+        call problem%lift%gradient_vectors(i,c)%init(2)
+        problem%lift%gradient_vectors(i,c)%x = &
+             [0.01_rp*real(i+c,rp),0.015_rp*real(i-c,rp)]
+     end do
+  end do
+  call cotangent_chi%init(2); cotangent_chi%x = [0.4_rp,0.8_rp]
+  call cotangent_product%init(2); call cotangent_product_two%init(2)
+  allocate(cotangent_mode_values(3,2),cotangent_mode_gradients(3,2,3))
+  do i = 1,2
+     do c = 1,3
+        call cotangent_mode_values(c,i)%init(2)
+        do j = 1,3
+           call cotangent_mode_gradients(c,i,j)%init(2)
+        end do
+     end do
+  end do
+  allocate(both_cotangent(3,2,3,2),first_cotangent(3,2,3,2), &
+       second_cotangent(3,2,3,2))
+  call capture_duplicate_cotangent(2.0_rp,5.0_rp,both_cotangent)
+  call capture_duplicate_cotangent(2.0_rp,0.0_rp,first_cotangent)
+  call capture_duplicate_cotangent(0.0_rp,5.0_rp,second_cotangent)
+  if (maxval(abs(both_cotangent-first_cotangent-second_cotangent)) > &
+       1.0e-12_rp .or. maxval(abs(first_cotangent)) <= 1.0e-12_rp .or. &
+       maxval(abs(second_cotangent)) <= 1.0e-12_rp .or. &
+       maxval(abs(first_cotangent-second_cotangent)) <= 1.0e-10_rp) &
+       call neko_error('duplicate objective basis cotangents lost independent weights, masks, or windows')
+  call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
+  call objective_list%set_weight(1,2.0_rp)
+  call objective_list%set_weight(4,5.0_rp)
+  call problem%compute_objectives(objective)
+  call objective_list%prepare_basis_cotangents( &
+       problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
   call objective_list%get_log_headers(objective_headers)
   call objective_list%get_log_values(objective_log)
   expected = 2.0_rp*objective_list%value(1) + &
@@ -231,6 +284,18 @@ program rom_objective_weight_diagnostic
   call problem%free()
   call density%free()
   call duplicate_mask%free()
+  call cotangent_chi%free()
+  call cotangent_product%free(); call cotangent_product_two%free()
+  do i = 1,2
+     do c = 1,3
+        call cotangent_mode_values(c,i)%free()
+        do j = 1,3
+           call cotangent_mode_gradients(c,i,j)%free()
+        end do
+     end do
+  end do
+  deallocate(cotangent_mode_values,cotangent_mode_gradients)
+  deallocate(both_cotangent,first_cotangent,second_cotangent)
   call neko_finalize()
 
 contains
@@ -252,5 +317,34 @@ contains
        end select
     end do
   end subroutine set_test_objective_weights
+
+  subroutine capture_duplicate_cotangent(first_weight, second_weight, values)
+    real(kind=rp), intent(in) :: first_weight, second_weight
+    real(kind=rp), intent(out) :: values(3,2,3,2)
+    call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
+    call objective_list%set_weight(1,first_weight)
+    call objective_list%set_weight(4,second_weight)
+    call problem%compute_objectives(objective)
+    call objective_list%prepare_basis_cotangents( &
+         problem%trajectory%states,time_start,dt,n_steps,1.0_rp)
+    do i = 1,2
+       do c = 1,3
+          cotangent_mode_values(c,i)%x = 0.0_rp
+          do j = 1,3
+             cotangent_mode_gradients(c,i,j)%x = 0.0_rp
+          end do
+       end do
+    end do
+    call objective_list%accumulate_adaptive_basis_cotangent( &
+         problem%basis,problem%lift,cotangent_chi,cotangent_mode_values, &
+         cotangent_mode_gradients,cotangent_product,cotangent_product_two)
+    do i = 1,2
+       do c = 1,3
+          do j = 1,3
+             values(c,i,j,:) = cotangent_mode_gradients(c,i,j)%x
+          end do
+       end do
+    end do
+  end subroutine capture_duplicate_cotangent
 
 end program rom_objective_weight_diagnostic
