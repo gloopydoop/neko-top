@@ -5092,3 +5092,23 @@ constraint list still owns value evaluation and design-map derivatives.
   not a scientific validation pass. Two earlier temporary runs used infeasible
   minimum-volume limits and stopped at the expected native feasibility check;
   they were not treated as passing runs.
+
+## Optimizer output suppression (2026-12-15)
+
+Full-order validation and gradient-diagnostic calculations remain active when
+`optimization.solver.enable_output=false`, but their CSV writers are now gated
+by that same output setting. This avoids diagnostic file IO without changing
+validation, acceptance, or sensitivity calculations.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini -j4` — PASS (CPU).
+- A final-source, output-disabled, 2+2 CPU MPMD run of the 0.05-second,
+one-inner mini CASE completed with four Neko `Normal end.` markers and
+control `STOP`; log: `/tmp/rom_output_disabled_final_mpmd/`.
+  `rom_validation.csv`, `rom_gradient_diagnostics.csv`, and
+  `optimization_data.csv` were not created.
+- Paired output-on/off full-precision validation and gradient records from
+  before the write-only guard change differed by at most `4.58e-13` in
+  validation objective error and `3.44e-12` in objective-gradient error; ROM
+  candidate objective differed by `9.95e-12`. The final-source guard only
+  skips these writes; its disabled run reports the same 4-significant-digit
+  candidate objective `2.1517e+01` and design change `7.2000e-02`.

@@ -977,17 +977,17 @@ contains
             'ROM candidate failed full-order validation; retaining candidate')
        this%last_validation_status = 'kept_unvalidated'
     end if
-    call write_validation_record(this, rom_outer, rom_objective, actual_objective, &
-         predicted_constraints, actual_constraints, validation_metrics, &
-         validation_checked, validation_passed)
+    if (this%enable_output) call write_validation_record(this, rom_outer, &
+         rom_objective, actual_objective, predicted_constraints, actual_constraints, &
+         validation_metrics, validation_checked, validation_passed)
     predicted_improvement = rom_reference_objective - rom_objective
     actual_improvement = 0.0_rp
     if (reference_available) actual_improvement = reference_objective - actual_objective
-    call write_gradient_diagnostic(this, rom_outer, rom_reference_objective, &
-         reference_objective, rom_objective, actual_objective, predicted_improvement, &
-         actual_improvement, exact_gradient_error, projected_gradient_error, &
-         objective_gradient_error, reference_available, validation_checked, &
-         validation_passed)
+    if (this%enable_output) call write_gradient_diagnostic(this, rom_outer, &
+         rom_reference_objective, reference_objective, rom_objective, &
+         actual_objective, predicted_improvement, actual_improvement, &
+         exact_gradient_error, projected_gradient_error, objective_gradient_error, &
+         reference_available, validation_checked, validation_passed)
     ! Full-order validation is reported independently of MMA convergence.  A
     ! failed validation must not restore old_design or prevent the updated
     ! design from being written and used by the next outer iteration.
