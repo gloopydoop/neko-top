@@ -5184,6 +5184,7 @@ second copy of these settings.
 - `cmake --build build --target ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_objective_weight_diagnostic -j2` — PASS.
 - `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; independent repeated viscous objectives retain distinct masks, windows, reduced coefficients, values, and weights.
 - `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case` from `examples/ROM_low_Re_mini` — PASS; native definitions and mapped constraint pairing unchanged.
+- The repeated-objective diagnostic now directly checks that swapping two same-kind definitions with distinct masks and windows fails the adapter identity match; PASS.
 
 A synthetic reordered-FOM-list runtime fixture is not present, so the specific
 new mismatch error branch is compile-verified but not directly exercised.

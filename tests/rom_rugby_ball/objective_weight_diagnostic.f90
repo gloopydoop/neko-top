@@ -57,6 +57,8 @@ program rom_objective_weight_diagnostic
   problem%forward_ready = .true.
   definitions(1)%supported = .true.; definitions(1)%kind = 'viscous_dissipation'
   definitions(1)%weight = 0.0_rp
+  definitions(1)%mask_name = 'full_domain'
+  definitions(1)%start_time = 0.0_dp; definitions(1)%end_time = 1.0_dp
   definitions(2)%supported = .true.; definitions(2)%kind = 'brinkman_dissipation'
   definitions(2)%weight = 0.0_rp
   definitions(3)%supported = .true.; definitions(3)%kind = 'scalar_mixing'
@@ -64,11 +66,18 @@ program rom_objective_weight_diagnostic
   definitions(3)%scalar_reference = 0.5_rp
   definitions(4)%supported = .true.; definitions(4)%kind = 'viscous_dissipation'
   definitions(4)%weight = 0.0_rp
+  definitions(4)%mask_name = 'local_zone'
+  definitions(4)%start_time = 0.0_dp; definitions(4)%end_time = 0.5_dp
   call problem%objectives%configure_definitions(definitions)
   call problem%objectives%set_window(1,0.0_rp,1.0_rp)
   call problem%objectives%set_window(2,0.0_rp,1.0_rp)
   call problem%objectives%set_window(3,0.0_rp,1.0_rp)
   call problem%objectives%set_window(4,0.0_rp,0.5_rp)
+  if (.not. problem%objectives%matches_definition(1,definitions(1)) .or. &
+       .not. problem%objectives%matches_definition(4,definitions(4)) .or. &
+       problem%objectives%matches_definition(1,definitions(4)) .or. &
+       problem%objectives%matches_definition(4,definitions(1))) &
+       call neko_error('repeated ROM objective identity ignored its mask or time window')
 
   call problem%trajectory%init(2, n_steps, problem%rom%revision, &
        problem%basis%active_value_revision, time_start, dt, &

@@ -44,6 +44,7 @@ module rom_objective_list
      procedure :: domain => rom_objective_list_domain
      procedure :: window_start_at => rom_objective_list_window_start_at
      procedure :: instance_kind => rom_objective_list_instance_kind
+     procedure :: matches_definition => rom_objective_list_matches_definition
      procedure :: set_weight => rom_objective_list_set_weight
      procedure :: set_window => rom_objective_list_set_window
      procedure :: set_prepared_mask => rom_objective_list_set_prepared_mask
@@ -352,6 +353,18 @@ contains
          call neko_error('invalid ROM objective index')
     kind = this%items(index)%objective%kind()
   end function rom_objective_list_instance_kind
+
+  logical function rom_objective_list_matches_definition(this, index, definition)
+    class(rom_objective_list_t), intent(in) :: this
+    integer, intent(in) :: index
+    type(objective_rom_definition_t), intent(in) :: definition
+    if (.not. allocated(this%items)) call neko_error( &
+         'ROM objective identity requested from an unallocated list')
+    if (index < 1 .or. index > size(this%items)) call neko_error( &
+         'ROM objective identity index is out of range')
+    rom_objective_list_matches_definition = &
+         this%items(index)%objective%matches_definition(definition)
+  end function rom_objective_list_matches_definition
 
   subroutine rom_objective_list_set_weight(this, index, weight)
     class(rom_objective_list_t), intent(inout) :: this
