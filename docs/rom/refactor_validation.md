@@ -6334,3 +6334,9 @@ with independent per-instance log values and weights.
   executable. It does not close adaptive mapped-gradient, multi-capability
   closure, full spatial ownership, device/MPI, or broad baseline-equivalence
   requirements.
+- Additional diagnostics built and run from the same fresh tree: native
+  objective-definition and design-constraint mapping — PASS (three FOM
+  definitions; pairing error `7.53226246e-8`); URANS closure owner — PASS
+  (full-stress policy error and both projection errors `0`); memory closure
+  owner — PASS (fit relative residual `3.88345e-16`); spatial closure owner
+  — PASS (both retained-rank fit checks passed).
