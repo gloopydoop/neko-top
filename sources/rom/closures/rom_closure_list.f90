@@ -60,6 +60,9 @@ module rom_closure_list
      procedure :: diagnostic_size => rom_closure_list_diagnostic_size
      procedure :: diagnostic_headers => rom_closure_list_diagnostic_headers
      procedure :: diagnostic_values => rom_closure_list_diagnostic_values
+     procedure :: has_runtime_auxiliary_state => &
+          rom_closure_list_has_runtime_auxiliary_state
+     procedure :: write_runtime_exports => rom_closure_list_write_runtime_exports
      procedure :: receive_reference => rom_closure_list_receive_reference
      procedure :: time_varying_ready => rom_closure_list_time_varying_ready
      procedure :: molecular_full_stress => rom_closure_list_molecular_full_stress
@@ -504,6 +507,28 @@ contains
        first = first+n
     end do
   end subroutine rom_closure_list_diagnostic_values
+
+  !> Report whether an active auxiliary-state component has runtime data to
+  !! include in reduced-system exports.
+  logical function rom_closure_list_has_runtime_auxiliary_state(this)
+    class(rom_closure_list_t), intent(in) :: this
+    class(rom_auxiliary_state_closure_t), pointer :: closure
+    call this%auxiliary_state(closure)
+    rom_closure_list_has_runtime_auxiliary_state = associated(closure)
+    if (associated(closure)) &
+         rom_closure_list_has_runtime_auxiliary_state = closure%has_runtime()
+  end function rom_closure_list_has_runtime_auxiliary_state
+
+  !> Let auxiliary-state closures write their own runtime payloads.
+  subroutine rom_closure_list_write_runtime_exports(this, directory)
+    class(rom_closure_list_t), intent(in) :: this
+    character(len=*), intent(in) :: directory
+    class(rom_auxiliary_state_closure_t), pointer :: closure
+    call this%auxiliary_state(closure)
+    if (associated(closure)) then
+       if (closure%has_runtime()) call closure%write_runtime_export(directory)
+    end if
+  end subroutine rom_closure_list_write_runtime_exports
 
   subroutine rom_closure_list_receive_reference(this, recovery, expected_outer, &
        has_scalar)

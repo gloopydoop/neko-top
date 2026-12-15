@@ -11,7 +11,7 @@ module rom_problem_export
   use comm, only: pe_rank, pe_size, NEKO_COMM
   use mpi_f08, only: MPI_Barrier
   use device, only: DEVICE_TO_HOST
-  use rom_closure_contract, only: rom_auxiliary_state_closure_t
+  use rom_closure_list, only: rom_closure_list_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error, mkdir
   use lapack_interfaces, only: dgesv, dgesvd
@@ -48,9 +48,7 @@ module rom_problem_export
      type(vector_t), pointer :: candidate_brinkman_lift => null()
      type(vector_t), pointer :: weights => null(), scalar_lift => null()
      type(vector_t), pointer :: lift_velocity(:) => null()
-     class(rom_auxiliary_state_closure_t), pointer :: auxiliary_closure => null()
-     character(len=128), allocatable :: closure_headers(:)
-     real(kind=rp), allocatable :: closure_values(:)
+     type(rom_closure_list_t), pointer :: closures => null()
      real(kind=rp), pointer :: pod_overlap_forward(:,:) => null()
      real(kind=rp), pointer :: pod_overlap_adjoint(:,:) => null()
      real(kind=rp), pointer :: cross_mass_singular_values(:) => null()
@@ -239,6 +237,8 @@ contains
     character(len=512) :: filename
     character(len=32) :: logical_string
     real(kind=rp), allocatable :: cross_mass(:, :), system(:, :), coordinates(:, :)
+    character(len=128), allocatable :: closure_headers(:)
+    real(kind=rp), allocatable :: closure_values(:)
     integer, allocatable :: pivots(:)
     integer :: ierr
     integer :: info
@@ -301,11 +301,8 @@ contains
     call rom_problem_write_quadratic_csv(trim(filename), view%quadratic)
     filename = trim(view%reduced_system_export_directory)//'/a0.csv'
     call rom_problem_write_vector_csv(trim(filename), view%initial_state%x)
-    if (associated(view%auxiliary_closure)) then
-       if (view%auxiliary_closure%has_runtime()) &
-            call view%auxiliary_closure%write_runtime_export( &
-                 trim(view%reduced_system_export_directory))
-    end if
+    if (associated(view%closures)) call view%closures%write_runtime_exports( &
+         trim(view%reduced_system_export_directory))
 
     if (associated(view%forward_family_indices) .and. &
          associated(view%adjoint_family_indices)) then
@@ -515,8 +512,8 @@ contains
     write(unit, '(A)') '  "basis_layout": "field-major, column-major float64 binary",'
     write(unit, '(A)') '  "q_indexing": "Q[i,j,k] = sum_jk coefficient for residual i",'
     write(unit, '(A)') '  "b_definition": "fixed_constant - candidate_brinkman_lift",'
-    if (associated(view%auxiliary_closure)) then
-       if (view%auxiliary_closure%has_runtime()) then
+    if (associated(view%closures)) then
+       if (view%closures%has_runtime_auxiliary_state()) then
           write(unit, '(A)') '  "linear_explicit_definition": "fixed_linear plus auxiliary closure contribution",'
           write(unit, '(A)') '  "auxiliary_state_file": "auxiliary_state.json",'
        else
@@ -528,18 +525,21 @@ contains
     write(unit, '(A)') '  "linear_implicit_definition": '// &
          '"fixed_implicit with closure corrections - candidate_brinkman",'
     write(unit, '(A)') '  "closure_diagnostics": {'
-    if (allocated(view%closure_headers) .and. allocated(view%closure_values)) then
-       if (size(view%closure_headers) /= size(view%closure_values)) call neko_error( &
-            'ROM closure export diagnostic headers and values have different sizes')
-       do i = 1,size(view%closure_headers)
-          if (i < size(view%closure_headers)) then
-             write(unit, '(A,A,A,ES24.16,A)') '    "',trim(view%closure_headers(i)), &
-                  '": ',view%closure_values(i),','
+    if (associated(view%closures)) then
+       allocate(closure_headers(view%closures%diagnostic_size()), &
+            closure_values(view%closures%diagnostic_size()))
+       call view%closures%diagnostic_headers(closure_headers)
+       call view%closures%diagnostic_values(closure_values)
+       do i = 1,size(closure_headers)
+          if (i < size(closure_headers)) then
+             write(unit, '(A,A,A,ES24.16,A)') '    "',trim(closure_headers(i)), &
+                  '": ',closure_values(i),','
           else
-             write(unit, '(A,A,A,ES24.16)') '    "',trim(view%closure_headers(i)), &
-                  '": ',view%closure_values(i)
+             write(unit, '(A,A,A,ES24.16)') '    "',trim(closure_headers(i)), &
+                  '": ',closure_values(i)
           end if
        end do
+       deallocate(closure_headers,closure_values)
     end if
     write(unit, '(A)') '  },'
     write(unit, '(A)') '  "files": {'

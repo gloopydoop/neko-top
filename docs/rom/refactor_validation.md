@@ -5795,3 +5795,31 @@ not close them by inference.
 The `§§6–7`, `§§16–17` and `§19` checklist items remain partial/open for the
 separate source ownership/provenance review, unexplained adaptive mapped
 sensitivity mismatch, broader numerical comparisons and final source audit.
+
+## Closure-list-owned reduced-system export (2026-12-15)
+
+The reduced-system writer no longer borrows a concrete auxiliary closure or
+copied diagnostic arrays from `rom_problem_t`. Its short-lived view borrows the
+closure list; the list delegates auxiliary runtime payloads to the active
+auxiliary-state component and supplies the generic diagnostic fields. The
+writer still owns JSON formatting and file IO. The large export view itself is
+still open for a broader ownership refactor.
+
+- `cmake --build build --target clean`, followed by
+  `cmake --build build --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic
+  -j4` — PASS (clean CPU rebuild). Closure-list and operator-cache
+  diagnostics were separately built and run after the clean.
+- Case-backed closure-list polymorphism and operator-cache revision diagnostics
+  — PASS; generic list composition and basis revision checks.
+- Current clean-built 2 Python + 2 Neko CPU MPMD with reduced-system export in
+  `/tmp/rom_final_clean_export_mpmd_20261215/` — PASS; four `Normal end.`
+  markers, control `STOP`, four optimizer rows. Exported `metadata.json`
+  parses, and its closure diagnostic object contains `urans.ready`,
+  `urans.received_outer`, and `urans.knots`. No auxiliary-state payload is
+  emitted because this fixture has URANS but no auxiliary-state closure.
+  Against the prior passing MPMD fixture, non-timing objective/design/
+  constraint records differ by at most `2.78e-17`.
+- Current two-rank CPU packed-versus-legacy assembly check — PASS; maximum
+  relative error `2.06e-16`, within `5e-13`, including rectangular Petrov
+  contractions.

@@ -1078,7 +1078,7 @@ contains
     view%weights => this%weights
     view%scalar_lift => this%lift%scalar_vector
     view%lift_velocity => this%lift%velocity_vectors
-    view%auxiliary_closure => this%auxiliary_closure
+    view%closures => this%closures
     if (allocated(this%basis%pod_overlap_forward)) &
          view%pod_overlap_forward => this%basis%pod_overlap_forward
     if (allocated(this%basis%pod_overlap_adjoint)) &
@@ -1126,10 +1126,6 @@ contains
     view%viscosity = this%viscosity
     view%density = this%density
     view%basis_transform_tau = this%basis_transform_tau
-    allocate(view%closure_headers(this%closures%diagnostic_size()))
-    allocate(view%closure_values(this%closures%diagnostic_size()))
-    call this%closures%diagnostic_headers(view%closure_headers)
-    call this%closures%diagnostic_values(view%closure_values)
     view%admissibility_tolerance = this%admissibility_tolerance
     view%basis_forward = this%basis%basis_forward
     view%basis_adjoint = this%basis%basis_adjoint
