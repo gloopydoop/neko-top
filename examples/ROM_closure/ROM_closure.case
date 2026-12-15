@@ -326,49 +326,49 @@
             "max_iterations": 100,
             "tolerance": 1e-12,
             "rom": {
-    "inner_iterations": 3,
-    "basis": {
-        "forward": "enriched",
-        "adjoint": "enriched",
-        "history": {
-            "type": "exponential",
-            "forgetting_factor": 0.7,
-            "depth": 1
-        },
-        "scalar_metric_weight": 1.0,
-        "projection": {
-            "type": "direct_pod",
-            "strict": false
-        }
-    },
-    "lift": {
-        "source": "initial_velocity"
-    },
-    "time_integration": {
-        "substeps": 1
-    },
-    "validation": {
-        "full_order": false
-    },
-    "output": {
-        "reduced_system": {
-            "enabled": true,
-            "directory": "rom_reduced_system"
-        },
-        "trajectory": {
-            "fields": false,
-            "interval": 0.02
-        }
-    },
-    "closures": [
-        {
-            "type": "memory",
-            "tau": 0.1,
-            "relative_ridge": 0.01,
-            "use_history": true
-        }
-    ]
-},
+                "inner_iterations": 3,
+                "basis": {
+                    "forward": "enriched",
+                    "adjoint": "enriched",
+                    "history": {
+                        "type": "exponential",
+                        "forgetting_factor": 0.7,
+                        "depth": 1
+                    },
+                    "scalar_metric_weight": 1.0,
+                    "projection": {
+                        "type": "direct_pod",
+                        "strict": false
+                    }
+                },
+                "lift": {
+                    "source": "initial_velocity"
+                },
+                "time_integration": {
+                    "substeps": 1
+                },
+                "validation": {
+                    "full_order": false
+                },
+                "output": {
+                    "reduced_system": {
+                        "enabled": true,
+                        "directory": "rom_reduced_system"
+                    },
+                    "trajectory": {
+                        "fields": false,
+                        "interval": 0.02
+                    }
+                },
+                "closures": [
+                    {
+                        "type": "memory",
+                        "tau": 0.1,
+                        "relative_ridge": 0.01,
+                        "use_history": true
+                    }
+                ]
+            },
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,

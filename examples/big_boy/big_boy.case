@@ -219,41 +219,41 @@
             "max_iterations": 100,
             "tolerance": 1.0e-12,
             "rom": {
-    "inner_iterations": 5,
-    "basis": {
-        "forward": "enriched",
-        "adjoint": "enriched",
-        "history": {
-            "type": "exponential",
-            "forgetting_factor": 0.7,
-            "depth": 3
-        },
-        "scalar_metric_weight": 1.0,
-        "projection": {
-            "type": "direct_pod",
-            "strict": false
-        }
-    },
-    "lift": {
-        "source": "initial_velocity"
-    },
-    "time_integration": {
-        "substeps": 1
-    },
-    "validation": {
-        "full_order": true
-    },
-    "output": {
-        "reduced_system": {
-            "enabled": true,
-            "directory": "rom_reduced_system"
-        },
-        "trajectory": {
-            "fields": false,
-            "interval": 0.02
-        }
-    }
-},
+                "inner_iterations": 5,
+                "basis": {
+                    "forward": "enriched",
+                    "adjoint": "enriched",
+                    "history": {
+                        "type": "exponential",
+                        "forgetting_factor": 0.7,
+                        "depth": 3
+                    },
+                    "scalar_metric_weight": 1.0,
+                    "projection": {
+                        "type": "direct_pod",
+                        "strict": false
+                    }
+                },
+                "lift": {
+                    "source": "initial_velocity"
+                },
+                "time_integration": {
+                    "substeps": 1
+                },
+                "validation": {
+                    "full_order": true
+                },
+                "output": {
+                    "reduced_system": {
+                        "enabled": true,
+                        "directory": "rom_reduced_system"
+                    },
+                    "trajectory": {
+                        "fields": false,
+                        "interval": 0.02
+                    }
+                }
+            },
             "mma": {
                 "scale": 1.0,
                 "asyinit": 0.4,

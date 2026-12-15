@@ -5408,3 +5408,20 @@ weights, masks, windows, reduced coefficients, log identities, and active
 basis-cotangent workspaces, alongside the viscous, Brinkman, and scalar
 weighted-sum cases. The diagnostic remains a manufactured reduced-objective
 test; an integrated CASE with multiple windows and masks remains open.
+
+## Example CASE ROM subtree presentation (2026-12-15)
+
+Corrected indentation of the canonical `optimization.solver.rom` subtree in
+`examples/ROM_closure/ROM_closure.case`, `examples/big_boy/big_boy.case`,
+`examples/ROM_rugby_ball/ROM_rugby_ball.case`, and
+`examples/URANS_EE_production/URANS_EE_production.case`. The changes are
+whitespace-only and leave all keys and values unchanged. The other ROM example
+CASEs already use the correct nesting and were left alone.
+
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS; all six
+  ROM CASE examples parse and satisfy the canonical hierarchy.
+- `OMP_NUM_THREADS=1
+  ./build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic
+  examples/URANS_EE_production/URANS_EE_production.case` — PASS; the
+  reformatted URANS CASE constructs and dispatches its closure list.
+- `git diff --check` — PASS.
