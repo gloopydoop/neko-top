@@ -79,6 +79,12 @@ def main() -> None:
     assert resolve_rom_config({"closures": [{"type": "urans"}]})["history_depth"] == 1
     assert resolve_rom_config({"closures": [{"type": "memory"}]})["history_depth"] == 1
     assert resolve_rom_config({"closures": [{"type": "spatial"}]})["history_depth"] == 1
+    independent = resolve_rom_config({
+        "basis": {"forward": "enriched", "adjoint": "enriched",
+                  "variables": "independent"},
+        "closures": [],
+    })
+    assert independent["basis_variables"] == "independent"
     for transform_type in SUPPORTED_BASIS_TRANSFORMS:
         resolved = resolve_rom_config({"basis": {"transformation": {"type": transform_type}}})
         assert resolved["basis_transform"] == transform_type
@@ -100,6 +106,11 @@ def main() -> None:
         {"closures": [{"type": "urans"}],
          "basis": {"transformation": {"type": "algebraic"}}},
         {"basis": {"projection": {"solver": {"iterations": 2}}}},
+        {"basis": {"forward": "forward", "adjoint": "forward",
+                    "variables": "independent"}},
+        {"basis": {"forward": "enriched", "adjoint": "enriched",
+                    "variables": "independent"},
+         "closures": [{"type": "memory"}]},
         {"output": {"trajectory": {"fields": "false"}}},
         {"validation": {"full_order": "true"}},
         {"diagnostics": {"audit": "false"}},

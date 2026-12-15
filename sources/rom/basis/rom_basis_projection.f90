@@ -488,9 +488,13 @@ contains
     class(vector_bc_projector_t), target, intent(inout) :: velocity_projector
     character(len=*), intent(in) :: basis_family, projection
     real(kind=rp), allocatable :: velocity(:, :), scalar(:, :), mass(:), packed(:, :)
+    real(kind=rp), allocatable :: zero_velocity(:, :), scalar_norm(:), scalar_cross(:)
     real(kind=rp) :: local_norm(2), global_norm(2), threshold
-    integer, allocatable :: velocity_indices(:), scalar_indices(:)
-    integer :: fields, n, i, rv, rs, ierr
+    integer, allocatable :: velocity_indices(:), scalar_indices(:), scalar_mode_index(:)
+    real(kind=rp) :: projection_tolerance
+    logical :: scalar_orthonormal
+    integer :: fields, n, i, rv, rs, accepted_scalar, ierr
+    type(json_file) :: rom_parameters
 
     fields = 4
     if (present(n_fields)) fields = n_fields
@@ -542,6 +546,22 @@ contains
        call neko_error('ROM admissibility_projection must be direct_pod or pressure')
     end select
     call rom_restrict_scalar_basis(simulation, scalar, rs)
+    ! Boundary restriction can reduce scalar norms or create dependent modes.
+    ! Re-orthonormalize the scalar family in its own mass space; the velocity
+    ! columns remain a separate orthonormal family in the packed dictionary.
+    call rom_get_parameters(simulation, rom_parameters)
+    call json_get_or_default(rom_parameters, 'basis.projection.tolerance', &
+         projection_tolerance, 1.0e-8_rp)
+    allocate(zero_velocity(3*n,rs), scalar_mode_index(rs), &
+         scalar_norm(rs), scalar_cross(rs))
+    zero_velocity = 0.0_rp
+    call rom_orthonormalize_projected_coupled_device(zero_velocity, scalar, &
+         n, rs, mass, 1.0_rp, projection_tolerance, accepted_scalar, &
+         scalar_mode_index, scalar_norm, scalar_cross, scalar_orthonormal)
+    deallocate(zero_velocity, scalar_mode_index, scalar_norm, scalar_cross)
+    if (.not. scalar_orthonormal .or. accepted_scalar < 1) call neko_error( &
+         'independent scalar basis is not mass-orthonormal after boundary restriction')
+    rs = accepted_scalar
     if (rv < 1 .or. rs < 1) call neko_error( &
          'independent variable projection removed an entire physical space')
     allocate(packed(4*n,rv+rs))

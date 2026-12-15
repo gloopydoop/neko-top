@@ -264,7 +264,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
         raise ValueError("optimization.solver.rom.basis must be an object")
     basis_allowed = {
         "forward", "adjoint", "forward_modes", "adjoint_modes", "history",
-        "transformation", "projection", "scalar_metric_weight",
+        "transformation", "projection", "scalar_metric_weight", "variables",
     }
     extra = set(basis) - basis_allowed
     if extra:
@@ -282,6 +282,18 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     forward = forward_value.strip()
     adjoint = adjoint_value.strip()
     formulation, sensitivity = derive_rom_basis_pair(forward, adjoint)
+    basis_variables = basis.get("variables", "coupled")
+    if basis_variables not in ("coupled", "independent"):
+        raise ValueError("optimization.solver.rom.basis.variables must be coupled or independent")
+    if basis_variables == "independent":
+        if (forward, adjoint) != ("enriched", "enriched"):
+            raise ValueError("basis.variables=independent currently requires basis.forward=adjoint=enriched")
+        if float(basis.get("scalar_metric_weight", 1.0)) != 1.0:
+            raise ValueError("basis.variables=independent requires scalar_metric_weight=1")
+        if basis.get("forward_modes", 0) or basis.get("adjoint_modes", 0):
+            raise ValueError("basis.variables=independent does not support family rank caps")
+        if closures:
+            raise ValueError("basis.variables=independent currently supports the unclosed model only")
     transform, tau, differentiate, sensitivity = derive_rom_transform(
         rom_cfg, forward, adjoint
     )
@@ -370,6 +382,10 @@ def resolve_rom_config(rom_cfg: object) -> dict:
             "optimization.solver.rom.basis.projection.type must be one of "
             + ", ".join(valid_projection_types)
         )
+    if basis_variables == "independent" and projection_type not in (
+        "pressure", "legacy", "velocity_inlet_xmin", "direct_pod", "direct", "none"
+    ):
+        raise ValueError("unsupported independent basis projection")
     if "strict" in projection and not isinstance(projection["strict"], bool):
         raise ValueError("optimization.solver.rom.basis.projection.strict must be a JSON boolean")
     projection_tolerance = projection.get("tolerance", 1.0e-8)
@@ -495,6 +511,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
         "closures": closures,
         "basis_forward": forward,
         "basis_adjoint": adjoint,
+        "basis_variables": basis_variables,
         "formulation": formulation,
         "sensitivity_source": sensitivity,
         "basis_transform": transform,

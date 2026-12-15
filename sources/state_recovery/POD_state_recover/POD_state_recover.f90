@@ -93,6 +93,9 @@ module simulation_POD_state_recover
      integer :: i_stream
      integer :: n_modes
      integer :: reconstruction_n_modes
+     integer :: reconstruction_component_modes = 0
+     integer :: recovery_component_width = 0
+     logical :: independent_recovery_layout = .false.
      integer :: n_flds = 3
      integer :: pod_tstep = 0
      integer :: adjoint_tstep = 0
@@ -220,13 +223,17 @@ contains
     character(len=:), allocatable :: recon_file_name
     integer :: mode_output_precision
     integer :: recon_output_precision
+    integer :: reconstruction_output_integer
     integer :: adjoint_i_stream
+    integer :: recovery_component_width, reconstruction_component_modes
+    logical :: independent_recovery_layout
     logical :: stream_adjoint, has_adjoint_stream
     logical :: fit_eddy_viscosity
     logical :: fit_scalar_diffusivity
     character(len=:), allocatable :: scalar_closure
     real(kind=rp), allocatable :: forward_lift(:)
     character(len=:), allocatable :: basis_transform
+    character(len=:), allocatable :: basis_variables, pod_variables
     character(len=:), allocatable :: closure_type, eddy_mode
     type(json_file) :: closure_parameters
     type(json_file) :: rom_parameters
@@ -243,6 +250,20 @@ contains
     call json_get(params, 'forward_stream.n_modes', n_modes)
     call json_get_or_default(params, 'reconstruction_n_modes', &
          reconstruction_n_modes, n_modes)
+    independent_recovery_layout = .false.
+    recovery_component_width = 0
+    reconstruction_component_modes = 0
+    call json_get_or_default(neko_case%params, &
+         'optimization.solver.rom.basis.variables', basis_variables, 'coupled')
+    call json_get_or_default(params, 'pod_variables', pod_variables, &
+         trim(basis_variables))
+    if (trim(lower_string(pod_variables)) == 'independent') then
+       independent_recovery_layout = .true.
+       recovery_component_width = n_modes
+       reconstruction_component_modes = reconstruction_n_modes
+       n_modes = 2 * n_modes
+       reconstruction_n_modes = 2 * reconstruction_n_modes
+    end if
     if (reconstruction_n_modes < 1 .or. reconstruction_n_modes > n_modes) &
          call neko_error('state_recovery.reconstruction_n_modes must be between 1 and forward_stream.n_modes')
     call json_get_or_default(params, 'forward_stream.batch_size', batch_size, 1)
@@ -337,8 +358,14 @@ contains
             output_control, 'org')
        select case (trim(lower_string(output_control)))
        case ('org')
-          call json_get(neko_case%params, 'case.nsamples', output_value)
-       case ('nsamples', 'simulationtime', 'tsteps')
+          call json_get_or_lookup(neko_case%params, 'case.nsamples', &
+               reconstruction_output_integer)
+          output_value = real(reconstruction_output_integer, kind=rp)
+       case ('nsamples', 'tsteps')
+          call json_get_or_lookup(neko_case%params, 'case.fluid.output_value', &
+               reconstruction_output_integer)
+          output_value = real(reconstruction_output_integer, kind=rp)
+       case ('simulationtime')
           call json_get(neko_case%params, 'case.fluid.output_value', &
                output_value)
        case ('never')
@@ -357,6 +384,9 @@ contains
          recon_output_format, recon_file_name, fit_eddy_viscosity, &
          fit_scalar_diffusivity)
     this%reconstruction_n_modes = reconstruction_n_modes
+    this%independent_recovery_layout = independent_recovery_layout
+    this%recovery_component_width = recovery_component_width
+    this%reconstruction_component_modes = reconstruction_component_modes
     ! init_from_components resets optional runtime state; restore the ROM-only
     ! capability parsed from the complete case JSON.
     this%adaptive_basis_transform = trim(lower_string(basis_transform)) /= "none"

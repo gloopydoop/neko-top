@@ -20,6 +20,7 @@ module rom_config
      ! below are derived implementation metadata, not configuration choices.
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
+     character(len=16) :: basis_variables = 'coupled'
      ! Optional ROM-family truncation after state recovery has received and
      ! retained the full POD stream. Zero preserves the streamed rank.
      integer :: basis_forward_modes = 0
@@ -86,11 +87,14 @@ contains
     logical :: found, dealias_fallback
     logical :: has_transform_tau, has_transform_differentiate
     character(len=:), allocatable :: basis_forward, basis_adjoint
+    character(len=:), allocatable :: basis_variables, state_recovery_type
+    character(len=:), allocatable :: recovery_input_mode
     character(len=:), allocatable :: reduced_directory, time_scheme
     character(len=:), allocatable :: pressure_treatment, lift_source
     character(len=:), allocatable :: basis_transform
     character(len=:), allocatable :: history_type
     integer :: stream_forward_rank, stream_adjoint_rank
+    integer :: closure_count
 
     call rom_config_get_json(parameters, rom_parameters, found)
     if (.not. found) call neko_error( &
@@ -144,6 +148,8 @@ contains
 
     call json_get_or_default(rom_parameters, 'basis.forward', basis_forward, 'forward')
     call json_get_or_default(rom_parameters, 'basis.adjoint', basis_adjoint, 'forward')
+    call json_get_or_default(rom_parameters, 'basis.variables', basis_variables, 'coupled')
+    this%basis_variables = trim(adjustl(basis_variables))
     this%basis_forward = trim(adjustl(basis_forward))
     this%basis_adjoint = trim(adjustl(basis_adjoint))
     call json_get_or_default(rom_parameters, 'basis.forward_modes', &
@@ -260,6 +266,33 @@ contains
     end if
     call json_get_or_default(rom_parameters, 'basis.transformation.tau', &
          this%basis_transform_tau, 1.0_rp)
+
+    if (this%basis_variables /= 'coupled' .and. &
+         this%basis_variables /= 'independent') call neko_error( &
+         'optimization.solver.rom.basis.variables must be coupled or independent')
+    if (this%basis_variables == 'independent') then
+       if (this%basis_forward /= 'enriched' .or. &
+            this%basis_adjoint /= 'enriched') call neko_error( &
+            'basis.variables=independent currently requires E:E')
+       if (this%scalar_metric_weight /= 1.0_rp) call neko_error( &
+            'basis.variables=independent requires basis.scalar_metric_weight=1')
+       if (this%basis_forward_modes > 0 .or. this%basis_adjoint_modes > 0) &
+            call neko_error('basis.variables=independent does not support family rank caps')
+       if (trim(this%basis_transform) /= 'none') call neko_error( &
+            'basis.variables=independent currently requires a fixed basis')
+       call json_get_or_default(parameters, 'state_recovery.type', &
+            state_recovery_type, 'pod')
+       call json_get_or_default(parameters, 'state_recovery.input_mode', &
+            recovery_input_mode, 'instantaneous')
+       if (trim(state_recovery_type) /= 'pod' .or. &
+            trim(recovery_input_mode) /= 'instantaneous') call neko_error( &
+            'basis.variables=independent requires instantaneous POD recovery')
+       closure_count = 0
+       if (rom_parameters%valid_path('closures')) call rom_parameters%info( &
+            'closures', n_children=closure_count)
+       if (closure_count > 0) call neko_error( &
+            'basis.variables=independent currently supports the unclosed model only')
+    end if
 
     if (this%inner_iterations < 0 .or. this%history_outer_iterations < 1 .or. &
          this%substeps < 1) call neko_error( &

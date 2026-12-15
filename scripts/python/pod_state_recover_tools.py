@@ -1345,8 +1345,13 @@ def validate_restart_history(
     state_dir = os.path.join(output_root, "history_state")
     if not os.path.isdir(state_dir):
         raise RuntimeError("bounded optimizer history_state directory is missing")
-    for family in ("forward", "adjoint"):
-        required = family == "forward" or cfg.basis_adjoint != "forward"
+    families = (
+        ("forward_velocity", "forward_scalar", "adjoint_velocity", "adjoint_scalar")
+        if getattr(cfg, "basis_variables", "coupled") == "independent"
+        else ("forward", "adjoint")
+    )
+    for family in families:
+        required = family.startswith("forward") or cfg.basis_adjoint != "forward"
         if not required:
             continue
         for py_rank in range(python_size):
@@ -1405,7 +1410,7 @@ def write_recycled_history_state(
         forgetting_factor=np.asarray(cfg.forgetting_factor, dtype=np.float64),
         history_outer_iterations=np.asarray(cfg.history_outer_iterations, dtype=np.int64),
         history_rank=np.asarray(
-            cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank,
+            cfg.history_forward_rank if family.startswith("forward") else cfg.history_adjoint_rank,
             dtype=np.int64,
         ),
         field_metric_weights=np.asarray(cfg.field_metric_weights, dtype=np.float64),
@@ -1449,7 +1454,10 @@ def restore_factor_history(
             singular = np.asarray(saved["singular_values"], dtype=np.float64)
             counts = np.asarray(saved["mode_counts"], dtype=np.int64)
             iterations = np.asarray(saved["iterations"], dtype=np.int64)
-            expected_rank = cfg.history_forward_rank if family == "forward" else cfg.history_adjoint_rank
+            expected_rank = (
+                cfg.history_forward_rank if family.startswith("forward")
+                else cfg.history_adjoint_rank
+            )
             if (int(saved["python_rank"]) != comm.Get_rank()
                     or int(saved["python_mpi_ranks"]) != comm.Get_size()
                     or int(saved["n_fields"]) != n_fields
@@ -1464,7 +1472,7 @@ def restore_factor_history(
                         np.asarray(cfg.field_metric_weights, dtype=np.float64),
                     )
                     or float(saved["scalar_metric_weight"]) != float(cfg.scalar_metric_weight)
-                    or (family == "adjoint" and (
+                    or (family.startswith("adjoint") and (
                         ("adjoint_pod_normalization_exponent" not in saved.files
                          and cfg.adjoint_pod_normalization_exponent != 0.0)
                         or ("adjoint_pod_normalization_exponent" in saved.files
@@ -1659,6 +1667,9 @@ class PODConfig:
     history_adjoint_rank: int = 0
     basis_forward: str = "forward"
     basis_adjoint: str = "forward"
+    basis_variables: str = "coupled"
+    pod_variables: str = "coupled"
+    pod_component: str = "coupled"
     scalar_metric_weight: float = 1.0
     admissibility_projection: str = "velocity_inlet_xmin"
     # These are derived implementation labels retained in the peer metadata;
@@ -1680,10 +1691,18 @@ class PODConfig:
 
     @property
     def n_fields(self) -> int:
+        if self.pod_component == "velocity":
+            return 3
+        if self.pod_component == "scalar":
+            return 1
         return (4 if self.include_scalar else 3) + int(self.closure_enabled) + int(self.scalar_closure_enabled)
 
     @property
     def n_input_fields(self) -> int:
+        if self.pod_component == "velocity":
+            return 3
+        if self.pod_component == "scalar":
+            return 1
         return 4 if self.include_scalar else 3
 
     @property
@@ -1699,6 +1718,8 @@ class PODConfig:
         the user-configured coupled-state weighting.
         """
 
+        if self.pod_component in ("velocity", "scalar"):
+            return [1.0] * self.n_fields
         weights = [1.0, 1.0, 1.0]
         if self.include_scalar:
             weights.append(self.scalar_metric_weight)
@@ -1947,6 +1968,14 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
             "POD state recovery currently supports exactly one enabled "
             "scalar in the case."
         )
+    basis_variables = rom_schema.get("basis_variables", "coupled")
+    pod_variables = state_recovery.get("pod_variables", basis_variables)
+    if pod_variables not in ("coupled", "independent"):
+        raise ValueError("state_recovery.pod_variables must be coupled or independent")
+    if pod_variables == "independent" and basis_variables != "independent":
+        raise ValueError("independent POD collection requires basis.variables=independent")
+    if pod_variables == "independent" and not include_scalar:
+        raise ValueError("independent POD collection requires one enabled passive scalar")
 
     dtype = forward_stream.dtype
 
@@ -2115,6 +2144,8 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         history_adjoint_rank=history_adjoint_rank,
         basis_forward=basis_forward,
         basis_adjoint=basis_adjoint,
+        basis_variables=basis_variables,
+        pod_variables=pod_variables,
         scalar_metric_weight=rom_schema["scalar_metric_weight"],
         admissibility_projection=str(projection_type),
         formulation=formulation,
