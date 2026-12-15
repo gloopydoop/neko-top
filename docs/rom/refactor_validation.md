@@ -6486,6 +6486,14 @@ with independent per-instance log values and weights.
   ranks. Both runs report URANS assembly max error `2.7756e-17`, finite
   difference error `6.9215e-11`, state-dot error `1.9003e-11`, and zero-closure
   error 0. The objective-polymorphism diagnostic also passes after the change.
+- After the reduction-scope change, rebuilt `neko-top`, `ROM_low_Re_mini`,
+  and the complete diagnostics target, then reran the independent velocity /
+  scalar POD case with the newly linked example executable at 2+2 ranks in
+  `/tmp/rom_final_clean_build_independent_2p2_aac8eaf/`. All four ranks report
+  `Normal end.`; the output records independent variables and separate
+  rank-2 forward/adjoint velocity and scalar components. The ROM and FOM
+  candidate objectives exactly reproduce the prior clean-build run at
+  `2.2793450503971723e+01` and `2.2761966580115303e+01` respectively.
 - A separate attempt to run the full CPU spatial assembly regression on the
   1536-element example stopped after 2:29 idle in Neko pressure-preconditioner
   setup, before reaching the assembly checks. It is not counted as a pass or
