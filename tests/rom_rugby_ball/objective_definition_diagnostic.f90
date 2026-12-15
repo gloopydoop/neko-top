@@ -148,6 +148,7 @@ program rom_objective_definition_diagnostic
 
   call rom_problem%init_from_json(parameters,fom_problem)
   call rom_problem%sync_objective_weights(fom_problem)
+  call rom_problem%objectives%validate_fom_log(fom_problem)
   if (rom_problem%objectives%size() /= n_objectives) &
        call neko_error('ROM objective count differs from initialized FOM list')
   if (rom_problem%objectives%get_log_size() < 2*n_objectives) &

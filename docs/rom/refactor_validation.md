@@ -5330,3 +5330,17 @@ the URANS reference and production-step diagnostics to use the setter.
 - Runtime equivalence was not rerun here. The URANS MPMD fixture remains
   unavailable as noted in the closure validation record; the production-step
   target compiled but its full MPMD run was not part of this bounded change.
+
+## Objective-list log contract (2026-12-15)
+
+Moved FOM/ROM objective-log header ordering validation into
+`rom_objective_list_t`. The optimizer now delegates this functional contract
+and continues to consume ordered headers and values through the generic list
+interface; objective names and kinds remain absent from its logging logic.
+
+- `cmake --build build --target ROM_rugby_ball_production_rom_step_diagnostic
+  ROM_rugby_ball_objective_definition_diagnostic -j2` — PASS (CPU).
+- From `examples/ROM_low_Re_mini`,
+  `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case`
+  — PASS; three initialized FOM objective definitions matched the ROM list,
+  and mapped constraint pairing error was `7.53226246e-8`.

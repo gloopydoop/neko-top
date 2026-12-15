@@ -1246,7 +1246,7 @@ contains
          call neko_error('ROM objective log returned inconsistent headers and values')
     if (problem%get_log_size(.false.) /= size(objective_headers)+1) &
          call neko_error('FOM and ROM objective log sizes do not match')
-    call rom_optimizer_validate_objective_headers(problem, objective_headers)
+    call this%rom_problem%objectives%validate_fom_log(problem)
     history_header = 'phase,outer_iteration,inner_iteration,source,total_objective'
     do i = 1, size(objective_headers)
        history_header = history_header//','//trim(objective_headers(i))
@@ -1553,43 +1553,6 @@ contains
        if (ios /= 0) call neko_error('could not write ROM objective audit header')
     end do
   end subroutine rom_optimizer_append_objective_headers
-
-  !> Ensure ROM instance logs align with the authoritative FOM list ordering.
-  subroutine rom_optimizer_validate_objective_headers(problem, rom_headers)
-    class(problem_t), intent(in) :: problem
-    character(len=*), intent(in) :: rom_headers(:)
-    character(len=:), allocatable :: fom_header
-    character(len=256) :: fom_name
-    integer :: i, first, comma, n
-    fom_header = problem%get_log_header(.false.)
-    first = index(fom_header, ',')
-    if (size(rom_headers) == 0) then
-       if (first /= 0) call neko_error('unexpected FOM objective log fields')
-       return
-    end if
-    if (first == 0) call neko_error('FOM objective log headers are missing')
-    first = first+1
-    do i = 1, size(rom_headers)
-       comma = index(fom_header(first:), ',')
-       if (i < size(rom_headers) .and. comma == 0) &
-            call neko_error('FOM objective log header count is too small')
-       if (comma == 0) then
-          n = len(fom_header)-first+1
-       else
-          n = comma-1
-       end if
-       if (n > len(fom_name)) call neko_error('FOM objective log header is too long')
-       fom_name = adjustl(fom_header(first:first+n-1))
-       if (trim(fom_name) /= trim(rom_headers(i))) &
-            call neko_error('FOM and ROM objective log ordering differs')
-       first = first+n
-       if (comma > 0) first = first+1
-    end do
-    if (first <= len(fom_header)) then
-       if (len_trim(fom_header(first:)) > 0) &
-            call neko_error('FOM objective log header has extra entries')
-    end if
-  end subroutine rom_optimizer_validate_objective_headers
 
   !> Write the ordered ROM/full-order history for one outer callback.
   subroutine rom_optimizer_write(this, iter, problem)

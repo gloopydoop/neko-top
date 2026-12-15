@@ -34,6 +34,7 @@ module rom_objective_list
      procedure :: get_log_size => rom_objective_list_get_log_size
      procedure :: get_log_headers => rom_objective_list_get_log_headers
      procedure :: get_log_values => rom_objective_list_get_log_values
+     procedure :: validate_fom_log => rom_objective_list_validate_fom_log
      procedure :: requires_scalar_state => rom_objective_list_requires_scalar_state
      procedure :: get_evaluation_result => rom_objective_list_get_evaluation_result
      procedure :: weight => rom_objective_list_weight
@@ -67,6 +68,50 @@ module rom_objective_list
 
 
 contains
+
+  !> Ensure that this adapter list emits the authoritative FOM objective
+  !! fields in the same order. The optimizer can then treat functional logs as
+  !! an ordered numeric vector without parsing objective metadata.
+  subroutine rom_objective_list_validate_fom_log(this, problem)
+    class(rom_objective_list_t), intent(in) :: this
+    class(problem_t), intent(in) :: problem
+    character(len=256), allocatable :: rom_headers(:)
+    character(len=:), allocatable :: fom_header
+    character(len=256) :: fom_name
+    integer :: i, first, comma, n
+
+    allocate(rom_headers(this%get_log_size()))
+    call this%get_log_headers(rom_headers)
+    fom_header = problem%get_log_header(.false.)
+    first = index(fom_header, ',')
+    if (size(rom_headers) == 0) then
+       if (first /= 0) call neko_error('unexpected FOM objective log fields')
+       return
+    end if
+    if (first == 0) call neko_error('FOM objective log headers are missing')
+    first = first+1
+    do i = 1, size(rom_headers)
+       comma = index(fom_header(first:), ',')
+       if (i < size(rom_headers) .and. comma == 0) &
+            call neko_error('FOM objective log header count is too small')
+       if (comma == 0) then
+          n = len(fom_header)-first+1
+       else
+          n = comma-1
+       end if
+       if (n > len(fom_name)) call neko_error('FOM objective log header is too long')
+       fom_name = adjustl(fom_header(first:first+n-1))
+       if (trim(fom_name) /= trim(rom_headers(i))) &
+            call neko_error('FOM and ROM objective log ordering differs')
+       first = first+n
+       if (comma > 0) first = first+1
+    end do
+    if (first <= len(fom_header)) then
+       if (len_trim(fom_header(first:)) > 0) &
+            call neko_error('FOM objective log header has extra entries')
+    end if
+    deallocate(rom_headers)
+  end subroutine rom_objective_list_validate_fom_log
 
   subroutine rom_objective_wrapper_free(this)
     class(rom_objective_wrapper_t), intent(inout) :: this
