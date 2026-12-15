@@ -4,7 +4,6 @@
 !! directly.  They do not own a ROM problem, trajectory, basis, or design.
 module rom_sensitivity
   use design, only: design_t
-  use brinkman_design, only: brinkman_design_t
   use rom_basis, only: rom_basis_t
   use rom_lift, only: rom_lift_t
   use rom_model, only: rom_model_t
@@ -976,13 +975,8 @@ contains
     type(vector_t), intent(inout) :: output
     call vector_copy(output, density)
     call design%map_backward(output)
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%get_sensitivity(output)
-       call des%project_sensitivity(output)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
+    call design%get_sensitivity(output)
+    call design%project_sensitivity(output)
   end subroutine rom_sensitivity_project_density
 
   !> Row adapter for diagnostics that hold the incoming raw density as a host array.
@@ -998,13 +992,9 @@ contains
     input%x = density
     if (NEKO_BCKND_DEVICE .eq. 1) call input%copy_from(HOST_TO_DEVICE, sync = .true.)
     call design%map_backward(input)
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%get_sensitivity(result)
-       call des%project_sensitivity(result)
-    class default
-       call neko_error('rom_mma requires a Brinkman design')
-    end select
+    call vector_copy(result,input)
+    call design%get_sensitivity(result)
+    call design%project_sensitivity(result)
     if (NEKO_BCKND_DEVICE .eq. 1) call result%copy_from(DEVICE_TO_HOST, sync = .true.)
     output = result%x
     call neko_scratch_registry%relinquish_vector([input_index, result_index])

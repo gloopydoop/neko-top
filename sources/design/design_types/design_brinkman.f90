@@ -237,17 +237,12 @@ module brinkman_design
           brinkman_design_convert_to_directional_derivative
      procedure, pass(this) :: convert_to_directional_derivative_matrix => &
           brinkman_design_convert_to_directional_derivative_matrix
-     generic, public :: convert_to_directional_derivative => &
-          convert_to_directional_derivative_vector, &
-          convert_to_directional_derivative_matrix
      !> Project a vector sensitivity before optimization.
      procedure, pass(this) :: project_sensitivity_vector => &
           brinkman_design_project_sensitivity_vector
      !> Project a matrix sensitivity before optimization.
      procedure, pass(this) :: project_sensitivity_matrix => &
           brinkman_design_project_sensitivity_matrix
-     generic, public :: project_sensitivity => &
-          project_sensitivity_vector, project_sensitivity_matrix
      ! TODO
      ! maybe it would have been smarter to have a "coeficient" type,
      ! which is just a scalar field and set of mappings going from

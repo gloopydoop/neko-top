@@ -312,26 +312,18 @@ contains
     ! derivative instead uses the local SEM mass weights after map transpose.
     call directional_gradient%init(x0%size())
     call design%map_backward(density)
-    select type (des => design)
-    type is (brinkman_design_t)
-       call des%get_sensitivity(directional_gradient)
-       call des%convert_to_directional_derivative(directional_gradient)
-    class default
-       call neko_error('directional audit requires a Brinkman design')
-    end select
+    call vector_copy(directional_gradient,density)
+    call design%get_sensitivity(directional_gradient)
+    call design%convert_to_directional_derivative(directional_gradient)
     true_dot = vector_glsc2(directional_gradient, d)
     exact_dot = 0.0_rp
     if (this%audit_exact_algebraic) then
        call exact_density%init(x0%size())
        call this%rom_problem%compute_density(exact_density, 'exact_algebraic')
        call design%map_backward(exact_density)
-       select type (des => design)
-       type is (brinkman_design_t)
-          call des%get_sensitivity(directional_gradient)
-          call des%convert_to_directional_derivative(directional_gradient)
-       class default
-          call neko_error('directional audit requires a Brinkman design')
-       end select
+       call vector_copy(directional_gradient,exact_density)
+       call design%get_sensitivity(directional_gradient)
+       call design%convert_to_directional_derivative(directional_gradient)
        exact_dot = vector_glsc2(directional_gradient, d)
        call exact_density%free()
        ! Restore the selected mapped sensitivity held by the design.
@@ -1108,12 +1100,9 @@ contains
     else
        call problem%evaluate_constraints(design,constraints,constraint_gradient)
        ! Native constraint objects provide the derivative through their
-       ! Neko-TOP design mapping. Match mma_optimizer's final Brinkman
-       ! quadrature projection before passing this Jacobian to MMA.
-       select type (des => design)
-       type is (brinkman_design_t)
-          call des%project_sensitivity(constraint_gradient)
-       end select
+       ! Neko-TOP design mapping. Apply the design optimization metric before
+       ! passing this Jacobian to MMA.
+       call design%project_sensitivity(constraint_gradient)
     end if
 
     started = real(MPI_WTIME(),rp)
@@ -1173,21 +1162,10 @@ contains
               .not. present(audit_constraint_gradient)) &
                call neko_error('missing FOM candidate audit workspaces')
           call des%get_sensitivity(audit_raw_gradient)
-          call vector_copy(audit_gradient,audit_raw_gradient)
-          call problem%get_constraint_sensitivities(audit_raw_constraint_gradient)
-          call matrix_copy(audit_constraint_gradient,audit_raw_constraint_gradient)
        end if
        call des%get_sensitivity(objective_gradient)
-       call des%project_sensitivity(objective_gradient)
-       call problem%get_constraint_sensitivities(constraint_gradient)
-       call des%project_sensitivity(constraint_gradient)
-       if (audit_active) then
-          call vector_copy(audit_gradient,objective_gradient)
-          call matrix_copy(audit_constraint_gradient,constraint_gradient)
-       end if
     class default
        call problem%get_objective_sensitivities(objective_gradient)
-       call problem%get_constraint_sensitivities(constraint_gradient)
        if (audit_active) then
           if (.not. present(audit_raw_gradient) .or. &
               .not. present(audit_gradient) .or. &
@@ -1195,11 +1173,17 @@ contains
               .not. present(audit_constraint_gradient)) &
                call neko_error('missing FOM candidate audit workspaces')
           call vector_copy(audit_raw_gradient,objective_gradient)
-          call vector_copy(audit_gradient,objective_gradient)
-          call matrix_copy(audit_raw_constraint_gradient,constraint_gradient)
-          call matrix_copy(audit_constraint_gradient,constraint_gradient)
        end if
     end select
+    call design%project_sensitivity(objective_gradient)
+    call problem%get_constraint_sensitivities(constraint_gradient)
+    if (audit_active) &
+         call matrix_copy(audit_raw_constraint_gradient,constraint_gradient)
+    call design%project_sensitivity(constraint_gradient)
+    if (audit_active) then
+       call vector_copy(audit_gradient,objective_gradient)
+       call matrix_copy(audit_constraint_gradient,constraint_gradient)
+    end if
     this%full_order_seconds = real(MPI_WTIME(),rp)-started
   end subroutine rom_optimizer_evaluate_full_order_candidate
 

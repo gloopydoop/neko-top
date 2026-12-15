@@ -38,6 +38,7 @@ module design
   use simulation_m, only: simulation_t
   use num_types, only: rp
   use vector, only: vector_t
+  use matrix, only: matrix_t
   use utils, only: neko_error, filename_suffix
   use comm, only: neko_comm
   use mpi_f08, only: MPI_Allreduce, MPI_INTEGER, MPI_SUM
@@ -103,6 +104,31 @@ module design
      !> Run the backward mapping of the design
      procedure(design_map_backward), public, pass(this), deferred :: &
           map_backward
+
+     !> Convert a mapped pointwise sensitivity to design-variable space.
+     !! Designs with a separate mapped sensitivity representation override
+     !! this identity default.
+     procedure, public, pass(this) :: get_sensitivity => &
+          design_get_sensitivity
+
+     !> Apply the design's optimization-metric projection to vector or matrix
+     !! sensitivities. The default design metric is the identity.
+     procedure, public, pass(this) :: project_sensitivity_vector => &
+          design_project_sensitivity_vector
+     procedure, public, pass(this) :: project_sensitivity_matrix => &
+          design_project_sensitivity_matrix
+     generic, public :: project_sensitivity => &
+          project_sensitivity_vector, project_sensitivity_matrix
+
+     !> Convert an optimization sensitivity to a physical directional
+     !! derivative. This defaults to identity for coordinate designs.
+     procedure, public, pass(this) :: convert_to_directional_derivative_vector => &
+          design_convert_to_directional_derivative_vector
+     procedure, public, pass(this) :: convert_to_directional_derivative_matrix => &
+          design_convert_to_directional_derivative_matrix
+     generic, public :: convert_to_directional_derivative => &
+          convert_to_directional_derivative_vector, &
+          convert_to_directional_derivative_matrix
      !> Write the design
      procedure(design_write), public, pass(this), deferred :: write
 
@@ -235,6 +261,37 @@ module design
   public :: design_t, design_factory
 
 contains
+
+  subroutine design_get_sensitivity(this, values)
+    class(design_t), intent(in) :: this
+    type(vector_t), intent(inout) :: values
+    ! Identity-design default: map_backward leaves the supplied vector in
+    ! design coordinates. Concrete mapped designs may replace it.
+  end subroutine design_get_sensitivity
+
+  subroutine design_project_sensitivity_vector(this, sensitivity)
+    class(design_t), intent(inout) :: this
+    type(vector_t), intent(inout) :: sensitivity
+    ! Identity optimization metric.
+  end subroutine design_project_sensitivity_vector
+
+  subroutine design_project_sensitivity_matrix(this, sensitivity)
+    class(design_t), intent(inout) :: this
+    type(matrix_t), intent(inout) :: sensitivity
+    ! Identity optimization metric.
+  end subroutine design_project_sensitivity_matrix
+
+  subroutine design_convert_to_directional_derivative_vector(this, vec_in)
+    class(design_t), intent(in) :: this
+    type(vector_t), intent(inout) :: vec_in
+    ! Coordinate designs already use directional-derivative coordinates.
+  end subroutine design_convert_to_directional_derivative_vector
+
+  subroutine design_convert_to_directional_derivative_matrix(this, mat_in)
+    class(design_t), intent(in) :: this
+    type(matrix_t), intent(inout) :: mat_in
+    ! Coordinate designs already use directional-derivative coordinates.
+  end subroutine design_convert_to_directional_derivative_matrix
 
   ! ========================================================================== !
   ! Initializers and destructors

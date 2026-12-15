@@ -5188,6 +5188,35 @@ second copy of these settings.
 A synthetic reordered-FOM-list runtime fixture is not present, so the specific
 new mismatch error branch is compile-verified but not directly exercised.
 
+## Polymorphic design sensitivity metric (2026-12-15)
+
+Moved mapped-sensitivity retrieval, optimization-metric projection, and
+directional-derivative conversion behind `design_t` type-bound operations.
+The base design supplies identity behavior; Brinkman overrides the same
+operations with its existing filtered sensitivity and SEM mass conventions.
+ROM sensitivity projection and native constraint-Jacobian preparation now
+call these design operations without selecting a concrete design type. The
+ROM optimizer still selects Brinkman when retrieving its specialized full-
+order objective sensitivity, because the generic `problem_t` logging API and
+the Brinkman design's stored adjoint sensitivity remain distinct contracts.
+
+- `cmake --build build --target neko-top mma ROM_low_Re_mini ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_sensitivity_correlation_diagnostic ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic -j3` — PASS (CPU).
+- The non-ROM `examples/mma` executable target also rebuilt successfully.
+- `ROM_rugby_ball_sensitivity_correlation_diagnostic` — PASS; exact `r x r` and projected `e x r` Brinkman density checks pass.
+- `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic` — PASS; relative FD error `1.0598e-12`.
+- The native objective/constraint definition diagnostic — PASS; mapped constraint pairing remains `7.53e-8` absolute error.
+- Current-source 2 Python + 2 Neko MPMD with candidate validation disabled — PASS; four `Normal end.` markers, control `STOP`. Common reference and first-candidate objective records match the frozen output to at most `1.07e-14` after excluding timing columns. Artifacts: `/tmp/rom_polymorphic_design_mpmd_20261215/`.
+
+No non-ROM optimizer run was made. Existing identity design methods do not
+change their mapping or sensitivity data; a full end-to-end non-ROM run is
+still part of the final integration evidence.
+
+A same-source validation-enabled MPMD was attempted first. It completed the
+ROM reference and candidate update, then MPI-aborted (error code 2) during the
+second time step of full-order candidate validation, without a preceding
+diagnostic in the captured log. This is recorded as a failed run and remains
+unresolved; the validation-disabled rerun does not cover that FOM path.
+
 ## Native design-only constraint sensitivity mapping (2026-12-15)
 
 The ROM candidate workflow previously evaluated native Neko-TOP constraint
