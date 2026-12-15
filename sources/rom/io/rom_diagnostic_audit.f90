@@ -511,7 +511,7 @@ contains
     type(vector_t), intent(inout) :: gradient_exact, gradient_projected
     type(vector_t), intent(inout) :: first_update
     type(vector_t) :: d, xplus, xminus, xbase
-    type(vector_t) :: density_probe, exact_density_probe
+    type(vector_t) :: exact_density_probe
     type(vector_t) :: projected_density_probe
     type(vector_t) :: exact_gradient_probe, projected_gradient_probe
     type(vector_t) :: exact_localB_gradient, projected_localB_gradient
@@ -536,7 +536,6 @@ contains
     call xplus%init(x_reference%size())
     call xminus%init(x_reference%size())
     call xbase%init(x_reference%size())
-    call density_probe%init(x_reference%size())
     call exact_density_probe%init(x_reference%size())
     call projected_density_probe%init(x_reference%size())
     call exact_gradient_probe%init(x_reference%size())
@@ -558,11 +557,10 @@ contains
        call design%update_design(xbase)
        call rom%compute(design, baseline, final_state=state)
        if (allocated(state)) deallocate(state)
-       call rom%compute_sensitivity(density_probe)
-       call rom%compute_density(exact_density_probe, trim(exact_density_source))
-       call rom%compute_density(projected_density_probe, 'projected_adjoint')
-       call rom%project_density(design, exact_density_probe, exact_gradient_probe)
-       call rom%project_density(design, projected_density_probe, projected_gradient_probe)
+       call rom%compute_mapped_sensitivity(design,exact_density_probe, &
+            exact_gradient_probe,trim(exact_density_source))
+       call rom%compute_mapped_sensitivity(design,projected_density_probe, &
+            projected_gradient_probe,'projected_adjoint')
        call design%map_backward(exact_density_probe)
        call vector_copy(exact_localB_gradient,exact_density_probe)
        call design%get_sensitivity(exact_localB_gradient)
@@ -672,7 +670,7 @@ contains
     call design%update_design(x_final)
     call rom_audit_write_transition_barrier()
     call d%free(); call xplus%free(); call xminus%free(); call xbase%free()
-    call density_probe%free(); call exact_density_probe%free(); &
+    call exact_density_probe%free(); &
          call projected_density_probe%free(); call exact_gradient_probe%free(); &
          call projected_gradient_probe%free(); call exact_localB_gradient%free(); &
          call projected_localB_gradient%free()

@@ -5947,3 +5947,10 @@ continue to request those raw densities independently.
 This reduces optimizer dependence on separate low-level ROM density and
 projection calls. Raw density access remains public for the explicit audit
 comparisons and still needs broader public-interface review.
+
+The diagnostic audit's exact-source and projected-adjoint comparisons now use
+the same mapped-sensitivity operation, while retaining each raw density for
+the local-B directional comparison. The former unused selected-source density
+computation was removed. The full diagnostics aggregate and application rebuilt
+successfully after this follow-up; the audit-enabled end-to-end branch itself
+was not run because the available case uses an inadmissible direct-POD basis.
