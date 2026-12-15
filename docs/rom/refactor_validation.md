@@ -6398,3 +6398,40 @@ with independent per-instance log values and weights.
   `6.94e-18`. This exercises repeated built-in closure construction, Python
   CASE resolution, residual summation, and objective exclusion in the
   integrated CPU workflow.
+
+## Restack feature integration on `ROM_REFACTOR_LUNA`
+
+- Integrated source tree: same tracked tree as feature candidate `7b73ea6`
+  (tree `af104bba87a6de6b6a25ccfe520b2cb008ddb469`) after cherry-picking the
+  independent velocity/scalar POD, deviatoric URANS projection, scaled E:E,
+  and projected memory-residual commits. The final tracked source was built
+  in the main worktree, not only in the feature worktree.
+- `cmake --build build --parallel 8 --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_timevarying_closure_bdf1_diagnostic` — PASS. After correcting
+  the synthetic `install_constrained_families` call for its new
+  `same_family` argument, `cmake --build build --parallel 8 --target
+  ROM_rugby_ball_diagnostics` — PASS.
+- The current `timevarying_closure_bdf1_diagnostic` exits 0: URANS assembly
+  max error `2.7756e-17`, finite-difference gradient error `6.9215e-11`,
+  state-dot error `1.9003e-11`, and zero-closure max error `0`.
+- Focused diagnostics pass: objective polymorphism; closure-list polymorphism
+  with `examples/ROM_low_Re_mini/ROM_low_Re_mini.case`; basis-transform
+  tangent/transpose pairing (`3.4694e-18`, separate-module dispatch
+  `6.9389e-18`); and basis ownership/cache revision.
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` passes for six
+  examples. `py_compile` passes for the modified recovery/configuration,
+  reduced-system diagnostic and plotting scripts.
+- Fresh input-only 1 Python + 1 Neko MPMDs using the main-worktree executable
+  all complete with four `Normal end.` markers: projected memory residual
+  (`/tmp/rom_final_projected_memory_fresh_1456`, objective `1.6658e+01`),
+  scaled E:E (`/tmp/rom_final_scaled_ee_1510`, objective `1.6635e+01`,
+  effective source `projected_adjoint`, forward scalar/velocity ratio
+  `4.337902e-02`), and independent velocity/scalar POD
+  (`/tmp/rom_final_independent_ee_1510`, objective `2.2788e+01`). The short
+  runs warn that MMA did not converge in one iteration, as configured; this is
+  not a numerical failure. A first projected-memory retry was rejected by the
+  restart preflight because its copied directory contained previous output;
+  the fresh input-only rerun passed.
+- These runs verify the imported feature paths on CPU. They do not replace the
+  remaining clean final-source 2+2 baseline comparison, broader gradient and
+  closure-composition acceptance, or unavailable GPU/HIP verification.

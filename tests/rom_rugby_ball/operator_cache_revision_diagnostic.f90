@@ -363,7 +363,7 @@ program rom_operator_cache_revision_diagnostic
   family_mass = 1.0_rp; forward_rank = 1; adjoint_rank = 1
   call basis%install_constrained_families(constrained_forward,constrained_adjoint, &
        raw_forward,raw_adjoint,2,3,family_mass,1.0e-8_rp,.true.,.true.,.false., &
-       forward_rank,adjoint_rank,enriched_rank)
+       .false.,forward_rank,adjoint_rank,enriched_rank)
   if (forward_rank /= 1 .or. adjoint_rank /= 1 .or. enriched_rank /= 2 .or. &
        basis%n_modes /= 2 .or. .not. basis%test_aliases_trial() .or. &
        size(basis%pod_overlap_forward,1) /= 2 .or. &
