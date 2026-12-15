@@ -11,7 +11,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 | §5 | PARTIAL | Generic auxiliary trajectory state and exact BDF1/adjoint paths pass focused checks; closure composition and integrated auxiliary-state checks remain open. Linearised adjoint has no cubic zero tensor (verified). |
 | §§6–7 | PARTIAL | Transformation operations are polymorphic and equal-space storage is shared; projected runtime pairing, provenance/recycling and full spatial-copy ownership review remain open. |
 | §§9–10 | PARTIAL | Objective and residual sensitivities are separated; design-only constraints use Neko-TOP machinery. Adaptive cotangent failure and optimizer-level mapped-constraint validation remain open. |
-| §§11–13 | PARTIAL | Canonical configuration defects are addressed; output/logging is component-driven and optimizer logs use the problem facade. The optimizer step remains large and public problem state remains broad. |
+| §§11–13 | PARTIAL | Canonical configuration defects are addressed; output/logging is component-driven and optimizer logs use the problem facade. Reference and updated-design evaluation now share one routine; `rom_optimizer_step` remains large and public problem state remains broad. |
 | §14 | PARTIAL | CPU rank-local assembly checks pass; device backend local/global contraction semantics lack a verified uniform local pair kernel. GPU/HIP/OpenCL execution is unverified. |
 | §§16–17 | PARTIAL | CPU clean/incremental builds, focused diagnostics and MPMD runs pass on stated fixtures. Final-source frozen comparison after latest edits, broader scientific equivalence and GPU execution remain open. |
 | §19 | OPEN | Answer the design-review questions against final source with exact references, evidence and limitations. |
@@ -25,16 +25,16 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits on `ROM_REFACTOR_LUNA` include `2730ba9` (objective logging
-through the `rom_problem_t` facade), `b43c895` (active auxiliary export
-verification limits), and `5881c1f` (end-to-end functional-log MPMD check).
+Latest commits on `ROM_REFACTOR_LUNA` include `78917b1` (shared optimizer
+candidate evaluation), `2730ba9` (objective logging through the `rom_problem_t`
+facade), and `240267c` (concise checklist consolidation).
 The working tree contains only pre-existing unrelated untracked user assets.
 
 ## Next implementation focus
 
 Continue with a substantive remaining architecture item. Highest-priority open
-technical issues are the reproduced adaptive cotangent mismatch, optimizer
-workflow decomposition and public-state ownership, closure capability
+technical issues are the reproduced adaptive cotangent mismatch, further
+optimizer workflow decomposition and public-state ownership, closure capability
 composition/active auxiliary integration, projection and basis-provenance
 review, and backend-consistent local contraction semantics. Do not mark the
 refactor complete until §19 has been checked against final source and the
