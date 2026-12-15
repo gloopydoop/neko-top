@@ -530,18 +530,27 @@ def resolve_rom_config(rom_cfg: object) -> dict:
                 "optimization.solver.rom.lift.source must be initial_velocity or reference_velocity"
             )
     output = rom_cfg.get("output", {})
-    if not isinstance(output, dict) or set(output) - {"enabled", "trajectory", "reduced_system"}:
+    if not isinstance(output, dict) or set(output) - {
+        "enabled", "trajectory", "reduced_system", "trajectory_diagnostics"
+    }:
         raise ValueError("optimization.solver.rom.output has unsupported settings")
     trajectory = output.get("trajectory", {})
     reduced = output.get("reduced_system", {})
+    trajectory_diagnostics = output.get("trajectory_diagnostics", {})
     if not isinstance(trajectory, dict) or set(trajectory) - {"fields", "interval"}:
         raise ValueError("optimization.solver.rom.output.trajectory has unsupported settings")
     if not isinstance(reduced, dict) or set(reduced) - {"enabled", "directory"}:
         raise ValueError("optimization.solver.rom.output.reduced_system has unsupported settings")
+    if (not isinstance(trajectory_diagnostics, dict)
+            or set(trajectory_diagnostics) - {"enabled"}):
+        raise ValueError(
+            "optimization.solver.rom.output.trajectory_diagnostics has unsupported settings"
+        )
     for key, value in (
         ("enabled", output.get("enabled")),
         ("trajectory.fields", trajectory.get("fields")),
         ("reduced_system.enabled", reduced.get("enabled")),
+        ("trajectory_diagnostics.enabled", trajectory_diagnostics.get("enabled")),
     ):
         if value is not None and not isinstance(value, bool):
             raise ValueError(f"optimization.solver.rom.output.{key} must be a JSON boolean")
@@ -553,6 +562,21 @@ def resolve_rom_config(rom_cfg: object) -> dict:
             )
     if "directory" in reduced and not isinstance(reduced["directory"], str):
         raise ValueError("optimization.solver.rom.output.reduced_system.directory must be a string")
+    trajectory_diagnostics_enabled = bool(trajectory_diagnostics.get("enabled", False))
+    if trajectory_diagnostics_enabled:
+        if not bool(output.get("enabled", True)):
+            raise ValueError(
+                "trajectory diagnostics require optimization.solver.rom.output.enabled=true"
+            )
+        if not bool(reduced.get("enabled", False)):
+            raise ValueError(
+                "trajectory diagnostics require output.reduced_system.enabled=true "
+                "to provide the active physical basis shards"
+            )
+        if basis_variables == "independent":
+            raise ValueError(
+                "trajectory diagnostics currently require coupled POD variables"
+            )
     return {
         "closures": closures,
         "basis_forward": forward,
@@ -573,4 +597,5 @@ def resolve_rom_config(rom_cfg: object) -> dict:
         "inner_iterations": inner_iterations,
         "sections": sections,
         "output": output,
+        "trajectory_diagnostics_enabled": trajectory_diagnostics_enabled,
     }

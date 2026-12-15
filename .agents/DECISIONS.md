@@ -900,3 +900,18 @@ regression. An independent source review found no blocking issues. HIP
 compile/runtime remains unverified. Neko-TOP commit `76a063c` and linked Neko
 commit `4597eb8`; full commands, errors, timing data, and logs are recorded in
 `docs/rom/refactor_validation.md`.
+
+D255 — 2026-12-15 / POD–ROM trajectory diagnostics / active: Add the
+diagnostic under canonical `rom.output.trajectory_diagnostics.enabled`; require
+the existing reduced-system shard export so the diagnostic does not establish a
+second active-basis data path. Compute direct original-POD-to-active-ROM Gram
+products, never compose recycling maps. Reuse existing POD factor output in
+ordinary recovery and the already-written unprocessed mode shards in URANS;
+write only compact reference histories and reduced matrices. Treat raw overlaps
+and solved coordinate maps as separate files. Convert the actual streamed
+adjoint elapsed clock using `T_FOM - t_adjoint` and scale by the accumulated
+FOM runtime. The current supported ROM state recovery shares one case lift;
+distinct-lift algebra is covered by a manufactured test, but no configured
+distinct-lift path exists. Adaptive runs are compared only at the reference
+basis revision. Integrated E:E CUDA evidence is recorded in
+`docs/rom/refactor_validation.md`; other formulations remain unverified.

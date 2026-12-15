@@ -533,11 +533,12 @@ def finalize_component_family(
         pod.scale_modes(comm, bm1sqrt=ioh.bm1sqrt, op="div")
         pod.rotate_local_modes_to_global(comm)
         n_fields = component_cfg.n_input_fields
-        write_pod_reference_factors(
-            comm, outer_dir, f"{family}_{name}", pod, n_fields,
-            component["times"], local_rows, component_cfg.keep_modes,
-            layout_fingerprint,
-        )
+        if cfg.trajectory_diagnostics_enabled:
+            write_pod_reference_factors(
+                comm, outer_dir, f"{family}_{name}", pod, n_fields,
+                component["times"], local_rows, component_cfg.keep_modes,
+                layout_fingerprint,
+            )
         coefficients, header, n_avail = build_time_coefficients(
             comm, pod, component_cfg, component["times"]
         )
@@ -1427,17 +1428,18 @@ def main() -> None:
                 flush_buffer(comm, pod, ioh)
                 pod.scale_modes(comm, bm1sqrt=ioh.bm1sqrt, op="div")
                 pod.rotate_local_modes_to_global(comm)
-                write_pod_reference_factors(
-                    comm,
-                    outer_dir,
-                    "forward",
-                    pod,
-                    cfg.n_input_fields,
-                    times,
-                    np.asarray(bm).size,
-                    cfg.keep_modes,
+                if cfg.trajectory_diagnostics_enabled:
+                    write_pod_reference_factors(
+                        comm,
+                        outer_dir,
+                        "forward",
+                        pod,
+                        cfg.n_input_fields,
+                        times,
+                        np.asarray(bm).size,
+                        cfg.keep_modes,
                         mesh.pod_layout_fingerprint,
-                )
+                    )
 
                 coeffs, header, n_avail = build_time_coefficients(
                     comm, pod, cfg, times
@@ -1579,17 +1581,18 @@ def main() -> None:
                     flush_buffer(comm, adjoint_pod, adjoint_ioh)
                     adjoint_pod.scale_modes(comm, bm1sqrt=adjoint_ioh.bm1sqrt, op="div")
                     adjoint_pod.rotate_local_modes_to_global(comm)
-                    write_pod_reference_factors(
-                        comm,
-                        outer_dir,
-                        "adjoint",
-                        adjoint_pod,
-                        adjoint_cfg.n_fields,
-                        adjoint_times,
-                        np.asarray(bm).size,
-                        adjoint_cfg.keep_modes,
-                    mesh.pod_layout_fingerprint,
-                    )
+                    if cfg.trajectory_diagnostics_enabled:
+                        write_pod_reference_factors(
+                            comm,
+                            outer_dir,
+                            "adjoint",
+                            adjoint_pod,
+                            adjoint_cfg.n_fields,
+                            adjoint_times,
+                            np.asarray(bm).size,
+                            adjoint_cfg.keep_modes,
+                            mesh.pod_layout_fingerprint,
+                        )
                     adjoint_coeffs, adjoint_header, adjoint_pod_rank = build_time_coefficients(
                         comm, adjoint_pod, adjoint_cfg, adjoint_times
                     )

@@ -1022,6 +1022,14 @@ def main() -> None:
                         int(np.asarray(mesh.x).size),
                     )
                 write_time_coefficients(comm, coeffs, header, cfg.write_modes)
+                if cfg.trajectory_diagnostics_enabled:
+                    write_time_coefficients(
+                        comm, coeffs, header, False,
+                        file_name=os.path.join(
+                            "rom_output", f"outer_{outer_design_id:03d}",
+                            "forward_pod_coefficients.csv",
+                        ),
+                    )
                 pod_iteration += 1
                 write_singular_values(
                     comm,
@@ -1122,6 +1130,14 @@ def main() -> None:
                             comm, adjoint_coeffs, adjoint_header, False,
                             file_name=f"adjoint_pod_time_coeffs_{output_tag}.csv",
                         )
+                        if cfg.trajectory_diagnostics_enabled:
+                            write_time_coefficients(
+                                comm, adjoint_coeffs, adjoint_header, False,
+                                file_name=os.path.join(
+                                    "rom_output", output_tag,
+                                    "adjoint_pod_coefficients.csv",
+                                ),
+                            )
                         write_singular_values(
                             comm, adjoint_pod, cfg.keep_modes, outer_design_id,
                             False,

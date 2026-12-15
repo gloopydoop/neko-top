@@ -6816,6 +6816,63 @@ path at the same linked Neko source revision. The isolated first Neko configure
 with ADIOS2 enabled failed only at final link due to unresolved ADIOS2/C++ ABI
 symbols; no ADIOS2 files or environment were modified.
 
+## POD–ROM trajectory diagnostics (2026-12-15)
+
+Implemented an opt-in `rom.output.trajectory_diagnostics.enabled` path. It
+reuses the existing active physical basis/weight/lift shards and the existing
+Python POD factors for exact original-to-active overlap products. The URANS
+path reuses its pre-existing unprocessed family mode shards rather than writing
+a second spatial mode export. POD-to-ROM maps are solved coordinate maps;
+`*_mass_weighted_overlap.csv` contains the raw overlap. Forward lift offset
+files distinguish raw `d_f` from `G_f^{-1}d_f`. Adjoint POD times are mapped from
+the actual streamed adjoint solver clock as `T_FOM - t_adjoint`; coefficient
+rows remain associated with their saved times. The scale `1/T_FOM` comes from
+the accumulated FOM runtime passed from `problem_t`.
+
+Verification on the NVIDIA GeForce RTX 3060 (CUDA 12.4, driver 550.163.01,
+Neko accelerator backend CUDA), with `prepare.env` and the configured pySEMTools
+environment:
+
+- CUDA `neko-top` and `ROM_low_Re_mini` builds — PASS.
+- `scripts.python.test_rom_trajectory_diagnostics` — PASS, 8 tests covering
+  nonorthogonal projection, affine lift differences, sign/permutation/rotation
+  invariance, projection orthogonality, error decomposition, non-composable
+  truncated overlap maps, physical adjoint time mapping, and a synthetic
+  rank-local two-family export.
+- `tests/rom_rugby_ball/rom_case_parser_diagnostic.py` — PASS.
+- Short 2-Python + 2-Neko rank MPMD runs with diagnostics disabled and enabled
+  (`ROM_low_Re_mini`, E:E, URANS closure, 0.2 s, one optimizer iteration) — both
+  completed. For the common inner-000 trajectory, reconstructed physical
+  forward and adjoint fields differed by at most `5.45e-12` and `1.13e-10`.
+  The ROM objective differed by `3.55e-15`; scalar mixing matched exactly and
+  viscous/Brinkman terms differed by `1.39e-17`. Exported sensitivity fields
+  matched exactly; updated designs differed by at most `1.43e-14`. URANS
+  closure diagnostics differed by at most `1.08e-15` (velocity) and
+  `3.34e-16` (scalar). The active 12-mode trial subspaces have principal
+  correlations in `[0.9999999999999994, 1.0000000000000002]`. Raw ROM
+  coefficients differ because independent POD runs can choose different mode
+  signs, as expected; the physical fields and objectives remain invariant.
+- Running `pod_state_recover_tools.py` on the enabled run — PASS; 12-dimensional
+  active E:E spaces, 4 forward POD snapshots and 40 adjoint POD snapshots were
+  projected. The maximum forward representation error was 0; the adjoint
+  maximum was `3.38e-7`. Gram matrices were positive definite (minimum
+  eigenvalue `2.92e-1`). The URANS `.npy` shard fallback was exercised after
+  moving the duplicate test `.npz` inputs aside. The plotting script generated
+  `trajectory_diagnostics_inner_000.png` successfully.
+
+The intentionally short run emitted the existing full-order validation
+warning, so this is diagnostics-path and enabled/disabled invariance evidence,
+not a scientific validation pass. Only E:E was integrated here; F:F, F:A, F:E,
+independent velocity/scalar recovery, adaptive-basis revisions, and differing
+POD/ROM lift sources remain unverified. The diagnostic parser explicitly
+requires coupled POD variables; `basis.variables=independent` diagnostics are
+not implemented. F:F without an adjoint POD is reported unavailable rather
+than synthesized. The current supported ROM state recovery
+uses the same configured case lift on both paths; the affine projection helper
+was checked with distinct manufactured lifts. HIP remains untested. Logs and
+outputs are under `/tmp/rom-traj-disabled-20261215` and
+`/tmp/rom-traj-enabled-final-20261215`.
+
 ## MPMD Python runtime recheck with the configured environment (2026-12-15)
 
 After sourcing `prepare.env`, the repository MPMD helper added the matching

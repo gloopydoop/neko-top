@@ -25,6 +25,10 @@ module rom_output
      integer :: rank_forward = 0, rank_adjoint = 0, rank_enriched = 0
      integer :: history_outer_iterations = 0, n_steps = 0, substeps = 0
      real(kind=rp) :: time_start = 0.0_rp, time_end = 0.0_rp, dt = 0.0_rp
+     logical :: trajectory_diagnostics = .false.
+     real(kind=rp) :: fom_reference_runtime = 0.0_rp
+     real(kind=rp) :: adjoint_reference_scale = 1.0_rp
+     character(len=16) :: adjoint_output_space = 'trial'
   end type rom_output_metadata_t
 
   type, public :: rom_output_diagnostics_t
@@ -245,6 +249,20 @@ contains
     write(unit, '(A,ES24.16,A)') '  "dt": ', metadata%dt, ','
     write(unit, '(A,I0,A)') '  "n_steps": ', metadata%n_steps, ','
     write(unit, '(A,I0,A)') '  "substeps": ', metadata%substeps, ','
+    logical_string = rom_problem_json_logical(metadata%trajectory_diagnostics)
+    write(unit, '(A,A,A)') '  "trajectory_diagnostics_enabled": ', &
+         trim(logical_string), ','
+    write(unit, '(A,ES24.16,A)') '  "fom_reference_runtime": ', &
+         metadata%fom_reference_runtime, ','
+    write(unit, '(A,ES24.16,A)') '  "adjoint_reference_scale": ', &
+         metadata%adjoint_reference_scale, ','
+    write(unit, '(A,A,A)') '  "adjoint_reference_scale_meaning": ', &
+         '"1 / accumulated FOM runtime",'
+    write(unit, '(A,A,A)') '  "adjoint_output_space": "', &
+         trim(metadata%adjoint_output_space), '",'
+    write(unit, '(A)') '  "adjoint_snapshot_normalization_restored": true,'
+    write(unit, '(A)') '  "adjoint_reference_time": "accumulated FOM runtime minus saved adjoint solver elapsed time",'
+    write(unit, '(A)') '  "forward_lift_identity": "POD recovery and ROM use the same case lift",'
     write(unit, '(A)') '  "source_revision": "not_available_in_fortran",'
     write(unit, '(A)') '  "output_layout": "outer_NNN with standard fld counters and flat inner-indexed CSV files",'
     write(unit, '(A)') '  "latest_aliases": "root-level aliases are optional and explicit"'

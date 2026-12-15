@@ -457,7 +457,8 @@ contains
          call this%rom_problem%refresh(simulation)
     call this%rom_problem%get_optimizer_policy(rom_policy)
     if (this%enable_output) &
-         call this%rom_problem%initialize_outputs(design, simulation, rom_outer)
+         call this%rom_problem%initialize_outputs(design, simulation, rom_outer, &
+              real(problem%get_run_time(), kind=rp))
 
     audit_active = this%diagnostic_audit .and. &
          rom_policy%forward_constrained_enriched

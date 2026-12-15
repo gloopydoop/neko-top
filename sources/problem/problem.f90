@@ -132,6 +132,7 @@ module problem
      procedure, pass(this), public :: write => problem_write
      !> Fill optimization log values.
      procedure, pass(this), public :: get_log_values => problem_get_log_values
+     procedure, pass(this), public :: get_run_time => problem_get_run_time
 
      !> Add an objective to the list.
      procedure, pass(this), public :: add_objective => problem_add_objective
@@ -217,6 +218,13 @@ module problem
   end type problem_t
 
 contains
+
+  !> Return the duration accumulated by the most recent unsteady FOM run.
+  pure function problem_get_run_time(this) result(run_time)
+    class(problem_t), intent(in) :: this
+    real(kind=xp) :: run_time
+    run_time = this%run_time
+  end function problem_get_run_time
 
   ! ========================================================================== !
   ! Base class methods

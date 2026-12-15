@@ -184,6 +184,7 @@ module rom_problem
      logical, private :: enable_output = .true.
      logical, private :: rom_ready = .false.
      logical, private :: write_trajectory_fields = .false.
+     logical, private :: write_trajectory_diagnostics = .false.
      real(kind=rp), private :: trajectory_output_interval = 0.5_rp
      logical, private :: export_reduced_system = .false.
      character(len=:), allocatable, private :: reduced_system_export_directory
@@ -526,6 +527,8 @@ contains
     this%enable_output = config%enable_output
     this%write_trajectory_fields = config%enable_output .and. &
          config%write_trajectory_fields
+    this%write_trajectory_diagnostics = config%enable_output .and. &
+         config%trajectory_diagnostics
     this%trajectory_output_interval = config%trajectory_output_interval
     this%export_reduced_system = config%enable_output .and. &
          config%export_reduced_system
@@ -2090,11 +2093,13 @@ contains
   end subroutine rom_problem_project_density
 
   !> Initialise ROM field-output streams for a candidate iteration.
-  subroutine rom_problem_initialize_outputs(this, design, simulation, iter)
+  subroutine rom_problem_initialize_outputs(this, design, simulation, iter, &
+       fom_reference_runtime)
     class(rom_problem_t), intent(inout) :: this
     class(design_t), intent(inout) :: design
     type(simulation_t), intent(inout) :: simulation
     integer, intent(in) :: iter
+    real(kind=rp), intent(in) :: fom_reference_runtime
     type(rom_output_metadata_t) :: metadata
 
     this%reduced_system_export_count = 0
@@ -2118,6 +2123,18 @@ contains
     metadata%dt = this%dt
     metadata%n_steps = this%n_steps
     metadata%substeps = this%substeps
+    metadata%trajectory_diagnostics = this%write_trajectory_diagnostics
+    metadata%fom_reference_runtime = fom_reference_runtime
+    if (this%write_trajectory_diagnostics) then
+       if (.not. ieee_is_finite(fom_reference_runtime) .or. &
+            fom_reference_runtime <= 0.0_rp) call neko_error( &
+            'trajectory diagnostics require a positive accumulated FOM runtime')
+       metadata%adjoint_reference_scale = 1.0_rp/fom_reference_runtime
+    end if
+    metadata%adjoint_output_space = 'trial'
+    if (this%forward_constrained_enriched .and. &
+         .not. associated(this%time_varying_closure)) &
+         metadata%adjoint_output_space = 'test'
     call this%output%initialize(design, simulation, iter, this%has_scalar, &
          this%write_trajectory_fields, metadata)
     if (this%export_reduced_system) this%reduced_system_export_directory = &

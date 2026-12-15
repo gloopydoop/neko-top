@@ -179,6 +179,7 @@ class PODConfig:
     rom_closure_representation: str = "direct"
     rom_objective_statistics: str = "reference"
     rom_scalar_metric_weight: float = 1.0
+    trajectory_diagnostics_enabled: bool = False
 
     @property
     def n_fields(self) -> int:
@@ -539,6 +540,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         rom_closure_representation="direct",
         rom_objective_statistics=objective_statistics,
         rom_scalar_metric_weight=scalar_metric_weight,
+        trajectory_diagnostics_enabled=rom_schema["trajectory_diagnostics_enabled"],
     )
     if cfg.batch_size < 1:
         raise ValueError("batch_size must be at least 1")

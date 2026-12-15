@@ -229,6 +229,125 @@ def distributed_weighted_projection(
     )
 
 
+def project_pod_coefficients_from_gram(
+    rom_gram: np.ndarray,
+    pod_to_rom_overlap: np.ndarray,
+    pod_gram: np.ndarray,
+    pod_coefficients: np.ndarray,
+    *,
+    amplitude_scale: float = 1.0,
+    rom_lift_offset: np.ndarray | None = None,
+    pod_lift_overlap: np.ndarray | None = None,
+    lift_difference_norm2: float = 0.0,
+    return_coordinate_map: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Project a POD coefficient history using compact metric products.
+
+    No spatial trajectory is reconstructed.  The ROM Gram factorization is
+    reused for every snapshot by one multi-RHS solve.
+    """
+    gram = np.asarray(rom_gram, dtype=np.float64)
+    overlap = np.asarray(pod_to_rom_overlap, dtype=np.float64)
+    source_gram = np.asarray(pod_gram, dtype=np.float64)
+    coefficients = np.asarray(pod_coefficients, dtype=np.float64)
+    if (gram.ndim != 2 or gram.shape[0] != gram.shape[1]
+            or overlap.shape != (gram.shape[0], source_gram.shape[0])
+            or source_gram.ndim != 2 or source_gram.shape[0] != source_gram.shape[1]
+            or coefficients.ndim != 2 or coefficients.shape[1] != source_gram.shape[0]):
+        raise ValueError("POD-to-ROM Gram and coefficient shapes do not agree")
+    if (not np.isfinite(amplitude_scale) or amplitude_scale == 0.0
+            or not np.isfinite(lift_difference_norm2) or lift_difference_norm2 < 0.0):
+        raise ValueError("trajectory projection amplitude or lift norm is invalid")
+    offset = (np.zeros(gram.shape[0]) if rom_lift_offset is None
+              else np.asarray(rom_lift_offset, dtype=np.float64).reshape(-1))
+    pod_offset = (np.zeros(source_gram.shape[0]) if pod_lift_overlap is None
+                  else np.asarray(pod_lift_overlap, dtype=np.float64).reshape(-1))
+    if offset.size != gram.shape[0] or pod_offset.size != source_gram.shape[0]:
+        raise ValueError("trajectory projection lift offsets have incompatible shapes")
+    physical_coefficients = amplitude_scale * coefficients
+    rhs = physical_coefficients @ overlap.T + offset[None, :]
+    try:
+        if return_coordinate_map:
+            solved = np.linalg.solve(
+                gram,
+                np.concatenate((rhs.T, amplitude_scale * overlap, offset[:, None]), axis=1),
+            )
+            projected = solved[:, :rhs.shape[0]].T
+            coordinate_map = solved[:, rhs.shape[0]:rhs.shape[0] + overlap.shape[1]]
+            lift_coordinates = solved[:, -1]
+        else:
+            projected = np.linalg.solve(gram, rhs.T).T
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("active ROM Gram matrix is singular") from exc
+    state_norm2 = np.einsum(
+        "ti,ij,tj->t", physical_coefficients, source_gram, physical_coefficients
+    )
+    state_norm2 += 2.0 * (physical_coefficients @ pod_offset)
+    state_norm2 += lift_difference_norm2
+    projection_norm2 = np.einsum("ti,ti->t", rhs, projected)
+    residual2 = state_norm2 - projection_norm2
+    tolerance = 512.0 * np.finfo(np.float64).eps * np.maximum(1.0, state_norm2)
+    if np.any(residual2 < -tolerance):
+        raise ValueError("projection residual norm is materially negative")
+    residual = np.sqrt(np.maximum(residual2, 0.0))
+    if return_coordinate_map:
+        return projected, residual, coordinate_map, lift_coordinates
+    return projected, residual
+
+
+def trajectory_dynamical_error(
+    reference_times: np.ndarray,
+    reference_coefficients: np.ndarray,
+    rom_times: np.ndarray,
+    rom_coefficients: np.ndarray,
+    rom_gram: np.ndarray,
+) -> np.ndarray:
+    """Interpolate ROM coordinates at reference times and compute M norms."""
+    tref = np.asarray(reference_times, dtype=np.float64).reshape(-1)
+    cref = np.asarray(reference_coefficients, dtype=np.float64)
+    trom = np.asarray(rom_times, dtype=np.float64).reshape(-1)
+    crom = np.asarray(rom_coefficients, dtype=np.float64)
+    gram = np.asarray(rom_gram, dtype=np.float64)
+    if (cref.ndim != 2 or crom.ndim != 2 or cref.shape[0] != tref.size
+            or crom.shape != (trom.size, gram.shape[0])
+            or cref.shape[1] != gram.shape[0] or tref.size < 1 or trom.size < 2):
+        raise ValueError("trajectory histories have incompatible dimensions")
+    if np.any(np.diff(trom) <= 0.0):
+        raise ValueError("ROM trajectory times must be strictly increasing")
+    if tref[0] < trom[0] - 1e-12 or tref[-1] > trom[-1] + 1e-12:
+        raise ValueError("POD reference times extend beyond the ROM trajectory")
+    sampled = np.column_stack([
+        np.interp(tref, trom, crom[:, mode]) for mode in range(crom.shape[1])
+    ])
+    delta = cref - sampled
+    error2 = np.einsum("ti,ij,tj->t", delta, gram, delta)
+    tolerance = 512.0 * np.finfo(np.float64).eps * np.maximum(1.0, np.abs(error2))
+    if np.any(error2 < -tolerance):
+        raise ValueError("ROM dynamical error norm is materially negative")
+    return np.sqrt(np.maximum(error2, 0.0))
+
+
+def adjoint_elapsed_to_forward_time(
+    elapsed_times: np.ndarray, fom_runtime: float
+) -> np.ndarray:
+    """Map the saved adjoint solver clock to physical forward time.
+
+    The Neko state-recovery hook stores ``adjoint_case%time%t``. The FOM
+    adjoint loop uses ``T - adjoint_case%time%t`` when evaluating forward-time
+    objective forcing, so use that same mapping for the reference snapshots.
+    """
+    elapsed = np.asarray(elapsed_times, dtype=np.float64)
+    if not np.isfinite(fom_runtime) or fom_runtime <= 0.0:
+        raise ValueError("FOM runtime must be finite and positive")
+    if np.any(~np.isfinite(elapsed)):
+        raise ValueError("adjoint elapsed times must be finite")
+    forward = fom_runtime - elapsed
+    tolerance = 1e-10 * max(1.0, fom_runtime)
+    if np.any(forward < -tolerance) or np.any(forward > fom_runtime + tolerance):
+        raise ValueError("adjoint elapsed times lie outside the accumulated FOM runtime")
+    return np.clip(forward, 0.0, fom_runtime)
+
+
 def _read_active_element_index(system_dir: str) -> tuple[dict, dict, np.ndarray]:
     """Read small Neko shard indexes and metadata, not spatial basis arrays."""
 
@@ -616,6 +735,408 @@ def export_rank_independent_pod_reference_projections(
     return comm.bcast(result, root=0)
 
 
+def export_rom_trajectory_diagnostics(outer_dir: str, comm: MPI.Comm) -> dict:
+    """Write exact POD-to-active-ROM trajectory diagnostics from compact products.
+
+    Only rank-local POD modes and active basis shards are read. The routine
+    reduces Gram and overlap matrices, then evaluates every reference snapshot
+    in reduced coordinates without constructing a spatial trajectory.
+    """
+    outer_dir = os.path.abspath(outer_dir)
+    system_dir = os.path.join(outer_dir, "reduced_system")
+    system_metadata_path = os.path.join(system_dir, "metadata.json")
+    rom_metadata_path = os.path.join(outer_dir, "rom_metadata.json")
+    family_path = os.path.join(system_dir, "family_indices.csv")
+    if not all(os.path.isfile(path) for path in (
+            system_metadata_path, rom_metadata_path, family_path)):
+        return {"status": "unavailable", "reason": "active basis metadata is missing"}
+    with open(system_metadata_path, encoding="utf-8") as handle:
+        system_metadata = json.load(handle)
+    with open(rom_metadata_path, encoding="utf-8") as handle:
+        rom_metadata = json.load(handle)
+    if not rom_metadata.get("trajectory_diagnostics_enabled", False):
+        return {"status": "disabled", "reason": "output option is disabled"}
+    if system_metadata.get("projection_shard_schema") != "neko_element_local_gll_v1":
+        return {"status": "unavailable", "reason": "active basis shards are not supported"}
+    runtime = float(rom_metadata.get("fom_reference_runtime", 0.0))
+    gamma = float(rom_metadata.get("adjoint_reference_scale", 0.0))
+    if not np.isfinite(runtime) or runtime <= 0.0 or not np.isfinite(gamma) or gamma <= 0.0:
+        raise ValueError("ROM metadata has no valid accumulated FOM runtime for adjoint scaling")
+
+    family_rows = []
+    with open(family_path, newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            family_rows.append({
+                "family": row["family"].strip().lower(),
+                "family_index": int(row["family_index"]),
+                "dictionary_index": int(row["dictionary_index"]),
+            })
+    family_rows.sort(key=lambda row: row["dictionary_index"])
+    family_columns = {}
+    for row in family_rows:
+        family_columns.setdefault(row["family"], []).append(row["dictionary_index"])
+    if not family_rows:
+        return {"status": "unavailable", "reason": "active basis family provenance is missing"}
+
+    _element_index, _shards, stream_ids = _read_active_element_index(system_dir)
+    shard_layout = system_metadata["projection_shards"]
+    results = {}
+
+    def write_history(path: str, times: np.ndarray, values: np.ndarray,
+                      prefix: str) -> None:
+        with open(path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["step", "time", *[
+                f"{prefix}_{index + 1}" for index in range(values.shape[1])
+            ]])
+            for step, (time_value, row) in enumerate(zip(times, values)):
+                writer.writerow([step, f"{time_value:.16e}", *[
+                    f"{value:.16e}" for value in row
+                ]])
+
+    def write_numeric(path: str, values: np.ndarray) -> None:
+        np.savetxt(path, np.asarray(values, dtype=np.float64), delimiter=",",
+                   fmt="%.16e")
+
+    def coordinate_metadata(family: str, active_kind: str, gram: np.ndarray,
+                            source_gram: np.ndarray, scalar_weight: float,
+                            revision: int) -> None:
+        if family == "forward" or active_kind == "trial":
+            selected = str(system_metadata.get("basis_forward", "forward"))
+        else:
+            selected = str(system_metadata.get("basis_adjoint", "forward"))
+        if selected == "enriched":
+            dictionaries = sorted(set(
+                family_columns.get("forward", []) + family_columns.get("adjoint", [])
+            ))
+        else:
+            dictionaries = family_columns.get(selected, [])
+        dictionary_rows = {
+            row["dictionary_index"]: row for row in family_rows
+        }
+        active_path = os.path.join(outer_dir, f"{family}_coordinate_metadata.csv")
+        norms = np.sqrt(np.maximum(np.diag(gram), 0.0))
+        with open(active_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow([
+                "coefficient_column", "basis_family", "family_local_index",
+                "dictionary_index", "physical_mass_norm", "effective_rank",
+                "scalar_metric_weight", "basis_revision", "lift_reference_identity",
+            ])
+            for index, norm in enumerate(norms):
+                dictionary_index = dictionaries[index] if index < len(dictionaries) else index + 1
+                row = dictionary_rows.get(dictionary_index, {})
+                writer.writerow([
+                    index + 1, row.get("family", selected),
+                    row.get("family_index", index + 1),
+                    dictionary_index, f"{norm:.16e}",
+                    len(norms), f"{scalar_weight:.16e}", revision,
+                    "same_case_ROM_lift",
+                ])
+        pod_path = os.path.join(outer_dir, f"{family}_pod_coordinate_metadata.csv")
+        pod_norms = np.sqrt(np.maximum(np.diag(source_gram), 0.0))
+        with open(pod_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow([
+                "coefficient_column", "basis_family", "family_local_index",
+                "dictionary_index", "physical_mass_norm", "effective_rank",
+                "scalar_metric_weight", "basis_revision", "lift_reference_identity",
+            ])
+            for index, norm in enumerate(pod_norms):
+                writer.writerow([
+                    index + 1, f"original_{family}_pod", index + 1, "",
+                    f"{norm:.16e}", len(pod_norms), f"{scalar_weight:.16e}",
+                    revision, "same_case_ROM_lift",
+                ])
+
+    for family in ("forward", "adjoint"):
+        factor_path = os.path.join(
+            outer_dir, f"{family}_pod_reference_rank{comm.Get_rank():03d}.npz"
+        )
+        run_root = os.path.dirname(os.path.dirname(outer_dir))
+        outer_iteration = int(rom_metadata.get("outer_iteration", 0))
+        urans_factor_path = os.path.join(
+            run_root,
+            f"pod_basis_{family}_outer_{outer_iteration:03d}_rank"
+            f"{comm.Get_rank():06d}.npy",
+        )
+        coeff_path = os.path.join(outer_dir, f"{family}_pod_coefficients.csv")
+        factor_exists = os.path.isfile(factor_path) or os.path.isfile(urans_factor_path)
+        present = int(factor_exists and os.path.isfile(coeff_path))
+        present_min = comm.allreduce(present, op=MPI.MIN)
+        present_max = comm.allreduce(present, op=MPI.MAX)
+        if present_min != present_max:
+            raise PodReferenceLayoutError(
+                f"{family} POD reference files are not consistently visible on Python ranks"
+            )
+        if present_min == 0:
+            continue
+        if os.path.isfile(factor_path):
+            with np.load(factor_path) as saved:
+                pod_modes = np.asarray(saved["modes"], dtype=np.float64)
+                pod_rank = int(saved["mode_count"])
+                n_fields = int(saved["n_fields"])
+                python_rank = int(saved["python_rank"])
+                python_size = int(saved["python_mpi_ranks"])
+                local_rows = int(saved["python_local_spatial_rows"])
+        else:
+            # URANS ROM recovery already persists the original unprocessed
+            # POD family shards for its existing basis handoff. Reuse those
+            # arrays rather than writing another spatial mode export.
+            pod_modes = np.asarray(np.load(urans_factor_path), dtype=np.float64)
+            pod_rank = pod_modes.shape[1] if pod_modes.ndim == 2 else 0
+            n_fields = int(shard_layout["n_fields"])
+            python_rank = comm.Get_rank()
+            pattern = f"pod_basis_{family}_outer_{outer_iteration:03d}_rank*.npy"
+            python_size = len(glob.glob(os.path.join(run_root, pattern)))
+            if python_size < 1 or pod_modes.shape[0] % n_fields:
+                raise PodReferenceLayoutError(
+                    f"invalid existing URANS {family} POD factor shard"
+                )
+            local_rows = pod_modes.shape[0] // n_fields
+        if (python_rank != comm.Get_rank() or python_size != comm.Get_size()
+                or pod_modes.ndim != 2 or pod_modes.shape[1] != pod_rank):
+            raise PodReferenceLayoutError(f"invalid original {family} POD factor shard")
+        if family == "forward":
+            active_kind = "trial"
+            coefficient_inner_prefix = "forward_coefficients_inner_"
+            output_prefix = "a_ref"
+            amplitude = 1.0
+        else:
+            active_kind = str(rom_metadata.get("adjoint_output_space", "test")).lower()
+            if active_kind not in ("trial", "test"):
+                raise ValueError(f"invalid adjoint output space {active_kind!r}")
+            coefficient_inner_prefix = "adjoint_coefficients_inner_"
+            output_prefix = "lambda_ref"
+            amplitude = gamma
+        points_per_element = int(shard_layout["nx"]) * int(shard_layout["ny"]) * int(shard_layout["nz"])
+        element_ids = _python_stream_element_ids(
+            stream_ids, python_rank, python_size, local_rows, points_per_element
+        )
+        scalar_weight = float(system_metadata.get("scalar_metric_weight", 1.0))
+        active, weights, layout = _read_local_active_arrays(
+            system_dir, element_ids, active_kind, scalar_weight
+        )
+        if (layout["n_fields"] != n_fields or pod_modes.shape[0] != active.shape[0]
+                or not np.isfinite(scalar_weight) or scalar_weight <= 0.0):
+            raise PodReferenceLayoutError(
+                f"{family} POD and active basis layouts do not match"
+            )
+        if active.shape[1] < 1:
+            raise ValueError(f"active {active_kind} basis is empty")
+        local_gram = active.T @ (weights[:, None] * active)
+        local_overlap = active.T @ (weights[:, None] * pod_modes)
+        local_pod_gram = pod_modes.T @ (weights[:, None] * pod_modes)
+        packed = np.concatenate((local_gram.ravel(), local_overlap.ravel(),
+                                 local_pod_gram.ravel()))
+        global_packed = np.empty_like(packed)
+        comm.Allreduce(packed, global_packed, op=MPI.SUM)
+        n_rom, n_pod = active.shape[1], pod_modes.shape[1]
+        first = n_rom * n_rom
+        second = first + n_rom * n_pod
+        gram = global_packed[:first].reshape((n_rom, n_rom))
+        overlap = global_packed[first:second].reshape((n_rom, n_pod))
+        pod_gram = global_packed[second:].reshape((n_pod, n_pod))
+        gram = 0.5 * (gram + gram.T)
+        pod_gram = 0.5 * (pod_gram + pod_gram.T)
+        eigenvalues = np.linalg.eigvalsh(gram)
+        if (eigenvalues.size != n_rom or eigenvalues[-1] <= 0.0
+                or eigenvalues[0] <= np.finfo(np.float64).eps * n_rom * eigenvalues[-1]):
+            raise ValueError(f"active {family} trajectory Gram is singular or ill-conditioned")
+        expected_rank = int(system_metadata[
+            "trial_basis_rank" if active_kind == "trial" else "test_basis_rank"
+        ])
+        recorded_rank = int(system_metadata.get(
+            "active_trial_mass_rank" if active_kind == "trial" else "active_test_mass_rank",
+            expected_rank,
+        ))
+        if n_rom != expected_rank or recorded_rank != expected_rank:
+            raise ValueError(
+                f"active {family} basis rank/conditioning metadata disagrees with its shard"
+            )
+        coefficient_rows = np.genfromtxt(coeff_path, delimiter=",", skip_header=1)
+        coefficient_rows = np.atleast_2d(coefficient_rows)
+        if coefficient_rows.shape[1] < n_pod + 1:
+            raise ValueError(f"original {family} POD coefficient rank mismatch")
+        reference_times = coefficient_rows[:, 0]
+        pod_coeff = coefficient_rows[:, 1:1 + n_pod]
+        if family == "adjoint":
+            reference_times = adjoint_elapsed_to_forward_time(reference_times, runtime)
+        order = np.argsort(reference_times, kind="stable")
+        reference_times = reference_times[order]
+        pod_coeff = pod_coeff[order]
+        projected, representation_error, coordinate_map, lift_offset_coordinates = \
+            project_pod_coefficients_from_gram(
+                gram, overlap, pod_gram, pod_coeff, amplitude_scale=amplitude,
+                return_coordinate_map=True,
+        )
+        lift_offset = np.zeros(n_rom, dtype=np.float64)
+        revision = int(system_metadata.get("basis_value_revision", 0))
+        if comm.Get_rank() == 0:
+            write_numeric(os.path.join(outer_dir, f"{family}_gram.csv"), gram)
+            write_numeric(
+                os.path.join(outer_dir, f"{family}_mass_weighted_overlap.csv"), overlap
+            )
+            write_numeric(
+                os.path.join(outer_dir, f"{family}_pod_to_rom.csv"), coordinate_map
+            )
+            if family == "forward":
+                write_numeric(
+                    os.path.join(outer_dir, "forward_lift_offset.csv"),
+                    lift_offset.reshape((-1, 1)),
+                )
+                write_numeric(
+                    os.path.join(outer_dir, "forward_lift_offset_coordinates.csv"),
+                    lift_offset_coordinates.reshape((-1, 1)),
+                )
+            write_history(os.path.join(outer_dir, f"{family}_pod_in_rom_basis.csv"),
+                          reference_times, projected, output_prefix)
+            write_history(os.path.join(outer_dir, f"{family}_representation_error.csv"),
+                          reference_times, representation_error[:, None], "mass_norm")
+            coordinate_metadata(family, active_kind, gram, pod_gram,
+                                scalar_weight, revision)
+        results[family] = {
+            "active_space": active_kind,
+            "active_rank": n_rom,
+            "pod_rank": n_pod,
+            "reference_rows": int(reference_times.size),
+            "representation_error_max": float(np.max(representation_error)),
+        }
+
+        if family == "adjoint" and not rom_metadata.get(
+                "adjoint_snapshot_normalization_restored", False):
+            raise ValueError("adjoint POD snapshot normalization is not confirmed restored")
+        transform = str(system_metadata.get("basis_transform", "none"))
+        allowed_inners = [0] if transform != "none" else list(range(1000))
+        for inner in allowed_inners:
+            rom_path = os.path.join(
+                outer_dir, f"{coefficient_inner_prefix}{inner:03d}.csv"
+            )
+            if not os.path.isfile(rom_path):
+                continue
+            data = np.genfromtxt(rom_path, delimiter=",", skip_header=1)
+            data = np.atleast_2d(data)
+            if data.shape[1] != n_rom + 2:
+                raise ValueError(f"active ROM rank mismatch in {rom_path}")
+            rom_times = data[:, 1]
+            rom_coeff = data[:, 2:]
+            dyn_error = trajectory_dynamical_error(
+                reference_times, projected, rom_times, rom_coeff, gram
+            )
+            if comm.Get_rank() == 0:
+                with open(os.path.join(
+                        outer_dir, f"{family}_dynamical_error_inner_{inner:03d}.csv"),
+                        "w", newline="", encoding="utf-8") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["step", "time", "dynamical_error"])
+                    for step, (time_value, error) in enumerate(zip(reference_times, dyn_error)):
+                        writer.writerow([step, f"{time_value:.16e}", f"{error:.16e}"])
+                with open(os.path.join(
+                        outer_dir, f"{family}_error_decomposition_inner_{inner:03d}.csv"),
+                        "w", newline="", encoding="utf-8") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow([
+                        "step", "time", "representation_error", "dynamical_error",
+                        "total_error",
+                    ])
+                    rep2 = representation_error**2
+                    dyn2 = dyn_error**2
+                    for step, (time_value, rep, dyn) in enumerate(
+                            zip(reference_times, representation_error, dyn_error)):
+                        writer.writerow([
+                            step, f"{time_value:.16e}", f"{rep:.16e}",
+                            f"{dyn:.16e}", f"{np.sqrt(rep*rep + dyn*dyn):.16e}",
+                        ])
+        if comm.Get_rank() == 0 and transform != "none":
+            results[family]["adaptive_comparison"] = "reference inner 000 only"
+
+    result = {"status": "available", "families": results}
+    if comm.Get_rank() == 0:
+        reference_design_path = os.path.join(outer_dir, "design0.f00000")
+        reference_design_identity = None
+        if os.path.isfile(reference_design_path):
+            digest = hashlib.sha256()
+            with open(reference_design_path, "rb") as design_file:
+                for block in iter(lambda: design_file.read(1024 * 1024), b""):
+                    digest.update(block)
+            reference_design_identity = {
+                "file": "design0.f00000",
+                "sha256": digest.hexdigest(),
+            }
+        diagnostic_metadata = {
+            "status": "exact_original_POD_to_active_ROM_projection",
+            "reference_status": {
+                "forward": "exact",
+                "adjoint": ("exact" if "adjoint" in results else
+                            "unavailable: no original adjoint POD was accumulated"),
+            },
+            "outer_reference_iteration": int(rom_metadata.get("outer_iteration", -1)),
+            "active_basis_revision": int(system_metadata.get("basis_value_revision", 0)),
+            "active_basis_storage_revision": int(
+                system_metadata.get("basis_storage_revision", 0)
+            ),
+            "associated_inner_iteration": 0,
+            "design_identity": reference_design_identity,
+            "coordinate_system": "physical coupled-state mass metric",
+            "scalar_metric_weight": float(system_metadata.get("scalar_metric_weight", 1.0)),
+            "forward_overlap_semantics": "raw distributed mass-weighted V_f^T M Phi_F",
+            "adjoint_overlap_semantics": "raw distributed mass-weighted V_a^T M Phi_A",
+            "coordinate_map_semantics": (
+                "solved G^{-1} C map; adjoint map additionally includes gamma"
+            ),
+            "forward_lift_offset_semantics": (
+                "forward_lift_offset.csv is raw d_f=V_f^T M(l_P-l_R); "
+                "forward_lift_offset_coordinates.csv is G_f^{-1}d_f"
+            ),
+            "projected_coefficients": {
+                "forward": "G_f^{-1}(C_f c_F + d_f)",
+                "adjoint": "G_a^{-1}(gamma C_a c_A)",
+            },
+            "adjoint_amplitude_conversion": gamma,
+            "adjoint_amplitude_conversion_meaning": "1 / accumulated FOM runtime",
+            "fom_reference_runtime": runtime,
+            "adjoint_snapshot_normalization_restored": True,
+            "adjoint_time_mapping": (
+                "physical forward time = accumulated FOM runtime - saved adjoint "
+                "solver elapsed time; rows sorted by mapped time with coefficient "
+                "association preserved"
+            ),
+            "forward_lift_identity": "state recovery and ROM use the same case lift",
+            "approximation": "none for exported reference basis; adaptive candidates after inner 000 are not compared",
+            "files": {
+                "native_forward_coefficients": "forward_pod_coefficients.csv",
+                "native_adjoint_coefficients": (
+                    "adjoint_pod_coefficients.csv" if "adjoint" in results else None
+                ),
+                "forward_reference": "forward_pod_in_rom_basis.csv",
+                "adjoint_reference": "adjoint_pod_in_rom_basis.csv" if "adjoint" in results else None,
+                "forward_rom_coefficients_pattern": "forward_coefficients_inner_NNN.csv",
+                "adjoint_rom_coefficients_pattern": "adjoint_coefficients_inner_NNN.csv",
+                "forward_gram": "forward_gram.csv",
+                "adjoint_gram": "adjoint_gram.csv" if "adjoint" in results else None,
+                "forward_raw_overlap": "forward_mass_weighted_overlap.csv",
+                "adjoint_raw_overlap": (
+                    "adjoint_mass_weighted_overlap.csv" if "adjoint" in results else None
+                ),
+                "forward_coordinate_map": "forward_pod_to_rom.csv",
+                "adjoint_coordinate_map": (
+                    "adjoint_pod_to_rom.csv" if "adjoint" in results else None
+                ),
+                "forward_lift_offset": "forward_lift_offset.csv",
+                "forward_lift_offset_coordinates": "forward_lift_offset_coordinates.csv",
+                "forward_coordinate_metadata": "forward_coordinate_metadata.csv",
+                "adjoint_coordinate_metadata": (
+                    "adjoint_coordinate_metadata.csv" if "adjoint" in results else None
+                ),
+            },
+            "families": results,
+        }
+        with open(os.path.join(outer_dir, "trajectory_diagnostics_metadata.json"),
+                  "w", encoding="utf-8") as handle:
+            json.dump(diagnostic_metadata, handle, indent=2)
+    return comm.bcast(result, root=0)
+
+
 def offline_projection_preflight(outer_dir: str) -> dict:
     """Check whether an existing outer directory has complete shard inputs."""
 
@@ -657,10 +1178,19 @@ def offline_projection_preflight(outer_dir: str) -> dict:
             path for path in os.listdir(outer_dir)
             if re.fullmatch(r"forward_pod_reference_rank\d{3}\.npz", path)
         )
-        if not forward_files:
-            raise ValueError("forward POD factor shards are missing")
-        with np.load(os.path.join(outer_dir, forward_files[0])) as saved:
-            python_size = int(saved["python_mpi_ranks"])
+        if forward_files:
+            with np.load(os.path.join(outer_dir, forward_files[0])) as saved:
+                python_size = int(saved["python_mpi_ranks"])
+        else:
+            run_root = os.path.dirname(os.path.dirname(outer_dir))
+            outer_iteration = int(json.load(open(
+                os.path.join(outer_dir, "rom_metadata.json"), encoding="utf-8"
+            )).get("outer_iteration", 0))
+            forward_pattern = f"pod_basis_forward_outer_{outer_iteration:03d}_rank*.npy"
+            forward_files = glob.glob(os.path.join(run_root, forward_pattern))
+            if not forward_files:
+                raise ValueError("forward POD factor shards are missing")
+            python_size = len(forward_files)
         if python_size < 1:
             raise ValueError("saved Python rank count must be positive")
         for family in ("forward", "adjoint"):
@@ -1671,6 +2201,7 @@ class PODConfig:
     pod_variables: str = "coupled"
     pod_component: str = "coupled"
     scalar_metric_weight: float = 1.0
+    trajectory_diagnostics_enabled: bool = False
     admissibility_projection: str = "velocity_inlet_xmin"
     # These are derived implementation labels retained in the peer metadata;
     # they are never read from a migrated nested case.
@@ -2147,6 +2678,7 @@ def load_pod_config(case_path: str) -> tuple[dict, PODConfig]:
         basis_variables=basis_variables,
         pod_variables=pod_variables,
         scalar_metric_weight=rom_schema["scalar_metric_weight"],
+        trajectory_diagnostics_enabled=rom_schema["trajectory_diagnostics_enabled"],
         admissibility_projection=str(projection_type),
         formulation=formulation,
         sensitivity_source=sensitivity_source,
@@ -2857,9 +3389,9 @@ def _projection_cli() -> None:
 
     parser = argparse.ArgumentParser(
         description=(
-            "Project saved Python POD reference states onto saved Neko active "
-            "bases. Run with the same Python MPI rank count used to create the "
-            "POD factor shards."
+            "Write compact POD-to-ROM trajectory projections and error "
+            "decompositions from saved rank-local POD modes and active basis "
+            "shards. Use the same Python MPI rank count as the saved POD shards."
         )
     )
     parser.add_argument(
@@ -2887,7 +3419,7 @@ def _projection_cli() -> None:
             if comm.Get_rank() == 0:
                 print(json.dumps({"outer_dir": outer_dir, **preflight}, indent=2), flush=True)
             continue
-        result = export_rank_independent_pod_reference_projections(
+        result = export_rom_trajectory_diagnostics(
             os.path.abspath(outer_dir), comm
         )
         if comm.Get_rank() == 0:

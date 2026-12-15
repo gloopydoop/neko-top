@@ -112,6 +112,43 @@ and `velocity_inlet_xmin`.
 
 ## Closures
 
+## POD–ROM trajectory diagnostics
+
+To save the original recovered POD modes needed for exact projection into the
+active ROM spaces, enable both the existing reduced-system export and the
+trajectory diagnostic option:
+
+```json
+"rom": {
+  "output": {
+    "reduced_system": {"enabled": true},
+    "trajectory_diagnostics": {"enabled": true}
+  }
+}
+```
+
+This adds compact rank-local POD mode factors only when enabled. The existing
+reduced-system exporter supplies rank-local active basis, quadrature weights,
+and the ROM lift; no additional MPMD stream or full reconstructed trajectory
+is created. After the run, invoke
+`python scripts/python/pod_state_recover_tools.py rom_output/outer_NNN` with
+the same Python MPI rank count used to save the POD factors. It writes
+`*_pod_in_rom_basis.csv`, the active `forward_gram.csv` and `adjoint_gram.csv`,
+raw mass-weighted overlaps, and snapshot-resolution representation and
+dynamical errors. Run `python scripts/python/plot_rom_trajectory_diagnostics.py
+rom_output/outer_NNN` to compare the projected reference and integrated
+coefficients.
+
+The adjoint reference uses restored physical POD coefficients, maps saved
+adjoint elapsed time to physical forward time as `T_FOM - t_adjoint`, and
+applies `1/T_FOM` from the accumulated FOM runtime. F:F cases without an
+adjoint POD report no adjoint reference. Adaptive basis transformations are
+projected for the reference basis revision; later inner candidates are not
+compared unless their active basis revision is available in a matching export.
+The reduced-system spatial export can be large, so it remains opt-in.
+
+## Closures
+
 `closures` is optional and defaults to an empty list. Presence activates an
 entry; do not add `enabled`.
 

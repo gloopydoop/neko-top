@@ -38,6 +38,7 @@ module rom_config
      logical :: write_trajectory_fields = .false.
      real(kind=rp) :: trajectory_output_interval = 0.5_rp
      logical :: export_reduced_system = .false.
+     logical :: trajectory_diagnostics = .false.
      character(len=256) :: reduced_system_export_directory = 'rom_reduced_system'
      character(len=32) :: time_scheme = 'bdf1'
      character(len=64) :: pressure_treatment = 'solenoidal_galerkin'
@@ -215,9 +216,18 @@ contains
          this%trajectory_output_interval, 0.5_rp)
     call json_get_or_default(rom_parameters, 'output.reduced_system.enabled', &
          this%export_reduced_system, .false.)
+    call json_get_or_default(rom_parameters, &
+         'output.trajectory_diagnostics.enabled', &
+         this%trajectory_diagnostics, .false.)
     call json_get_or_default(rom_parameters, 'output.reduced_system.directory', &
          reduced_directory, 'rom_reduced_system')
     this%reduced_system_export_directory = trim(reduced_directory)
+    if (this%trajectory_diagnostics .and. .not. this%export_reduced_system) &
+         call neko_error('ROM trajectory diagnostics require output.reduced_system.enabled=true')
+    if (this%trajectory_diagnostics .and. .not. this%enable_output) &
+         call neko_error('ROM trajectory diagnostics require output.enabled=true')
+    if (this%trajectory_diagnostics .and. this%basis_variables == 'independent') &
+         call neko_error('ROM trajectory diagnostics currently require coupled POD variables')
     time_scheme = 'bdf1'
     this%time_scheme = trim(time_scheme)
     pressure_treatment = 'solenoidal_galerkin'

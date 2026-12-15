@@ -444,6 +444,10 @@ contains
          trim(view%sensitivity_source), '",'
     write(unit, '(A,A,A)') '  "basis_transform": "', &
          trim(view%basis_transform), '",'
+    write(unit, '(A,I0,A)') '  "basis_value_revision": ', &
+         view%basis%active_value_revision, ','
+    write(unit, '(A,I0,A)') '  "basis_storage_revision": ', &
+         view%basis%active_storage_revision, ','
     logical_string = rom_problem_json_logical(view%differentiate_basis)
     write(unit, '(A,A,A)') '  "differentiate_basis": ', trim(logical_string), ','
     write(unit, '(A,ES24.16,A)') '  "basis_transform_tau": ', &
