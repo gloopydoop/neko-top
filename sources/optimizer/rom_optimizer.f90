@@ -618,36 +618,10 @@ contains
     ! inner update and then replaced only after the design has changed.
     this%design_mapping_seconds = 0.0_rp
     this%reconstruction_output_seconds = 0.0_rp
-    call rom_reset_collective_counters()
-    timer_start = real(MPI_WTIME(), rp)
-    call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
-    call this%rom_problem%get_evaluation_result(evaluation)
-    call rom_optimizer_get_rom_objectives(this%rom_problem, &
-         objective_log_headers, objective_log_values)
-    this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
+    call rom_optimizer_evaluate_rom_state(this,problem,design,'initial ROM', &
+         rom_objective,rom_state,density,df0dx,fval,dfdx,evaluation, &
+         objective_log_headers,objective_log_values)
     rom_reference_objective = rom_objective
-    call rom_optimizer_check_finite_scalar('initial ROM objective', rom_objective)
-    if (allocated(rom_state)) call rom_optimizer_check_finite_vector( &
-         'initial ROM state', rom_state)
-    timer_start = real(MPI_WTIME(), rp)
-    call this%rom_problem%compute_sensitivity(density)
-    this%rom_adjoint_seconds = real(MPI_WTIME(), rp) - timer_start
-    call rom_optimizer_check_finite_vector('initial ROM raw density', density%x)
-    if (this%unconstrained_problem) then
-       fval = -1.0_rp
-       dfdx = 0.0_rp
-       if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
-    else
-       call problem%evaluate_constraints(design, fval, dfdx)
-    end if
-    timer_start = real(MPI_WTIME(), rp)
-    call this%rom_problem%project_density(design, density, df0dx)
-    this%design_mapping_seconds = this%design_mapping_seconds + &
-         real(MPI_WTIME(), rp) - timer_start
-    call rom_optimizer_check_finite_vector('initial ROM density', density%x)
-    call rom_optimizer_check_finite_vector('initial ROM constraint', fval%x)
-    call rom_optimizer_check_finite_vector('initial ROM objective sensitivity', df0dx%x)
-    call rom_optimizer_check_finite_matrix('initial ROM constraint sensitivity', dfdx%x)
     ! A zero-inner-step URANS run is the reference ROM evaluation. Exercise
     ! its assembled, frozen-closure design derivative before writing the
     ! reference outputs; no MMA update or full-order probe is involved.
@@ -830,35 +804,9 @@ contains
        ! Evaluate the updated design exactly once.  This evaluation supplies
        ! the KKT check, output fields, and the cached state/gradient used by
        ! the next inner update; the next loop entrance does not repeat it.
-       call rom_reset_collective_counters()
-       timer_start = real(MPI_WTIME(), rp)
-       call this%rom_problem%compute(design, rom_objective, final_state=rom_state)
-       call this%rom_problem%get_evaluation_result(evaluation)
-       call rom_optimizer_get_rom_objectives(this%rom_problem, &
-            objective_log_headers, objective_log_values)
-       this%rom_forward_seconds = real(MPI_WTIME(), rp) - timer_start
-       call rom_optimizer_check_finite_scalar('ROM objective', rom_objective)
-       if (allocated(rom_state)) call rom_optimizer_check_finite_vector( &
-            'ROM state', rom_state)
-       timer_start = real(MPI_WTIME(), rp)
-       call this%rom_problem%compute_sensitivity(density)
-       this%rom_adjoint_seconds = real(MPI_WTIME(), rp) - timer_start
-       call rom_optimizer_check_finite_vector('ROM raw density', density%x)
-       if (this%unconstrained_problem) then
-          fval = -1.0_rp
-          dfdx = 0.0_rp
-          if (NEKO_BCKND_DEVICE .eq. 1) call fval%copy_from(HOST_TO_DEVICE, sync = .true.)
-       else
-          call problem%evaluate_constraints(design, fval, dfdx)
-       end if
-       timer_start = real(MPI_WTIME(), rp)
-       call this%rom_problem%project_density(design, density, df0dx)
-       this%design_mapping_seconds = this%design_mapping_seconds + &
-            real(MPI_WTIME(), rp) - timer_start
-       call rom_optimizer_check_finite_vector('ROM density', density%x)
-       call rom_optimizer_check_finite_vector('ROM constraint', fval%x)
-       call rom_optimizer_check_finite_vector('ROM objective sensitivity', df0dx%x)
-       call rom_optimizer_check_finite_matrix('ROM constraint sensitivity', dfdx%x)
+       call rom_optimizer_evaluate_rom_state(this,problem,design,'ROM', &
+            rom_objective,rom_state,density,df0dx,fval,dfdx,evaluation, &
+            objective_log_headers,objective_log_values)
        call this%mma%KKT(x, df0dx, fval, dfdx)
 
        call vector_sub3(dx, x, xold)
@@ -1114,6 +1062,62 @@ contains
     if (allocated(fom_initial_objective_values)) deallocate(fom_initial_objective_values)
     if (allocated(fom_candidate_objective_values)) deallocate(fom_candidate_objective_values)
   end function rom_optimizer_step
+
+  !> Evaluate one candidate through the shared ROM forward/adjoint workflow.
+  !! Both the outer reference and every MMA-updated design use this operation,
+  !! so trajectory, objective log, residual constraints and mapped gradients
+  !! always refer to the same candidate.
+  subroutine rom_optimizer_evaluate_rom_state(this,problem,design,label, &
+       objective,state,density,gradient,constraints,constraint_gradient, &
+       evaluation,objective_headers,objective_values)
+    class(rom_optimizer_t), intent(inout) :: this
+    class(problem_t), intent(inout) :: problem
+    class(design_t), intent(inout) :: design
+    character(len=*), intent(in) :: label
+    real(kind=rp), intent(out) :: objective
+    real(kind=rp), allocatable, intent(out) :: state(:)
+    type(vector_t), intent(inout) :: density,gradient,constraints
+    type(matrix_t), intent(inout) :: constraint_gradient
+    type(rom_evaluation_result_t), intent(out) :: evaluation
+    character(len=256), allocatable, intent(out) :: objective_headers(:)
+    real(kind=rp), allocatable, intent(out) :: objective_values(:)
+    real(kind=rp) :: started
+
+    call rom_reset_collective_counters()
+    started = real(MPI_WTIME(),rp)
+    call this%rom_problem%compute(design,objective,final_state=state)
+    call this%rom_problem%get_evaluation_result(evaluation)
+    call this%rom_problem%get_objective_log(objective_headers,objective_values)
+    this%rom_forward_seconds = real(MPI_WTIME(),rp)-started
+    call rom_optimizer_check_finite_scalar(trim(label)//' objective',objective)
+    if (allocated(state)) call rom_optimizer_check_finite_vector( &
+         trim(label)//' state',state)
+
+    started = real(MPI_WTIME(),rp)
+    call this%rom_problem%compute_sensitivity(density)
+    this%rom_adjoint_seconds = real(MPI_WTIME(),rp)-started
+    call rom_optimizer_check_finite_vector(trim(label)//' raw density',density%x)
+
+    if (this%unconstrained_problem) then
+       constraints = -1.0_rp
+       constraint_gradient = 0.0_rp
+       if (NEKO_BCKND_DEVICE .eq. 1) &
+            call constraints%copy_from(HOST_TO_DEVICE,sync=.true.)
+    else
+       call problem%evaluate_constraints(design,constraints,constraint_gradient)
+    end if
+
+    started = real(MPI_WTIME(),rp)
+    call this%rom_problem%project_density(design,density,gradient)
+    this%design_mapping_seconds = this%design_mapping_seconds + &
+         real(MPI_WTIME(),rp)-started
+    call rom_optimizer_check_finite_vector(trim(label)//' density',gradient%x)
+    call rom_optimizer_check_finite_vector(trim(label)//' constraint',constraints%x)
+    call rom_optimizer_check_finite_vector( &
+         trim(label)//' objective sensitivity',gradient%x)
+    call rom_optimizer_check_finite_matrix( &
+         trim(label)//' constraint sensitivity',constraint_gradient%x)
+  end subroutine rom_optimizer_evaluate_rom_state
 
 
   !> Check that the current full-order constraints are feasible.

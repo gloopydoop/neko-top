@@ -5000,3 +5000,19 @@ with `ROM basis rows do not match local velocity fields`. No CASE, baseline,
 or source was modified. Problem-level active auxiliary export remains
 UNVERIFIED; the next useful fixture needs a recovery layout compatible with
 the memory closure's F:F rank and local field-row contract.
+
+## Shared optimizer candidate evaluation
+
+`rom_optimizer_step` now calls one `rom_optimizer_evaluate_rom_state`
+operation for both the outer ROM reference and every updated design. It owns
+the unchanged forward, objective-log, adjoint, native-constraint, and mapped
+sensitivity sequence, reducing duplicate evaluation code in the step routine.
+The CPU app and diagnostics targets rebuilt. A fresh 2+2-rank, 0.05-second
+closure-free URANS-POD run completed reference FOM, POD recovery, ROM
+reference, one MMA update, final ROM evaluation, and optimizer STOP. It
+emitted four `Normal end` markers; `optimization_data.csv` had 19 aligned
+columns across four rows and all four JSON files parsed. Full-order candidate
+validation was disabled for this workflow smoke.
+An exploratory CSV comparison against the earlier independent short logger
+run differed by at most `2.09e-8` in non-timing objective values; this
+cross-run observation is not used as a tolerance or equivalence claim.
