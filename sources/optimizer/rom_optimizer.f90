@@ -1225,7 +1225,7 @@ contains
          call neko_error('ROM objective log returned inconsistent headers and values')
     if (problem%get_log_size(.false.) /= size(objective_headers)+1) &
          call neko_error('FOM and ROM objective log sizes do not match')
-    call this%rom_problem%objectives%validate_fom_log(problem)
+    call this%rom_problem%validate_objective_log(problem)
     history_header = 'phase,outer_iteration,inner_iteration,source,total_objective'
     do i = 1, size(objective_headers)
        history_header = history_header//','//trim(objective_headers(i))

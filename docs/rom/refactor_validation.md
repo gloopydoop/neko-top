@@ -5668,6 +5668,33 @@ identity-search fallback; appending an objective invalidates any saved mapping.
   The stored index mapping supports such gaps, but that exact order is not
   demonstrated by a production runtime fixture.
 
+## Optimizer objective-log facade (2026-12-15)
+
+Added `rom_problem_t%validate_objective_log(problem)` alongside the existing
+ordered objective-log getter. Optimizer history setup now validates the FOM
+and ROM functional headers through the problem interface rather than reaching
+through `rom_problem%objectives`. The objective list remains available to
+diagnostic fixtures, so this is a production dependency reduction rather
+than a claim that the full public ROM problem surface has been closed.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_diagnostics
+  ROM_low_Re_mini -j3` — PASS (CPU).
+- Case-backed `ROM_rugby_ball_objective_definition_diagnostic` — PASS;
+  three initialized FOM definitions, mapped-constraint pairing error
+  `7.53226246e-8`.
+- Current-source 2 Python + 2 Neko CPU MPMD in
+  `/tmp/rom_objective_facade_mpmd_retry_20261215/` — PASS; four `Normal end.`
+  markers, control `STOP`, and an aligned five-row optimizer log. The matched
+  fixture in `/tmp/rom_polymorphic_design_mpmd_repeat_20261215/` has identical
+  objective, design-change, and constraint records to roundoff (largest
+  objective-value difference `2.78e-17`); timing columns differ as expected.
+  This run exercises optimizer log validation through the new facade, but
+  candidate validation is disabled in this smoke fixture.
+- The first launch picked system OpenMPI 5.0.7 against an executable linked
+  with OpenMPI 5.0.9 and segfaulted before producing records. The successful
+  retry prepended the matching `/scratch/nobis/opt/openmpi-5.0.9/bin` and
+  `lib` paths; the failed attempt was preserved separately.
+
 Canonical CASE and legacy-path checks on the same source:
 
 - `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS (six

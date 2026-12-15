@@ -268,6 +268,8 @@ module rom_problem
           rom_problem_get_evaluation_result
      procedure, pass(this), public :: get_objective_log => &
           rom_problem_get_objective_log
+     procedure, pass(this), public :: validate_objective_log => &
+          rom_problem_validate_objective_log
      procedure, pass(this), public :: get_optimizer_policy => &
           rom_problem_get_optimizer_policy
      procedure, pass(this), public :: get_performance_metrics => &
@@ -352,6 +354,14 @@ contains
     call this%objectives%get_log_headers(headers)
     call this%objectives%get_log_values(values)
   end subroutine rom_problem_get_objective_log
+
+  !> Check ROM functional headers against the initialized Neko-TOP objective
+  !! list without exposing the reduced objective owner to the optimizer.
+  subroutine rom_problem_validate_objective_log(this, problem)
+    class(rom_problem_t), intent(in) :: this
+    class(problem_t), intent(in) :: problem
+    call this%objectives%validate_fom_log(problem)
+  end subroutine rom_problem_validate_objective_log
 
   !> Expose output paths through the problem facade without exposing its writer.
   function rom_problem_get_output_root(this) result(path)
