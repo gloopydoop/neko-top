@@ -88,6 +88,8 @@ contains
     type(json_file), intent(inout) :: parameters
     character(len=:), allocatable :: recovery_type
     if (.not. this%enabled) return
+    if (compatibility%scale_forward_adjoint_modes) call neko_error( &
+         'scaled E:E does not support spatial POD closure')
     if (.not. ((trim(compatibility%basis_forward) == 'forward' .and. &
          trim(compatibility%basis_adjoint) == 'forward') .or. &
          (trim(compatibility%basis_forward) == 'enriched' .and. &

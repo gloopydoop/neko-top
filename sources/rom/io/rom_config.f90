@@ -21,6 +21,7 @@ module rom_config
      character(len=32) :: basis_forward = 'forward'
      character(len=32) :: basis_adjoint = 'forward'
      character(len=16) :: basis_variables = 'coupled'
+     logical :: scale_forward_adjoint_modes = .false.
      ! Optional ROM-family truncation after state recovery has received and
      ! retained the full POD stream. Zero preserves the streamed rank.
      integer :: basis_forward_modes = 0
@@ -150,6 +151,8 @@ contains
     call json_get_or_default(rom_parameters, 'basis.adjoint', basis_adjoint, 'forward')
     call json_get_or_default(rom_parameters, 'basis.variables', basis_variables, 'coupled')
     this%basis_variables = trim(adjustl(basis_variables))
+    call json_get_or_default(rom_parameters, 'basis.scale_forward_adjoint_modes', &
+         this%scale_forward_adjoint_modes, .false.)
     this%basis_forward = trim(adjustl(basis_forward))
     this%basis_adjoint = trim(adjustl(basis_adjoint))
     call json_get_or_default(rom_parameters, 'basis.forward_modes', &
@@ -185,6 +188,12 @@ contains
             call neko_error('basis.adjoint_modes exceeds the recovered enriched rank')
     end if
     call rom_config_derive_formulation(this)
+    if (this%scale_forward_adjoint_modes) then
+       if (this%basis_forward /= 'enriched' .or. &
+            this%basis_adjoint /= 'enriched') call neko_error( &
+            'basis.scale_forward_adjoint_modes requires E:E')
+       this%sensitivity_source = 'projected_adjoint'
+    end if
     call json_get_or_default(rom_parameters, 'inner_iterations', &
          this%inner_iterations, 3)
     this%history_depth_explicit = rom_parameters%valid_path('basis.history.depth')
@@ -266,6 +275,8 @@ contains
     end if
     call json_get_or_default(rom_parameters, 'basis.transformation.tau', &
          this%basis_transform_tau, 1.0_rp)
+    if (this%scale_forward_adjoint_modes) &
+         this%sensitivity_source = 'projected_adjoint'
 
     if (this%basis_variables /= 'coupled' .and. &
          this%basis_variables /= 'independent') call neko_error( &
@@ -292,6 +303,13 @@ contains
             'closures', n_children=closure_count)
        if (closure_count > 0) call neko_error( &
             'basis.variables=independent currently supports the unclosed model only')
+    end if
+    if (this%scale_forward_adjoint_modes) then
+       if (trim(this%basis_transform) /= 'none' .or. &
+            this%differentiate_basis) call neko_error( &
+            'scaled E:E requires fixed POD bases')
+       if (this%basis_variables == 'independent') call neko_error( &
+            'scaled E:E is incompatible with independent velocity/scalar bases')
     end if
 
     if (this%inner_iterations < 0 .or. this%history_outer_iterations < 1 .or. &

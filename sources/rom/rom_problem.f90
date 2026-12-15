@@ -155,6 +155,7 @@ module rom_problem
      logical, private :: dealias = .false.
      integer, private :: dealias_gl_order = 0
      logical, private :: forward_constrained_enriched = .false.
+     logical, private :: scale_forward_adjoint_modes = .false.
      ! Opt-in design-dependent physical velocity modes.  Reference modes are
      ! retained separately so each candidate is re-anchored to the accepted
      ! outer basis rather than compounded from the previous candidate.
@@ -509,6 +510,8 @@ contains
     closure_compatibility%sensitivity_source = config%sensitivity_source
     closure_compatibility%time_scheme = config%time_scheme
     closure_compatibility%differentiate_basis = config%differentiate_basis
+    closure_compatibility%scale_forward_adjoint_modes = &
+         config%scale_forward_adjoint_modes
     closure_compatibility%diagnostic_audit = config%diagnostic_audit
     closure_compatibility%history_outer_iterations = config%history_outer_iterations
     closure_compatibility%inner_iterations = config%inner_iterations
@@ -528,7 +531,9 @@ contains
          config%export_reduced_system
     this%reduced_system_export_directory = config%reduced_system_export_directory
     this%forward_constrained_enriched = this%formulation == 'separate_pod' .or. &
-         this%formulation == 'forward_enriched_adjoint'
+         this%formulation == 'forward_enriched_adjoint' .or. &
+         config%scale_forward_adjoint_modes
+    this%scale_forward_adjoint_modes = config%scale_forward_adjoint_modes
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call this%basis%configure_transform(this%basis_transform)
@@ -1643,6 +1648,7 @@ contains
          this%basis%basis_forward, this%basis%basis_adjoint, &
          this%formulation == 'enriched_galerkin', &
          this%formulation == 'forward_enriched_adjoint', &
+         this%scale_forward_adjoint_modes, &
          this%admissibility_tolerance, this%has_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis
 

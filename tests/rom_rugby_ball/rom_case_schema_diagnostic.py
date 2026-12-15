@@ -85,6 +85,13 @@ def main() -> None:
         "closures": [],
     })
     assert independent["basis_variables"] == "independent"
+    scaled = resolve_rom_config({
+        "basis": {"forward": "enriched", "adjoint": "enriched",
+                  "scale_forward_adjoint_modes": True},
+        "closures": [],
+    })
+    assert scaled["scale_forward_adjoint_modes"]
+    assert scaled["sensitivity_source"] == "projected_adjoint"
     for transform_type in SUPPORTED_BASIS_TRANSFORMS:
         resolved = resolve_rom_config({"basis": {"transformation": {"type": transform_type}}})
         assert resolved["basis_transform"] == transform_type
@@ -111,6 +118,12 @@ def main() -> None:
         {"basis": {"forward": "enriched", "adjoint": "enriched",
                     "variables": "independent"},
          "closures": [{"type": "memory"}]},
+        {"basis": {"forward": "enriched", "adjoint": "enriched",
+                    "scale_forward_adjoint_modes": True,
+                    "transformation": {"type": "algebraic"}}},
+        {"basis": {"forward": "enriched", "adjoint": "enriched",
+                    "scale_forward_adjoint_modes": True},
+         "closures": [{"type": "spatial"}]},
         {"output": {"trajectory": {"fields": "false"}}},
         {"validation": {"full_order": "true"}},
         {"diagnostics": {"audit": "false"}},

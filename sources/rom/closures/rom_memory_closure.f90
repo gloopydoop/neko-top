@@ -124,14 +124,16 @@ contains
          (trim(compatibility%basis_forward) == 'enriched' .and. &
          trim(compatibility%basis_adjoint) == 'enriched'))) call neko_error( &
          'memory_closure supports only F:F and E:E')
-    if (trim(compatibility%formulation) /= 'forward_galerkin' .and. &
+    if (.not. compatibility%scale_forward_adjoint_modes .and. &
+         trim(compatibility%formulation) /= 'forward_galerkin' .and. &
          trim(compatibility%formulation) /= 'enriched_galerkin') call neko_error( &
          'memory_closure requires a square matching Galerkin basis')
     if (trim(compatibility%basis_transform) /= 'none' .or. &
          compatibility%differentiate_basis .or. &
          compatibility%history_outer_iterations /= 1 .or. &
          compatibility%diagnostic_audit .or. &
-         trim(compatibility%sensitivity_source) /= 'exact_galerkin' .or. &
+         (trim(compatibility%sensitivity_source) /= 'exact_galerkin' .and. &
+          .not. compatibility%scale_forward_adjoint_modes) .or. &
          trim(compatibility%time_scheme) /= 'bdf1') call neko_error( &
          'memory_closure requires fixed basis, history=1, exact BDF1 adjoint')
   end subroutine rom_memory_closure_validate_configuration

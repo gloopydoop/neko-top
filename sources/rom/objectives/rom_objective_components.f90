@@ -368,7 +368,7 @@ contains
     type(rom_lift_t), intent(in) :: lift
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: constrained_enriched
-    call this%reduced_data%prepare(basis%rank_forward, &
+    call this%reduced_data%prepare(basis%n_modes, &
          merge(basis%test_rank(),0,constrained_enriched),constrained_enriched)
     call rom_objective_assemble_viscous_operators(this%reduced_data,basis,weights, &
          this%mask, &
@@ -383,7 +383,7 @@ contains
     type(rom_lift_t), intent(in) :: lift
     real(kind=rp), intent(in) :: viscosity
     logical, intent(in) :: constrained_enriched
-    call this%reduced_data%prepare(basis%rank_forward, &
+    call this%reduced_data%prepare(basis%n_modes, &
          merge(basis%test_rank(),0,constrained_enriched),constrained_enriched)
   end subroutine rom_brinkman_assemble_operators
 
@@ -397,7 +397,7 @@ contains
     logical, intent(in) :: constrained_enriched
     integer :: forward_rank, test_rank
     logical :: reuse_scalar, cache_eligible
-    forward_rank = basis%rank_forward
+    forward_rank = basis%n_modes
     test_rank = merge(basis%test_rank(),0,constrained_enriched)
     cache_eligible = NEKO_BCKND_DEVICE .eq. 0
     reuse_scalar = cache_eligible .and. this%reduced_cache%can_reuse( &

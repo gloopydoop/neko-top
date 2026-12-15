@@ -141,6 +141,7 @@ module rom_closure_contract
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      character(len=32) :: time_scheme = 'bdf1'
      logical :: differentiate_basis = .false.
+     logical :: scale_forward_adjoint_modes = .false.
      logical :: diagnostic_audit = .false.
      type(rom_closure_capabilities_t) :: other_closures
      integer :: history_outer_iterations = 1

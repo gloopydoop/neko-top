@@ -11,7 +11,8 @@ module rom_basis
   use field_math, only: field_copy, field_add2s2, field_rzero
   use dofmap, only: dofmap_t
   use coefs, only: coef_t
-  use mpi_f08, only: MPI_WTIME
+  use comm, only: NEKO_COMM, MPI_EXTRA_PRECISION
+  use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM, MPI_WTIME
   use operators, only: grad
   use rom_assembly, only: rom_assemble_mass, rom_assemble_mass_coupled, &
        rom_assemble_cross_mass, rom_glsc3_assembly_contribution, rom_reduce_buffer
@@ -308,17 +309,20 @@ contains
   !! cross-family component of A along F.
   subroutine rom_basis_install_constrained_families(this, forward, adjoint, &
        raw_forward, raw_adjoint, n, fields, mass, tolerance, enriched_galerkin, &
-       forward_enriched_adjoint, same_family, forward_rank, adjoint_rank, enriched_rank)
+       forward_enriched_adjoint, scale_enriched_trial, same_family, &
+       forward_rank, adjoint_rank, enriched_rank)
     class(rom_basis_t), intent(inout) :: this
     real(kind=rp), allocatable, intent(inout) :: forward(:,:), adjoint(:,:)
     real(kind=rp), intent(in) :: raw_forward(:,:), raw_adjoint(:,:), mass(:), tolerance
     integer, intent(in) :: n, fields
-    logical, intent(in) :: enriched_galerkin, forward_enriched_adjoint, same_family
+    logical, intent(in) :: enriched_galerkin, forward_enriched_adjoint
+    logical, intent(in) :: scale_enriched_trial, same_family
     integer, intent(inout) :: forward_rank, adjoint_rank
     integer, intent(out) :: enriched_rank
     integer, allocatable :: forward_index(:), adjoint_index(:)
     real(kind=rp), allocatable :: forward_norms(:), forward_crosses(:)
     real(kind=rp), allocatable :: adjoint_norms(:), adjoint_crosses(:), enriched(:,:)
+    real(kind=rp), allocatable :: test_enriched(:,:)
     integer :: original_forward_rank, original_adjoint_rank
     logical :: forward_ok, adjoint_ok
 
@@ -356,7 +360,18 @@ contains
        enriched_rank = size(enriched,2)
     end if
     if (enriched_galerkin) then
-       call this%set_mode_representations(enriched,enriched,fields,.true.)
+       if (scale_enriched_trial) then
+          if (fields /= 4) call neko_error( &
+               'scaled E:E trial modes require one velocity and one scalar')
+          allocate(test_enriched(size(enriched,1),size(enriched,2)))
+          test_enriched = enriched
+          call rom_basis_scale_enriched_trial(enriched, forward_rank, &
+               adjoint_rank, n, mass)
+          call this%set_mode_representations(enriched,test_enriched,fields,.false.)
+          deallocate(test_enriched)
+       else
+          call this%set_mode_representations(enriched,enriched,fields,.true.)
+       end if
        if (allocated(this%pod_overlap_forward)) deallocate(this%pod_overlap_forward)
        if (allocated(this%pod_overlap_adjoint)) deallocate(this%pod_overlap_adjoint)
        call this%compute_pod_overlaps(this%modes%x,raw_forward,raw_adjoint, &
@@ -372,6 +387,77 @@ contains
     end if
     call this%set_family_provenance(forward_rank,adjoint_rank,enriched_rank,same_family)
   end subroutine rom_basis_install_constrained_families
+
+  !> Cap only the scalar parts of adjoint-derived E columns, using the median
+  !! scalar/velocity norm ratio of the forward family. The test dictionary
+  !! remains the original unscaled E space, so this is a projected-adjoint
+  !! formulation even though both user-selected families are E.
+  subroutine rom_basis_scale_enriched_trial(modes, n_forward, n_adjoint, n, mass)
+    real(kind=rp), intent(inout) :: modes(:,:)
+    integer, intent(in) :: n_forward, n_adjoint, n
+    real(kind=rp), intent(in) :: mass(:)
+    real(kind=rp), allocatable :: norms(:,:), ratios(:), sorted(:)
+    real(kind=rp) :: velocity2, scalar2, median, alpha, key
+    integer :: i, j, c, ierr
+    character(len=256) :: message
+
+    if (n_forward < 1 .or. n_adjoint < 1 .or. n < 1 .or. &
+         size(mass) /= n .or. size(modes,1) /= 4*n .or. &
+         size(modes,2) /= n_forward+n_adjoint) call neko_error( &
+         'scaled E:E modes received inconsistent ranks or dimensions')
+    allocate(norms(2,n_forward+n_adjoint), ratios(n_forward+n_adjoint), &
+         sorted(n_forward))
+    norms = 0.0_rp
+    do i = 1, n_forward+n_adjoint
+       do c = 1, 3
+          norms(1,i) = norms(1,i) + sum(mass * &
+               modes((c-1)*n+1:c*n,i)**2)
+       end do
+       norms(2,i) = sum(mass * modes(3*n+1:4*n,i)**2)
+    end do
+    call MPI_Allreduce(MPI_IN_PLACE,norms,size(norms),MPI_EXTRA_PRECISION, &
+         MPI_SUM,NEKO_COMM,ierr)
+    do i = 1, size(ratios)
+       velocity2 = max(0.0_rp,norms(1,i))
+       scalar2 = max(0.0_rp,norms(2,i))
+       if (scalar2 == 0.0_rp) then
+          ratios(i) = 0.0_rp
+       else if (velocity2 == 0.0_rp) then
+          ratios(i) = huge(1.0_rp)
+       else
+          ratios(i) = sqrt(scalar2/velocity2)
+       end if
+    end do
+    sorted = ratios(:n_forward)
+    do i = 2, n_forward
+       key = sorted(i)
+       j = i-1
+       do while (j >= 1)
+          if (sorted(j) <= key) exit
+          sorted(j+1) = sorted(j)
+          j = j-1
+       end do
+       sorted(j+1) = key
+    end do
+    if (mod(n_forward,2) == 1) then
+       median = sorted((n_forward+1)/2)
+    else
+       median = 0.5_rp*sorted(n_forward/2) + &
+            0.5_rp*sorted(n_forward/2+1)
+    end if
+    write(message,'("Scaled E:E forward median scalar/velocity ratio: ",ES14.6)') median
+    call neko_log%message(trim(message))
+    do i = 1, n_adjoint
+       alpha = 1.0_rp
+       if (ratios(n_forward+i) > median .and. ratios(n_forward+i) > 0.0_rp) &
+            alpha = median/ratios(n_forward+i)
+       modes(3*n+1:4*n,n_forward+i) = &
+            alpha*modes(3*n+1:4*n,n_forward+i)
+       write(message,'("Scaled E:E adjoint mode ",I0," scalar factor: ",ES14.6)') i,alpha
+       call neko_log%message(trim(message))
+    end do
+    deallocate(norms,ratios,sorted)
+  end subroutine rom_basis_scale_enriched_trial
 
   !> Concatenate independently prepared families in their original order.
   !! No cross-family orthogonalization or truncation is performed here.

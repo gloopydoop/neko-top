@@ -149,12 +149,14 @@ contains
   !! cache invalidation and the resulting scalar-equation flag.
   subroutine rom_receive_constrained_bases(recover, simulation, basis, &
        basis_forward, basis_adjoint, enriched_galerkin, forward_enriched_adjoint, &
+       scale_enriched_trial, &
        admissibility_tolerance, has_scalar)
     class(state_recover_t), intent(inout) :: recover
     type(simulation_t), intent(inout) :: simulation
     type(rom_basis_t), intent(inout) :: basis
     character(len=*), intent(in) :: basis_forward, basis_adjoint
     logical, intent(in) :: enriched_galerkin, forward_enriched_adjoint
+    logical, intent(in) :: scale_enriched_trial
     real(kind=rp), intent(in) :: admissibility_tolerance
     logical, intent(out) :: has_scalar
     integer :: trial_modes, trial_fields, adjoint_modes, adjoint_fields
@@ -195,7 +197,7 @@ contains
     mass = reshape(simulation%fluid%c_Xh%B, [n])
     call basis%install_constrained_families(trial_basis, adjoint_basis, &
          raw_trial_basis, raw_adjoint_basis, n, fields, mass, admissibility_tolerance, &
-         enriched_galerkin, forward_enriched_adjoint, &
+         enriched_galerkin, forward_enriched_adjoint, scale_enriched_trial, &
          basis_forward == 'forward' .and. basis_adjoint == 'forward', &
          trial_modes, adjoint_modes, enriched_use)
     if (basis%n_rows /= fields*n .or. basis%test_row_count() /= fields*n) &

@@ -265,6 +265,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     basis_allowed = {
         "forward", "adjoint", "forward_modes", "adjoint_modes", "history",
         "transformation", "projection", "scalar_metric_weight", "variables",
+        "scale_forward_adjoint_modes",
     }
     extra = set(basis) - basis_allowed
     if extra:
@@ -283,6 +284,14 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     adjoint = adjoint_value.strip()
     formulation, sensitivity = derive_rom_basis_pair(forward, adjoint)
     basis_variables = basis.get("variables", "coupled")
+    scale_forward_adjoint_modes = basis.get("scale_forward_adjoint_modes", False)
+    if not isinstance(scale_forward_adjoint_modes, bool):
+        raise ValueError("basis.scale_forward_adjoint_modes must be a JSON boolean")
+    if scale_forward_adjoint_modes:
+        if (forward, adjoint) != ("enriched", "enriched"):
+            raise ValueError("basis.scale_forward_adjoint_modes requires E:E")
+        if basis_variables != "coupled":
+            raise ValueError("scaled E:E requires coupled velocity/scalar bases")
     if basis_variables not in ("coupled", "independent"):
         raise ValueError("optimization.solver.rom.basis.variables must be coupled or independent")
     if basis_variables == "independent":
@@ -297,6 +306,12 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     transform, tau, differentiate, sensitivity = derive_rom_transform(
         rom_cfg, forward, adjoint
     )
+    if scale_forward_adjoint_modes:
+        if transform != "none" or differentiate:
+            raise ValueError("scaled E:E requires fixed POD bases")
+        if {item["type"] for item in closures} & {"urans", "spatial"}:
+            raise ValueError("scaled E:E does not support URANS or spatial closures")
+        sensitivity = "projected_adjoint"
     history = basis.get("history", {})
     if not isinstance(history, dict):
         raise ValueError("optimization.solver.rom.basis.history must be an object")
@@ -512,6 +527,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
         "basis_forward": forward,
         "basis_adjoint": adjoint,
         "basis_variables": basis_variables,
+        "scale_forward_adjoint_modes": scale_forward_adjoint_modes,
         "formulation": formulation,
         "sensitivity_source": sensitivity,
         "basis_transform": transform,

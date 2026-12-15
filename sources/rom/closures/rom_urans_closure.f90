@@ -123,6 +123,8 @@ contains
     type(json_file), intent(inout) :: parameters
     character(len=:), allocatable :: recovery_type
     if (.not. this%enabled) return
+    if (compatibility%scale_forward_adjoint_modes) call neko_error( &
+         'scaled E:E does not support the URANS closure')
     call json_get_or_default(parameters,'state_recovery.type',recovery_type,'pod')
     if (trim(recovery_type) /= 'urans_pod') call neko_error( &
          'URANS ROM closure requires state_recovery.type=urans_pod')
