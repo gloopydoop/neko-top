@@ -248,7 +248,7 @@ contains
        if (c == 4) factor = scalar_weight
        values = values-factor*contracted
     end do
-    call rom_reduce_buffer(values)
+    call rom_reduce_buffer(values, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     call neko_scratch_registry%relinquish_vector([pointwise_index,product_index])
     nullify(pointwise,product)
   end subroutine rom_snapshot_projector_evaluate
@@ -411,20 +411,21 @@ contains
     value = real(local_value,rp)
   end function rom_glsc2_assembly_contribution
 
-  !> Reduce a complete local real buffer in one collective.
-  !! Device callers use globally reduced vector contractions and must not
-  !! call an additional MPI reduction on their host mirrors.
-  subroutine rom_reduce_buffer(values, force_host)
+  !> Reduce rank-local real values in one collective when needed.
+  !! The required already_global argument records whether the producer has
+  !! already assembled the result across ranks. Neko device contractions set
+  !! it true; host-local contractions set it false.
+  subroutine rom_reduce_buffer(values, already_global)
     real(kind=rp), intent(inout) :: values(:)
-    logical, intent(in), optional :: force_host
+    logical, intent(in) :: already_global
     integer :: i, ierr, n
     real(kind=rp) :: timer_start
-    logical :: do_reduce
 
-    do_reduce = .false.
-    if (present(force_host)) do_reduce = force_host
-    if ((NEKO_BCKND_DEVICE .eq. 1 .and. .not. do_reduce) .or. &
-         size(values) == 0) return
+    ! The caller declares the communication state of the supplied values.
+    ! In particular, device_glsc3[_many] already returns globally assembled
+    ! values, while host assembly contributions are rank-local.  Do not infer
+    ! this property here from the active backend.
+    if (already_global .or. size(values) == 0) return
     n = size(values)
     if (.not. allocated(rom_reduce_workspace)) then
        allocate(rom_reduce_workspace(n))
@@ -514,7 +515,7 @@ contains
     do i = 1, size(values)
        rom_reduce_pack_workspace(n_matrix+i) = values(i)
     end do
-    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_total))
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_total), already_global=.false.)
     do i = 1, n_matrix
        matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = rom_reduce_pack_workspace(i)
     end do
@@ -533,7 +534,8 @@ contains
     do i = 1, size(matrix%x)
        rom_reduce_pack_workspace(i) = matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1)
     end do
-    call rom_reduce_buffer(rom_reduce_pack_workspace(:size(matrix%x)))
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:size(matrix%x)), &
+         already_global=.false.)
     do i = 1, size(matrix%x)
        matrix%x(mod(i-1,nrows)+1,(i-1)/nrows+1) = rom_reduce_pack_workspace(i)
     end do
@@ -559,7 +561,7 @@ contains
                tensor(i)%x(mod(j-1,nrows)+1,(j-1)/nrows+1)
        end do
     end do
-    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_matrix))
+    call rom_reduce_buffer(rom_reduce_pack_workspace(:n_matrix), already_global=.false.)
     n_matrix = 0
     do i = 1, size(tensor)
        nrows = tensor(i)%get_nrows()
@@ -691,7 +693,7 @@ contains
        local((j-1)*nt+1:j*nt) = scalar_weight * values
     end do
     call test_table%free()
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     call mass%init(nt,nr)
     do j = 1, nr
        do i = 1, nt
@@ -1238,7 +1240,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     do j = 1, re
        do i = 1, re
           linearized%x(i,j) = linearized%x(i,j) + local((j-1)*re+i)
@@ -1300,7 +1302,7 @@ contains
                rom_glsc3_assembly_contribution(test_scalar_modes(i), weights, pointwise)
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     do j = 1, re
        do i = 1, re
           linearized%x(i,j) = linearized%x(i,j) + local((j-1)*re+i)
@@ -1520,7 +1522,7 @@ contains
     do d = 1, 3
        call test_tables(d)%free()
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
 
     if (implicit_linear%get_nrows() /= nt .or. implicit_linear%get_ncols() /= nr) &
          call implicit_linear%init(nt,nr)
@@ -1762,7 +1764,7 @@ contains
 
     ! Host contractions are local and packed into one collective. Device
     ! contractions are already globally reduced by Neko's vector kernels.
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     if (any(.not. ieee_is_finite(local))) &
          error stop 'non-finite ROM URANS closure reduced operator or lift'
     call closure_operator%init(r,r); call closure_lift%init(r)
@@ -1919,7 +1921,7 @@ contains
           end do
        end do
     end if
-    call rom_reduce_buffer(local_operators)
+    call rom_reduce_buffer(local_operators, already_global=(NEKO_BCKND_DEVICE .eq. 1))
     do i = 1, e
        constant%x(i) = constant%x(i) + local_operators(i)
     end do

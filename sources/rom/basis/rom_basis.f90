@@ -533,8 +533,8 @@ contains
           local_adjoint(k) = value
        end do
     end do
-    call rom_reduce_buffer(local_forward,force_host=.true.)
-    call rom_reduce_buffer(local_adjoint,force_host=.true.)
+    call rom_reduce_buffer(local_forward,already_global=.false.)
+    call rom_reduce_buffer(local_adjoint,already_global=.false.)
     this%pod_overlap_forward = reshape(local_forward,shape(this%pod_overlap_forward))
     this%pod_overlap_adjoint = reshape(local_adjoint,shape(this%pod_overlap_adjoint))
     deallocate(local_forward,local_adjoint)
@@ -583,7 +583,7 @@ contains
           local(index) = value
        end do
     end do
-    if (NEKO_BCKND_DEVICE .eq. 0) call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     cross_mass%x = reshape(local,[nf,na])
     deallocate(local)
   end subroutine rom_basis_compute_family_cross_mass
@@ -867,7 +867,7 @@ contains
                this%scalar_modes(i),weights,vector_work)
        end do
     end if
-    call rom_reduce_buffer(rhs%x)
+    call rom_reduce_buffer(rhs%x,already_global=(NEKO_BCKND_DEVICE .eq. 1))
   end subroutine rom_basis_project_initial_state
 
   !> Replace the ordered trial/test host dictionaries and their ownership map.
@@ -1301,7 +1301,7 @@ contains
           gram(k) = value
        end do
     end do
-    call rom_reduce_buffer(gram)
+    call rom_reduce_buffer(gram,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     error = 0.0_rp
     do j = 1,r
        do i = 1,r

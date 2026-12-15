@@ -5,6 +5,7 @@
 !! arrays for readable reference formulas; this module is the only bridge.
 module rom_array_test_adapters
   use num_types, only: rp
+  use neko_config, only: NEKO_BCKND_DEVICE
   use vector, only: vector_t
   use matrix, only: matrix_t
   use vector_math, only: vector_glsc3, vector_col3, vector_add2, vector_cmult
@@ -202,7 +203,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(packed)
+    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     packed_index = 0
     do test_mode = 1, r
        do state_mode = 1, r
@@ -677,7 +678,7 @@ contains
        index = index + 1
        packed(index) = local_tensor(test,advect,state)
     end do; end do; end do
-    call rom_reduce_buffer(packed)
+    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     index = 0
     do test = 1, nt; do state = 1, nr; do advect = 1, nr
        index = index + 1
@@ -735,7 +736,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(packed)
+    call rom_reduce_buffer(packed,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     index = 0
     do test = 1, r
        do state = 1, r

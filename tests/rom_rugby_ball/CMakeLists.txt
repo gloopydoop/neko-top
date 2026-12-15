@@ -284,6 +284,10 @@ if(TARGET neko_cxx_support)
 endif()
 
 add_rom_rugby_ball_diagnostic(
+    ROM_rugby_ball_reduction_contract_diagnostic
+    reduction_contract_diagnostic.f90)
+
+add_rom_rugby_ball_diagnostic(
     ROM_rugby_ball_overintegration_ownership_diagnostic
     overintegration_ownership_diagnostic.f90
     PkgConfig::json-fortran)
@@ -426,6 +430,7 @@ add_custom_target(ROM_rugby_ball_diagnostics
         ROM_rugby_ball_timevarying_closure_bdf1_diagnostic
         ROM_rugby_ball_reduced_system_export_diagnostic
         ROM_rugby_ball_cpu_assembly_regression_diagnostic
+        ROM_rugby_ball_reduction_contract_diagnostic
         ROM_rugby_ball_overintegration_ownership_diagnostic
         ROM_rugby_ball_affine_continuity_diagnostic
         ROM_rugby_ball_scalar_transport_diagnostic

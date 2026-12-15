@@ -6467,3 +6467,29 @@ with independent per-instance log values and weights.
   POD feature. A same-configuration final-source comparison against the
   frozen baseline, other imported feature paths at 2+2 ranks, broader
   scientific gradient coverage, and GPU/HIP execution remain open.
+
+## Explicit rank-local versus already-global reduction contract
+
+- `rom_reduce_buffer` now requires `already_global` from each caller; its
+  behavior no longer infers whether to reduce from the selected backend.
+  Production callers mark host-local packed contributions for MPI reduction
+  and Neko device-kernel results as already global. The latter preserve the
+  existing `device_glsc3_many` pointer-table path and avoid a second reduction.
+  Test adapters use the same explicit contract.
+- Added `ROM_rugby_ball_reduction_contract_diagnostic` to the ROM diagnostic
+  aggregate. A fresh incremental Release build of `neko-top` and the complete
+  `ROM_rugby_ball_diagnostics` target passed. Direct `mpirun -n 1` and
+  `mpirun -n 2` invocations both report
+  `ROM reduction communication contract passed`; the test checks a known
+  rank-local sum and verifies a replicated already-global value is unchanged.
+- The time-varying BDF1 closure diagnostic passes under both one and two CPU
+  ranks. Both runs report URANS assembly max error `2.7756e-17`, finite
+  difference error `6.9215e-11`, state-dot error `1.9003e-11`, and zero-closure
+  error 0. The objective-polymorphism diagnostic also passes after the change.
+- A separate attempt to run the full CPU spatial assembly regression on the
+  1536-element example stopped after 2:29 idle in Neko pressure-preconditioner
+  setup, before reaching the assembly checks. It is not counted as a pass or
+  numerical failure. Existing CPU one-/two-rank assembly evidence remains in
+  the preceding ledger. GPU/HIP/OpenCL execution is unavailable and remains
+  unverified; this change makes reduction state explicit but does not add
+  backend-specific local device kernels.

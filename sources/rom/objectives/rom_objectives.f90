@@ -730,7 +730,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     constant%x(1) = local(1)
     linear%x = local(linear_offset+1:quadratic_offset)
     do j = 1, r
@@ -785,7 +785,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     linear%x = local(1:re)
     do j = 1, rf
        do i = 1, re
@@ -833,7 +833,7 @@ contains
                scalar_modes(j))
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     constant%x(1) = local(1)
     linear%x = local(2:quadratic_offset)
     do j = 1, r
@@ -876,7 +876,7 @@ contains
                trial_scalar_modes(j))
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     linear%x = local(1:re)
     do j = 1, rf
        do i = 1, re
@@ -918,7 +918,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     do j = 1, r
        do i = 1, r
           quadratic%x(i,j) = local((j-1)*r+i)
@@ -970,7 +970,7 @@ contains
                velocity_modes(component,i), effective, lift_velocity(component))
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     constant = local(1)
     lift_linear%x = local(2:1+r)
     do j = 1, r
@@ -1019,7 +1019,7 @@ contains
           end do
        end do
     end do
-    call rom_reduce_buffer(local)
+    call rom_reduce_buffer(local,already_global=(NEKO_BCKND_DEVICE .eq. 1))
     lift_linear%x = local(1:re)
     do j = 1, rf
        do i = 1, re
