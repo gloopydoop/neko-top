@@ -5112,3 +5112,40 @@ control `STOP`; log: `/tmp/rom_output_disabled_final_mpmd/`.
   candidate objective differed by `9.95e-12`. The final-source guard only
   skips these writes; its disabled run reports the same 4-significant-digit
   candidate objective `2.1517e+01` and design change `7.2000e-02`.
+
+## Optimizer candidate assessment extraction (2026-12-15)
+
+The final ROM/FOM comparison metrics and existing validation status policy are
+now handled by `rom_optimizer_assess_candidate`, called from the MMA step.
+It retains the existing relative-error definitions and policy of reporting a
+failed validation while keeping the candidate. A zero-constraint vector is
+handled explicitly as a zero constraint discrepancy.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini -j4` — PASS (CPU).
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_validation_diagnostic`
+  — PASS.
+- The saved 0.05-second, one-inner mini CASE was run with 2 Python + 2 Neko
+  CPU ranks against the rebuilt executable from
+  `/tmp/rom_optimizer_assess_candidate_mpmd2/`. It completed four Neko
+  `Normal end.` markers and control `STOP`, and exercised the extracted
+  assessment after the ROM update and FOM candidate solve. Its configured ROM
+  validation failed and the candidate was retained, matching policy; this is
+  not a scientific validation pass. A first disposable attempt modified the
+  15-second CASE without updating its adjoint stream and was rejected by the
+  peer for receiving no E:E adjoint snapshots; it is excluded from pass
+  evidence.
+
+## Native spatial contraction contract audit (2026-12-15)
+
+Source inspection of the linked Neko implementation confirms the remaining
+device contract gap. Host `glsc2`/`glsc3` call `MPI_Allreduce`, while the ROM
+CPU assembly helper uses explicit rank-local extended-precision loops and
+reduces its packed buffers later. Neko's device `device_glsc3` and
+`device_glsc3_many` wrappers perform a communicator reduction when device MPI
+is unavailable; the corresponding `device_vlsc3` operation is rank-local.
+There is no `device_vlsc2` pair counterpart. The ROM's reusable mode-pointer
+table currently feeds `device_glsc3_many`, so a uniform rank-local conversion
+must account for both the missing local pair operation and this batched path.
+This remains open pending an implementation that preserves the numerical
+reduction contract and the reusable table's intended role; no GPU execution is
+claimed.

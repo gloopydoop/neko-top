@@ -886,7 +886,7 @@ contains
     nullify(e_mass_local,e_linear_local,e_implicit_local,e_constant_local)
   end subroutine rom_operators_assemble_adaptive_spatial_blocks
 
-  !> Prepare design-dependent Brinkman/objective blocks for one candidate.
+  !> Prepare the design-dependent Brinkman equation blocks for one candidate.
   !! Same-shape dense allocations persist across optimizer evaluations; values
   !! are reset before the candidate's spatial contractions are assembled.
   subroutine rom_operators_prepare_candidate_blocks(this, forward_rank, &

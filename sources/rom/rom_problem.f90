@@ -1675,7 +1675,7 @@ contains
     call this%objectives%prepare_masks(this%weights,n)
   end subroutine rom_problem_setup_masks
 
-  !> Assemble reduced viscous and design-dependent objective operators.
+  !> Ask each active functional instance to assemble its own reduced data.
   subroutine rom_problem_assemble_objective_operators(this)
     class(rom_problem_t), intent(inout) :: this
     real(kind=rp) :: timer_start

@@ -950,33 +950,11 @@ contains
        call this%audit%finite_difference(rom_outer, this%rom_problem, design, old_design, &
             x, exact_gradient_reference, projected_gradient_reference, first_update)
     end if
-    objective_gradient_error = vector_glsubnorm(df0dx, predicted_gradient) / &
-         max(1.0_rp, sqrt(vector_glsc2(df0dx, df0dx)))
-    constraint_gradient_error = matrix_glsubnorm(dfdx, predicted_constraint_gradient) / &
-         max(1.0_rp, sqrt(matrix_glsc2(dfdx, dfdx)))
-    validation_metrics%objective = abs(actual_objective - rom_objective) / &
-         max(1.0_rp, abs(actual_objective))
-    validation_metrics%constraint = maxval(abs(actual_constraints - predicted_constraints) / &
-         max(1.0_rp, abs(actual_constraints)))
-    validation_metrics%objective_gradient = objective_gradient_error
-    validation_metrics%constraint_gradient = constraint_gradient_error
-    validation_checked = this%validate_full_order
-    validation_passed = .true.
-    if (validation_checked) then
-       validation_passed = rom_validation_accept(validation_metrics, &
-            this%validation_tolerance, this%validation_gradient_tolerance)
-    end if
-    if (.not. validation_checked) then
-       this%last_validation_status = 'unchecked'
-    else if (validation_passed) then
-       this%last_validation_status = 'validated'
-    else
-       ! Validation remains a strict scientific diagnostic, but it must not
-       ! discard the candidate from the engineering optimization trajectory.
-       if (pe_rank == 0) call neko_log%warning( &
-            'ROM candidate failed full-order validation; retaining candidate')
-       this%last_validation_status = 'kept_unvalidated'
-    end if
+    call rom_optimizer_assess_candidate(this,rom_objective,actual_objective, &
+         predicted_constraints,actual_constraints,df0dx,predicted_gradient, &
+         dfdx,predicted_constraint_gradient,validation_metrics, &
+         objective_gradient_error,constraint_gradient_error, &
+         validation_checked,validation_passed)
     if (this%enable_output) call write_validation_record(this, rom_outer, &
          rom_objective, actual_objective, predicted_constraints, actual_constraints, &
          validation_metrics, validation_checked, validation_passed)
@@ -1027,6 +1005,54 @@ contains
     if (allocated(fom_initial_objective_values)) deallocate(fom_initial_objective_values)
     if (allocated(fom_candidate_objective_values)) deallocate(fom_candidate_objective_values)
   end function rom_optimizer_step
+
+  !> Compare the validated FOM candidate with the cached ROM prediction and
+  !! apply the existing reporting policy.  Keeping this decision in one
+  !! operation makes the MMA loop responsible for candidate generation while
+  !! preserving the policy that a failed validation is reported but retained.
+  subroutine rom_optimizer_assess_candidate(this,rom_objective,actual_objective, &
+       predicted_constraints,actual_constraints,rom_gradient,predicted_gradient, &
+       rom_constraint_gradient,predicted_constraint_gradient,metrics, &
+       objective_gradient_error,constraint_gradient_error,checked,passed)
+    class(rom_optimizer_t), intent(inout) :: this
+    real(kind=rp), intent(in) :: rom_objective,actual_objective
+    real(kind=rp), intent(in) :: predicted_constraints(:),actual_constraints(:)
+    type(vector_t), intent(in) :: rom_gradient,predicted_gradient
+    type(matrix_t), intent(in) :: rom_constraint_gradient,predicted_constraint_gradient
+    type(rom_validation_metrics_t), intent(out) :: metrics
+    real(kind=rp), intent(out) :: objective_gradient_error,constraint_gradient_error
+    logical, intent(out) :: checked,passed
+
+    objective_gradient_error = vector_glsubnorm(rom_gradient,predicted_gradient) / &
+         max(1.0_rp,sqrt(vector_glsc2(rom_gradient,rom_gradient)))
+    constraint_gradient_error = matrix_glsubnorm(rom_constraint_gradient, &
+         predicted_constraint_gradient) / &
+         max(1.0_rp,sqrt(matrix_glsc2(rom_constraint_gradient, &
+         rom_constraint_gradient)))
+    metrics%objective = abs(actual_objective-rom_objective) / &
+         max(1.0_rp,abs(actual_objective))
+    metrics%constraint = 0.0_rp
+    if (size(actual_constraints) > 0) metrics%constraint = maxval( &
+         abs(actual_constraints-predicted_constraints) / &
+         max(1.0_rp,abs(actual_constraints)))
+    metrics%objective_gradient = objective_gradient_error
+    metrics%constraint_gradient = constraint_gradient_error
+    checked = this%validate_full_order
+    passed = .true.
+    if (checked) passed = rom_validation_accept(metrics, &
+         this%validation_tolerance,this%validation_gradient_tolerance)
+    if (.not. checked) then
+       this%last_validation_status = 'unchecked'
+    else if (passed) then
+       this%last_validation_status = 'validated'
+    else
+       ! Validation remains a strict scientific diagnostic, but it must not
+       ! discard the candidate from the engineering optimization trajectory.
+       if (pe_rank == 0) call neko_log%warning( &
+            'ROM candidate failed full-order validation; retaining candidate')
+       this%last_validation_status = 'kept_unvalidated'
+    end if
+  end subroutine rom_optimizer_assess_candidate
 
   !> Evaluate one candidate through the shared ROM forward/adjoint workflow.
   !! Both the outer reference and every MMA-updated design use this operation,
