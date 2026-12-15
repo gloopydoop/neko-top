@@ -5149,3 +5149,17 @@ must account for both the missing local pair operation and this batched path.
 This remains open pending an implementation that preserves the numerical
 reduction contract and the reusable table's intended role; no GPU execution is
 claimed.
+
+## ROM objective state facade (2026-12-15)
+
+`rom_problem_t` no longer exposes its mutable aggregate `objective_values`
+workspace. The diagnostic that read it now uses `get_evaluation_result`, the
+same per-instance result facade used by the optimiser. The test explicitly
+sums the two independent viscous instances when checking their aggregate,
+preserving the distinction between per-instance logging and total values.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_objective_weight_diagnostic -j4`
+  — PASS (CPU).
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic`
+  — PASS; raw aggregate values `1.523875`, `0.252875`, `0.15285`, weighted
+  total `6.51575`.

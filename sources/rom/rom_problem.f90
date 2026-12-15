@@ -247,7 +247,7 @@ module rom_problem
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
      type(vector_t) :: enriched_terminal_gradient, enriched_lambda_sum
-     type(rom_objective_values_t) :: objective_values
+     type(rom_objective_values_t), private :: objective_values
      logical :: forward_ready = .false.
      logical :: objectives_ready = .false.
      logical :: backward_ready = .false.

@@ -112,9 +112,11 @@ program rom_objective_weight_diagnostic
   ! total and state forcing must be exactly zero.
   call set_test_objective_weights(problem,0.0_rp,0.0_rp,0.0_rp)
   call problem%compute_objectives(objective)
-  raw_v = problem%objective_values%get('viscous_dissipation')
-  raw_b = problem%objective_values%get('brinkman_dissipation')
-  raw_s = problem%objective_values%get('scalar_mixing')
+  call problem%get_evaluation_result(evaluation)
+  raw_v = evaluation%objective_values%get('viscous_dissipation') + &
+       evaluation%objective_values%get('viscous_dissipation [4]')
+  raw_b = evaluation%objective_values%get('brinkman_dissipation')
+  raw_s = evaluation%objective_values%get('scalar_mixing')
   if (min(raw_v, raw_b, raw_s) <= 0.0_rp) call neko_error( &
        'zero-weight objective did not retain a raw physical value')
   if (abs(objective) > 1.0e-14_rp) call neko_error( &
@@ -174,9 +176,10 @@ program rom_objective_weight_diagnostic
        120.0_rp) > 1.0e-14_rp) &
        call neko_error('named ROM objective evaluation result merged duplicate instances')
 
-  if (abs(problem%objective_values%get('viscous_dissipation') - raw_v) > 1.0e-14_rp .or. &
-       abs(problem%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
-       abs(problem%objective_values%get('scalar_mixing') - raw_s) > 1.0e-14_rp) call neko_error( &
+  if (abs(evaluation%objective_values%get('viscous_dissipation') + &
+       evaluation%objective_values%get('viscous_dissipation [4]') - raw_v) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_values%get('brinkman_dissipation') - raw_b) > 1.0e-14_rp .or. &
+       abs(evaluation%objective_values%get('scalar_mixing') - raw_s) > 1.0e-14_rp) call neko_error( &
        'raw ROM objective accumulator was retained across evaluations')
 
   ! Duplicate instances of one native objective kind retain independent
