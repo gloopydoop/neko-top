@@ -1,5 +1,19 @@
 # ROM refactor validation record
 
+## Hide ROM implementation diagnostics behind snapshots (2026-12-15)
+
+Made the adaptive projection audit counters and per-phase timing/solve counters
+private members of `rom_problem_t`. Optimizer logging already reads these via
+the grouped `rom_performance_metrics_t` snapshot, so no numerical or output
+field changed; downstream code can no longer mutate this operational state.
+
+- `cmake --build build --target neko-top ROM_rugby_ball_objective_definition_diagnostic ROM_rugby_ball_operator_cache_revision_diagnostic -j3` — PASS.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS; basis ownership and projected-cache revision checks passed.
+- The native objective definition/constraint diagnostic also rebuilt successfully; its runtime was exercised in the preceding validation entry.
+
+This narrows the public state surface but does not privatize the remaining ROM
+configuration, workspace, and component members.
+
 ## Filtered FOM objective continuation alignment (2026-12-15)
 
 `rom_objective_list_sync_weights` now advances through the authoritative FOM

@@ -214,35 +214,35 @@ module rom_problem
      class(rom_time_varying_closure_t), pointer, private :: time_varying_closure => null()
 
      ! Diagnostics for the explicitly selected algebraic experimental ROM.
-     real(kind=rp) :: adaptive_strong_divergence = 0.0_rp
-     real(kind=rp) :: adaptive_weak_continuity = 0.0_rp
-     real(kind=rp) :: adaptive_boundary_residual = 0.0_rp
-     real(kind=rp) :: adaptive_mass_condition = 1.0_rp
+     real(kind=rp), private :: adaptive_strong_divergence = 0.0_rp
+     real(kind=rp), private :: adaptive_weak_continuity = 0.0_rp
+     real(kind=rp), private :: adaptive_boundary_residual = 0.0_rp
+     real(kind=rp), private :: adaptive_mass_condition = 1.0_rp
      ! Rank-local wall times for enriched/projected adjoint phases. The
      ! optimizer packs these with other phase timings before one max reduction.
-     real(kind=rp) :: exact_adjoint_seconds = 0.0_rp
-     real(kind=rp) :: projected_tensor_assembly_seconds = 0.0_rp
-     real(kind=rp) :: projected_adjoint_integration_seconds = 0.0_rp
-     real(kind=rp) :: temporal_correlation_seconds = 0.0_rp
-     real(kind=rp) :: basis_adaptation_seconds = 0.0_rp
-     real(kind=rp) :: spatial_mode_derivatives_seconds = 0.0_rp
-     real(kind=rp) :: forward_local_operator_assembly_seconds = 0.0_rp
-     real(kind=rp) :: adjoint_local_operator_assembly_seconds = 0.0_rp
-     real(kind=rp) :: objective_operator_assembly_seconds = 0.0_rp
-     real(kind=rp) :: initial_state_projection_seconds = 0.0_rp
-     real(kind=rp) :: forward_ode_seconds = 0.0_rp
-     real(kind=rp) :: spatial_sensitivity_seconds = 0.0_rp
-     real(kind=rp) :: velocity_mode_cotangent_seconds = 0.0_rp
-     real(kind=rp) :: scalar_mode_cotangent_seconds = 0.0_rp
-     real(kind=rp) :: derivative_transpose_seconds = 0.0_rp
-     real(kind=rp) :: basis_transform_pullback_seconds = 0.0_rp
+     real(kind=rp), private :: exact_adjoint_seconds = 0.0_rp
+     real(kind=rp), private :: projected_tensor_assembly_seconds = 0.0_rp
+     real(kind=rp), private :: projected_adjoint_integration_seconds = 0.0_rp
+     real(kind=rp), private :: temporal_correlation_seconds = 0.0_rp
+     real(kind=rp), private :: basis_adaptation_seconds = 0.0_rp
+     real(kind=rp), private :: spatial_mode_derivatives_seconds = 0.0_rp
+     real(kind=rp), private :: forward_local_operator_assembly_seconds = 0.0_rp
+     real(kind=rp), private :: adjoint_local_operator_assembly_seconds = 0.0_rp
+     real(kind=rp), private :: objective_operator_assembly_seconds = 0.0_rp
+     real(kind=rp), private :: initial_state_projection_seconds = 0.0_rp
+     real(kind=rp), private :: forward_ode_seconds = 0.0_rp
+     real(kind=rp), private :: spatial_sensitivity_seconds = 0.0_rp
+     real(kind=rp), private :: velocity_mode_cotangent_seconds = 0.0_rp
+     real(kind=rp), private :: scalar_mode_cotangent_seconds = 0.0_rp
+     real(kind=rp), private :: derivative_transpose_seconds = 0.0_rp
+     real(kind=rp), private :: basis_transform_pullback_seconds = 0.0_rp
      ! Vector-potential work is split by lifecycle: construction belongs to
      ! the accepted outer basis, while transformation and pullback accumulate
      ! over candidate evaluations in the corresponding inner cycle.
-     real(kind=rp) :: potential_construction_seconds = 0.0_rp
-     real(kind=rp) :: potential_poisson_solves = 0.0_rp
-     real(kind=rp) :: potential_transform_seconds = 0.0_rp
-     real(kind=rp) :: potential_transpose_seconds = 0.0_rp
+     real(kind=rp), private :: potential_construction_seconds = 0.0_rp
+     real(kind=rp), private :: potential_poisson_solves = 0.0_rp
+     real(kind=rp), private :: potential_transform_seconds = 0.0_rp
+     real(kind=rp), private :: potential_transpose_seconds = 0.0_rp
      type(matrix_t) :: adjoint, lambda_history, running_gradient, correlation, cost_sum_aa
      type(vector_t) :: terminal_gradient, lambda_sum, cost_sum_a
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
