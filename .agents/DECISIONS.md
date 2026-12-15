@@ -887,3 +887,16 @@ stream semantics and scientific methods are unchanged. Six-case schema/parser
 checks, ordinary non-ROM compatibility, the clean integrated CPU build and the
 nested-case URANS owner diagnostic pass. Production final-source MPMD and GPU
 execution remain unverified.
+
+D254 — 2026-12-15 / rank-local GPU contractions and packed MPI reductions /
+accepted: Linked Neko `device_glsc2`, `device_glsc3`, and `device_glsc3_many`
+now expose optional rank-local mode while retaining global behavior by default.
+CUDA and HIP reuse device `xp` contractions; the batched result is transferred
+once per batch. ROM operator, basis, and objective assembly pack local results
+and use the existing MPI reduction. No weighting, scientific method, or
+optimizer policy changed. CPU and CUDA one-/two-rank operator and communication
+contract diagnostics pass; focused CUDA before/after timings show no material
+regression. An independent source review found no blocking issues. HIP
+compile/runtime remains unverified. Neko-TOP commit `76a063c` and linked Neko
+commit `4597eb8`; full commands, errors, timing data, and logs are recorded in
+`docs/rom/refactor_validation.md`.

@@ -29,7 +29,8 @@ module rom_assembly
   real(kind=rp), save :: rom_host_collective_seconds = 0.0_rp
   real(kind=rp), save :: rom_device_collective_seconds = 0.0_rp
   ! Reused host-side conversion buffer for packed reductions. Assembly is
-  ! sequential on the host; device contractions bypass this buffer entirely.
+  ! sequential on the host; device-local contractions return packed values
+  ! here once per batch before the MPI reduction.
   real(kind=xp), allocatable, save :: rom_reduce_workspace(:)
   real(kind=rp), allocatable, save :: rom_reduce_pack_workspace(:)
 
@@ -412,8 +413,9 @@ contains
 
   !> Reduce rank-local real values in one collective when needed.
   !! The required already_global argument records whether the producer has
-  !! already assembled the result across ranks. Neko device contractions set
-  !! it true; host-local contractions set it false.
+  !! already assembled the result across ranks. Neko device contractions and
+  !! host-local contractions both set it false; only pre-reduced values set it
+  !! true.
   subroutine rom_reduce_buffer(values, already_global)
     real(kind=rp), intent(inout) :: values(:)
     logical, intent(in) :: already_global

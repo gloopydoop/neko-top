@@ -6754,3 +6754,64 @@ with independent per-instance log values and weights.
   MPMD run. The available Python/ADIOS/MPI combinations and the failed launcher
   attempt are detailed above; MPMD and frozen-baseline comparisons remain
   unverified.
+
+## Rank-local GPU ROM contractions and packed MPI reductions (2026-12-15)
+
+Neko-TOP commit `76a063c26eb2572723132078ddd4d0adcfc6a0fa` now requests
+rank-local results from Neko device contractions and uses the existing packed
+MPI reductions consistently for operator, basis, and objective assembly.
+Linked Neko commit `4597eb8cf72f4ad88284cdd23637303277300874` adds an optional
+`global` argument to `device_glsc2`, `device_glsc3`, and `device_glsc3_many`;
+its default remains global for source compatibility. CUDA and HIP local modes
+reuse the existing device `xp` reduction kernels and avoid communicator/global
+reductions. Batched contractions transfer their results to host once per batch.
+No numerical method or physical weighting changed.
+
+CUDA verification ran on an NVIDIA GeForce RTX 3060, driver 550.163, CUDA
+12.4, with `prepare.env` sourced and Neko's CUDA `dp`, `sm_80` build. The
+operator diagnostic compared the frozen legacy assembly path against packed
+assembly at one and two MPI ranks (331,776 and 165,888 local points), with
+predeclared tolerance `5e-13`. Maximum relative Petrov convection errors were
+`1.3249985904313247e-14` (one rank, before and after), `4.7208110975865156e-15`
+(two ranks before), and `4.7397934884044600e-15` (two ranks after). Other
+operator comparisons were at roundoff scale. Logs:
+`/tmp/rom-gpu-before-operator-n1.log`,
+`/tmp/rom-gpu-before-operator-n2.log`,
+`/tmp/rom-gpu-after-operator-n1.log`, and
+`/tmp/rom-gpu-after-operator-n2.log`.
+
+Five-repeat assembly timings (mean seconds, before -> after):
+
+| Ranks | Mass | Diffusion | Brinkman | Convection | Scalar transport |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.01108138 -> 0.01107814 | 0.03178838 -> 0.03156572 | 0.02143165 -> 0.02131881 | 0.04474201 -> 0.04460166 | 0.06017306 -> 0.05917636 |
+| 2 | 0.01081404 -> 0.01039685 | 0.03406442 -> 0.03297110 | 0.02563112 -> 0.02563217 | 0.04463635 -> 0.04434433 | 0.06330366 -> 0.06253762 |
+
+These focused measurements show no material assembly regression; timing
+variability is of comparable scale to the changes. The test adapter now
+initializes device vectors through `vector_cfill`, and its host-only oracle
+explicitly performs the MPI reduction. An independent source review found no
+blocking findings and confirmed caller coverage and CUDA/HIP signature parity.
+
+CPU verification status: UNVERIFIED pending an isolated CPU build against the
+same linked Neko source revision. HIP compile/runtime status: UNVERIFIED; source
+parity was reviewed, but this machine has no HIP toolchain/device. Broader
+frozen, projected, and exact-adjoint workflows are outside this focused
+operator diagnostic.
+
+The linked Neko source was also configured as CPU in an isolated worktree at
+`4597eb8cf72f4ad88284cdd23637303277300874` and installed under
+`/tmp/neko-ranklocal-cpu-install`; optional ADIOS2 was disabled for this
+focused build after its C++ library link failed with unresolved C++ ABI
+symbols. Neko-TOP then configured against that CPU install and built both
+`ROM_rugby_ball_reduction_contract_diagnostic` and
+`ROM_rugby_ball_cpu_assembly_regression_diagnostic` in
+`/tmp/neko-top-cpu-after`. The one- and two-rank reduction contract passed.
+The CPU operator comparison passed at `5e-13`: maximum relative Petrov
+convection error was `1.3249985904313247e-14` (one rank) and
+`4.7397934884044600e-15` (two ranks); all other operator errors were at
+roundoff scale. Logs are `/tmp/rom-cpu-after-reduction-n{1,2}.log` and
+`/tmp/rom-cpu-after-assembly-n{1,2}.log`. This verifies the default CPU API
+path at the same linked Neko source revision. The isolated first Neko configure
+with ADIOS2 enabled failed only at final link due to unresolved ADIOS2/C++ ABI
+symbols; no ADIOS2 files or environment were modified.
