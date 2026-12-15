@@ -86,12 +86,13 @@ module rom_problem
      character(len=32) :: sensitivity_source = 'exact_galerkin'
   end type rom_evaluation_result_t
 
-  !> Configuration-derived optimizer controls consumed by ROM-MMA.
-  !! This contains only discrete choices and limits; mutable workspaces,
-  !! output state and performance measurements remain owned by their current
-  !! components.
+  !> Resolved ROM choices consumed at optimizer and audit boundaries.
+  !! This snapshot contains scalar configuration only; mutable workspaces,
+  !! output state and performance measurements remain with their owners.
   type :: rom_optimizer_policy_t
      integer :: inner_iterations = 1
+     character(len=64) :: formulation = 'forward_galerkin'
+     character(len=32) :: sensitivity_source = 'exact_galerkin'
      logical :: forward_constrained_enriched = .false.
      logical :: experimental_algebraic = .false.
      logical :: basis_transform_adaptive = .false.
@@ -149,8 +150,8 @@ module rom_problem
      ! Lifetime and CASE construction belong to `closures`.
      class(rom_auxiliary_state_closure_t), pointer, private :: auxiliary_closure => null()
      class(rom_objective_contribution_closure_t), pointer, private :: objective_closure => null()
-     character(len=64) :: formulation = 'forward_galerkin'
-     character(len=32) :: sensitivity_source = 'exact_galerkin'
+     character(len=64), private :: formulation = 'forward_galerkin'
+     character(len=32), private :: sensitivity_source = 'exact_galerkin'
      logical :: dealias = .false.
      integer :: dealias_gl_order = 0
      logical :: forward_constrained_enriched = .false.
@@ -731,6 +732,8 @@ contains
     class(rom_problem_t), intent(in) :: this
     type(rom_optimizer_policy_t), intent(out) :: policy
     policy%inner_iterations = this%inner_iterations
+    policy%formulation = this%formulation
+    policy%sensitivity_source = this%sensitivity_source
     policy%forward_constrained_enriched = this%forward_constrained_enriched
     policy%experimental_algebraic = this%experimental_algebraic
     policy%basis_transform_adaptive = this%basis_transform_adaptive

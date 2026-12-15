@@ -5344,3 +5344,22 @@ interface; objective names and kinds remain absent from its logging logic.
   `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case`
   — PASS; three initialized FOM objective definitions matched the ROM list,
   and mapped constraint pairing error was `7.53226246e-8`.
+
+## Private formulation and sensitivity-source selections
+
+Moved the resolved `formulation` and `sensitivity_source` fields behind
+`rom_problem_get_optimizer_policy`. The diagnostic audit and two policy
+diagnostics now consume the grouped snapshot instead of reading those problem
+components directly. This narrows the public state surface without changing
+configuration resolution or sensitivity selection.
+
+- `cmake --build build --target ROM_rugby_ball_diagnostics ROM_low_Re_mini -j2`
+  — PASS (CPU).
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_validation_diagnostic`
+  — PASS.
+- From `examples/ROM_low_Re_mini`,
+  `OMP_NUM_THREADS=1 ../../build/tests/rom_rugby_ball/ROM_rugby_ball_objective_definition_diagnostic ROM_low_Re_mini.case`
+  — PASS; three initialized FOM objective definitions and native constraint
+  pairing check passed. The adaptive and vector-potential diagnostics compiled
+  in the aggregate target; their required basis fixtures are not present for
+  runtime checks.

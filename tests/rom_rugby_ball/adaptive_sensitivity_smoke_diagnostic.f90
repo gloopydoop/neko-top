@@ -105,7 +105,7 @@ program adaptive_sensitivity_smoke_diagnostic
        call neko_error('Smoke case has an invalid ROM time grid')
   if (.not. rom_policy%experimental_algebraic .or. &
        .not. rom_policy%differentiate_basis .or. &
-       optimizer%rom_problem%sensitivity_source /= 'exact_algebraic') &
+       rom_policy%sensitivity_source /= 'exact_algebraic') &
        call neko_error('Smoke setup did not select exact algebraic sensitivity')
 
   call MPI_Comm_size(NEKO_COMM, nranks, ierr)

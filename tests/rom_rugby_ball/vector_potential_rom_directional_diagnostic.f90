@@ -154,7 +154,7 @@ program vector_potential_rom_directional_diagnostic
        call neko_error('Vector-potential diagnostic has an invalid ROM time grid')
   if (rom_policy%basis_transform /= 'vector_potential' .or. &
        .not. rom_policy%differentiate_basis .or. &
-       optimizer%rom_problem%sensitivity_source /= 'exact_galerkin' .or. &
+       rom_policy%sensitivity_source /= 'exact_galerkin' .or. &
        optimizer%rom_problem%basis%basis_forward /= 'forward' .or. &
        optimizer%rom_problem%basis%basis_adjoint /= 'forward' .or. &
        abs(rom_policy%basis_transform_tau-1.0_rp) > &

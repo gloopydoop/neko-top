@@ -5,7 +5,7 @@
 !! finite differences.  In particular, it never changes the supplied gradient,
 !! the MMA update, the objective weights, or candidate acceptance.
 module rom_diagnostic_audit
-  use rom_problem, only: rom_problem_t
+  use rom_problem, only: rom_problem_t, rom_optimizer_policy_t
   use design, only: design_t
   use brinkman_design, only: brinkman_design_t
   use mma, only: mma_t
@@ -90,6 +90,7 @@ contains
     real(kind=rp), intent(in) :: mma_move_limit, mma_xmin, mma_xmax
     integer :: ios, unit
     character(len=:), allocatable :: source_revision, source_dirty
+    type(rom_optimizer_policy_t) :: rom_policy
 
     call this%free()
     this%enabled = .true.
@@ -102,9 +103,10 @@ contains
     this%trial_rank = rom%basis%n_modes
     this%test_rank = rom%basis%test_rank()
     this%enriched_rank = rom%basis%get_enriched_adjoint_rank()
+    call rom%get_optimizer_policy(rom_policy)
     call rom%get_time_grid(this%time_start,this%time_end,this%dt,this%n_steps)
-    this%formulation = trim(rom%formulation)
-    this%gradient_source = trim(rom%sensitivity_source)
+    this%formulation = trim(rom_policy%formulation)
+    this%gradient_source = trim(rom_policy%sensitivity_source)
     this%outer_max_iterations = outer_max_iterations
     this%inner_iterations = inner_iterations
     this%solver_tolerance = solver_tolerance
@@ -138,9 +140,10 @@ contains
        write(unit, '(A,A,A)') '  "source_worktree": "', trim(source_dirty), '",'
        write(unit, '(A,I0,A)') '  "mpi_ranks": ', pe_size, ','
        write(unit, '(A,I0,A)') '  "local_design_size": ', this%n_local, ','
-       write(unit, '(A,A,A)') '  "formulation": "', trim(rom%formulation), '",'
+       write(unit, '(A,A,A)') '  "formulation": "', &
+            trim(rom_policy%formulation), '",'
        write(unit, '(A,A,A)') '  "sensitivity_source": "', &
-            trim(rom%sensitivity_source), '",'
+            trim(rom_policy%sensitivity_source), '",'
        write(unit, '(A,I0,A)') '  "trial_basis_rank": ', rom%basis%n_modes, ','
        write(unit, '(A,I0,A)') '  "test_basis_rank": ', rom%basis%test_rank(), ','
        write(unit, '(A,I0,A)') '  "enriched_adjoint_rank": ', &
