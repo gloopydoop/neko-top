@@ -23,7 +23,10 @@ except Exception:
 CHECKS = (
     ("numpy", "import numpy"),
     ("mpi4py.MPI", "from mpi4py import MPI"),
-    ("adios2.bindings", "import adios2.bindings"),
+    (
+        "adios2.bindings",
+        "from adios2.bindings import ADIOS, is_built_with_mpi",
+    ),
     ("pysemtools.datatypes.coef", "from pysemtools.datatypes.coef import Coef"),
     ("pysemtools.datatypes.msh", "from pysemtools.datatypes.msh import Mesh"),
     (
@@ -60,6 +63,10 @@ def main() -> int:
             print(f"Failed to import {label}", file=sys.stderr)
             traceback.print_exc()
             failed = True
+
+    if not failed and not namespace["is_built_with_mpi"]:
+        print("Failed: ADIOS2 Python bindings were built without MPI support", file=sys.stderr)
+        failed = True
 
     if not failed:
         exec("import numpy, mpi4py, adios2, pysemtools", namespace, namespace)

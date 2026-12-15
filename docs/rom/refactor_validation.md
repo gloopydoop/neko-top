@@ -6674,6 +6674,30 @@ with independent per-instance log values and weights.
   MPMD and baseline comparisons remain unverified.
 
 
+## MPMD runtime preflight correction and final-source retry
+
+- The initial alternate-interpreter search found an environment with NumPy,
+  `mpi4py`, and pySEMTools, but `adios2` resolved only to an inaccessible
+  namespace package. `validate_mpmd_runtime.py` previously checked
+  `import adios2.bindings`, which accepted that false positive. The preflight
+  now imports the required `ADIOS` binding and `is_built_with_mpi`; a
+  namespace-only or serial ADIOS Python package fails before launch.
+- The Python 3.11.7 runtime
+  `/scratch/nobis/miniconda3/.conda/envs/tpython3-3.11.7/bin/python` now
+  correctly fails preflight because `ADIOS` cannot be imported from its
+  namespace-only binding. It had reported success before this correction.
+- The pySEMTools Python 3.10 environment reports OpenMPI 5.0.9, but the
+  available ADIOS2 2.10 extension requires unavailable `libhdf5_serial.so.103`
+  and incompatible C++ runtime symbols. It also fails preflight.
+- Retried the 2+2 repeated-objective MPMD from a fresh input-only copy using
+  the Python 3.11.7 environment and current final executable. The helper
+  selected `/usr/bin/mpirun` OpenMPI 5.0.7 while the Neko executable links
+  OpenMPI 5.0.9; `mpirun` segfaulted before solver startup. This run is a
+  failed environment attempt and is not numerical evidence. A valid matching
+  Python ADIOS2/MPI runtime and launcher are still required for final-source
+  MPMD and frozen-baseline comparisons.
+
+
 ## Separate basis transformation contract from built-in implementations
 
 - Reduced `rom_basis_transform.f90` to the abstract transformation contract
