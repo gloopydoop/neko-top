@@ -5970,3 +5970,26 @@ warning and one-iteration optimizer warning. The separate projection cotangent
 pairing diagnostic was attempted from a one-rank CASE invocation but remained
 in mesh/operator initialization after 4 minutes 15 seconds at about 1.6 GB RSS;
 it was interrupted as resource-heavy. Its runtime result remains UNVERIFIED.
+
+## Public sensitivity surface follow-up
+
+The unused row-wise design-mapping wrapper was removed from the public ROM
+problem and sensitivity module APIs. Raw sensitivity computation and the
+Dirichlet reconstruction checker are now private problem operations. The
+adaptive sensitivity smoke diagnostic uses the public
+`compute_mapped_sensitivity` operation and checks both raw density and mapped
+gradient for finite values.
+
+- Incremental build of `ROM_rugby_ball_diagnostics` and `ROM_low_Re_mini` in
+  `/tmp/rom_clean_build_integrated_d4f13d8` — PASS.
+- `ROM_rugby_ball_objective_weight_diagnostic` — PASS.
+- `ROM_rugby_ball_sensitivity_correlation_diagnostic` — PASS (exact and
+  rectangular projected density checks).
+- An initial direct invocation of `ROM_rugby_ball_objective_definition_diagnostic`
+  omitted its required CASE argument and exited with its usage error; it is not
+  counted as a test result. The earlier CASE-backed result remains recorded.
+- `git diff --check` — PASS.
+
+This changes API visibility and diagnostics only; no numerical kernels or
+optimization behavior changed. The clean MPMD result at `d4f13d8` remains the
+latest integrated end-to-end verification.

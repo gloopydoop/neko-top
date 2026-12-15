@@ -21,7 +21,6 @@ module rom_problem
        rom_adjoint_output_workspace_t
   use rom_sensitivity, only: rom_sensitivity_accumulate_correlations, &
        rom_sensitivity_compute_density, rom_sensitivity_project_density, &
-       rom_sensitivity_project_density_row, &
        rom_adaptive_mode_cotangent_workspace_t, &
        rom_adaptive_sensitivity_options_t, rom_adaptive_sensitivity_timing_t, &
        rom_sensitivity_add_adaptive_mode_density
@@ -291,7 +290,7 @@ module rom_problem
           rom_problem_freeze_basis_fd_diagnostic
      procedure, pass(this), public :: end_basis_fd_diagnostic => &
           rom_problem_end_basis_fd_diagnostic
-     procedure, pass(this), public :: compute_sensitivity => &
+     procedure, pass(this), private :: compute_sensitivity => &
           rom_problem_compute_sensitivity
      procedure, pass(this), public :: compute_mapped_sensitivity => &
           rom_problem_compute_mapped_sensitivity
@@ -301,8 +300,6 @@ module rom_problem
           rom_problem_run_backward_unsteady
      procedure, pass(this), public :: refresh => rom_problem_refresh
      procedure, pass(this), public :: project_density => rom_problem_project_density
-     procedure, pass(this), public :: project_density_row => &
-          rom_problem_project_density_row
      procedure, pass(this), public :: initialize_outputs => &
           rom_problem_initialize_outputs
      !> Write the initial reduced forward field, corresponding to
@@ -316,7 +313,7 @@ module rom_problem
      procedure, pass(this), public :: sync_objective_weights => &
           rom_problem_sync_objective_weights
      procedure, pass(this), public :: compute_density => rom_problem_compute_density
-     procedure, pass(this), public :: verify_dirichlet_reconstruction => &
+     procedure, pass(this), private :: verify_dirichlet_reconstruction => &
           rom_problem_verify_dirichlet_reconstruction
   end type rom_problem_t
 
@@ -1982,15 +1979,6 @@ contains
     type(vector_t), intent(inout) :: output
     call rom_sensitivity_project_density(design, density, output)
   end subroutine rom_problem_project_density
-
-  !> Project one sensitivity row through the design mapping.
-  subroutine rom_problem_project_density_row(this, design, density, output)
-    class(rom_problem_t), intent(inout) :: this
-    class(design_t), intent(inout) :: design
-    real(kind=rp), intent(in) :: density(:)
-    real(kind=rp), intent(out) :: output(:)
-    call rom_sensitivity_project_density_row(design, density, output)
-  end subroutine rom_problem_project_density_row
 
   !> Initialise ROM field-output streams for a candidate iteration.
   subroutine rom_problem_initialize_outputs(this, design, simulation, iter)

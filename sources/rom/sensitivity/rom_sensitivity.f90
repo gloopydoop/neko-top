@@ -31,7 +31,6 @@ module rom_sensitivity
   public :: rom_sensitivity_compute_density
   public :: rom_sensitivity_requires_adaptive_mode_pullback
   public :: rom_sensitivity_project_density
-  public :: rom_sensitivity_project_density_row
   public :: rom_adaptive_bdf1_moments_t
   public :: rom_adaptive_mode_cotangent_workspace_t
   public :: rom_sensitivity_adaptive_bdf1_moments
@@ -978,27 +977,5 @@ contains
     call design%get_sensitivity(output)
     call design%project_sensitivity(output)
   end subroutine rom_sensitivity_project_density
-
-  !> Row adapter for diagnostics that hold the incoming raw density as a host array.
-  subroutine rom_sensitivity_project_density_row(design, density, output)
-    class(design_t), intent(inout) :: design
-    real(kind=rp), intent(in) :: density(:)
-    real(kind=rp), intent(out) :: output(:)
-    type(vector_t), pointer :: input, result
-    integer :: input_index, result_index
-    if (size(output) /= size(density)) call neko_error('ROM sensitivity row shape mismatch')
-    call neko_scratch_registry%request_vector(input, input_index, size(density), .true.)
-    call neko_scratch_registry%request_vector(result, result_index, size(density), .true.)
-    input%x = density
-    if (NEKO_BCKND_DEVICE .eq. 1) call input%copy_from(HOST_TO_DEVICE, sync = .true.)
-    call design%map_backward(input)
-    call vector_copy(result,input)
-    call design%get_sensitivity(result)
-    call design%project_sensitivity(result)
-    if (NEKO_BCKND_DEVICE .eq. 1) call result%copy_from(DEVICE_TO_HOST, sync = .true.)
-    output = result%x
-    call neko_scratch_registry%relinquish_vector([input_index, result_index])
-    nullify(input, result)
-  end subroutine rom_sensitivity_project_density_row
 
 end module rom_sensitivity

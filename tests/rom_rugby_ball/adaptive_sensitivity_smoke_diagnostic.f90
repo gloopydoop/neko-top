@@ -32,7 +32,7 @@ program adaptive_sensitivity_smoke_diagnostic
   class(design_t), allocatable :: design
   type(fluid_pnpn_t), pointer :: fluid
   type(json_file) :: parameters, design_parameters
-  type(vector_t) :: density
+  type(vector_t) :: density, gradient
   type(rom_performance_metrics_t) :: performance_metrics
   real(kind=rp), allocatable :: basis(:, :), final_state(:)
   real(kind=rp) :: objective, time_start, time_end, dt
@@ -130,16 +130,19 @@ program adaptive_sensitivity_smoke_diagnostic
   if (performance_metrics%scalar_transport_cache_hit /= 1.0_rp) &
        call neko_error('Adaptive smoke did not use the scalar transport cache')
   call density%init(n)
-  call optimizer%rom_problem%compute_sensitivity(density)
+  call gradient%init(n)
+  call optimizer%rom_problem%compute_mapped_sensitivity(design, density, gradient)
   if (.not. ieee_is_finite(objective) .or. &
        .not. all(ieee_is_finite(final_state)) .or. &
-       .not. all(ieee_is_finite(density%x))) &
+       .not. all(ieee_is_finite(density%x)) .or. &
+       .not. all(ieee_is_finite(gradient%x))) &
        call neko_error('Adaptive sensitivity smoke produced non-finite output')
   if (pe_rank == 0) write(*,'(A,I0,A,ES16.8)') &
        'Adaptive exact sensitivity smoke completed, modes=', basis_rank, &
        ', objective=', objective
 
   call density%free()
+  call gradient%free()
   deallocate(final_state, basis)
   call optimizer%free()
   call problem%free()
