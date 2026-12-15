@@ -6726,3 +6726,31 @@ with independent per-instance log values and weights.
   Poisson/curl diagnostics unchanged. The projected runtime directional test
   retains its existing initialization convergence limitation; this package
   did not attempt to alter that numerical method.
+
+
+## Clean integrated build after transformation split (Fortran source `c08ab10`)
+
+- Configured an empty CPU Release build at
+  `/tmp/neko-top-rom-final-c08ab10-clean`, using GNU 14.2, OpenMPI 5.0.9
+  wrappers, Neko 1.99.9, ADIOS2 2.11.0, JSON-Fortran 9.3.1 and parallel HDF5
+  2.0.0. The Python-only preflight change at `36bbad5` does not affect the
+  built Fortran source.
+- Built `neko-top`, `ROM_low_Re_mini`, the full
+  `ROM_rugby_ball_diagnostics` target, plus separate closure-list, memory-owner
+  and vector-potential manufactured diagnostic targets — PASS from the clean
+  configure/build.
+- Clean-built transform contract — PASS, algebraic JVP/VJP `3.4694e-18`,
+  separate-module transform `6.9389e-18`. Clean-built cache-revision — PASS.
+  Exact BDF1 adjoint finite-difference relative error `1.0598e-12`.
+- Time-varying BDF1 closure diagnostic — PASS: assembly `2.7756e-17`,
+  finite-difference `6.9215e-11`, state-dot `1.9003e-11`, Taylor remainder
+  `3.2394e-12` at the smallest step, and zero-closure trajectory error 0.
+- Test-only closure-list polymorphism — PASS. Memory closure owner — PASS,
+  fitted residual `3.88345e-16`, including no auxiliary storage without an
+  active auxiliary closure. Vector-potential manufactured diagnostic — PASS,
+  runtime reference and pullback errors both 0.0; the existing manufactured
+  Poisson/curl diagnostics are unchanged.
+- This clean CPU build and focused checks are not a successful final-source
+  MPMD run. The available Python/ADIOS/MPI combinations and the failed launcher
+  attempt are detailed above; MPMD and frozen-baseline comparisons remain
+  unverified.
