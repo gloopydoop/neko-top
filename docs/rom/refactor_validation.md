@@ -5381,3 +5381,30 @@ remains an explicit property because it is a separate forward-basis condition.
 - The Python formulation-configuration diagnostic remains unverified because
   the environment's `mpi4py` does not export `MPI` (`ImportError`); no Python
   configuration behavior was changed in this package.
+
+## Latest-source formulation cleanup MPMD execution (2026-12-15)
+
+The current executable built from source commit `7189160` completed a fresh
+0.05-second, one-inner-iteration `ROM_low_Re_mini` run on two Python plus two
+Neko CPU ranks. All four Neko ranks reported `Normal end.` and the Python
+controller received `STOP`. The existing validation policy reported a failed
+ROM candidate and retained it; MMA did not converge in its single allowed
+iteration. Thus this confirms the canonical formulation-derived branch paths
+execute through the current-source MPMD workflow, not a scientific validation
+pass or a new frozen-baseline comparison. The short CASE was copied into a new
+temporary directory, and the original output artifacts were not modified.
+
+- Run directory: `/tmp/rom_current_formulation_mpmd/`.
+- Executable SHA-256: `daf648cb3fb438ea68baea50a52471037c5e1e54bc90a6e5027eea8507975411`.
+- The output-disabled CASE produced no `optimization_data.csv`,
+  `rom_validation.csv`, or `rom_gradient_diagnostics.csv`.
+- The FOM/POD and reduced-system artifacts differ from an earlier output-
+  disabled run by expected floating-point roundoff; this is recorded as a
+  current-source workflow execution, not as an equivalence comparison.
+
+The current-source `ROM_rugby_ball_objective_weight_diagnostic` also rebuilds
+and passes. It exercises two independent viscous instances with different
+weights, masks, windows, reduced coefficients, log identities, and active
+basis-cotangent workspaces, alongside the viscous, Brinkman, and scalar
+weighted-sum cases. The diagnostic remains a manufactured reduced-objective
+test; an integrated CASE with multiple windows and masks remains open.
