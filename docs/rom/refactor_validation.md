@@ -5747,3 +5747,51 @@ changing output scheduling.
   ROM_low_Re_mini -j3` — PASS (CPU).
 - Runtime output initialization remains UNVERIFIED pending a supported MPMD
   Python runtime.
+
+## Clean-build final-current focused validation (2026-12-15)
+
+Rebuilt the integrated CPU targets from a clean build directory state and ran
+focused diagnostics against that source. This verifies adapter provenance,
+multiple objective instances, independent closure composition, transformation
+dispatch, linear-model storage, equal-space/cache ownership, and packed CPU
+assembly. The existing final architecture gaps remain open; this evidence does
+not close them by inference.
+
+- `cmake --build build --target clean` — PASS; then
+  `cmake --build build --target neko-top ROM_low_Re_mini
+  ROM_rugby_ball_diagnostics ROM_rugby_ball_reduced_system_export_diagnostic
+  -j4` — PASS (CPU).
+- Case-backed objective definition and objective weight diagnostics — PASS;
+  the FOM-to-adapter provenance map includes all initialized FOM objective
+  slots and the duplicate-objective test retains independent masks/windows.
+- `ROM_rugby_ball_objective_polymorphism_diagnostic` — PASS; two test-only
+  instances dispatch and log independently.
+- `ROM_rugby_ball_closure_list_polymorphism_diagnostic` — PASS; two linear
+  closure implementations compose explicit/implicit terms through the list.
+- `ROM_rugby_ball_basis_transform_contract_diagnostic` — PASS; algebraic
+  JVP/VJP error `3.4694e-18`, separate-module implementation error
+  `6.9389e-18`.
+- `ROM_rugby_ball_operator_cache_revision_diagnostic` — PASS; linearized
+  adjoint has no allocated quadratic storage, and equal-space/cache revision
+  checks pass.
+- `ROM_rugby_ball_overintegration_ownership_diagnostic` — PASS.
+- BDF1 time-varying closure/adjoint diagnostic — PASS; objective derivative error `6.92e-11`, state-dot error `1.90e-11`, and zero-closure trajectory/adjoint errors `0`.
+- Case-backed memory closure owner diagnostic — PASS; fit relative residual `3.88e-16`.
+- Nonorthogonal dictionary diagnostic — PASS; viscous and Brinkman cotangent finite differences, exact sensitivity, and BDF1 coordinate checks all remain within their existing tolerances.
+- `ROM_rugby_ball_cpu_assembly_regression_diagnostic` — PASS on one CPU rank
+  using the preserved temporary checkpoint CASE; max relative error
+  `3.4741e-16` against `5e-13`, including rectangular Petrov blocks.
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS for six
+  example CASEs and fixed eddy-viscosity objective inclusion.
+- Current clean-built mini executable, 2 Python + 2 Neko CPU MPMD in
+  `/tmp/rom_final_current_mpmd_20261215/` — PASS; four `Normal end.` markers,
+  one control `STOP`, four optimizer data rows. Compared to the prior passing
+  fixture, all non-timing objective/design/constraint fields differ by at most
+  `2.78e-17`. Validation was disabled in this smoke CASE. The first launch
+  failed preflight due to an incorrect Python/ADIOS2 environment; the second
+  launch with the installed Python 3.10, matching OpenMPI 5.0.9 and ADIOS2
+  libraries completed. The first launch failed runtime preflight because an incorrect `PYTHONPATH` shadowed installed packages; the later retry reused this disposable directory, so the intermediate failed-launch files are not treated as preserved evidence.
+
+The `§§6–7`, `§§16–17` and `§19` checklist items remain partial/open for the
+separate source ownership/provenance review, unexplained adaptive mapped
+sensitivity mismatch, broader numerical comparisons and final source audit.
