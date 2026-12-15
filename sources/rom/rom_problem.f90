@@ -155,11 +155,6 @@ module rom_problem
      logical :: dealias = .false.
      integer :: dealias_gl_order = 0
      logical :: forward_constrained_enriched = .false.
-     logical :: forward_galerkin = .true.
-     logical :: separate_pod = .false.
-     logical :: forward_enriched_adjoint = .false.
-     logical :: enriched_galerkin = .false.
-     logical :: uses_dual_basis = .false.
      ! Opt-in design-dependent physical velocity modes.  Reference modes are
      ! retained separately so each candidate is re-anchored to the accepted
      ! outer basis rather than compounded from the previous candidate.
@@ -438,14 +433,8 @@ contains
     this%export_reduced_system = config%enable_output .and. &
          config%export_reduced_system
     this%reduced_system_export_directory = config%reduced_system_export_directory
-    this%forward_galerkin = this%formulation == 'forward_galerkin'
-    this%separate_pod = this%formulation == 'separate_pod'
-    this%forward_enriched_adjoint = this%formulation == 'forward_enriched_adjoint'
-    this%enriched_galerkin = this%formulation == 'enriched_galerkin'
-    this%forward_constrained_enriched = this%separate_pod .or. &
-         this%forward_enriched_adjoint
-    this%uses_dual_basis = this%separate_pod .or. &
-         this%forward_enriched_adjoint .or. this%enriched_galerkin
+    this%forward_constrained_enriched = this%formulation == 'separate_pod' .or. &
+         this%formulation == 'forward_enriched_adjoint'
     this%basis_transform = trim(config%basis_transform)
     this%basis_transform_adaptive = trim(config%basis_transform) /= 'none'
     call this%basis%configure_transform(this%basis_transform)
@@ -633,7 +622,7 @@ contains
     call this%objectives%invalidate_cache()
     call this%operators%invalidate_scalar_transport_cache()
     this%simulation => simulation
-    if (this%uses_dual_basis) call neko_error( &
+    if (this%formulation /= 'forward_galerkin') call neko_error( &
          'This ROM formulation requires separate streamed forward and adjoint bases')
     if (n_modes < 1 .or. size(basis, 2) /= n_modes .or. &
          (n_fields /= 3 .and. n_fields /= 4)) then
@@ -943,7 +932,7 @@ contains
        export_context%basis_adjoint = trim(this%basis%basis_adjoint)
        export_context%trial_basis_rank = r
        export_context%test_basis_rank = r
-       if (this%uses_dual_basis) &
+       if (this%formulation /= 'forward_galerkin') &
             export_context%test_basis_rank = this%basis%test_rank()
        export_context%forward_basis_rank = this%basis%n_modes
        export_context%adjoint_basis_rank = this%basis%test_rank()
@@ -1094,14 +1083,9 @@ contains
     view%basis_n_fields = this%basis%n_fields
     view%test_basis_n_rows = this%basis%test_row_count()
     view%test_basis_n_modes = this%basis%test_rank()
-    view%uses_dual_basis = this%uses_dual_basis
     view%forward_constrained_enriched = this%forward_constrained_enriched
     view%has_scalar = this%has_scalar
     view%dealias = this%dealias
-    view%forward_galerkin = this%forward_galerkin
-    view%separate_pod = this%separate_pod
-    view%forward_enriched_adjoint = this%forward_enriched_adjoint
-    view%enriched_galerkin = this%enriched_galerkin
     view%differentiate_basis = this%differentiate_basis
     view%dealias_gl_order = this%dealias_gl_order
     view%enriched_adjoint_rank = this%basis%get_enriched_adjoint_rank()
@@ -1547,7 +1531,7 @@ contains
   subroutine rom_problem_load_local_basis(this, simulation)
     class(rom_problem_t), intent(inout) :: this
     type(simulation_t), intent(inout) :: simulation
-    if (this%uses_dual_basis) then
+    if (this%formulation /= 'forward_galerkin') then
        call rom_problem_load_local_forward_constrained_basis(this, simulation)
        call this%closures%receive_reference(simulation%state_recover, &
             simulation%current_design_iteration,this%has_scalar)
@@ -1580,8 +1564,10 @@ contains
     call this%operators%invalidate_basis_dependent_caches(.true.)
     call this%objectives%invalidate_cache()
     call rom_receive_constrained_bases(simulation%state_recover, simulation, this%basis, &
-         this%basis%basis_forward, this%basis%basis_adjoint, this%enriched_galerkin, &
-         this%forward_enriched_adjoint, this%admissibility_tolerance, this%has_scalar)
+         this%basis%basis_forward, this%basis%basis_adjoint, &
+         this%formulation == 'enriched_galerkin', &
+         this%formulation == 'forward_enriched_adjoint', &
+         this%admissibility_tolerance, this%has_scalar)
   end subroutine rom_problem_load_local_forward_constrained_basis
 
   !> Assemble mass, lift, convection and diffusion operators independent of design.
@@ -1755,7 +1741,8 @@ contains
     ! adjoint family and therefore no V^T M A diagnostic block to export.
     if (this%basis%basis_adjoint == 'forward' .or. na < 1) return
     if (this%basis%basis_adjoint == 'adjoint' .and. &
-         .not. this%forward_enriched_adjoint .and. .not. this%enriched_galerkin) then
+         this%formulation /= 'forward_enriched_adjoint' .and. &
+         this%formulation /= 'enriched_galerkin') then
        offset_a = 0
     else
        offset_a = nf

@@ -58,10 +58,8 @@ module rom_problem_export
      integer, pointer :: adjoint_family_indices(:) => null()
      integer :: basis_n_rows = 0, basis_n_modes = 0, basis_n_fields = 0
      integer :: test_basis_n_rows = 0, test_basis_n_modes = 0
-     logical :: uses_dual_basis = .false., forward_constrained_enriched = .false.
+     logical :: forward_constrained_enriched = .false.
      logical :: has_scalar = .false., dealias = .false.
-     logical :: forward_galerkin = .false., separate_pod = .false.
-     logical :: forward_enriched_adjoint = .false., enriched_galerkin = .false.
      logical :: differentiate_basis = .false.
      integer :: dealias_gl_order = 0, enriched_adjoint_rank = 0
      integer :: rank_forward = 0, rank_adjoint = 0, rank_enriched = 0
@@ -166,7 +164,7 @@ contains
     call rom_problem_write_matrix_binary_dp(trim(filename), basis64)
     filename = trim(view%reduced_system_export_directory)// &
          '/test_basis_rank'//rank_string//'.bin'
-    if (view%uses_dual_basis) then
+    if (view%formulation /= 'forward_galerkin') then
        basis64 = real(view%test_basis_modes%x, kind=dp)
     else
        basis64 = real(view%basis_modes%x, kind=dp)
@@ -257,7 +255,7 @@ contains
     r = view%mass%get_nrows()
     trial_rank = view%basis_n_modes
     test_rank = trial_rank
-    if (view%uses_dual_basis) &
+    if (view%formulation /= 'forward_galerkin') &
          test_rank = view%test_basis_n_modes
 
     filename = trim(view%reduced_system_export_directory)//'/H.csv'
@@ -354,7 +352,7 @@ contains
     ! metadata records the shape and layout for numpy.reshape(order='F').
     filename = trim(view%reduced_system_export_directory)//'/trial_basis.bin'
     call rom_problem_write_matrix_binary(trim(filename), view%basis_modes%x)
-    if (view%uses_dual_basis) then
+    if (view%formulation /= 'forward_galerkin') then
        filename = trim(view%reduced_system_export_directory)//'/test_basis.bin'
        call rom_problem_write_matrix_binary(trim(filename), view%test_basis_modes%x)
     end if
@@ -475,13 +473,17 @@ contains
          view%basis_transform_tau, ','
     logical_string = rom_problem_json_logical(view%forward_constrained_enriched)
     write(unit, '(A,A,A)') '  "forward_constrained_enriched": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(view%forward_galerkin)
+    logical_string = rom_problem_json_logical( &
+         view%formulation == 'forward_galerkin')
     write(unit, '(A,A,A)') '  "forward_galerkin": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(view%separate_pod)
+    logical_string = rom_problem_json_logical( &
+         view%formulation == 'separate_pod')
     write(unit, '(A,A,A)') '  "separate_pod": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(view%forward_enriched_adjoint)
+    logical_string = rom_problem_json_logical( &
+         view%formulation == 'forward_enriched_adjoint')
     write(unit, '(A,A,A)') '  "forward_enriched_adjoint": ', trim(logical_string), ','
-    logical_string = rom_problem_json_logical(view%enriched_galerkin)
+    logical_string = rom_problem_json_logical( &
+         view%formulation == 'enriched_galerkin')
     write(unit, '(A,A,A)') '  "enriched_galerkin": ', trim(logical_string), ','
     logical_string = rom_problem_json_logical(view%has_scalar)
     write(unit, '(A,A,A)') '  "has_scalar": ', trim(logical_string), ','
@@ -545,7 +547,7 @@ contains
     write(unit, '(A)') '    "b": "b.csv", "linear_explicit": "linear_explicit.csv",'
     write(unit, '(A)') '    "linear_implicit": "linear_implicit.csv", "Q": "Q.csv",'
     write(unit, '(A)') '    "a0": "a0.csv", "trial_basis": "trial_basis.bin",'
-    if (view%uses_dual_basis) then
+    if (view%formulation /= 'forward_galerkin') then
        write(unit, '(A)') '    "test_basis": "test_basis.bin",'
     end if
     write(unit, '(A)') '    "weights": "weights.bin", "lift_velocity": "lift_velocity.bin",'

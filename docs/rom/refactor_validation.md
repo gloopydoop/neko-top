@@ -5363,3 +5363,21 @@ configuration resolution or sensitivity selection.
   pairing check passed. The adaptive and vector-potential diagnostics compiled
   in the aggregate target; their required basis fixtures are not present for
   runtime checks.
+
+## Formulation-derived state cleanup (2026-12-15)
+
+Removed stored `forward_galerkin`, `separate_pod`, `forward_enriched_adjoint`,
+`enriched_galerkin`, and `uses_dual_basis` flags from the ROM problem and
+reduced-system export view. Branches and exported metadata now derive these
+properties from the resolved `formulation` string; constrained enrichment
+remains an explicit property because it is a separate forward-basis condition.
+
+- `cmake --build build --target ROM_low_Re_mini ROM_rugby_ball_diagnostics
+  ROM_rugby_ball_reduced_system_export_diagnostic -j2` — PASS (CPU).
+- `OMP_NUM_THREADS=1
+  ./build/tests/rom_rugby_ball/ROM_rugby_ball_reduced_system_export_diagnostic
+  /tmp/rom_reduced_export_flag_check` — PASS. Exported system and trajectory
+  checks completed; final state was `[1.56812111e-1, -2.29023982e-1]`.
+- The Python formulation-configuration diagnostic remains unverified because
+  the environment's `mpi4py` does not export `MPI` (`ImportError`); no Python
+  configuration behavior was changed in this package.
