@@ -5042,3 +5042,27 @@ this extraction does not alter it.
   streamed POD sensitivity; this is not used as a frozen-reference claim. The
   established frozen-source comparison above remains the controlled numerical
   comparison. No tolerance or reference was changed.
+
+## Final-source CPU frozen comparison after optimizer extraction (2026-12-15)
+
+The rebuilt executable at `6ed4686` was run with the canonical 0.05-second
+mini CASE using 2 Python + 2 Neko ranks. The frozen executable at
+`ca42fea14a1d79455ecf469fd4e4c3b0f3e1776e` has five inner iterations while
+this focused candidate run has one; the shared reference and first MMA update
+records were compared. The full CASE and environment are preserved under
+`/tmp/rom_full_order_helper_mpmd_one/`; the frozen outputs are under
+`/tmp/rom_frozen_compare_final_20261214/`.
+
+- Both runs have identical full-order reference objective and individual
+  objective values. The ROM reference total differs by `1.86e-11`; the first
+  candidate total differs by `5.33e-12`. Maximum raw objective component
+  differences are `3.91e-14` for the ROM reference and `6.80e-14` for the first
+  candidate. The constraint value matches exactly. Timing fields were excluded.
+- The current run completed with four Neko `Normal end.` markers. Its final
+  one-iteration candidate fails the configured short-case validation policy
+  but is retained as required; that independent acceptance observation is
+  recorded in the optimizer extraction section above.
+
+This supports source-frozen parity for the common reference and first update
+on this short engineering fixture. It does not cover later MMA iterations or
+broader scientific admissibility.

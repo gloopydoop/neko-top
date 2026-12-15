@@ -13,7 +13,7 @@ Authoritative requirements: [`FINAL_ARCHITECTURAL_REFACTOR.md`](FINAL_ARCHITECTU
 | §§9–10 | PARTIAL | Objective and residual sensitivities are separated; design-only constraints use Neko-TOP machinery. Adaptive cotangent failure and optimizer-level mapped-constraint validation remain open. |
 | §§11–13 | PARTIAL | Canonical configuration defects are addressed; output/logging is component-driven and optimizer logs use the problem facade. Reference and candidate ROM evaluation share one routine, and candidate FOM validation is isolated as one workflow operation; `rom_optimizer_step` remains large and public problem state remains broad. |
 | §14 | PARTIAL | CPU rank-local assembly checks pass; device backend local/global contraction semantics lack a verified uniform local pair kernel. GPU/HIP/OpenCL execution is unverified. |
-| §§16–17 | PARTIAL | CPU clean/incremental builds, focused diagnostics and MPMD runs pass on stated fixtures. Final-source frozen comparison after latest edits, broader scientific equivalence and GPU execution remain open. |
+| §§16–17 | PARTIAL | The final-source CPU MPMD frozen comparison now passes for the common reference and first-candidate records. Broader scientific equivalence and GPU/HIP/OpenCL execution remain open. |
 | §19 | OPEN | Answer the design-review questions against final source with exact references, evidence and limitations. |
 
 
@@ -25,9 +25,9 @@ commands, numerical results, failed attempts, and limitations remain in
 [`refactor_validation.md`](refactor_validation.md); architectural choices are
 in [`.agents/DECISIONS.md`](../../.agents/DECISIONS.md).
 
-Latest commits on `ROM_REFACTOR_LUNA` include `78917b1` (shared optimizer
-candidate evaluation), `2730ba9` (objective logging through the `rom_problem_t`
-facade), and `240267c` (concise checklist consolidation).
+Latest commits on `ROM_REFACTOR_LUNA` include `6ed4686` (candidate FOM
+validation workflow), `78917b1` (shared optimizer candidate evaluation), and
+`2730ba9` (objective logging through the `rom_problem_t` facade).
 The working tree contains only pre-existing unrelated untracked user assets.
 
 ## Next implementation focus
