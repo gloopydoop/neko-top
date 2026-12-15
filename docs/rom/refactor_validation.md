@@ -14,6 +14,14 @@ field changed; downstream code can no longer mutate this operational state.
 This narrows the public state surface but does not privatize the remaining ROM
 configuration, workspace, and component members.
 
+Also made the internal `rom_ready`, `objectives_ready`, and `backward_ready`
+state flags private. The isolated objective diagnostic intentionally retains
+access to `forward_ready` as a test seam because it constructs functional
+accumulators without a full reduced forward solve.
+
+- `cmake --build build --target ROM_rugby_ball_objective_weight_diagnostic neko-top -j3` — PASS.
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_objective_weight_diagnostic` — PASS; objective accumulation and time-window checks unchanged.
+
 ## Filtered FOM objective continuation alignment (2026-12-15)
 
 `rom_objective_list_sync_weights` now advances through the authoritative FOM

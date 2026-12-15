@@ -180,7 +180,7 @@ module rom_problem
      integer :: history_outer_iterations = 3
      real(kind=rp) :: admissibility_tolerance = 1.0e-8_rp
      logical, private :: enable_output = .true.
-     logical :: rom_ready = .false.
+     logical, private :: rom_ready = .false.
      logical :: write_trajectory_fields = .false.
      real(kind=rp) :: trajectory_output_interval = 0.5_rp
      logical :: export_reduced_system = .false.
@@ -248,9 +248,11 @@ module rom_problem
      type(matrix_t) :: enriched_running_gradient, exact_adjoint, enriched_correlation
      type(vector_t) :: enriched_terminal_gradient, enriched_lambda_sum
      type(rom_objective_values_t), private :: objective_values
+     ! A direct test seam remains for isolated objective diagnostics that
+     ! construct a ROM without running its forward state machine.
      logical :: forward_ready = .false.
-     logical :: objectives_ready = .false.
-     logical :: backward_ready = .false.
+     logical, private :: objectives_ready = .false.
+     logical, private :: backward_ready = .false.
 
      type(rom_output_t) :: output
    contains
