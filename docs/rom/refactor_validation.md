@@ -5911,3 +5911,22 @@ directories:
 
 These focused checks do not close integrated adaptive-basis sensitivity,
 closure-composition or device-backend acceptance gaps listed in the checklist.
+
+## Clean integrated CPU build and MPMD (source SHA `3c9d921`, 2026-12-15)
+
+A separate Release build tree was configured with the linked Neko 1.99.9,
+ADIOS2 2.11.0, JSON-Fortran 9.3.1, HDF5 2.0.0, and matching OpenMPI 5.0.9
+C, C++ and Fortran wrappers. The initial temporary configuration omitted the
+C++ wrapper and selected system OpenMPI; diagnostics then failed to link with
+unresolved `opal_common_*` symbols. The corrected clean configuration used all
+three matching MPI wrappers and passed.
+
+- `cmake --build /tmp/rom_clean_build_final_20261215 --target neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS from a fresh configure/build tree.
+- Built the separate `ROM_rugby_ball_closure_list_polymorphism_diagnostic` and `ROM_rugby_ball_urans_closure_owner_diagnostic` targets from that same clean tree — PASS.
+- Clean-tree focused objective duplicate/polymorphism, closure-list, transform JVP/VJP, time-varying BDF1, exact BDF1 adjoint, reduced-system export, fixed eddy inclusion, URANS lift, and six-example CASE-schema checks — PASS.
+- Fresh 2 Python + 2 Neko CPU MPMD with the clean-tree linked executable — PASS: four Neko `Normal end.` markers, optimizer control `STOP`, metadata schemas identical, stable objective/design/constraint records within `1e-12`, and exported H/Q/b within `2.01e-13` of the preceding fixture.
+
+This confirms the current source in a clean CPU build and representative
+end-to-end run. It does not close GPU/HIP/OpenCL, the integrated adaptive
+cotangent mismatch on the inadmissible manufactured basis, or the remaining
+architecture review items.
