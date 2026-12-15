@@ -903,51 +903,16 @@ contains
     this%max_design_change = global_max
     this%norm2_design_change = global_norm
 
-    timer_start = real(MPI_WTIME(), rp)
-    call simulation%set_design_iteration(iter)
-    call problem%compute(design, simulation)
-    call problem%get_objective_value(actual_objective)
-    allocate(actual_constraints(m))
-    call problem%get_constraint_values(fval)
-    call fval%copy_from(DEVICE_TO_HOST, sync = .true.)
-    actual_constraints = fval%x
-    ! Compute the full-order sensitivity before deciding whether the ROM
-    ! candidate is trustworthy.  Use the same constant-average SEM weighting
-    ! as the production mma_optimizer; otherwise the validation would compare
-    ! the ROM's production convention against a different full-order gradient.
-    if (this%enable_output) call simulation%write_forward(iter)
-    call problem%compute_sensitivity(design, simulation)
-    ! Keep the standard outer-loop physical outputs alongside the ROM fields.
-    ! This writes the full-order state already computed for validation; it does
-    ! not trigger another forward or adjoint lifecycle.
-    if (this%enable_output) call simulation%write_adjoint(iter)
-    select type (des => design)
-    type is (brinkman_design_t)
-       if (audit_active) then
-          call des%get_sensitivity(fom_candidate_raw)
-          call vector_copy(fom_candidate_gradient, fom_candidate_raw)
-          call problem%get_constraint_sensitivities(fom_candidate_constraint_raw)
-          call matrix_copy(fom_candidate_constraint_gradient, fom_candidate_constraint_raw)
-       end if
-       call des%get_sensitivity(df0dx)
-       call des%project_sensitivity(df0dx)
-       call problem%get_constraint_sensitivities(dfdx)
-       call des%project_sensitivity(dfdx)
-       if (audit_active) then
-          call vector_copy(fom_candidate_gradient, df0dx)
-          call matrix_copy(fom_candidate_constraint_gradient, dfdx)
-       end if
-    class default
-       call problem%get_objective_sensitivities(df0dx)
-       call problem%get_constraint_sensitivities(dfdx)
-       if (audit_active) then
-          call vector_copy(fom_candidate_raw, df0dx)
-          call vector_copy(fom_candidate_gradient, df0dx)
-          call matrix_copy(fom_candidate_constraint_raw, dfdx)
-          call matrix_copy(fom_candidate_constraint_gradient, dfdx)
-       end if
-    end select
-    this%full_order_seconds = real(MPI_WTIME(), rp) - timer_start
+    if (audit_active) then
+       call rom_optimizer_evaluate_full_order_candidate(this,problem,design, &
+            simulation,iter,m,.true.,fval,df0dx,dfdx,actual_objective, &
+            actual_constraints,fom_candidate_raw,fom_candidate_gradient, &
+            fom_candidate_constraint_raw,fom_candidate_constraint_gradient)
+    else
+       call rom_optimizer_evaluate_full_order_candidate(this,problem,design, &
+            simulation,iter,m,.false.,fval,df0dx,dfdx,actual_objective, &
+            actual_constraints)
+    end if
     if (rom_policy%forward_constrained_enriched .and. exact_diagnostic_active) then
        exact_gradient_error = vector_glsubnorm(df0dx, exact_gradient) / &
             max(1.0_rp, sqrt(vector_glsc2(df0dx, df0dx)))
@@ -1118,6 +1083,81 @@ contains
     call rom_optimizer_check_finite_matrix( &
          trim(label)//' constraint sensitivity',constraint_gradient%x)
   end subroutine rom_optimizer_evaluate_rom_state
+
+  !> Evaluate the full-order candidate used by the outer validation policy.
+  !! This operation owns the complete FOM forward/adjoint/sensitivity cycle,
+  !! including design projection and optional audit captures.
+  subroutine rom_optimizer_evaluate_full_order_candidate(this,problem,design, &
+       simulation,iteration,n_constraints,audit_active,constraints,objective_gradient, &
+       constraint_gradient,objective,constraint_values,audit_raw_gradient, &
+       audit_gradient,audit_raw_constraint_gradient,audit_constraint_gradient)
+    class(rom_optimizer_t), intent(inout) :: this
+    class(problem_t), intent(inout) :: problem
+    class(design_t), intent(inout) :: design
+    type(simulation_t), intent(inout) :: simulation
+    integer, intent(in) :: iteration,n_constraints
+    logical, intent(in) :: audit_active
+    type(vector_t), intent(inout) :: constraints,objective_gradient
+    type(matrix_t), intent(inout) :: constraint_gradient
+    real(kind=rp), intent(out) :: objective
+    real(kind=rp), allocatable, intent(out) :: constraint_values(:)
+    type(vector_t), optional, intent(inout) :: audit_raw_gradient,audit_gradient
+    type(matrix_t), optional, intent(inout) :: audit_raw_constraint_gradient
+    type(matrix_t), optional, intent(inout) :: audit_constraint_gradient
+    real(kind=rp) :: started
+
+    started = real(MPI_WTIME(),rp)
+    call simulation%set_design_iteration(iteration)
+    call problem%compute(design,simulation)
+    call problem%get_objective_value(objective)
+    call problem%get_constraint_values(constraints)
+    call constraints%copy_from(DEVICE_TO_HOST,sync=.true.)
+    allocate(constraint_values(n_constraints))
+    constraint_values = constraints%x
+
+    ! Match mma_optimizer's constant-average SEM weighting for the FOM
+    ! gradient used to validate the ROM candidate.
+    if (this%enable_output) call simulation%write_forward(iteration)
+    call problem%compute_sensitivity(design,simulation)
+    if (this%enable_output) call simulation%write_adjoint(iteration)
+    select type (des => design)
+    type is (brinkman_design_t)
+       if (audit_active) then
+          if (.not. present(audit_raw_gradient) .or. &
+              .not. present(audit_gradient) .or. &
+              .not. present(audit_raw_constraint_gradient) .or. &
+              .not. present(audit_constraint_gradient)) &
+               call neko_error('missing FOM candidate audit workspaces')
+          call des%get_sensitivity(audit_raw_gradient)
+          call vector_copy(audit_gradient,audit_raw_gradient)
+          call problem%get_constraint_sensitivities(audit_raw_constraint_gradient)
+          call matrix_copy(audit_constraint_gradient,audit_raw_constraint_gradient)
+       end if
+       call des%get_sensitivity(objective_gradient)
+       call des%project_sensitivity(objective_gradient)
+       call problem%get_constraint_sensitivities(constraint_gradient)
+       call des%project_sensitivity(constraint_gradient)
+       if (audit_active) then
+          call vector_copy(audit_gradient,objective_gradient)
+          call matrix_copy(audit_constraint_gradient,constraint_gradient)
+       end if
+    class default
+       call problem%get_objective_sensitivities(objective_gradient)
+       call problem%get_constraint_sensitivities(constraint_gradient)
+       if (audit_active) then
+          if (.not. present(audit_raw_gradient) .or. &
+              .not. present(audit_gradient) .or. &
+              .not. present(audit_raw_constraint_gradient) .or. &
+              .not. present(audit_constraint_gradient)) &
+               call neko_error('missing FOM candidate audit workspaces')
+          call vector_copy(audit_raw_gradient,objective_gradient)
+          call vector_copy(audit_gradient,objective_gradient)
+          call matrix_copy(audit_raw_constraint_gradient,constraint_gradient)
+          call matrix_copy(audit_constraint_gradient,constraint_gradient)
+       end if
+    end select
+    this%full_order_seconds = real(MPI_WTIME(),rp)-started
+  end subroutine rom_optimizer_evaluate_full_order_candidate
 
 
   !> Check that the current full-order constraints are feasible.

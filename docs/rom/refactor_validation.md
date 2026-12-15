@@ -5016,3 +5016,29 @@ validation was disabled for this workflow smoke.
 An exploratory CSV comparison against the earlier independent short logger
 run differed by at most `2.09e-8` in non-timing objective values; this
 cross-run observation is not used as a tolerance or equivalence claim.
+
+## ROM optimizer candidate-evaluation extraction (2026-12-15)
+
+`rom_optimizer_step` now delegates the full-order candidate validation cycle to
+`rom_optimizer_evaluate_full_order_candidate`: FOM forward solve, objective and
+constraint collection, FOM adjoint/sensitivity, design projection, output, and
+optional audit captures. The optimizer still owns the MMA/acceptance policy;
+this extraction does not alter it.
+
+- `cmake --build build --target neko-top ROM_low_Re_mini -j4` — PASS (CPU).
+- A one-inner-iteration, 0.05-second canonical mini CASE ran through the
+  existing 2 Python + 2 Neko CPU MPMD launcher with the rebuilt executable —
+  PASS, four Neko `Normal end.` markers and control `STOP`; isolated output is
+  `/tmp/rom_full_order_helper_mpmd_one/`.
+- The full-order validation row reports objective error `2.1587816e-2`,
+  objective-gradient error `1.4070887e-1`, zero constraint error, and
+  `validation_passed=F`, `candidate_kept=T`. The retained candidate is the
+  specified behavior when the optional validation policy fails; this run
+  verifies that the extraction retains the existing policy, not scientific
+  validation of this short E:E fixture.
+- An earlier same-source short MPMD run with five inner iterations completed
+  before the final optional audit-argument call cleanup. Its objective values
+  differ from the preserved current-source run at the 1e-6 to 1e-5 scale due
+  streamed POD sensitivity; this is not used as a frozen-reference claim. The
+  established frozen-source comparison above remains the controlled numerical
+  comparison. No tolerance or reference was changed.
