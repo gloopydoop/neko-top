@@ -6194,3 +6194,12 @@ The first long production-window (15-second) MPMD attempt was stopped at 5.6%
 because it would have taken substantially longer than the short representative
 case; it is not counted as a run. A separate short run with the serial-HDF5
 binary is also not counted. GPU/HIP/OpenCL execution remains unverified.
+
+A fresh one-/two-rank `ROM_rugby_ball_cpu_assembly_regression_diagnostic`
+rerun was attempted from this build. The initial concurrent invocations shared
+a CASE directory and were stopped. A subsequent isolated one-rank invocation
+completed Neko initialization but remained blocked without new log output for
+2:38; it was stopped before the two-rank rerun. These attempts are not counted
+as passes or failures. The earlier recorded one-/two-rank CPU assembly
+comparisons remain the available evidence; this rerun did not clarify the
+device-local versus device-global contraction limitation.
