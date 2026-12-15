@@ -156,8 +156,7 @@ It scans the canonical `optimization.solver.rom.closures` list for an active
 The closure-owner diagnostic now exercises this configuration-derived path.
 
 - `cmake --build build --target ROM_rugby_ball_urans_closure_owner_diagnostic -j2` — exit 0.
-- The case-backed diagnostic was not successfully run in this shell context;
-  validation remains UNVERIFIED pending the established case harness.
+- Ran the case-backed diagnostic from `/tmp/rom_config_closure_20261215` with a copied `box.nmsh` — PASS; fixed eddy `include_in_objective` true/false and canonical URANS lift validation passed (full-stress and projected operator errors `0.0`).
 
 ## Transformation-owned velocity operations (2026-12-14)
 
@@ -5889,3 +5888,26 @@ BDF1/adjoint support.
 
 - `cmake --build build --target ROM_rugby_ball_closure_list_polymorphism_diagnostic ROM_rugby_ball_diagnostics -j4` — PASS.
 - `OMP_NUM_THREADS=1 build/tests/rom_rugby_ball/ROM_rugby_ball_closure_list_polymorphism_diagnostic examples/ROM_low_Re_mini/ROM_low_Re_mini.case` — PASS, including composition of an objective-capable and independent linear closure, rejection of duplicate objective capability, and ignoring inactive instances.
+
+
+## Current focused functional acceptance rerun (2026-12-15)
+
+Against the current integrated source after the exporter and closure capability
+changes, the existing focused suite passed in isolated `/tmp` working
+directories:
+
+- Objective weight/duplicate instance diagnostic — PASS; raw viscous, Brinkman
+  and scalar values reported, including independent duplicate masks/windows.
+- Test-only polymorphic objective — PASS.
+- Test-only closure-list polymorphism — PASS.
+- Basis transformation JVP/VJP contract — PASS (`3.47e-18`; separate-module
+  transform pairing `6.94e-18`).
+- Time-varying closure BDF1 — PASS (Taylor error `3.24e-12`; zero-closure max
+  error `0`).
+- Reduced BDF1 adjoint finite-difference — PASS (relative error `1.06e-12`).
+- Canonical schema diagnostic — PASS for six examples.
+- URANS closure-owner configuration and lift diagnostic — PASS when run with
+  the case mesh copied into its temporary working directory.
+
+These focused checks do not close integrated adaptive-basis sensitivity,
+closure-composition or device-backend acceptance gaps listed in the checklist.
