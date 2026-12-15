@@ -5205,3 +5205,24 @@ The earlier attempt passing `trial_basis.bin` as the diagnostic's FOM mode
 file failed on the unsupported `.bin` format and is excluded. No valid
 admissible FOM `.fld` basis was present in the temporary fixtures, so isolating
 the exact cotangent source on an accepted basis remains open.
+
+## Independent viscous and Brinkman objective mode-cotangent finite differences
+
+Extended the existing nonorthogonal dictionary diagnostic with independent
+directional checks of the active viscous and Brinkman objective adapters. The
+test perturbs the corresponding physical mode gradients or values directly,
+evaluates the normalized masked quadratic objective at both perturbations,
+and pairs the finite difference against the adapter's basis cotangent using
+the spatial weights. The local two-point fixture is explicitly sized and
+avoids invoking the full ROM residual or experimental algebraic transform.
+
+- `cmake --build build --target ROM_rugby_ball_nonorthogonal_dictionary_diagnostic -j4`
+  — PASS (CPU).
+- `OMP_NUM_THREADS=1 ./build/tests/rom_rugby_ball/ROM_rugby_ball_nonorthogonal_dictionary_diagnostic`
+  — PASS. Viscous cotangent/FD: `8.4240000000000013` /
+  `8.4240000006730043`; Brinkman cotangent/FD: `1.0502800000000001` /
+  `1.0502800001921386`. Existing nonorthogonal trajectory, objective,
+  exact-sensitivity, and BDF1 coordinate-FD errors remain `1.1102e-16`,
+  `1.7347e-18`, `1.0842e-19`, and `3.0570e-13`.
+- This validates each objective's isolated basis cotangent. It does not repair
+  or pass the failed integrated adaptive design derivative documented above.

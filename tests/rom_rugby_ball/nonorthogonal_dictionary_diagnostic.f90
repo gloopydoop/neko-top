@@ -157,6 +157,7 @@ program rom_nonorthogonal_dictionary_diagnostic
 contains
 
   subroutine check_quadratic_mode_cotangents()
+    integer, parameter :: n_local = 2
     type(rom_basis_t) :: basis
     type(rom_lift_t) :: lift
     type(rom_adaptive_bdf1_moments_t) :: moments
@@ -165,43 +166,51 @@ contains
     type(objective_rom_definition_t) :: objective_definition
     type(matrix_t) :: viscous_states, brinkman_states
     type(vector_t) :: values(3,1), gradients(3,1,3), product, product_two
+    type(vector_t) :: viscous_only_values(3,1), viscous_only_gradients(3,1,3)
+    type(vector_t) :: brinkman_only_values(3,1)
     type(vector_t) :: initial_homogeneous(3), initial_state, initial_cotangent
     type(vector_t) :: chi, viscous_mask, brinkman_mask
-    real(kind=rp) :: expected_values(3,n), expected_gradients(3,3,n)
+    real(kind=rp) :: expected_values(3,n_local), expected_gradients(3,3,n_local)
     real(kind=rp) :: viscous_first(1), viscous_second(1,1)
     real(kind=rp) :: brinkman_first(1), brinkman_second(1,1)
+    real(kind=rp) :: direction_mode_gradient(3,3,n_local), spatial_weights(n_local)
+    real(kind=rp) :: direction_mode_value(3,n_local)
+    real(kind=rp) :: cotangent_pairing, objective_plus, objective_minus
+    real(kind=rp) :: brinkman_pairing, brinkman_plus, brinkman_minus
+    real(kind=rp) :: viscous_fd, brinkman_fd
+    real(kind=rp) :: epsilon_fd, perturbed_gradient_plus, perturbed_gradient_minus
     real(kind=rp), parameter :: local_dt = 0.25_rp, scalar_weight = 1.7_rp
     integer :: c, d, p
 
     allocate(basis%velocity_modes(3,1),basis%velocity_gradients(3,1,3), &
          basis%scalar_modes(1),basis%scalar_gradients(1,3))
     do c = 1,3
-       call basis%velocity_modes(c,1)%init(n)
+       call basis%velocity_modes(c,1)%init(n_local)
        basis%velocity_modes(c,1)%x = real(c,rp)*[1.0_rp,0.5_rp]
-       call values(c,1)%init(n); values(c,1)%x = 0.0_rp
+       call values(c,1)%init(n_local); values(c,1)%x = 0.0_rp
        do d = 1,3
-          call basis%velocity_gradients(c,1,d)%init(n)
+          call basis%velocity_gradients(c,1,d)%init(n_local)
           basis%velocity_gradients(c,1,d)%x = real(c+d,rp)*[0.4_rp,0.8_rp]
-          call gradients(c,1,d)%init(n); gradients(c,1,d)%x = 0.0_rp
-          call lift%scalar_gradient_vectors(d)%init(n)
-          call lift%gradient_vectors(c,d)%init(n)
+          call gradients(c,1,d)%init(n_local); gradients(c,1,d)%x = 0.0_rp
+          call lift%scalar_gradient_vectors(d)%init(n_local)
+          call lift%gradient_vectors(c,d)%init(n_local)
           lift%gradient_vectors(c,d)%x = real(c+d,rp)*[0.15_rp,0.35_rp]
        end do
     end do
-    call basis%scalar_modes(1)%init(n)
+    call basis%scalar_modes(1)%init(n_local)
     basis%scalar_modes(1)%x = [0.3_rp,0.7_rp]
     do d = 1,3
-       call basis%scalar_gradients(1,d)%init(n)
+       call basis%scalar_gradients(1,d)%init(n_local)
        basis%scalar_gradients(1,d)%x = real(d,rp)*[0.2_rp,0.6_rp]
        lift%scalar_gradient_vectors(d)%x = real(d,rp)*[0.5_rp,0.25_rp]
-       call initial_homogeneous(d)%init(n)
+       call initial_homogeneous(d)%init(n_local)
        initial_homogeneous(d)%x = real(d,rp)*[0.3_rp,0.9_rp]
-       call lift%velocity_vectors(d)%init(n)
+       call lift%velocity_vectors(d)%init(n_local)
        lift%velocity_vectors(d)%x = real(d,rp)*[0.4_rp,0.2_rp]
     end do
-    call chi%init(n); chi%x = [0.8_rp,0.6_rp]
-    call viscous_mask%init(n); viscous_mask%x = [1.0_rp,0.5_rp]
-    call brinkman_mask%init(n); brinkman_mask%x = [0.25_rp,1.0_rp]
+    call chi%init(n_local); chi%x = [0.8_rp,0.6_rp]
+    call viscous_mask%init(n_local); viscous_mask%x = [1.0_rp,0.5_rp]
+    call brinkman_mask%init(n_local); brinkman_mask%x = [0.25_rp,1.0_rp]
     call initial_state%init(1); initial_state%x(1) = 0.7_rp
     call initial_cotangent%init(1); initial_cotangent%x(1) = 0.8_rp
     allocate(moments%quadratic(1,1,1),moments%old_state(1,1), &
@@ -235,13 +244,109 @@ contains
          viscous_states,0.0_rp,1.0_rp,2,1.0_rp)
     call brinkman_objective%prepare_basis_cotangents( &
          brinkman_states,0.0_rp,1.0_rp,2,1.0_rp)
-    call product%init(n); call product_two%init(n)
+    call product%init(n_local); call product_two%init(n_local)
+    spatial_weights = [0.5_rp,1.0_rp]
+    epsilon_fd = 1.0e-6_rp
+    direction_mode_gradient = 0.0_rp
+    do c = 1,3
+       do p = 1,n_local
+          direction_mode_value(c,p) = 0.11_rp*real(2*c+p,rp)
+       end do
+       do d = 1,3
+          do p = 1,n_local
+             direction_mode_gradient(c,d,p) = 0.13_rp*real(c+2*d+p,rp)
+          end do
+          call viscous_only_values(c,1)%init(n_local)
+          viscous_only_values(c,1)%x = 0.0_rp
+          call viscous_only_gradients(c,1,d)%init(n_local)
+          viscous_only_gradients(c,1,d)%x = 0.0_rp
+       end do
+    end do
+    call viscous_objective%accumulate_basis_cotangent(basis,lift,chi, &
+         viscous_only_values,viscous_only_gradients,product,product_two)
+    cotangent_pairing = 0.0_rp
+    do c = 1,3
+       do d = 1,3
+          do p = 1,n_local
+             cotangent_pairing = cotangent_pairing + spatial_weights(p)* &
+                  viscous_only_gradients(c,1,d)%x(p)*direction_mode_gradient(c,d,p)
+          end do
+       end do
+    end do
+    objective_plus = 0.0_rp; objective_minus = 0.0_rp
+    do p = 1,2
+       do c = 1,3
+          do d = 1,3
+             do k = 1,n_local
+                perturbed_gradient_plus = lift%gradient_vectors(c,d)%x(k) + &
+                     (basis%velocity_gradients(c,1,d)%x(k) + &
+                     epsilon_fd*direction_mode_gradient(c,d,k))* &
+                     viscous_states%x(1,p+1)
+                perturbed_gradient_minus = lift%gradient_vectors(c,d)%x(k) + &
+                     (basis%velocity_gradients(c,1,d)%x(k) - &
+                     epsilon_fd*direction_mode_gradient(c,d,k))* &
+                     viscous_states%x(1,p+1)
+                objective_plus = objective_plus + 0.5_rp*spatial_weights(k)* &
+                     viscous_mask%x(k)*perturbed_gradient_plus**2
+                objective_minus = objective_minus + 0.5_rp*spatial_weights(k)* &
+                     viscous_mask%x(k)*perturbed_gradient_minus**2
+             end do
+          end do
+       end do
+    end do
+    ! dt/window normalization and objective weight are one here: dt=1,
+    ! window measure=2, weight=2. Check the adapter's basis cotangent against
+    ! a direct perturbation of its physical gradient argument.
+    viscous_fd = (objective_plus-objective_minus)/(2.0_rp*epsilon_fd)
+    write(*,'(A,2ES24.16)') 'viscous objective mode cotangent / FD = ', &
+         cotangent_pairing,viscous_fd
+    if (abs(viscous_fd - &
+         cotangent_pairing) > 2.0e-8_rp*max(1.0_rp,abs(cotangent_pairing))) &
+         call neko_error('viscous objective basis cotangent failed directional FD')
+    do c = 1,3
+       call brinkman_only_values(c,1)%init(n_local)
+       brinkman_only_values(c,1)%x = 0.0_rp
+    end do
+    call brinkman_objective%accumulate_basis_cotangent(basis,lift,chi, &
+         brinkman_only_values,viscous_only_gradients,product,product_two)
+    brinkman_pairing = 0.0_rp
+    do c = 1,3
+       do p = 1,n_local
+          brinkman_pairing = brinkman_pairing + spatial_weights(p)* &
+               brinkman_only_values(c,1)%x(p)*direction_mode_value(c,p)
+       end do
+    end do
+    brinkman_plus = 0.0_rp; brinkman_minus = 0.0_rp
+    do p = 1,2
+       do c = 1,3
+          do k = 1,n_local
+             perturbed_gradient_plus = lift%velocity_vectors(c)%x(k) + &
+                  (basis%velocity_modes(c,1)%x(k) + &
+                  epsilon_fd*direction_mode_value(c,k))* &
+                  brinkman_states%x(1,p+1)
+             perturbed_gradient_minus = lift%velocity_vectors(c)%x(k) + &
+                  (basis%velocity_modes(c,1)%x(k) - &
+                  epsilon_fd*direction_mode_value(c,k))* &
+                  brinkman_states%x(1,p+1)
+             brinkman_plus = brinkman_plus + 0.5_rp*spatial_weights(k)* &
+                  brinkman_mask%x(k)*chi%x(k)*perturbed_gradient_plus**2
+             brinkman_minus = brinkman_minus + 0.5_rp*spatial_weights(k)* &
+                  brinkman_mask%x(k)*chi%x(k)*perturbed_gradient_minus**2
+          end do
+       end do
+    end do
+    brinkman_fd = (brinkman_plus-brinkman_minus)/(2.0_rp*epsilon_fd)
+    write(*,'(A,2ES24.16)') 'Brinkman objective mode cotangent / FD = ', &
+         brinkman_pairing,brinkman_fd
+    if (abs(brinkman_fd - &
+         brinkman_pairing) > 2.0e-8_rp*max(1.0_rp,abs(brinkman_pairing))) &
+         call neko_error('Brinkman objective basis cotangent failed directional FD')
     call rom_sensitivity_accumulate_bdf1_velocity_quadratic_cotangents( &
          basis,moments,local_dt,values,gradients,product)
     expected_values = 0.0_rp; expected_gradients = 0.0_rp
     do c = 1,3
        do d = 1,3
-          do p = 1,n
+          do p = 1,n_local
              expected_values(c,p) = expected_values(c,p)-local_dt*2.0_rp* &
                   basis%velocity_modes(d,1)%x(p)*basis%velocity_gradients(c,1,d)%x(p)
              expected_values(d,p) = expected_values(d,p)-local_dt*2.0_rp* &
@@ -254,7 +359,7 @@ contains
     call rom_sensitivity_accumulate_bdf1_scalar_advection_cotangents( &
          basis,lift,moments,local_dt,scalar_weight,values,product)
     do d = 1,3
-       do p = 1,n
+       do p = 1,n_local
           expected_values(d,p) = expected_values(d,p)-local_dt*scalar_weight*( &
                3.0_rp*basis%scalar_modes(1)%x(p)*lift%scalar_gradient_vectors(d)%x(p)+ &
                2.0_rp*basis%scalar_modes(1)%x(p)*basis%scalar_gradients(1,d)%x(p))
@@ -263,7 +368,7 @@ contains
     call rom_sensitivity_accumulate_initial_projection_cotangents( &
          basis,initial_state,initial_homogeneous,initial_cotangent,values)
     do c = 1,3
-       do p = 1,n
+       do p = 1,n_local
           expected_values(c,p) = expected_values(c,p)+0.8_rp* &
                initial_homogeneous(c)%x(p)-2.0_rp*0.8_rp*0.7_rp* &
                basis%velocity_modes(c,1)%x(p)
@@ -271,7 +376,7 @@ contains
     end do
     do c = 1,3
        do d = 1,3
-          do p = 1,n
+          do p = 1,n_local
              expected_gradients(c,d,p) = expected_gradients(c,d,p)- &
                   2.0_rp*local_dt*0.9_rp*1.2_rp* &
                   basis%velocity_gradients(c,1,d)%x(p)+ &
@@ -279,7 +384,7 @@ contains
                   0.2_rp*basis%velocity_gradients(c,1,d)%x(p))
           end do
        end do
-       do p = 1,n
+       do p = 1,n_local
           expected_values(c,p) = expected_values(c,p)- &
                2.0_rp*local_dt*1.2_rp*chi%x(p)*basis%velocity_modes(c,1)%x(p)- &
                local_dt*0.6_rp*chi%x(p)*lift%velocity_vectors(c)%x(p)+ &
@@ -306,10 +411,13 @@ contains
     call viscous_states%free(); call brinkman_states%free()
     do c = 1,3
        call basis%velocity_modes(c,1)%free(); call values(c,1)%free()
+       call viscous_only_values(c,1)%free()
+       call brinkman_only_values(c,1)%free()
        call lift%velocity_vectors(c)%free()
        do d = 1,3
           call basis%velocity_gradients(c,1,d)%free()
           call gradients(c,1,d)%free()
+          call viscous_only_gradients(c,1,d)%free()
           call lift%gradient_vectors(c,d)%free()
        end do
     end do
