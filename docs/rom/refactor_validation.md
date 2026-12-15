@@ -6528,3 +6528,25 @@ with independent per-instance log values and weights.
   `2e-8 * max(1, |gradient|)`; existing raw objective values remain
   `1.523875`, `1.206875`, `0.1528500`, with weighted total `6.515750`.
 - `git diff --check` — PASS.
+
+## Restack feature import spot check
+
+- Compared the checked-in restack-side feature history at common ancestor
+  `ca42fea` with the feature commits already present on `ROM_REFACTOR_LUNA`:
+  independent velocity/scalar POD (`38aa10d`), deviatoric URANS projection
+  (`c938fd0`), scaled E:E trial modes (`c883e7d`), projected memory residual
+  support (`7b73ea6`), and the Python streamed/reduced-system diagnostics and
+  projection/plotting additions (`3a4fca9`). These are integrated on the
+  refactor branch; no cherry-pick or history preservation is needed.
+- `python3 tests/rom_rugby_ball/rom_case_schema_diagnostic.py` — PASS for six
+  examples, including independent POD, scaled E:E, and projected-memory
+  settings.
+- A direct manufactured Python check of deviatoric viscosity recovery and
+  zero-strain handling — PASS. The equivalent pytest module could not be run
+  because this environment's Python installation has no `pytest` package; no
+  pytest result is claimed.
+- End-to-end independent velocity/scalar POD verification at 2+2 CPU MPMD and
+  the clean build are recorded above. Scaled E:E and projected memory each
+  have current-source 1+1 CPU MPMD evidence in the earlier feature record;
+  all feature additions still lack same-configuration frozen-baseline
+  comparisons.
