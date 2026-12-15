@@ -6637,3 +6637,38 @@ with independent per-instance log values and weights.
   namespace-only `mpi4py` package and fails `from mpi4py import MPI`; related
   pysemtools imports fail for the same missing extension. No MPMD execution is
   claimed for this package.
+
+
+## Fresh CPU Release build after model ownership change (source `2ae7ebe`)
+
+- Configured a new build directory `/tmp/neko-top-rom-model-private-2ae7ebe-clean`
+  with GNU 14.2, OpenMPI 5.0.9, Neko 1.99.9, CPU backend, ADIOS2 2.11,
+  JSON Fortran 9.3.1, and HDF5 2.0.0.
+- `cmake --build /tmp/neko-top-rom-model-private-2ae7ebe-clean --target
+  neko-top ROM_rugby_ball_diagnostics ROM_low_Re_mini -j4` — PASS from a fresh
+  configure/compile.
+- Clean-built `ROM_rugby_ball_operator_cache_revision_diagnostic`,
+  `ROM_rugby_ball_reduced_bdf1_adjoint_diagnostic`,
+  `ROM_rugby_ball_timevarying_closure_bdf1_diagnostic`,
+  `ROM_rugby_ball_objective_polymorphism_diagnostic`,
+  `ROM_rugby_ball_basis_transform_contract_diagnostic`, and
+  `ROM_rugby_ball_reduced_system_export_diagnostic` — PASS. Numeric errors
+  remained at `1.0598e-12` (adjoint FD), `6.9215e-11` (time-varying FD),
+  `1.9003e-11` (state-dot), `3.4694e-18` (algebraic JVP/VJP), and `6.9389e-18`
+  (separate-module transform).
+- This is a fresh CPU build plus focused component checks, not a clean-built
+  final-source MPMD comparison. The configured Python runtime lacks the
+  `mpi4py.MPI` extension as recorded above; MPMD and frozen-baseline checks
+  remain open.
+- The closure-list and memory-owner diagnostics are separate targets and are
+  not dependencies of the diagnostics aggregate. Built both explicitly from
+  the clean tree and ran each with `ROM_low_Re_mini.case` — PASS. The closure
+  diagnostic reports test-only same-type instance composition; the memory
+  owner reports fitted residual `3.88345e-16` and passes its closure-free
+  storage check.
+- Checked `/usr/bin/python3` as an already-installed alternative. Its
+  `mpi4py.MPI` imports, but `pysemtools` is unavailable; the configured
+  Miniconda Python has neither the compiled `mpi4py.MPI` module nor working
+  pysemtools imports. No available interpreter can run the Python side of the
+  MPMD harness without modifying/installing dependencies, so final-source
+  MPMD and baseline comparisons remain unverified.
