@@ -77,3 +77,5 @@ compilation or CPU results. Continue the other open §16/§17 acceptance items
 after or alongside this verification; the refactor remains incomplete.
 
 | POD–ROM trajectory diagnostics | IMPLEMENTED; partial configuration coverage | Commit `1fdfe8a` adds direct original-POD-to-active-ROM projection, compact output, plotting, metadata, and focused synthetic tests. CUDA E:E enabled/disabled trajectory invariance and offline projection passed; Python tests pass. F:F/F:A probes hit the existing basis-row and objective-warning formatter errors documented in `refactor_validation.md`; F:E and adaptive revisions remain unverified. HIP is unavailable and untested. |
+
+| Truncated ROM forward state for adjoints | PARTIAL CONFIGURATION COVERAGE | Commit pending: canonical `adjoint.forward_state_modes` defaults to full rank and truncates only the adjoint-side state view plus its state-dependent forcing/sensitivity data. CUDA E:E URANS-POD paired runs completed; initial objective matched while the candidate objective changed after adjoint truncation. Python parser tests pass. F:F/F:A/F:E and adaptive integration remain unverified; HIP unavailable. |

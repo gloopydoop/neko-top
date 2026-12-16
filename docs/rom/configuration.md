@@ -65,6 +65,21 @@ to the corresponding recovered stream rank. History defaults to a fixed depth
 of three; URANS, memory, and spatial closures default to depth one because
 their current methods require one reference window.
 
+The optional `adjoint.forward_state_modes` limits the leading active forward
+ROM coordinates retained when the exact or independently projected ROM
+adjoint evaluates its state-dependent residual Jacobian and residual
+sensitivity correlations. It mirrors
+`state_recovery.reconstruction_n_modes`: the forward ROM is still integrated
+and its objective and exported forward trajectory remain full rank. A value
+of zero (the default) uses the complete active forward rank; a positive value
+must not exceed that rank. Coordinates after the selected prefix are zeroed in
+an adjoint-only view of the stored trajectory. This is a truncated-state
+adjoint approximation, so with a value below the active rank the resulting
+sensitivity is not the exact gradient of the full-trajectory ROM objective.
+Objective forcing gradients and state-dependent objective sensitivity moments
+are recomputed from the truncated trajectory; objective scalar values and
+reported objective logs remain based on the full forward ROM trajectory.
+
 ```json
 "rom": {
   "basis": {
@@ -98,6 +113,10 @@ their current methods require one reference window.
   "time_integration": {"substeps": 1}
 }
 ```
+
+For example, add `"adjoint": {"forward_state_modes": 6}` inside the ROM
+object to linearize the ROM adjoint using only the first six active forward
+coordinates.
 
 Transformation types are `none`, `algebraic`, `projected`, and
 `vector_potential`. The type defaults to `none`. `tau` (default 1) and

@@ -26,6 +26,9 @@ module rom_config
      ! retained the full POD stream. Zero preserves the streamed rank.
      integer :: basis_forward_modes = 0
      integer :: basis_adjoint_modes = 0
+     ! Optional leading active forward coordinates used to build the state
+     ! trajectory seen by ROM adjoint recursions. Zero keeps the full state.
+     integer :: adjoint_forward_state_modes = 0
      character(len=64) :: formulation = 'forward_galerkin'
      character(len=32) :: sensitivity_source = 'exact_galerkin'
      integer :: inner_iterations = 3
@@ -160,8 +163,12 @@ contains
          this%basis_forward_modes, 0)
     call json_get_or_default(rom_parameters, 'basis.adjoint_modes', &
          this%basis_adjoint_modes, 0)
+    call json_get_or_default(rom_parameters, 'adjoint.forward_state_modes', &
+         this%adjoint_forward_state_modes, 0)
     if (this%basis_forward_modes < 0 .or. this%basis_adjoint_modes < 0) &
          call neko_error('ROM basis.forward_modes and basis.adjoint_modes must be nonnegative')
+    if (this%adjoint_forward_state_modes < 0) call neko_error( &
+         'ROM adjoint.forward_state_modes must be nonnegative')
     call json_get_or_default(parameters, 'state_recovery.forward_stream.n_modes', &
          stream_forward_rank, 0)
     call json_get_or_default(parameters, 'state_recovery.adjoint_stream.n_modes', &

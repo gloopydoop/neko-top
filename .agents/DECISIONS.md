@@ -915,3 +915,14 @@ distinct-lift algebra is covered by a manufactured test, but no configured
 distinct-lift path exists. Adaptive runs are compared only at the reference
 basis revision. Integrated E:E CUDA evidence is recorded in
 `docs/rom/refactor_validation.md`; other formulations remain unverified.
+
+D256 — 2026-12-16 / truncated forward ROM state in adjoint / accepted:
+Add `optimization.solver.rom.adjoint.forward_state_modes` (zero means full
+rank). The forward solve and reported objective values stay full rank; the
+adjoint-only coefficient trajectory retains the leading active forward
+coordinates. Residual Jacobians, objective forcing/state-dependent moments,
+residual sensitivity correlations and adaptive mode pullback use the truncated
+view. This deliberately computes an approximate gradient when truncation is
+active. CUDA E:E URANS-POD integration and focused parser tests pass; the other
+basis pairs and HIP remain unverified. Evidence is in
+`docs/rom/refactor_validation.md`.

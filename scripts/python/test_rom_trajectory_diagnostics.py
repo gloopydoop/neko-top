@@ -122,6 +122,17 @@ class TrajectoryProjectionTests(unittest.TestCase):
 
 
 class TrajectoryConfigTests(unittest.TestCase):
+    def test_adjoint_forward_state_rank_is_validated(self):
+        resolved = resolve_rom_config({
+            "adjoint": {"forward_state_modes": 3},
+        })
+        self.assertEqual(resolved["sections"]["adjoint"]["forward_state_modes"], 3)
+        for invalid in (True, -1, 1.5):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                ValueError, "adjoint.forward_state_modes"
+            ):
+                resolve_rom_config({"adjoint": {"forward_state_modes": invalid}})
+
     def test_diagnostics_require_existing_active_basis_export(self):
         with self.assertRaisesRegex(ValueError, "reduced_system.enabled"):
             resolve_rom_config({

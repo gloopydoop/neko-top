@@ -245,7 +245,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     if not isinstance(rom_cfg, dict):
         raise ValueError("optimization.solver.rom must be an object")
     allowed = {
-        "inner_iterations", "dealias", "basis", "time_integration", "closures",
+        "inner_iterations", "dealias", "basis", "adjoint", "time_integration", "closures",
         "validation", "output", "diagnostics", "lift",
     }
     unknown = set(rom_cfg) - allowed
@@ -486,6 +486,7 @@ def resolve_rom_config(rom_cfg: object) -> dict:
     if isinstance(substeps, bool) or not isinstance(substeps, int) or substeps < 1:
         raise ValueError("time_integration.substeps must be a positive integer")
     section_fields = {
+        "adjoint": {"forward_state_modes"},
         "validation": {"full_order", "objective_tolerance", "gradient_tolerance"},
         "diagnostics": {"audit", "audit_exact_algebraic", "projection_file"},
         "lift": {"source"},
@@ -512,6 +513,12 @@ def resolve_rom_config(rom_cfg: object) -> dict:
                 raise ValueError(
                     f"optimization.solver.rom.{section}.{key} must be a JSON boolean"
                 )
+    forward_state_modes = sections["adjoint"].get("forward_state_modes", 0)
+    if (isinstance(forward_state_modes, bool) or
+            not isinstance(forward_state_modes, int) or forward_state_modes < 0):
+        raise ValueError(
+            "optimization.solver.rom.adjoint.forward_state_modes must be a nonnegative integer"
+        )
     for key in ("objective_tolerance", "gradient_tolerance"):
         value = sections["validation"].get(key)
         if value is not None and (

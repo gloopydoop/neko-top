@@ -194,6 +194,7 @@ module rom_problem
 
      integer, private :: substeps = 1
      integer, private :: n_steps = 0
+     integer, private :: adjoint_forward_state_modes = 0
      real(kind=rp), private :: dt = 0.0_rp
      real(kind=rp), private :: time_start = 0.0_rp
      real(kind=rp), private :: time_end = 0.0_rp
@@ -522,6 +523,7 @@ contains
     this%basis%rank_adjoint = 0
     this%basis%rank_enriched = 0
     this%substeps = config%substeps
+    this%adjoint_forward_state_modes = config%adjoint_forward_state_modes
     this%basis%scalar_metric_weight = config%scalar_metric_weight
     this%admissibility_tolerance = config%admissibility_tolerance
     this%enable_output = config%enable_output
@@ -967,8 +969,17 @@ contains
     integer :: r, e
     real(kind=rp) :: timer_start
     real(kind=rp) :: export_cross_mass_condition
+    character(len=128) :: effective_message
     call rom_problem_free_trajectories(this)
     r = this%operators%mass%get_nrows()
+    if (this%adjoint_forward_state_modes > r) call neko_error( &
+         'ROM adjoint.forward_state_modes exceeds the active forward ROM rank')
+    if (this%adjoint_forward_state_modes > 0) then
+       write(effective_message,'(A,I0,A,I0)') &
+            'ROM adjoint forward-state truncation=', &
+            this%adjoint_forward_state_modes,'/',r
+       call neko_log%message(trim(effective_message))
+    end if
     e = r
     if (this%forward_constrained_enriched) e = this%basis%get_enriched_adjoint_rank()
     call this%operators%prepare_candidate_blocks(r,e, &
@@ -1226,7 +1237,10 @@ contains
 
   !> Evaluate time-integrated ROM objectives and their state derivatives.
   subroutine rom_problem_compute_objectives(this, objective)
-    class(rom_problem_t), intent(inout) :: this
+    class(rom_problem_t), target, intent(inout) :: this
+    type(matrix_t), target :: truncated_states
+    type(matrix_t), pointer :: adjoint_states
+    type(rom_objective_values_t) :: truncated_values
     real(kind=rp), intent(out) :: objective
 
     if (.not. this%forward_ready) call neko_error( &
@@ -1253,13 +1267,38 @@ contains
          cost_sum_a=this%cost_sum_a, cost_sum_aa=this%cost_sum_aa, &
          values=this%objective_values)
     end if
+    if (this%adjoint_forward_state_modes > 0) then
+       call rom_problem_make_adjoint_state_view(this,this%trajectory%states, &
+            truncated_states,adjoint_states)
+       if (associated(this%objective_closure)) then
+          call this%objectives%evaluate_trajectory(adjoint_states, &
+               this%time_start,this%time_end,this%dt,this%n_steps, &
+               this%objective_closure,this%forward_constrained_enriched, &
+               this%running_gradient,this%terminal_gradient, &
+               this%enriched_running_gradient,this%enriched_terminal_gradient, &
+               this%cost_sum_a,this%cost_sum_aa,truncated_values, &
+               record_values=.false.)
+       else
+          call this%objectives%evaluate_trajectory(adjoint_states, &
+               this%time_start,this%time_end,this%dt,this%n_steps, &
+               enriched=this%forward_constrained_enriched, &
+               running_gradient=this%running_gradient, &
+               terminal_gradient=this%terminal_gradient, &
+               enriched_running_gradient=this%enriched_running_gradient, &
+               enriched_terminal_gradient=this%enriched_terminal_gradient, &
+               cost_sum_a=this%cost_sum_a,cost_sum_aa=this%cost_sum_aa, &
+               values=truncated_values,record_values=.false.)
+       end if
+    end if
     objective = this%objective_values%objective
     this%objectives_ready = .true.
   end subroutine rom_problem_compute_objectives
 
   !> Integrate the reduced discrete adjoint backward through stored states.
   subroutine rom_problem_run_backward_unsteady(this)
-    class(rom_problem_t), intent(inout) :: this
+    class(rom_problem_t), target, intent(inout) :: this
+    type(matrix_t), target :: truncated_states
+    type(matrix_t), pointer :: adjoint_states
     real(kind=rp) :: timer_start
     if (.not. this%objectives_ready) call neko_error( &
          'ROM adjoint requested before compute_objectives')
@@ -1274,14 +1313,16 @@ contains
     call this%adjoint%init(this%trajectory%states%get_nrows(), this%n_steps + 1)
     call this%lambda_sum%init(this%trajectory%states%get_nrows())
     call this%correlation%init(this%trajectory%states%get_nrows(), this%trajectory%states%get_nrows())
+    call rom_problem_make_adjoint_state_view(this,this%trajectory%states, &
+         truncated_states,adjoint_states)
     timer_start = real(MPI_WTIME(),rp)
-    call rom_problem_exact_adjoint(this, this%adjoint)
+    call rom_problem_exact_adjoint(this, adjoint_states, this%adjoint)
     this%exact_adjoint_seconds = this%exact_adjoint_seconds + &
          real(MPI_WTIME(),rp) - timer_start
     timer_start = real(MPI_WTIME(),rp)
     this%lambda_sum%x = 0.0_rp
     this%correlation%x = 0.0_rp
-    call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+    call rom_sensitivity_accumulate_correlations(adjoint_states, this%n_steps, &
          exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
          exact_correlation=this%correlation)
     this%temporal_correlation_seconds = this%temporal_correlation_seconds + &
@@ -1293,33 +1334,57 @@ contains
 
   !> Apply the exact discrete adjoint with the optional closure contracts
   !! selected by the active closure list.
-  subroutine rom_problem_exact_adjoint(this, adjoint)
+  subroutine rom_problem_exact_adjoint(this, states, adjoint)
     class(rom_problem_t), intent(inout) :: this
+    type(matrix_t), intent(in) :: states
     type(matrix_t), intent(inout) :: adjoint
     logical :: has_urans
     has_urans = associated(this%time_varying_closure)
     if (has_urans) then
        if (associated(this%auxiliary_closure)) then
-          call rom_adjoint_bdf1(this%rom,this%trajectory%states,this%dt, &
+          call rom_adjoint_bdf1(this%rom,states,this%dt, &
                this%running_gradient,this%terminal_gradient,adjoint, &
                this%lambda_history,closure=this%time_varying_closure, &
                auxiliary=this%auxiliary_closure)
        else
-          call rom_adjoint_bdf1(this%rom,this%trajectory%states,this%dt, &
+          call rom_adjoint_bdf1(this%rom,states,this%dt, &
                this%running_gradient,this%terminal_gradient,adjoint, &
                this%lambda_history,closure=this%time_varying_closure)
        end if
     else if (associated(this%auxiliary_closure)) then
-       call rom_adjoint_bdf1(this%rom,this%trajectory%states,this%dt, &
+       call rom_adjoint_bdf1(this%rom,states,this%dt, &
             this%running_gradient,this%terminal_gradient,adjoint, &
             this%lambda_history,auxiliary=this%auxiliary_closure, &
             step_factor=this%time_scheme%factor_cache)
     else
-       call rom_adjoint_bdf1(this%rom,this%trajectory%states,this%dt, &
+       call rom_adjoint_bdf1(this%rom,states,this%dt, &
             this%running_gradient,this%terminal_gradient,adjoint, &
             this%lambda_history,step_factor=this%time_scheme%factor_cache)
     end if
   end subroutine rom_problem_exact_adjoint
+
+  !> Select the full forward coefficient trajectory or a zero-padded leading
+  !! coordinate truncation for adjoint residual linearisation. The forward
+  !! trajectory retained for objective values and output is never modified.
+  subroutine rom_problem_make_adjoint_state_view(this, full_states, &
+       truncated_states, states)
+    class(rom_problem_t), target, intent(inout) :: this
+    type(matrix_t), intent(in) :: full_states
+    type(matrix_t), target, intent(inout) :: truncated_states
+    type(matrix_t), pointer, intent(out) :: states
+    integer :: retained
+
+    states => this%trajectory%states
+    retained = this%adjoint_forward_state_modes
+    if (retained == 0) return
+    if (retained > full_states%get_nrows()) call neko_error( &
+         'ROM adjoint forward-state truncation rank exceeds active rank')
+    if (retained == full_states%get_nrows()) return
+    call truncated_states%init(full_states%get_nrows(),full_states%get_ncols())
+    truncated_states%x = full_states%x
+    truncated_states%x(retained+1:,:) = 0.0_rp
+    states => truncated_states
+  end subroutine rom_problem_make_adjoint_state_view
 
   !> Run both enriched and exact reference adjoints on the stored trajectory.
   !! `adjoint` is the independently restricted adjoint-POD solve used when
@@ -1327,7 +1392,9 @@ contains
   !! exact discrete adjoint of the forward Galerkin ROM for diagnostics and
   !! the selectable `exact_galerkin` sensitivity source.
   subroutine rom_problem_run_enriched_backward(this)
-    class(rom_problem_t), intent(inout) :: this
+    class(rom_problem_t), target, intent(inout) :: this
+    type(matrix_t), target :: truncated_states
+    type(matrix_t), pointer :: adjoint_states
     type(matrix_t) :: convection_jacobian(size(this%trajectory%states%x,1))
     type(matrix_t) :: projected_lambda_history
     type(matrix_t) :: projected_linear, projected_cross_mass
@@ -1340,6 +1407,8 @@ contains
 
     e = this%basis%get_enriched_adjoint_rank()
     r = this%trajectory%states%get_nrows()
+    call rom_problem_make_adjoint_state_view(this,this%trajectory%states, &
+         truncated_states,adjoint_states)
     call rom_problem_closure_capabilities(this,closure_capabilities)
     if (.not. closure_capabilities%exact_discrete_adjoint .and. &
          (this%sensitivity_source == 'exact_galerkin' .or. &
@@ -1373,7 +1442,7 @@ contains
     if (need_exact_adjoint) then
        call this%exact_adjoint%init(r, this%n_steps + 1)
        timer_start = real(MPI_WTIME(),rp)
-       call rom_problem_exact_adjoint(this, this%exact_adjoint)
+       call rom_problem_exact_adjoint(this, adjoint_states, this%exact_adjoint)
        this%exact_adjoint_seconds = real(MPI_WTIME(),rp) - timer_start
        call this%lambda_sum%free(); call this%correlation%free()
        call this%lambda_sum%init(r)
@@ -1473,13 +1542,13 @@ contains
        if (need_projected_correlations) then
           if (allocated(projected_linear%x)) then
              call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  adjoint_states, this%dt, this%enriched_running_gradient, &
                   this%enriched_terminal_gradient, projected_linear, &
                   convection_jacobian, this%adjoint, projected_lambda_history, &
                   this%enriched_time_scheme%factor_cache)
           else
              call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  adjoint_states, this%dt, this%enriched_running_gradient, &
                   this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                   convection_jacobian, this%adjoint, projected_lambda_history, &
                   this%enriched_time_scheme%factor_cache)
@@ -1487,12 +1556,12 @@ contains
        else
           if (allocated(projected_linear%x)) then
              call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  adjoint_states, this%dt, this%enriched_running_gradient, &
                   this%enriched_terminal_gradient, projected_linear, &
                   convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
           else
              call rom_adjoint_bdf1_tensor(this%enriched_adjoint_model,  &
-                  this%trajectory%states, this%dt, this%enriched_running_gradient, &
+                  adjoint_states, this%dt, this%enriched_running_gradient, &
                   this%enriched_terminal_gradient, this%operators%enriched_fixed_linear, &
                   convection_jacobian, this%adjoint, step_factor=this%enriched_time_scheme%factor_cache)
           end if
@@ -1512,19 +1581,19 @@ contains
           this%correlation%x = 0.0_rp
        end if
        if (need_projected_correlations .and. need_exact_adjoint) then
-          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+          call rom_sensitivity_accumulate_correlations(adjoint_states, this%n_steps, &
                exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
                exact_correlation=this%correlation, &
                projected_lambda_history=projected_lambda_history, &
                projected_lambda_sum=this%enriched_lambda_sum, &
                projected_correlation=this%enriched_correlation)
        else if (need_projected_correlations) then
-          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+          call rom_sensitivity_accumulate_correlations(adjoint_states, this%n_steps, &
                projected_lambda_history=projected_lambda_history, &
                projected_lambda_sum=this%enriched_lambda_sum, &
                projected_correlation=this%enriched_correlation)
        else
-          call rom_sensitivity_accumulate_correlations(this%trajectory%states, this%n_steps, &
+          call rom_sensitivity_accumulate_correlations(adjoint_states, this%n_steps, &
                exact_lambda_history=this%lambda_history, exact_lambda_sum=this%lambda_sum, &
                exact_correlation=this%correlation)
        end if
@@ -1578,8 +1647,10 @@ contains
   !! differentiated here. In mixed basis selections this uses the exact
   !! forward-ROM adjoint, independently of the projected-adjoint search path.
   subroutine rom_problem_add_adaptive_mode_density(this, density)
-    class(rom_problem_t), intent(inout) :: this
+    class(rom_problem_t), target, intent(inout) :: this
     type(vector_t), intent(inout) :: density
+    type(matrix_t), target :: truncated_states
+    type(matrix_t), pointer :: adjoint_states
     type(field_t), pointer :: chi_field
     type(fluid_pnpn_t), pointer :: fluid
     type(rom_adaptive_sensitivity_options_t) :: options
@@ -1606,6 +1677,8 @@ contains
          call neko_error('adaptive mode pullback rank mismatch')
 
     chi_field => neko_registry%get_field('brinkman_amplitude')
+    call rom_problem_make_adjoint_state_view(this,this%trajectory%states, &
+         truncated_states,adjoint_states)
     options%n_steps = this%n_steps
     options%time_start = this%time_start
     options%dt = this%dt
@@ -1618,7 +1691,7 @@ contains
     options%has_scalar = this%has_scalar
     call rom_sensitivity_add_adaptive_mode_density( &
          this%adaptive_mode_cotangents,this%basis,this%lift,this%objectives, &
-         this%rom,this%trajectory%states,this%lambda_history,this%adjoint, &
+         this%rom,adjoint_states,this%lambda_history,this%adjoint, &
          this%exact_adjoint,this%initial_state,fluid,this%weights,chi_field, &
          options,density,timing)
     this%velocity_mode_cotangent_seconds = this%velocity_mode_cotangent_seconds + &

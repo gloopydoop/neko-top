@@ -6894,3 +6894,35 @@ The URANS diagnostic coefficient writer now creates `rom_output/outer_NNN`
 before writing its optional coefficient CSVs, since that directory may not
 exist when those are the first diagnostic artifacts. This does not alter POD
 processing or the ROM basis.
+
+## Truncated forward ROM state for adjoint evaluation (2026-12-16)
+
+Added `optimization.solver.rom.adjoint.forward_state_modes`; zero (default)
+retains full-rank behavior. A positive value builds an adjoint-only copy of the
+stored reduced trajectory, retaining the leading active forward coordinates
+and zeroing the suffix. Exact and projected BDF1 adjoints, residual sensitivity
+correlations, adaptive mode pullback, and objective forcing/state-dependent
+sensitivity moments use this view. The forward integration and its reported
+objective scalar/log remain full rank. The sensitivity is intentionally an
+approximation to the full-trajectory ROM objective gradient when truncation is
+active.
+
+Verification used the CUDA-configured `ROM_low_Re_mini` executable (NVIDIA
+GeForce RTX 3060, CUDA 12.4) and matching pySEMTools Python 3.10/ADIOS2 runtime.
+The paired 2-Python + 2-Neko E:E URANS-POD runs used a 0.2 s case and one
+optimizer iteration. The full-rank case completed with four `Normal end`
+markers. A final-binary case with `adjoint.forward_state_modes=4` also completed
+with four markers and logged `ROM adjoint forward-state truncation=4/12`.
+Their initial ROM objective values match exactly at the CSV precision
+(`1.9981304800397652e+01`); after the resulting adjoint sensitivities update the
+design, candidate objective values differ (`1.9308680906359420e+01` full rank,
+`1.9680559521586808e+01` truncated). The full-rank initial objective and
+trajectory remain the untruncated forward ROM evaluation. Runs:
+`/tmp/rom-adjoint-state-full-20261216` and
+`/tmp/rom-adjoint-state-truncated-final-20261216`.
+
+The CUDA build of `neko-top` and `ROM_low_Re_mini` passes. Focused Python
+configuration/projection tests pass 9/9, including positive, negative, boolean,
+and non-integer truncation-rank configuration checks. Only the E:E URANS-POD
+integrated path was exercised; F:F, F:A, F:E and adaptive-basis integration
+remain unverified. HIP remains unavailable and untested.

@@ -604,7 +604,7 @@ contains
   subroutine rom_objective_list_evaluate_trajectory(this, states, time_start, &
        time_end, dt, n_steps, eddy_viscosity, enriched, running_gradient, &
        terminal_gradient, enriched_running_gradient, enriched_terminal_gradient, &
-       cost_sum_a, cost_sum_aa, values)
+       cost_sum_a, cost_sum_aa, values, record_values)
     class(rom_objective_list_t), intent(inout) :: this
     type(matrix_t), intent(in) :: states
     real(kind=rp), intent(in) :: time_start, time_end, dt
@@ -616,11 +616,15 @@ contains
     type(vector_t), intent(inout) :: cost_sum_a
     type(matrix_t), intent(inout) :: cost_sum_aa
     type(rom_objective_values_t), intent(out) :: values
+    logical, intent(in), optional :: record_values
     type(matrix_t) :: item_running, item_enriched_running, item_cost_aa
     type(vector_t) :: item_terminal, item_enriched_terminal, item_cost_a
     type(rom_objective_values_t) :: item_values
     integer :: i, j
+    logical :: retain_values
 
+    retain_values = .true.
+    if (present(record_values)) retain_values = record_values
     call values%reset()
     running_gradient%x = 0.0_rp
     terminal_gradient%x = 0.0_rp
@@ -670,7 +674,7 @@ contains
              enriched_terminal_gradient%x = enriched_terminal_gradient%x+ &
                   item_enriched_terminal%x
           end if
-          call this%items(i)%objective%record_evaluation( &
+          if (retain_values) call this%items(i)%objective%record_evaluation( &
                item_values,item_cost_a,item_cost_aa)
        end do
     end if
