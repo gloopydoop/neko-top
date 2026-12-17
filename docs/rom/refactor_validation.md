@@ -6926,3 +6926,57 @@ configuration/projection tests pass 9/9, including positive, negative, boolean,
 and non-integer truncation-rank configuration checks. Only the E:E URANS-POD
 integrated path was exercised; F:F, F:A, F:E and adaptive-basis integration
 remain unverified. HIP remains unavailable and untested.
+
+## GPU reductions against unmodified Neko (2026-12-17)
+
+Replaced Neko's private `global=.false.` reduction arguments with its pre-existing
+rank-local `device_vlsc3` API. Two-vector products use a scratch-registry vector
+filled with ones. Batched local products now call the scalar native contraction
+for each result, then continue to use Neko-TOP's single packed MPI reduction.
+This removes the device pointer-table uploads and avoids both Neko's global
+reduction and a second MPI reduction. The tradeoff is one device-to-host scalar
+result synchronization per contraction; the existing Neko batch routine is
+globally reducing and cannot supply local values for the packed collective.
+No additional CUDA/HIP kernels were introduced.
+
+Verification:
+
+- Built unmodified Neko parent `4597eb8^` (revision
+  `445b58032f946ff39eb0aea00192ff8e89da17b7` at the time of this check) from an isolated `/tmp` source archive,
+  installed under `/tmp/neko-unmodified-install`, then configured and built
+  Neko-TOP `neko-top` plus `ROM_rugby_ball_cpu_assembly_regression_diagnostic`
+  against that CPU install. Both builds exited 0. No external dependency files
+  in the checkout were changed; the pre-existing modification to
+  `external/neko/src/io/data_streamer.F90` was left untouched.
+- CUDA build against the current linked Neko built the ROM library and assembly
+  diagnostic. On an RTX 3060, the one-rank and two-rank packed-vs-legacy
+  assembly diagnostics passed at the `5e-13` tolerance. Largest relative
+  Petrov-convection errors were `1.31794e-14` (one rank) and `4.73756e-15`
+  (two ranks); all other reported errors were at roundoff scale. The fixture
+  covers 331,776 global GLL points, 165,888 local points on two ranks. Logs:
+  `/tmp/rom-gpu-local-vlsc3-final-n1.log` and
+  `/tmp/rom-gpu-local-vlsc3-final-n2.log`.
+- The assembly diagnostic also passed against unmodified CPU Neko at one rank;
+  log: `/tmp/rom-cpu-unmodified-vlsc3-final.log`. The complete synthetic CPU
+  objective algebra diagnostic passed at
+  `/tmp/rom-cpu-unmodified-objective-final.log`.
+- The CUDA objective-algebra diagnostic passed its Brinkman objective value
+  comparison (which includes the two-vector constant term), then failed later
+  at its Brinkman density finite-difference check. The full diagnostic passes
+  with the unmodified CPU Neko build; GPU density-FD behavior is not established
+  by this reduction fix. CUDA log:
+  `/tmp/rom-gpu-objective-vlsc3-final.log`.
+- `git diff --check` passes. HIP/LUMI compilation and runtime are unavailable in
+  this environment. The implementation uses Neko's existing HIP-enabled
+  `device_vlsc3` entry point; HIP remains **UNVERIFIED**.
+- An additional combined build command that also requested `rom_model_smoke`
+  failed while compiling that unrelated fixture: it imports missing
+  `rom_bdf1_closure_t` and accesses private `rom_model_t%revision`. The library
+  and both focused reduction/objective diagnostics build successfully against
+  unmodified Neko; this pre-existing smoke-fixture mismatch is not repaired here.
+
+The performance CSV now labels these counters `device_local_contraction_*` and
+keeps host MPI collectives in the separate `host_collective_*` columns. The
+device byte counter is the returned scalar-result traffic, not a purported MPI
+payload. The version selector keeps prior CSV headers intact and chooses the next
+available performance-log filename for the updated header.

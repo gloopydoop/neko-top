@@ -1268,20 +1268,21 @@ contains
          'temporal_correlation_seconds,spatial_sensitivity_seconds,'// &
          'design_mapping_seconds,reconstruction_output_seconds,'// &
          'host_collective_calls,host_collective_elements,host_collective_bytes,'// &
-         'device_global_contraction_calls,device_global_contraction_elements,'// &
-         'device_global_contraction_bytes,host_collective_seconds,'// &
-         'device_global_contraction_seconds,velocity_mode_cotangent_seconds,'// &
+         'device_local_contraction_calls,device_local_contraction_elements,'// &
+         'device_local_contraction_result_bytes,host_collective_seconds,'// &
+         'device_local_contraction_seconds,velocity_mode_cotangent_seconds,'// &
          'scalar_mode_cotangent_seconds,derivative_transpose_seconds,'// &
          'basis_transform_pullback_seconds,projected_tensor_cache_hit,'// &
          'scalar_transport_cache_hit,scalar_transport_cache_build_outer_seconds,'// &
          'potential_construction_outer_seconds,potential_poisson_solves_outer,'// &
          'potential_transform_seconds,potential_transpose_seconds'
     ! Preserve old schemas and select the first compatible versioned file.
-    do version = 1, 3
+    do version = 1, 4
        select case (version)
        case (1); performance_filename = 'rom_performance.csv'
        case (2); performance_filename = 'rom_performance_v2.csv'
        case (3); performance_filename = 'rom_performance_v3.csv'
+       case (4); performance_filename = 'rom_performance_v4.csv'
        end select
        file_size = 0
        inquire(file=trim(performance_filename), exist=exists, &
@@ -1302,7 +1303,7 @@ contains
        close(header_unit)
        if (ios == 0 .and. trim(performance_header) == trim(expected_performance_header)) exit
     end do
-    if (version > 3) call neko_error('incompatible ROM performance CSV headers')
+    if (version > 4) call neko_error('incompatible ROM performance CSV headers')
     this%performance_filename = trim(performance_filename)
     open(newunit=header_unit, file=trim(performance_filename), &
          status='unknown', position='append', action='write', iostat=ios)
@@ -1387,13 +1388,14 @@ contains
     class(rom_optimizer_t), intent(inout) :: this
     integer, intent(in) :: outer, inner
     integer(kind=8) :: host_calls, host_elements, host_bytes
-    integer(kind=8) :: device_calls, device_elements, device_bytes
-    real(kind=rp) :: host_seconds, device_seconds
+    integer(kind=8) :: local_contraction_calls, local_contraction_elements, local_contraction_bytes
+    real(kind=rp) :: host_seconds, local_contraction_seconds
     integer :: ierr, i, ios, log_unit
     type(rom_performance_metrics_t) :: rom_metrics
 
     call rom_get_collective_counters(host_calls, host_elements, host_bytes, &
-         device_calls, device_elements, device_bytes, host_seconds, device_seconds)
+         local_contraction_calls, local_contraction_elements, local_contraction_bytes, &
+         host_seconds, local_contraction_seconds)
     call this%rom_problem%get_performance_metrics(rom_metrics)
     this%performance_values = [ &
          rom_metrics%basis_adaptation_seconds, &
@@ -1410,8 +1412,8 @@ contains
          rom_metrics%spatial_sensitivity_seconds, &
          this%design_mapping_seconds, this%reconstruction_output_seconds, &
          real(host_calls,rp), real(host_elements,rp), real(host_bytes,rp), &
-         real(device_calls,rp), real(device_elements,rp), real(device_bytes,rp), &
-         host_seconds, device_seconds, &
+         real(local_contraction_calls,rp), real(local_contraction_elements,rp), &
+         real(local_contraction_bytes,rp), host_seconds, local_contraction_seconds, &
          rom_metrics%velocity_mode_cotangent_seconds, &
          rom_metrics%scalar_mode_cotangent_seconds, &
          rom_metrics%derivative_transpose_seconds, &

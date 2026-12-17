@@ -926,3 +926,20 @@ view. This deliberately computes an approximate gradient when truncation is
 active. CUDA E:E URANS-POD integration and focused parser tests pass; the other
 basis pairs and HIP remain unverified. Evidence is in
 `docs/rom/refactor_validation.md`.
+
+D257 — 2026-12-17 / remove private Neko GPU-reduction dependency / accepted:
+Replace every ROM `global=.false.` call to Neko `device_glsc2`, `device_glsc3`,
+and `device_glsc3_many` with the pre-existing rank-local `device_vlsc3` API.
+Two-vector contractions use a scratch-registry ones vector. Local scalar
+contractions and the existing packed Neko-TOP MPI reductions preserve the
+single-collective data flow. Remove device pointer-table uploads; batched local
+results use repeated native scalar contractions because Neko's available batch
+routine globally reduces. This trades the batched result transfer for one scalar
+result synchronization per contraction; no new CUDA/HIP kernel is added.
+Neko-TOP compiles against the unmodified Neko parent revision; CUDA one-/two-rank
+legacy comparisons pass, and the CUDA objective diagnostic passes the objective
+value check before a later density-FD failure. Performance columns now separate
+local device contractions from MPI collectives; the selector preserves earlier
+headers and supports the updated header in its next available log file.
+LUMI/HIP remains UNVERIFIED. Full evidence is in
+`docs/rom/refactor_validation.md`.

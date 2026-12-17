@@ -76,6 +76,18 @@ items in `refactor_validation.md`. Do not claim GPU support based only on
 compilation or CPU results. Continue the other open §16/§17 acceptance items
 after or alongside this verification; the refactor remains incomplete.
 
+## Focused GPU reduction compatibility fix (2026-12-17)
+
+Removed the ROM's dependency on private Neko `global=.false.` arguments.
+Individual contractions now use native rank-local `device_vlsc3`; two-vector
+contractions supply a scratch-registry ones vector. The packed host MPI
+collective remains the only cross-rank sum. Neko-TOP builds against unmodified
+Neko revision `445b58032f946ff39eb0aea00192ff8e89da17b7`, and the CUDA one-/two-rank operator equivalence
+diagnostics pass. Local device contractions and MPI collectives are now reported
+separately in the performance log. Repeated scalar result synchronization is
+a known batch-path performance limitation. LUMI/HIP is still UNVERIFIED; see
+`docs/rom/refactor_validation.md` and decision D257.
+
 | POD–ROM trajectory diagnostics | IMPLEMENTED; partial configuration coverage | Commit `1fdfe8a` adds direct original-POD-to-active-ROM projection, compact output, plotting, metadata, and focused synthetic tests. CUDA E:E enabled/disabled trajectory invariance and offline projection passed; Python tests pass. F:F/F:A probes hit the existing basis-row and objective-warning formatter errors documented in `refactor_validation.md`; F:E and adaptive revisions remain unverified. HIP is unavailable and untested. |
 
 | Truncated ROM forward state for adjoints | PARTIAL CONFIGURATION COVERAGE | Commit pending: canonical `adjoint.forward_state_modes` defaults to full rank and truncates only the adjoint-side state view plus its state-dependent forcing/sensitivity data. CUDA E:E URANS-POD paired runs completed; initial objective matched while the candidate objective changed after adjoint truncation. Python parser tests pass. F:F/F:A/F:E and adaptive integration remain unverified; HIP unavailable. |
