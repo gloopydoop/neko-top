@@ -96,6 +96,15 @@ module device_math_ext
        integer(c_int) :: mask_size
      end subroutine hip_sub3_mask
   end interface
+  interface
+     subroutine hip_rom_glsc3_many_local(h, a_d, modes_d, c_d, j, n) &
+          bind(c, name = 'hip_rom_glsc3_many_local')
+       import c_rp, c_int, c_ptr
+       real(c_rp) :: h(*)
+       type(c_ptr), value :: a_d, modes_d, c_d
+       integer(c_int) :: j, n
+     end subroutine hip_rom_glsc3_many_local
+  end interface
 
 #elif HAVE_CUDA
 
@@ -155,12 +164,41 @@ module device_math_ext
        integer(c_int) :: mask_size
      end subroutine cuda_sub3_mask
   end interface
+  interface
+     subroutine cuda_rom_glsc3_many_local(h, a_d, modes_d, c_d, j, n) &
+          bind(c, name = 'cuda_rom_glsc3_many_local')
+       import c_rp, c_int, c_ptr
+       real(c_rp) :: h(*)
+       type(c_ptr), value :: a_d, modes_d, c_d
+       integer(c_int) :: j, n
+     end subroutine cuda_rom_glsc3_many_local
+  end interface
 
 #elif HAVE_OPENCL
 
 #endif
 
 contains
+
+  !> Compute rank-local batched weighted contractions on the active device.
+  subroutine device_glsc3_many_local(h, a_d, modes_d, c_d, n)
+    real(kind=rp), intent(out) :: h(:)
+    type(c_ptr), intent(in) :: a_d, modes_d, c_d
+    integer, intent(in) :: n
+    integer(c_int) :: j_c, n_c
+
+    if (size(h) < 1 .or. size(h) > 1024 .or. n < 0) &
+         call neko_error('invalid local batched contraction shape')
+    j_c = int(size(h),c_int)
+    n_c = int(n,c_int)
+#if HAVE_HIP
+    call hip_rom_glsc3_many_local(h, a_d, modes_d, c_d, j_c, n_c)
+#elif HAVE_CUDA
+    call cuda_rom_glsc3_many_local(h, a_d, modes_d, c_d, j_c, n_c)
+#else
+    call neko_error('No CUDA/HIP backend configured for local batched contraction')
+#endif
+  end subroutine device_glsc3_many_local
 
   subroutine device_cadd_mask(a_d, c, size, mask_d, mask_size)
     type(c_ptr) :: a_d

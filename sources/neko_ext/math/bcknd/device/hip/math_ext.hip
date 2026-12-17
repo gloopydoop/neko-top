@@ -37,6 +37,8 @@
 // System includes
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
+#include <vector>
 
 // Device includes
 #include <hip/hip_runtime.h>
@@ -49,6 +51,19 @@
 
 // Local includes
 #include "math_ext_kernel.h"
+
+namespace {
+real_xp* rom_local_redbuf = nullptr;
+size_t rom_local_redbuf_capacity = 0;
+
+void rom_local_redbuf_reserve(size_t count) {
+    if (count <= rom_local_redbuf_capacity) return;
+    if (rom_local_redbuf != nullptr) HIP_CHECK(hipFree(rom_local_redbuf));
+    HIP_CHECK(hipMalloc(reinterpret_cast<void**>(&rom_local_redbuf),
+                        count * sizeof(real_xp)));
+    rom_local_redbuf_capacity = count;
+}
+}
 
 extern "C" {
 
@@ -122,5 +137,39 @@ void hip_sub3_mask(
          (hipStream_t)glb_cmd_queue,
          (real*)a, (real*)b, (real*)c, *size, mask, *mask_size);
     HIP_CHECK(hipGetLastError());
+}
+
+/** Batched local weighted contractions; MPI reduction is owned by ROM assembly. */
+void hip_rom_glsc3_many_local(real* h, void* a, void* b, void* c,
+                              int* j, int* n) {
+    if (*j < 1 || *n < 0) return;
+    if (*n == 0) {
+        std::fill(h, h + *j, real(0));
+        return;
+    }
+    int pow2 = 1;
+    while (pow2 < *j) pow2 <<= 1;
+    if (pow2 > 1024) return;
+    const int nt = 1024 / pow2;
+    const int nb = (*n + nt - 1) / nt;
+    const size_t count = size_t(*j) * size_t(nb);
+    std::vector<real_xp> results(*j);
+    rom_local_redbuf_reserve(count);
+    const dim3 threads(pow2, nt, 1);
+    const dim3 blocks(nb, 1, 1);
+    hipLaunchKernelGGL(HIP_KERNEL_NAME(rom_glsc3_many_kernel<real, real_xp>),
+                       blocks, threads, 0, (hipStream_t)glb_cmd_queue,
+                       (const real*)a, (const real**)b, (const real*)c,
+                       rom_local_redbuf, *j, *n);
+    HIP_CHECK(hipGetLastError());
+    hipLaunchKernelGGL(HIP_KERNEL_NAME(rom_glsc3_many_reduce_kernel<real_xp>),
+                       dim3(*j, 1, 1), dim3(1024, 1, 1), 0,
+                       (hipStream_t)glb_cmd_queue, rom_local_redbuf, nb, *j);
+    HIP_CHECK(hipGetLastError());
+    HIP_CHECK(hipMemcpyAsync(results.data(), rom_local_redbuf,
+                             size_t(*j) * sizeof(real_xp),
+                             hipMemcpyDeviceToHost, (hipStream_t)glb_cmd_queue));
+    HIP_CHECK(hipStreamSynchronize((hipStream_t)glb_cmd_queue));
+    for (int i = 0; i < *j; ++i) h[i] = static_cast<real>(results[i]);
 }
 }

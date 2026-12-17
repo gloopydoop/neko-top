@@ -2,13 +2,16 @@
 !!
 !! Pointwise data are carried by Neko vector_t containers and reduced
 !! operators by matrix_t/vector_t.  The routines use vector_math for all
-!! pointwise products and weighted contractions, so the same host/device path
-!! is used as in the rest of Neko-TOP.
+!! pointwise products and Neko's rank-local device contractions, with batched
+!! local reductions supplied by Neko-TOP's existing device math extension.
 module rom_assembly
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_loc, c_size_t, c_sizeof, c_associated
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use num_types, only: rp, dp, xp, i8
   use neko_config, only: NEKO_BCKND_DEVICE
+  use device, only: device_alloc, device_free, device_memcpy, HOST_TO_DEVICE
   use device_math, only: device_vlsc3
+  use device_math_ext, only: device_glsc3_many_local
   use comm, only: NEKO_COMM, MPI_EXTRA_PRECISION
   use mpi_f08, only: MPI_Allreduce, MPI_IN_PLACE, MPI_SUM, MPI_Wtime
   use vector, only: vector_t
@@ -25,6 +28,7 @@ module rom_assembly
   integer(kind=8), save :: rom_collective_elements = 0_8
   integer(kind=8), save :: rom_device_contraction_calls = 0_8
   integer(kind=8), save :: rom_device_contraction_elements = 0_8
+  integer(kind=8), save :: rom_device_contraction_results = 0_8
   real(kind=rp), save :: rom_host_collective_seconds = 0.0_rp
   real(kind=rp), save :: rom_device_contraction_seconds = 0.0_rp
   ! Reused host-side conversion buffer for packed reductions. Assembly is
@@ -67,6 +71,7 @@ module rom_assembly
   !! Device contractions use Neko's native rank-local scalar operation.
   type :: rom_contraction_batch_t
      private
+     type(c_ptr) :: pointers_d = c_null_ptr
      integer :: n_modes = 0
    contains
      procedure :: init => rom_contraction_batch_init
@@ -91,6 +96,7 @@ module rom_assembly
   ! Snapshot projector rank metadata lives for one spatial closure fit.
   type :: rom_snapshot_projector_t
      private
+     type(c_ptr) :: pointers_d(4) = c_null_ptr
      integer :: n_tests = 0
    contains
      procedure :: init => rom_snapshot_projector_init
@@ -148,17 +154,54 @@ contains
     class(rom_snapshot_projector_t), intent(inout) :: this
     type(vector_t), intent(in) :: test_velocity(:,:)
     type(vector_t), optional, intent(in) :: test_scalar(:)
+    type(c_ptr), target :: pointers(size(test_velocity,2))
+    type(c_ptr) :: pointers_h
+    integer(c_size_t) :: bytes
+    real(kind=rp) :: timer_start
+    integer :: c, j, nf
+
     call this%free()
     this%n_tests = size(test_velocity,2)
     if (this%n_tests < 1 .or. size(test_velocity,1) /= 3) &
          error stop 'ROM snapshot projector test basis mismatch'
     if (present(test_scalar)) then
        if (size(test_scalar) /= this%n_tests) error stop 'ROM snapshot projector scalar basis mismatch'
+       nf = 4
+    else
+       nf = 3
     end if
+    if (NEKO_BCKND_DEVICE /= 1 .or. this%n_tests <= 1 .or. this%n_tests > 1024) return
+    bytes = int(this%n_tests,c_size_t)*c_sizeof(pointers(1))
+    do c = 1, nf
+       do j = 1, this%n_tests
+          if (c <= 3) then
+             pointers(j) = test_velocity(c,j)%x_d
+          else
+             pointers(j) = test_scalar(j)%x_d
+          end if
+       end do
+       timer_start = real(MPI_Wtime(),rp)
+       call device_alloc(this%pointers_d(c),bytes)
+       pointers_h = c_loc(pointers(1))
+       call device_memcpy(pointers_h,this%pointers_d(c),bytes,HOST_TO_DEVICE,sync=.true.)
+       rom_device_contraction_seconds = rom_device_contraction_seconds + &
+            real(MPI_Wtime(),rp)-timer_start
+    end do
   end subroutine rom_snapshot_projector_init
 
   subroutine rom_snapshot_projector_free(this)
     class(rom_snapshot_projector_t), intent(inout) :: this
+    real(kind=rp) :: timer_start
+    integer :: c
+    do c = 1, 4
+       if (c_associated(this%pointers_d(c))) then
+          timer_start = real(MPI_Wtime(),rp)
+          call device_free(this%pointers_d(c))
+          rom_device_contraction_seconds = rom_device_contraction_seconds + &
+               real(MPI_Wtime(),rp)-timer_start
+       end if
+       this%pointers_d(c) = c_null_ptr
+    end do
     this%n_tests = 0
   end subroutine rom_snapshot_projector_free
 
@@ -199,7 +242,16 @@ contains
           end if
           call vector_add2(pointwise,product)
        end do
-       if (NEKO_BCKND_DEVICE == 1) then
+       if (c_associated(this%pointers_d(c))) then
+          timer_start = real(MPI_Wtime(),rp)
+          call device_glsc3_many_local(contracted,pointwise%x_d,this%pointers_d(c),weights%x_d,n)
+          rom_device_contraction_seconds = rom_device_contraction_seconds + &
+               real(MPI_Wtime(),rp)-timer_start
+          rom_device_contraction_calls = rom_device_contraction_calls + 1_8
+          rom_device_contraction_elements = rom_device_contraction_elements + &
+               int(n,8)*int(this%n_tests,8)
+          rom_device_contraction_results = rom_device_contraction_results + int(this%n_tests,8)
+       else if (NEKO_BCKND_DEVICE == 1) then
           do i = 1, this%n_tests
              timer_start = real(MPI_Wtime(),rp)
              contracted(i) = device_vlsc3(pointwise%x_d, test_velocity(c,i)%x_d, weights%x_d, n)
@@ -207,6 +259,7 @@ contains
                   real(MPI_Wtime(),rp)-timer_start
              rom_device_contraction_calls = rom_device_contraction_calls + 1_8
              rom_device_contraction_elements = rom_device_contraction_elements + int(n,8)
+             rom_device_contraction_results = rom_device_contraction_results + 1_8
           end do
        else if (c <= 3) then
           call rom_glsc3_many_modes(weights,test_velocity,c,pointwise,contracted)
@@ -254,23 +307,61 @@ contains
   subroutine rom_contraction_batch_init(this, modes)
     class(rom_contraction_batch_t), intent(inout) :: this
     type(vector_t), intent(in) :: modes(:)
+    type(c_ptr), target :: pointers(size(modes))
+    type(c_ptr) :: pointers_h
+    integer(c_size_t) :: bytes
+    real(kind=rp) :: timer_start
+    integer :: mode
+
+    call this%free()
     this%n_modes = size(modes)
+    if (NEKO_BCKND_DEVICE /= 1 .or. this%n_modes <= 1 .or. this%n_modes > 1024) return
+    timer_start = real(MPI_Wtime(),rp)
+    do mode = 1, this%n_modes
+       pointers(mode) = modes(mode)%x_d
+    end do
+    bytes = int(this%n_modes,c_size_t)*c_sizeof(pointers(1))
+    call device_alloc(this%pointers_d,bytes)
+    pointers_h = c_loc(pointers(1))
+    call device_memcpy(pointers_h,this%pointers_d,bytes,HOST_TO_DEVICE,sync=.true.)
+    rom_device_contraction_seconds = rom_device_contraction_seconds + &
+         real(MPI_Wtime(),rp)-timer_start
   end subroutine rom_contraction_batch_init
 
   subroutine rom_contraction_batch_evaluate(this, a, modes, c, values)
     class(rom_contraction_batch_t), intent(in) :: this
     type(vector_t), intent(in) :: a, modes(:), c
     real(kind=rp), intent(out) :: values(:)
+    real(kind=rp) :: timer_start
     integer :: mode
     if (size(modes) /= this%n_modes .or. size(values) /= this%n_modes) &
          error stop 'ROM cached batch contraction layout mismatch'
-    do mode = 1, this%n_modes
-       values(mode) = rom_glsc3_assembly_contribution(a, c, modes(mode))
-    end do
+    if (c_associated(this%pointers_d)) then
+       timer_start = real(MPI_Wtime(),rp)
+       call device_glsc3_many_local(values,a%x_d,this%pointers_d,c%x_d,a%size())
+       rom_device_contraction_seconds = rom_device_contraction_seconds + &
+            real(MPI_Wtime(),rp)-timer_start
+       rom_device_contraction_calls = rom_device_contraction_calls + 1_8
+       rom_device_contraction_elements = rom_device_contraction_elements + &
+            int(a%size(),8)*int(this%n_modes,8)
+       rom_device_contraction_results = rom_device_contraction_results + int(this%n_modes,8)
+    else
+       do mode = 1, this%n_modes
+          values(mode) = rom_glsc3_assembly_contribution(a, c, modes(mode))
+       end do
+    end if
   end subroutine rom_contraction_batch_evaluate
 
   subroutine rom_contraction_batch_free(this)
     class(rom_contraction_batch_t), intent(inout) :: this
+    real(kind=rp) :: timer_start
+    if (c_associated(this%pointers_d)) then
+       timer_start = real(MPI_Wtime(),rp)
+       call device_free(this%pointers_d)
+       rom_device_contraction_seconds = rom_device_contraction_seconds + &
+            real(MPI_Wtime(),rp)-timer_start
+    end if
+    this%pointers_d = c_null_ptr
     this%n_modes = 0
   end subroutine rom_contraction_batch_free
 
@@ -291,6 +382,7 @@ contains
             real(MPI_Wtime(),rp) - timer_start
        rom_device_contraction_calls = rom_device_contraction_calls + 1_8
        rom_device_contraction_elements = rom_device_contraction_elements + int(a%size(),8)
+       rom_device_contraction_results = rom_device_contraction_results + 1_8
        return
     end if
     local_value = 0.0_xp
@@ -319,6 +411,7 @@ contains
             real(MPI_Wtime(),rp) - timer_start
        rom_device_contraction_calls = rom_device_contraction_calls + 1_8
        rom_device_contraction_elements = rom_device_contraction_elements + int(a%size(),8)
+       rom_device_contraction_results = rom_device_contraction_results + 1_8
        call neko_scratch_registry%relinquish_vector([ones_index])
        nullify(ones)
        return
@@ -381,13 +474,14 @@ contains
 
   !> Reset/read assembly communication counters. Host counts record packed
   !! MPI_Allreduce calls and xp buffer sizes. Device counts record local GPU
-  !! contraction calls and result sizes; elapsed time includes the kernel and
-  !! host-result synchronization path.
+  !! contraction calls and points contracted; elapsed time includes pointer
+  !! table setup/teardown, kernels and host-result synchronization.
   subroutine rom_reset_collective_counters()
     rom_collective_calls = 0_8
     rom_collective_elements = 0_8
     rom_device_contraction_calls = 0_8
     rom_device_contraction_elements = 0_8
+    rom_device_contraction_results = 0_8
     rom_host_collective_seconds = 0.0_rp
     rom_device_contraction_seconds = 0.0_rp
   end subroutine rom_reset_collective_counters
@@ -404,7 +498,7 @@ contains
     if (present(local_contraction_calls)) local_contraction_calls = rom_device_contraction_calls
     if (present(local_contraction_elements)) local_contraction_elements = rom_device_contraction_elements
     if (present(local_contraction_result_bytes)) local_contraction_result_bytes = &
-         rom_device_contraction_calls * int(storage_size(0.0_rp)/8,8)
+         rom_device_contraction_results * int(storage_size(0.0_rp)/8,8)
     if (present(host_seconds)) host_seconds = rom_host_collective_seconds
     if (present(local_contraction_seconds)) local_contraction_seconds = rom_device_contraction_seconds
   end subroutine rom_get_collective_counters

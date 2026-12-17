@@ -81,12 +81,14 @@ after or alongside this verification; the refactor remains incomplete.
 Removed the ROM's dependency on private Neko `global=.false.` arguments.
 Individual contractions now use native rank-local `device_vlsc3`; two-vector
 contractions supply a scratch-registry ones vector. The packed host MPI
-collective remains the only cross-rank sum. Neko-TOP builds against unmodified
+collective remains the only cross-rank sum. Neko-TOP's existing device math
+extension now supplies a CUDA/HIP rank-local batch kernel, avoiding per-mode
+host synchronizations while reusing operation-scoped vector pointer tables.
+Neko-TOP builds against unmodified
 Neko revision `445b58032f946ff39eb0aea00192ff8e89da17b7`, and the CUDA one-/two-rank operator equivalence
 diagnostics pass. Local device contractions and MPI collectives are now reported
-separately in the performance log. Repeated scalar result synchronization is
-a known batch-path performance limitation. LUMI/HIP is still UNVERIFIED; see
-`docs/rom/refactor_validation.md` and decision D257.
+separately in the performance log. LUMI/HIP is still UNVERIFIED; see
+`docs/rom/refactor_validation.md` and decisions D257–D258.
 
 | POD–ROM trajectory diagnostics | IMPLEMENTED; partial configuration coverage | Commit `1fdfe8a` adds direct original-POD-to-active-ROM projection, compact output, plotting, metadata, and focused synthetic tests. CUDA E:E enabled/disabled trajectory invariance and offline projection passed; Python tests pass. F:F/F:A probes hit the existing basis-row and objective-warning formatter errors documented in `refactor_validation.md`; F:E and adaptive revisions remain unverified. HIP is unavailable and untested. |
 

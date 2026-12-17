@@ -6930,14 +6930,13 @@ remain unverified. HIP remains unavailable and untested.
 ## GPU reductions against unmodified Neko (2026-12-17)
 
 Replaced Neko's private `global=.false.` reduction arguments with its pre-existing
-rank-local `device_vlsc3` API. Two-vector products use a scratch-registry vector
-filled with ones. Batched local products now call the scalar native contraction
-for each result, then continue to use Neko-TOP's single packed MPI reduction.
-This removes the device pointer-table uploads and avoids both Neko's global
-reduction and a second MPI reduction. The tradeoff is one device-to-host scalar
-result synchronization per contraction; the existing Neko batch routine is
-globally reducing and cannot supply local values for the packed collective.
-No additional CUDA/HIP kernels were introduced.
+rank-local `device_vlsc3` API for individual contractions. Two-vector products
+use a scratch-registry vector filled with ones. For batched local products,
+Neko-TOP's existing CUDA/HIP extension layer now provides a local batch kernel:
+it returns all mode contractions in one device-to-host transfer without MPI.
+Operation-scoped pointer tables are uploaded once and reused; packed coefficient
+buffers still use one Neko-TOP MPI reduction. This avoids both the globally
+reducing Neko batch routine and per-mode scalar synchronization.
 
 Verification:
 
@@ -6951,24 +6950,26 @@ Verification:
 - CUDA build against the current linked Neko built the ROM library and assembly
   diagnostic. On an RTX 3060, the one-rank and two-rank packed-vs-legacy
   assembly diagnostics passed at the `5e-13` tolerance. Largest relative
-  Petrov-convection errors were `1.31794e-14` (one rank) and `4.73756e-15`
+  Petrov-convection errors were `1.3249985904313247e-14` (one rank) and
+  `4.7397934884044600e-15`
   (two ranks); all other reported errors were at roundoff scale. The fixture
   covers 331,776 global GLL points, 165,888 local points on two ranks. Logs:
-  `/tmp/rom-gpu-local-vlsc3-final-n1.log` and
-  `/tmp/rom-gpu-local-vlsc3-final-n2.log`.
+  `/tmp/rom-gpu-local-batch-final-n1.log` and
+  `/tmp/rom-gpu-local-batch-final-n2.log`.
 - The assembly diagnostic also passed against unmodified CPU Neko at one rank;
-  log: `/tmp/rom-cpu-unmodified-vlsc3-final.log`. The complete synthetic CPU
+  log: `/tmp/rom-cpu-unmodified-batch-final.log`. The complete synthetic CPU
   objective algebra diagnostic passed at
-  `/tmp/rom-cpu-unmodified-objective-final.log`.
+  `/tmp/rom-cpu-unmodified-objective-batch-final.log`.
 - The CUDA objective-algebra diagnostic passed its Brinkman objective value
   comparison (which includes the two-vector constant term), then failed later
   at its Brinkman density finite-difference check. The full diagnostic passes
   with the unmodified CPU Neko build; GPU density-FD behavior is not established
   by this reduction fix. CUDA log:
-  `/tmp/rom-gpu-objective-vlsc3-final.log`.
+  `/tmp/rom-gpu-objective-batch-final.log`.
 - `git diff --check` passes. HIP/LUMI compilation and runtime are unavailable in
-  this environment. The implementation uses Neko's existing HIP-enabled
-  `device_vlsc3` entry point; HIP remains **UNVERIFIED**.
+  this environment. The implementation has a HIP kernel matching the tested
+  CUDA kernel and uses Neko's HIP-enabled `device_vlsc3` for scalar contractions;
+  HIP remains **UNVERIFIED**.
 - An additional combined build command that also requested `rom_model_smoke`
   failed while compiling that unrelated fixture: it imports missing
   `rom_bdf1_closure_t` and accesses private `rom_model_t%revision`. The library
@@ -6976,7 +6977,8 @@ Verification:
   unmodified Neko; this pre-existing smoke-fixture mismatch is not repaired here.
 
 The performance CSV now labels these counters `device_local_contraction_*` and
-keeps host MPI collectives in the separate `host_collective_*` columns. The
-device byte counter is the returned scalar-result traffic, not a purported MPI
-payload. The version selector keeps prior CSV headers intact and chooses the next
-available performance-log filename for the updated header.
+keeps host MPI collectives in the separate `host_collective_*` columns. Device
+elements count points contracted and result bytes count values returned to the
+host, not a purported MPI payload. The version selector keeps prior CSV headers
+intact and chooses the next available performance-log filename for the updated
+header.

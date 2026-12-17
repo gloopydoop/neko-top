@@ -115,4 +115,48 @@ __global__ void sub3_mask_kernel(
     }
 }
 
+/** Local rank-local contractions for a device vector family. */
+template <typename T, typename T_acc>
+__global__ void rom_glsc3_many_kernel(const T* a, const T** b, const T* c,
+                                      T_acc* partial, const int j,
+                                      const int n) {
+    const int idx = blockIdx.x * blockDim.y + threadIdx.y;
+    const int stride = blockDim.y * gridDim.x;
+    const int mode = threadIdx.x;
+    __shared__ T_acc sums[1024];
+    T_acc sum = T_acc(0);
+    if (mode < j) {
+        for (int i = idx; i < n; i += stride)
+            sum += static_cast<T_acc>(a[i] * b[mode][i] * c[i]);
+    }
+    sums[threadIdx.y * blockDim.x + mode] = sum;
+    __syncthreads();
+    for (int offset = blockDim.y >> 1; offset > 0; offset >>= 1) {
+        if (threadIdx.y < offset)
+            sums[threadIdx.y * blockDim.x + mode] +=
+                sums[(threadIdx.y + offset) * blockDim.x + mode];
+        __syncthreads();
+    }
+    if (threadIdx.y == 0 && mode < j)
+        partial[blockIdx.x * j + mode] = sums[mode];
+}
+
+template <typename T_acc>
+__global__ void rom_glsc3_many_reduce_kernel(T_acc* partial,
+                                             const int blocks,
+                                             const int j) {
+    __shared__ T_acc sums[1024];
+    const int mode = blockIdx.x;
+    T_acc sum = T_acc(0);
+    for (int i = threadIdx.x; i < blocks; i += blockDim.x)
+        sum += partial[i * j + mode];
+    sums[threadIdx.x] = sum;
+    __syncthreads();
+    for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
+        if (threadIdx.x < offset) sums[threadIdx.x] += sums[threadIdx.x + offset];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) partial[mode] = sums[0];
+}
+
 #endif // __NEKO_CUDA_MATH_EXT_KERNELS__

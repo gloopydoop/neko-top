@@ -932,14 +932,19 @@ Replace every ROM `global=.false.` call to Neko `device_glsc2`, `device_glsc3`,
 and `device_glsc3_many` with the pre-existing rank-local `device_vlsc3` API.
 Two-vector contractions use a scratch-registry ones vector. Local scalar
 contractions and the existing packed Neko-TOP MPI reductions preserve the
-single-collective data flow. Remove device pointer-table uploads; batched local
-results use repeated native scalar contractions because Neko's available batch
-routine globally reduces. This trades the batched result transfer for one scalar
-result synchronization per contraction; no new CUDA/HIP kernel is added.
-Neko-TOP compiles against the unmodified Neko parent revision; CUDA one-/two-rank
-legacy comparisons pass, and the CUDA objective diagnostic passes the objective
-value check before a later density-FD failure. Performance columns now separate
-local device contractions from MPI collectives; the selector preserves earlier
-headers and supports the updated header in its next available log file.
-LUMI/HIP remains UNVERIFIED. Full evidence is in
+single-collective data flow. The initial implementation used repeated native
+scalar contractions for local batches pending review of the synchronization
+cost; the final batched path is recorded in D258.
+
+D258 — 2026-12-17 / Neko-TOP local CUDA/HIP batch contraction / accepted:
+Add a local batched weighted-contraction kernel to the existing Neko-TOP device
+math extension for CUDA and HIP. It computes rank-local results with Neko's
+device precision accumulator, returns one host result array per batch, and does
+not perform MPI. Reuse operation-scoped vector pointer tables; keep the packed
+Neko-TOP collective as the sole cross-rank sum. CUDA build and one-/two-rank
+legacy comparisons pass at the existing tolerance. Compilation against the
+unmodified Neko parent also passes on CPU. CUDA objective value verification
+passes before the separate Brinkman density finite-difference check fails; the
+full CPU diagnostic passes. HIP/LUMI remains UNVERIFIED. Performance columns
+distinguish local device contractions from MPI collectives. Details are in
 `docs/rom/refactor_validation.md`.
