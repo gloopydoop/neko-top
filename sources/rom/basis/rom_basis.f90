@@ -18,7 +18,7 @@ module rom_basis
        rom_assemble_cross_mass, rom_glsc3_assembly_contribution, rom_reduce_buffer
   use neko_ext, only: vector_to_field, field_to_vector
   use vector_math, only: vector_copy, vector_add2s2, vector_glsc3
-  use device, only: HOST_TO_DEVICE
+  use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST, glb_cmd_event
   use scratch_registry, only: neko_scratch_registry
   use neko_config, only: NEKO_BCKND_DEVICE
   use utils, only: neko_error
@@ -32,7 +32,6 @@ module rom_basis
   use simulation_m, only: simulation_t
   use simulation_POD_state_recover, only: POD_state_recover_t
   use rom_lift, only: rom_lift_t
-  use device, only: DEVICE_TO_HOST
   use rom_basis_projection, only: rom_project_basis, rom_project_test_basis, &
        rom_orthonormalize_projected_device, &
        rom_orthonormalize_projected_coupled_device, rom_restrict_scalar_basis
@@ -1595,6 +1594,7 @@ contains
     call neko_scratch_registry%request_field(w_zero,indices(12),fluid%u%dof,.true.)
     call field_rzero(u_zero); call field_rzero(v_zero); call field_rzero(w_zero)
     event = c_null_ptr
+    if (NEKO_BCKND_DEVICE .eq. 1) event = glb_cmd_event
     call this%diagnose_velocity_modes(fluid,weights,n,u,v,w,divergence, &
          p_work,p_rhs,f_x,f_y,f_z,u_zero,v_zero,w_zero,event, &
          strong_divergence,weak_continuity,boundary_residual)

@@ -12,7 +12,7 @@ module rom_projection_metrics
   use math, only: col2, glsc3
   use device_math, only: device_col2, device_glsc3
   use opr_device, only: device_ortho
-  use device, only: device_event_sync
+  use device, only: device_event_sync, DEVICE_TO_HOST, HOST_TO_DEVICE
   use neko_config, only: NEKO_BCKND_DEVICE
   use num_types, only: rp
   use comm, only: pe_rank
@@ -168,7 +168,11 @@ contains
     end if
     call fluid%gs_Xh%op(p_rhs, GS_OP_ADD, event)
     call device_event_sync(event)
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call p_rhs%copy_from(DEVICE_TO_HOST, sync=.true.)
     call fluid%bcs_prs_projector%apply(p_rhs%x, n)
+    if (NEKO_BCKND_DEVICE .eq. 1) &
+         call p_rhs%copy_from(HOST_TO_DEVICE, sync=.true.)
     value = sqrt(max(0.0_rp, rom_weighted_norm(p_rhs, fluid%c_Xh%mult, &
          fluid%c_Xh%mult_d, n)))
   end subroutine rom_weak_continuity_norm
