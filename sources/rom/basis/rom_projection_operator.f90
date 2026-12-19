@@ -22,7 +22,7 @@ module rom_projection_operator
   use gather_scatter, only: GS_OP_ADD
   use math, only: col2
   use device_math, only: device_col2, device_copy
-  use device, only: device_get_ptr
+  use device, only: device_get_ptr, glb_cmd_event
   use neko_config, only: NEKO_BCKND_DEVICE
   use coefs, only: coef_t
   use mesh, only: mesh_t
@@ -224,6 +224,7 @@ contains
     end if
     call field_rzero(p_zero)
     event = c_null_ptr
+    if (NEKO_BCKND_DEVICE .eq. 1) event = glb_cmd_event
     call fluid%prs_res%compute(p_zero, p_res, grad_x, &
          grad_y, grad_z, u_zero, v_zero, w_zero, &
          f_x, f_y, f_z, fluid%c_Xh, fluid%gs_Xh, &
