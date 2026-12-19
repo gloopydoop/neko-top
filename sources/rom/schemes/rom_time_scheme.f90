@@ -18,7 +18,7 @@ module rom_time_scheme
 
   public :: rom_trajectory_t, rom_bdf1_integrator_t
 
-  type, public :: rom_trajectory_t
+  type :: rom_trajectory_t
      type(matrix_t) :: states
      type(matrix_t) :: auxiliary_states
      real(kind=rp), allocatable :: times(:)
@@ -33,7 +33,7 @@ module rom_time_scheme
      procedure :: is_current => rom_trajectory_is_current
   end type rom_trajectory_t
 
-  type, public :: rom_bdf1_integrator_t
+  type :: rom_bdf1_integrator_t
      ! Public read access lets the exact discrete adjoint reuse the factor
      ! produced by the forward BDF1 solve. Mutation stays in prepare/forward.
      type(rom_bdf1_factor_t) :: factor_cache

@@ -11,6 +11,8 @@ module rom_projection_metrics
   use gather_scatter, only: GS_OP_ADD
   use math, only: col2, glsc3
   use device_math, only: device_col2, device_glsc3
+  use opr_device, only: device_ortho
+  use device, only: device_event_sync
   use neko_config, only: NEKO_BCKND_DEVICE
   use num_types, only: rp
   use comm, only: pe_rank
@@ -158,9 +160,14 @@ contains
          fluid%bc_sym_surface, fluid%Ax_prs, 0.0_rp, 1.0_rp, u_zero, &
          fluid%rho, event)
     if (.not. fluid%prs_dirichlet) then
-       call ortho(p_rhs%x, fluid%glb_n_points, n)
+       if (NEKO_BCKND_DEVICE .eq. 1) then
+          call device_ortho(p_rhs%x_d, fluid%glb_n_points, n)
+       else
+          call ortho(p_rhs%x, fluid%glb_n_points, n)
+       end if
     end if
-    call fluid%gs_Xh%op(p_rhs%x, n, GS_OP_ADD)
+    call fluid%gs_Xh%op(p_rhs, GS_OP_ADD, event)
+    call device_event_sync(event)
     call fluid%bcs_prs_projector%apply(p_rhs%x, n)
     value = sqrt(max(0.0_rp, rom_weighted_norm(p_rhs, fluid%c_Xh%mult, &
          fluid%c_Xh%mult_d, n)))

@@ -35,7 +35,7 @@ module rom_closure_list
 
   type :: rom_closure_list_t
      private
-     type(rom_closure_wrapper_t), allocatable :: items(:)
+     type(rom_closure_wrapper_t), pointer :: items(:) => null()
    contains
      procedure :: configure => rom_closure_list_configure
      procedure :: append => rom_closure_list_append
@@ -106,7 +106,7 @@ contains
   subroutine rom_closure_list_free(this)
     class(rom_closure_list_t), intent(inout) :: this
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        call this%items(i)%instance%free()
@@ -120,7 +120,7 @@ contains
   subroutine rom_closure_list_append(this, closure)
     class(rom_closure_list_t), intent(inout) :: this
     class(rom_closure_t), allocatable, intent(inout) :: closure
-    type(rom_closure_wrapper_t), allocatable :: expanded(:)
+    type(rom_closure_wrapper_t), pointer :: expanded(:)
     integer :: old_size, i
     if (.not. allocated(closure)) call neko_error( &
          'cannot append an unallocated ROM closure')
@@ -130,13 +130,14 @@ contains
        call move_alloc(this%items(i)%instance,expanded(i)%instance)
     end do
     call move_alloc(closure,expanded(old_size+1)%instance)
-    call move_alloc(expanded,this%items)
+    if (associated(this%items)) deallocate(this%items)
+    this%items => expanded
   end subroutine rom_closure_list_append
 
   integer function rom_closure_list_size(this)
     class(rom_closure_list_t), intent(in) :: this
     rom_closure_list_size = 0
-    if (allocated(this%items)) rom_closure_list_size = size(this%items)
+    if (associated(this%items)) rom_closure_list_size = size(this%items)
   end function rom_closure_list_size
 
   logical function rom_closure_list_has_type(this, closure_type)
@@ -144,7 +145,7 @@ contains
     character(len=*), intent(in) :: closure_type
     integer :: i
     rom_closure_list_has_type = .false.
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (trim(this%items(i)%instance%closure_type()) == &
@@ -163,7 +164,7 @@ contains
     combined = rom_closure_capabilities_t()
     combined%exact_discrete_adjoint = .true.
     combined%projected_adjoint = .true.
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
@@ -179,7 +180,7 @@ contains
     type(rom_closure_compatibility_t) :: item_compatibility
     type(rom_closure_capabilities_t) :: other_capabilities, item_capabilities
     integer :: i, j, auxiliary_count, time_varying_count, objective_count
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     call rom_closure_list_count_singleton_capabilities( &
          this,auxiliary_count,time_varying_count,objective_count)
     if (auxiliary_count > 1) call neko_error( &
@@ -231,7 +232,7 @@ contains
     auxiliary_count = 0
     time_varying_count = 0
     objective_count = 0
-    if (allocated(this%items)) then
+    if (associated(this%items)) then
        do i = 1,size(this%items)
           if (.not. allocated(this%items(i)%instance)) cycle
           if (.not. this%items(i)%instance%is_active()) cycle
@@ -254,7 +255,7 @@ contains
     type(matrix_t), intent(in) :: molecular
     type(matrix_t), intent(inout) :: explicit_linear, implicit_linear
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
@@ -269,13 +270,15 @@ contains
   subroutine rom_closure_list_objective_contribution(this, closure)
     class(rom_closure_list_t), intent(in) :: this
     class(rom_objective_contribution_closure_t), pointer, intent(out) :: closure
+    class(rom_closure_t), pointer :: item
     integer :: i
     nullify(closure)
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
-       select type (item => this%items(i)%instance)
+       item => this%items(i)%instance
+       select type (item)
        class is (rom_objective_contribution_closure_t)
           closure => item
           return
@@ -286,13 +289,15 @@ contains
   subroutine rom_closure_list_auxiliary_state(this, closure)
     class(rom_closure_list_t), intent(in) :: this
     class(rom_auxiliary_state_closure_t), pointer, intent(out) :: closure
+    class(rom_closure_t), pointer :: item
     integer :: i
     nullify(closure)
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
-       select type (item => this%items(i)%instance)
+       item => this%items(i)%instance
+       select type (item)
        class is (rom_auxiliary_state_closure_t)
           closure => item
           return
@@ -303,13 +308,15 @@ contains
   subroutine rom_closure_list_time_varying(this, closure)
     class(rom_closure_list_t), intent(in) :: this
     class(rom_time_varying_closure_t), pointer, intent(out) :: closure
+    class(rom_closure_t), pointer :: item
     integer :: i
     nullify(closure)
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
-       select type (item => this%items(i)%instance)
+       item => this%items(i)%instance
+       select type (item)
        class is (rom_time_varying_closure_t)
           closure => item
           return
@@ -336,7 +343,7 @@ contains
     logical, intent(in) :: is_root
     real(kind=rp) :: fit_start, fit_end
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     call objectives%fit_window(time_start,time_end,fit_start,fit_end)
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
@@ -362,7 +369,7 @@ contains
     integer, intent(in) :: n_steps, outer_id
     logical, intent(in) :: export_reference, is_root
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        call this%items(i)%instance%prepare_reference(simulation,basis,weights,lift, &
@@ -388,7 +395,7 @@ contains
     type(matrix_t), intent(in) :: quadratic(:)
     integer, intent(in) :: outer_id
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -406,7 +413,7 @@ contains
     real(kind=rp), intent(out) :: tau
     integer :: i
     uses_history = .false.; tau = 0.0_rp
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -421,7 +428,7 @@ contains
     class(rom_closure_list_t), intent(inout) :: this
     integer, intent(in) :: indices(:)
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -436,7 +443,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     real(kind=rp), allocatable, intent(out) :: operator(:,:)
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -451,7 +458,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     integer :: i
     rom_closure_list_has_projected_residual_adjoint = .false.
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
@@ -471,7 +478,7 @@ contains
     type(matrix_t), intent(in) :: trial_mass, cross_mass
     type(matrix_t), intent(inout) :: adjoint_linear
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (.not. this%items(i)%instance%is_active()) cycle
@@ -489,7 +496,7 @@ contains
     character(len=:), allocatable :: summary
     integer :: i
     summary = 'none'
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        if (summary == 'none') then
@@ -504,7 +511,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     integer :: i
     rom_closure_list_diagnostic_size = 0
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        rom_closure_list_diagnostic_size = rom_closure_list_diagnostic_size + &
@@ -519,7 +526,7 @@ contains
     if (size(headers) /= this%diagnostic_size()) call neko_error( &
          'ROM closure diagnostic header storage has the wrong size')
     first = 1
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        n = this%items(i)%instance%diagnostic_size()
@@ -536,7 +543,7 @@ contains
     if (size(values) /= this%diagnostic_size()) call neko_error( &
          'ROM closure diagnostic value storage has the wrong size')
     first = 1
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        n = this%items(i)%instance%diagnostic_size()
@@ -575,7 +582,7 @@ contains
     integer, intent(in) :: expected_outer
     logical, intent(in) :: has_scalar
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -589,7 +596,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     integer :: i
     rom_closure_list_time_varying_ready = .true.
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -603,7 +610,7 @@ contains
     class(rom_closure_list_t), intent(in) :: this
     integer :: i
     rom_closure_list_molecular_full_stress = .false.
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)
@@ -620,7 +627,7 @@ contains
     type(rom_basis_t), intent(inout) :: basis
     type(rom_lift_t), intent(inout) :: lift
     integer :: i
-    if (.not. allocated(this%items)) return
+    if (.not. associated(this%items)) return
     do i = 1,size(this%items)
        if (.not. allocated(this%items(i)%instance)) cycle
        select type (closure => this%items(i)%instance)

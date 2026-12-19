@@ -15,7 +15,7 @@ module rom_output
   private
   public :: rom_output_t, rom_output_metadata_t, rom_output_diagnostics_t
 
-  type, public :: rom_output_metadata_t
+  type :: rom_output_metadata_t
      logical :: dealias = .false.
      integer :: dealias_gl_order = 0
      character(len=32) :: basis_forward = '', basis_adjoint = ''
@@ -31,7 +31,7 @@ module rom_output
      character(len=16) :: adjoint_output_space = 'trial'
   end type rom_output_metadata_t
 
-  type, public :: rom_output_diagnostics_t
+  type :: rom_output_diagnostics_t
      character(len=128), allocatable :: objective_headers(:)
      real(kind=rp), allocatable :: objective_values(:)
      character(len=128), allocatable :: closure_headers(:)
@@ -43,7 +43,7 @@ module rom_output
      character(len=32) :: sensitivity_source = ''
   end type rom_output_diagnostics_t
 
-  type, public :: rom_output_t
+  type :: rom_output_t
      type(field_output_t), public :: forward_output
      type(field_output_t), public :: design_output
      type(field_output_t), public :: sensitivity_output

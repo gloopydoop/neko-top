@@ -25,7 +25,7 @@ module rom_eddy_viscosity
 
   public :: rom_eddy_viscosity_closure_t
 
-  type, extends(rom_objective_contribution_closure_t), public :: rom_eddy_viscosity_closure_t
+  type, extends(rom_objective_contribution_closure_t) :: rom_eddy_viscosity_closure_t
      real(kind=rp), private :: requested_ratio = 0.0_rp
      real(kind=rp), private :: max_ratio = 20.0_rp
      real(kind=rp), private :: ratio = 0.0_rp

@@ -21,7 +21,7 @@ module rom_model_export
 
   !> Optional pre-integration export metadata for one candidate BDF1 system.
   !! `directory` is the final, candidate-specific output directory.
-  type, public :: rom_bdf1_export_context_t
+  type :: rom_bdf1_export_context_t
      character(len=1024) :: directory = ''
      character(len=128) :: design_id = ''
      character(len=32) :: basis_forward = ''

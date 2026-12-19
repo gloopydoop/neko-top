@@ -50,7 +50,7 @@ module objective
   !> Physical inputs shared by a full-order objective and its reduced adapter.
   !! The descriptor exposes resolved initialized settings to reduced adapters,
   !! including the current continuation-controlled objective weight.
-  type, public :: objective_rom_definition_t
+  type :: objective_rom_definition_t
      logical :: supported = .false.
      !> The functional is an internal auxiliary term, not a CASE objective
      !! represented in the reduced objective sum.

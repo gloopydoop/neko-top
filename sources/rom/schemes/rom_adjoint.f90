@@ -20,7 +20,7 @@ module rom_adjoint
        rom_adjoint_output_workspace_t
 
   !> Reusable dense storage for output-only covector-to-coefficient solves.
-  type, public :: rom_adjoint_output_workspace_t
+  type :: rom_adjoint_output_workspace_t
      type(matrix_t) :: system, coefficients
      integer, allocatable :: pivots(:)
    contains
